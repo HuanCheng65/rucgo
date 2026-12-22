@@ -6,6 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/courses/obe_match.dart';
+import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/systems/obe/obe.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/agenda/repeat.dart';
 import 'package:rucgo/design/theme.dart';
@@ -82,8 +85,40 @@ final _works = [
       records: [_record(_in(-74, 22), '作业.docx')]),
 ];
 
+ObeFile _doc(int n) =>
+    ObeFile(id: '$n', name: '$n.讲义.pdf', path: '/index/common/documentDownload.html', at: _in(-n, 21));
+
+final _obe = [
+  ObeCourseContent(
+    course: const ObeCourse(id: '2026aaaa', name: 'DBMS 2026'),
+    outline: '课程名称 数据库系统 教师 张孝',
+    homeworks: [
+      ObeHomework(
+          id: '31',
+          title: '大作业',
+          text: '实现选择、投影和连接三类算子，比较不同算法的执行时间。\n提交实验报告和源代码。',
+          due: _in(5, 22),
+          at: _in(-3, 18),
+          finished: false,
+          files: [const ObeFile(id: '77', name: '大作业说明.pdf', path: '/index/common/homeworkDownload.html')]),
+      ObeHomework(id: '30', title: '实验 3', text: '', due: _in(-9, 22), finished: false),
+      ObeHomework(id: '29', title: '实验 2', text: '', due: _in(-20, 22), finished: true),
+    ],
+    documents: [for (var i = 1; i <= 7; i++) _doc(i)],
+  ),
+  ObeCourseContent(
+    course: const ObeCourse(id: '2026bbbb', name: '微服务与区块链-2026'),
+    homeworks: [ObeHomework(id: '40', title: '合约实验', text: '', due: _in(4, 22), finished: false)],
+  ),
+  // 往期的课。
+  ObeCourseContent(
+    course: const ObeCourse(id: '2026cccc', name: '程序设计 2026'),
+    homeworks: [ObeHomework(id: '50', title: '往期作业', text: '', due: DateTime(2026, 4, 1), finished: false)],
+  ),
+];
+
 Future<void> _show(WidgetTester tester,
-    {List<Handin>? works, FakeMailClient? mail, Brightness brightness = Brightness.light}) async {
+    {List<Handin>? works, FakeMailClient? mail, Brightness brightness = Brightness.light, ObeAccount? account, Object? obeError}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -101,6 +136,11 @@ Future<void> _show(WidgetTester tester,
       storedTermProvider.overrideWith((ref) async => (timetable: timetable, notes: null)),
       handinStoreProvider.overrideWithValue(
           MemoryHandinStore(HandinBook(handins: {for (final h in works ?? _works) h.id: h}))),
+      obeAccountProvider.overrideWithBuild((ref, _) async => account),
+      obeContentProvider.overrideWith((ref) async {
+        if (obeError != null) throw obeError;
+        return account == null ? const [] : _obe;
+      }),
       mailAccountsProvider.overrideWithBuild((ref, _) async => const [rucMail]),
       mailDeskProvider.overrideWithValue(deskOf(client, const [rucMail])),
       agendaAheadProvider.overrideWith((ref) async => const []),
@@ -176,6 +216,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('或直接输入'), findsNothing);
     expect(find.text('设置模型服务后，可将文字和图片整理为待办与日程。'), findsOneWidget);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('接了 OBE：作业与课件归到课表里的课（${brightness.name}）', (tester) async {
+      await _show(tester, brightness: brightness, account: const ObeAccount(number: '2026000000', password: 'x'));
+      final titles = ['实验 4 查询分析', '小组汇报材料', '合约实验', '大作业', '期末论文'];
+      final ys = [for (final t in titles) tester.getTopLeft(find.text(t)).dy];
+      expect(ys, [...ys]..sort());
+      // 过了截止的、交了的、往期课的都不在这里。
+      for (final t in ['实验 3', '实验 2', '往期作业', '程序设计 2026']) {
+        expect(find.text(t), findsNothing);
+      }
+      expect(find.text('2 项作业'), findsOneWidget);
+      await _shot(tester, 'obe-home-${brightness.name}');
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      // 对不上课表的单独一门。
+      expect(find.text('微服务与区块链-2026'), findsWidgets);
+      expect(find.text('已登录'), findsOneWidget);
+      await _shot(tester, 'obe-platform-${brightness.name}');
+
+      await tester.tap(find.text('周一 第 1–2 节、周三 第 9–10 节'));
+      await tester.pumpAndSettle();
+      expect(find.text('大作业'), findsOneWidget);
+      expect(find.text('合约实验'), findsNothing);
+      expect(find.text('未提交'), findsOneWidget);
+      expect(find.text('5.讲义.pdf'), findsOneWidget);
+      expect(find.text('6.讲义.pdf'), findsNothing);
+      await _shot(tester, 'obe-course-${brightness.name}');
+      await tester.ensureVisible(find.text('全部 7 个'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('全部 7 个'));
+      await tester.pumpAndSettle();
+      expect(find.text('7.讲义.pdf'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('大作业'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('大作业'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('提交实验报告和源代码。'), findsOneWidget);
+      expect(find.text('大作业说明.pdf'), findsOneWidget);
+      expect(find.text('未提交').hitTestable(), findsOneWidget);
+      expect(find.text('前往 OBE 提交'), findsOneWidget);
+      await _shot(tester, 'obe-work-${brightness.name}');
+    });
+  }
+
+  testWidgets('没登录 OBE：从「课程平台」去登录；没填不发请求', (tester) async {
+    await _show(tester);
+    await tester.tap(find.text('未登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('登录 OBE'), findsOneWidget);
+    await _shot(tester, 'obe-signin');
+    await tester.enterText(find.byType(TextField).first, '2026000000');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    expect(find.text('请填写密码'), findsOneWidget);
+  });
+
+  testWidgets('OBE 要重新登录、取不到，各有各的说法', (tester) async {
+    await _show(tester,
+        account: const ObeAccount(number: '2026000000', expired: true), obeError: const ObeSignInRequired());
+    expect(find.text('需要重新登录'), findsOneWidget);
+    expect(find.text('OBE 加载失败'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, account: const ObeAccount(number: '2026000000'), obeError: StateError('x'));
+    expect(find.text('OBE 加载失败'), findsOneWidget);
+    // 别的照常显示。
+    expect(find.text('期末论文'), findsOneWidget);
   });
 
   testWidgets('邮箱连不上：说哪一个，可以重试', (tester) async {

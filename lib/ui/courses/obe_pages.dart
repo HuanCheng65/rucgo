@@ -1,0 +1,378 @@
+/// 课程平台 OBE 的几页：登录、账号、一项作业、文件行。
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
+
+import '../../design/components.dart';
+import '../../design/motion_kit.dart';
+import '../../design/page.dart';
+import '../../design/sheet.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../state/identity.dart' show accountProvider;
+import '../../state/obe.dart';
+import '../../systems/obe/obe.dart';
+import '../../systems/public_downloads.dart';
+import '../agenda/agenda_format.dart';
+import '../assistant/assistant_model_page.dart' show SettingsInputRow;
+import '../browser/browser.dart';
+import '../failure.dart';
+import '../format.dart';
+import '../handin/handin_widgets.dart';
+import '../settings/settings_widgets.dart';
+import 'course_rows.dart';
+
+/// 点「课程平台」里的 OBE：没登录、要重新登录的去登录，登录着的看账号。
+Future<void> openObeAccount(BuildContext context, ObeAccount? account) => account == null || account.expired
+    ? ObeSignInPage.open(context)
+    : showRucSheet<void>(context: context, builder: (_) => _AccountSheet(account: account));
+
+class _AccountSheet extends ConsumerWidget {
+  const _AccountSheet({required this.account});
+
+  final ObeAccount account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    return RucSheetFrame(
+      title: l10n.obeName,
+      children: [
+        RucSheetGroup(children: [
+          RucSheetOption(label: l10n.obeNumber, value: account.number),
+          RucSheetOption(
+            label: l10n.obeOpenWeb,
+            trailing: Icon(Icons.north_east_rounded, size: 18, color: context.colors.textTertiary),
+            onTap: () {
+              final navigator = Navigator.of(context)..pop();
+              unawaited(openInApp(navigator.context, ObeClient.signInPage, l10n.obeName));
+            },
+          ),
+        ]),
+        RucSheetGroup(children: [
+          RucSheetOption(
+            label: l10n.obeSignOut,
+            onTap: () {
+              Navigator.of(context).pop();
+              unawaited(ref.read(obeAccountProvider.notifier).signOut());
+            },
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+/// 登录 OBE。按一次试一次，不替用户重试：连续输错会冻结账号。
+class ObeSignInPage extends ConsumerStatefulWidget {
+  const ObeSignInPage({super.key});
+
+  static Future<void> open(BuildContext context) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ObeSignInPage()));
+
+  @override
+  ConsumerState<ObeSignInPage> createState() => _ObeSignInPageState();
+}
+
+class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
+  late final _number = TextEditingController(
+      text: ref.read(obeAccountProvider).value?.number ?? ref.read(accountProvider).value?.currentCode ?? '');
+  final _password = TextEditingController();
+  bool _show = false;
+  bool _remember = true;
+  bool _busy = false;
+  ({String text, bool wrong})? _problem;
+
+  @override
+  void dispose() {
+    _number.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  void _edited() => setState(() => _problem = null);
+
+  void _say(String text, {bool wrong = true}) => setState(() {
+        _busy = false;
+        _problem = (text: text, wrong: wrong);
+      });
+
+  Future<void> _signIn() async {
+    final l10n = L10n.of(context);
+    final number = _number.text.trim();
+    if (number.isEmpty) return _say(l10n.obeNoNumber, wrong: false);
+    if (_password.text.isEmpty) return _say(l10n.obeNoPassword, wrong: false);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      final result =
+          await ref.read(obeAccountProvider.notifier).signIn(number, _password.text, remember: _remember);
+      if (!mounted) return;
+      switch (result) {
+        case ObeSignIn.done:
+          Navigator.of(context).pop();
+        case ObeSignIn.rejected:
+          _say(l10n.obeRejected);
+        case ObeSignIn.initialPassword:
+          _say(l10n.obeInitial);
+        case ObeSignIn.teacher:
+          _say(l10n.obeTeacher);
+      }
+    } on Object catch (error) {
+      if (mounted) _say(l10n.obeSignInFailed(errorReason(l10n, error)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final problem = _problem;
+    const label = 64.0;
+    return Scaffold(
+      body: RucPage(
+        title: l10n.obeSignInTitle,
+        header: Padding(
+          padding: const EdgeInsets.only(top: Gap.xs),
+          child: Text(l10n.obeAbout, style: t.label.copyWith(height: 1.5)),
+        ),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: Gap.xl),
+        bottomBar: Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RucExpand(
+                open: problem != null,
+                builder: (context) => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                  child: problem == null
+                      ? const SizedBox.shrink()
+                      : Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
+                ),
+              ),
+              RucButton(
+                label: _busy ? l10n.obeSigningIn : l10n.obeSignInAction,
+                primary: true,
+                busy: _busy,
+                onPressed: _signIn,
+              ),
+            ],
+          ),
+        ),
+        children: [
+          SettingsGroup(
+            first: true,
+            children: [
+              SettingsInputRow(
+                label: l10n.obeNumber,
+                labelWidth: label,
+                controller: _number,
+                keyboard: TextInputType.number,
+                onChanged: _edited,
+                onDone: () {},
+              ),
+              SettingsInputRow(
+                label: l10n.obePassword,
+                labelWidth: label,
+                controller: _password,
+                obscure: !_show,
+                // 密码里可以有空格。
+                freeText: true,
+                onChanged: _edited,
+                onDone: () {},
+                trailing: IconButton(
+                  tooltip: _show ? l10n.obeHidePassword : l10n.obeShowPassword,
+                  onPressed: () => setState(() => _show = !_show),
+                  icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      size: 20, color: c.textTertiary),
+                ),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            footer: _remember ? l10n.obeRememberOn : l10n.obeRememberOff,
+            children: [
+              SettingsSwitchTile(
+                title: l10n.obeRemember,
+                value: _remember,
+                onChanged: (on) => setState(() => _remember = on),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            children: [
+              SettingsTile(
+                title: l10n.obeWeb,
+                external: true,
+                onTap: () => unawaited(openInApp(context, ObeClient.signInPage, l10n.obeName)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 平台上的一项作业：要求、附件、提交状态。交要去平台上交。
+class ObeHomeworkPage extends ConsumerStatefulWidget {
+  const ObeHomeworkPage({super.key, required this.id});
+
+  /// [ObeHomework.id]。
+  final String id;
+
+  static Future<void> open(BuildContext context, String id) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ObeHomeworkPage(id: id)));
+
+  @override
+  ConsumerState<ObeHomeworkPage> createState() => _ObeHomeworkPageState();
+}
+
+class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
+  bool _open = true;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final works = ref.watch(obeWorksProvider);
+    final work = works.value?.where((w) => w.homework.id == widget.id).firstOrNull;
+    if (work == null) {
+      return Scaffold(
+        body: RucPage(title: '', large: false, children: [
+          if (works.hasError && !works.isLoading)
+            RucFailure(error: works.error!, onRetry: () => ref.invalidate(obeContentProvider))
+          else if (works.hasValue)
+            RucMessage(text: l10n.obeGone),
+        ]),
+      );
+    }
+    final h = work.homework;
+    final now = DateTime.now();
+    final due = h.due;
+    // 已经交了、过了截止的没有可交的，只能去看。
+    final open = work.open(now);
+    return Scaffold(
+      body: RucPage(
+        title: h.title,
+        header: Padding(
+          padding: const EdgeInsets.only(top: Gap.xs),
+          child: Text(
+            due == null
+                ? work.course.name
+                : l10n.obeDue(work.course.name, l10n.agendaDayTime(formatDate(l10n, due, now: now), clockText(due))),
+            style: context.type.label.copyWith(height: 1.5),
+          ),
+        ),
+        bottomBar: Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+          child: RucButton(
+            label: open ? l10n.obeSubmit : l10n.obeOpenHomework,
+            primary: open,
+            onPressed: () => unawaited(openInApp(context, ObeClient.homeworkPage(work.obeCourse), l10n.obeName,
+                refresh: [obeContentProvider])),
+          ),
+        ),
+        children: [
+          const SizedBox(height: Gap.s),
+          if (h.text.isNotEmpty)
+            HandinCard(
+              padding: EdgeInsets.zero,
+              child: QuoteRow(text: h.text, open: _open, onTap: () => setState(() => _open = !_open)),
+            ),
+          if (h.files.isNotEmpty) ...[
+            RucSectionLabel(text: l10n.obeAttachments),
+            CourseGroup(children: [
+              for (final f in h.files) ObeFileRow(key: ValueKey(f.id), file: f),
+            ]),
+          ],
+          if (h.finished case final finished?) ...[
+            RucSectionLabel(text: l10n.obeName),
+            SettingsGroup(
+              first: true,
+              children: [
+                SettingsTile(
+                  title: l10n.obeStatus,
+                  trailing: Text(finished ? l10n.obeFinished : l10n.obeUnfinished, style: context.type.label),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: Gap.xl),
+        ],
+      ),
+    );
+  }
+}
+
+/// 平台上的一个文件，点了下载并打开，另存一份进系统「下载」。
+class ObeFileRow extends ConsumerStatefulWidget {
+  const ObeFileRow({super.key, required this.file});
+
+  final ObeFile file;
+
+  @override
+  ConsumerState<ObeFileRow> createState() => _ObeFileRowState();
+}
+
+class _ObeFileRowState extends ConsumerState<ObeFileRow> {
+  bool _busy = false;
+
+  Future<void> _open() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ObeFile(:id, :name, :path) = widget.file;
+    final safe = PublicDownloads.safeName(name);
+    try {
+      // 附件与课件各编各的号。
+      final dir = Directory('${(await getTemporaryDirectory()).path}/obe/${path.hashCode.toUnsigned(32)}-$id');
+      final file = File('${dir.path}/$safe');
+      if (!await file.exists()) {
+        await dir.create(recursive: true);
+        // 下完才改成正式的名字：中途退出留下的半个文件不会被当成下好的。
+        final part = '${file.path}.part';
+        await ref.read(obeClientProvider).download(widget.file, part);
+        await File(part).rename(file.path);
+        try {
+          final saved = await PublicDownloads.save(file, name: safe);
+          if (saved != null) messenger.showRucSnackBar(l10n.webSavedToDownloads(saved.name));
+        } on PlatformException {
+          // 没能存进「下载」，留在应用目录里照样能打开。
+        }
+      }
+      final result = await OpenFilex.open(file.path);
+      if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
+    } on Object catch (error) {
+      messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final at = widget.file.at;
+    return CourseFileRow(
+      file: widget.file.name,
+      title: widget.file.name,
+      meta: at == null ? '' : formatDate(L10n.of(context), at, now: DateTime.now()),
+      busy: _busy,
+      onTap: _open,
+    );
+  }
+}

@@ -19,6 +19,7 @@ import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
 import '../courses/my_courses_page.dart';
+import '../courses/obe_pages.dart';
 import '../finance/finance_pages.dart';
 import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
@@ -129,6 +130,18 @@ final features = <AppFeature>[
     label: (l10n) => l10n.handinKind,
     open: (context) => _push(context, const TodosPage()),
     openItem: HandinPage.open,
+    pinnable: false,
+    listed: false,
+  ),
+  // 不在服务页列出：待办里的一项作业点开时用。
+  AppFeature(
+    id: 'obe',
+    group: FeatureGroup.study,
+    icon: Icons.description_outlined,
+    label: (l10n) => l10n.obeName,
+    open: (context) => _push(context, const MyCoursesPage()),
+    openItem: ObeHomeworkPage.open,
+    studentOnly: true,
     pinnable: false,
     listed: false,
   ),

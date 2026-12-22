@@ -94,5 +94,6 @@ String? openText(L10n l10n, String? open) => switch (open) {
       'reservations' => l10n.agendaOpenBookings,
       'evaluation' => l10n.agendaOpenEvaluation,
       'handin' => l10n.agendaOpenHandin,
+      'obe' => l10n.agendaOpenObe,
       _ => null,
     };

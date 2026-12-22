@@ -25,6 +25,7 @@ import 'agenda_book.dart';
 import 'booking.dart';
 import 'evaluation.dart';
 import 'handin.dart' show handinTodoSource;
+import 'obe.dart' show obeTodoSource;
 import 'portal.dart';
 import 'settings.dart';
 
@@ -184,6 +185,7 @@ final todoSourcesProvider = Provider<List<TodoSource>>(
       retry: (container) => container.invalidate(evaluationBatchesProvider),
     ),
     handinTodoSource,
+    obeTodoSource,
   ],
   name: 'todoSources',
 );

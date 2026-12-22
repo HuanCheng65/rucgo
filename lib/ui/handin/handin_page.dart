@@ -394,9 +394,9 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (quote != null)
-                  _Card(
+                  HandinCard(
                     padding: EdgeInsets.zero,
-                    child: _Quote(text: quote, open: _quote, onTap: () => setState(() => _quote = !_quote)),
+                    child: QuoteRow(text: quote, open: _quote, onTap: () => setState(() => _quote = !_quote)),
                   ),
                 if (need.slots.isNotEmpty || _fill.extra.isNotEmpty) ...[
                   RucSectionLabel(text: l10n.handinFiles, first: quote == null),
@@ -404,7 +404,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                 ],
                 if (_values.isNotEmpty) ...[
                   RucSectionLabel(text: l10n.handinFields),
-                  _Card(
+                  HandinCard(
                     child: Column(
                       children: [
                         for (final (i, MapEntry(:key, :value)) in _values.entries.indexed)
@@ -425,7 +425,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                   ),
                 ],
                 RucSectionLabel(text: l10n.handinMail),
-                _Card(
+                HandinCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -537,7 +537,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
   String _formats(L10n l10n, HandinSlot slot) => slot.formats.join(l10n.handinOr);
 
   List<Widget> _files(L10n l10n) {
-    Widget filled(HandinFile f, String name, {int? slot, String? warning}) => _Card(
+    Widget filled(HandinFile f, String name, {int? slot, String? warning}) => HandinCard(
           key: ValueKey(f),
           padding: EdgeInsets.zero,
           child: InkWell(
@@ -723,74 +723,6 @@ class _DueLine extends StatelessWidget {
     final day = daysBetween(now, due.date).abs() <= 1 ? dayText(l10n, due.date, now) : formatDate(l10n, due.date, now: now);
     return due.at == null ? day : l10n.agendaDayTime(day, clockText(due.at!));
   }
-}
-
-class _Quote extends StatelessWidget {
-  const _Quote({required this.text, required this.open, required this.onTap});
-
-  final String text;
-  final bool open;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          expanded: open,
-          child: InkWell(
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 52),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(L10n.of(context).handinQuote, style: t.rowTitle)),
-                    AnimatedRotation(
-                      turns: open ? 0.5 : 0,
-                      duration: Motion.of(context, Motion.enter),
-                      curve: Motion.enterCurve,
-                      child: Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        RucExpand(
-          open: open,
-          builder: (_) => Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
-            child: SelectableText(text, style: t.body.copyWith(color: c.textSecondary, height: 1.7)),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 一块白底，左右与页面对齐。
-class _Card extends StatelessWidget {
-  const _Card({super.key, required this.child, this.padding = const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.xs)});
-
-  final Widget child;
-  final EdgeInsets padding;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: pageInset),
-        child: Material(
-          color: context.colors.surface,
-          shape: rucShape(Radii.card),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(padding: padding, child: child),
-        ),
-      );
 }
 
 /// 左边名目，右边内容，底下一条细线。内容不止一行时名目对着第一行。

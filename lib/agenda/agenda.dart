@@ -25,6 +25,9 @@ abstract final class AgendaSource {
   /// 要交的材料，见 `handin/handin.dart`。
   static const handin = 'handin';
 
+  /// 信息学院课程平台的作业，见 `systems/obe/obe.dart`。
+  static const obe = 'obe';
+
   /// 存在本机的，见 `book.dart`。
   static const personal = 'personal';
 }

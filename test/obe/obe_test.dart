@@ -1,6 +1,6 @@
-// OBE 的登录与作业。全部对着本机的假服务器，没有真账号；作业页按 2026-12-02 记下的选择器写，
-// 不是平台的原样。
+// OBE 的登录、作业与课件。全部对着本机的假服务器，没有真账号。
 import 'dart:convert';
+import 'dart:io' show Directory, File;
 import 'dart:typed_data';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -9,19 +9,49 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/obe/obe.dart';
 
-const _page = '''
-<div id="panel-31"><h4 class="homework-title"> 实验 4
-  查询分析</h4><span htype="1">普通作业</span>
-<span class="deadline">截止时间：2026-12-23 22:00:00</span><span class="hw-check unfinished"></span>
-<div class="content"><p>写出执行计划。</p><p>交&nbsp;PDF<br>一人一份</p></div></div>
-<div id="panel-30"><h4 class="homework-title">实验 3</h4><span class="hw-check finished"></span></div>
+// 结构照 2026-12-22 在平台上看到的，内容是编的。
+const _menu = '''
+<ul class="nav navbar-nav"><li class="header-course dropdown"><ul class="dropdown-menu">
+<li><a href="/index/notice/index/cno/2026aaaa1111bbbb.html">DBMS 2026</a></li>
+<li><a href="/index/notice/index/cno/2026cccc2222dddd.html"> 网络与通信 </a></li>
+<li class="divider"></li><li><a href="/index/square/index.html">课程广场</a></li></ul></li></ul>''';
+
+const _page = '''$_menu
+<div class="panel panel-default" id="panel-31"><div class="panel-heading">
+<span class="hide">3</span><span class="hide" htype="3">3</span>
+<a class="accordion-toggle title homework-title" id="hno-31"> 实验 4
+  查询分析</a><span><small>大作业</small></span>
+<span id="hw-check-31" class="hw-check unfinished pull-right"></span>
+<span class="hide deadline">2026-12-23 22:00:00</span></div>
+<div class="panel-body out collapse" id="collapse-31">
+<div><small class="time pull-right">2026-12-10 18:04:55</small><span class="content"><p>写出执行计划。</p><p>交&nbsp;PDF<br>一人一份</p></span></div>
+<div><label class="label label-default">截止日期：</label><span id="deadline-31">2026-12-23 22:00:00</span></div>
+<div><span class="fujian">附件:</span><table class="table"><tbody><tr><td>
+<form action="/index/common/homeworkDownload.html" method="POST" class="inline">
+<input type="hidden" name="fname" value="实验 4 说明.pdf"><input type="hidden" name="fno" value="77">
+<input type="submit" name="submit" value="实验 4 说明.pdf" class="btn btn-link"></form>
+<span class="hide">2026-12-10 18:04:55</span></td></tr></tbody></table></div></div></div>
+<div class="panel panel-default" id="panel-30"><a class="homework-title">实验 3</a>
+<span class="hw-check finished pull-right">已提交</span>
+<div class="row"><form action="/index/common/homeworkDownload.html"><input name="fname" value="我交的.pdf"><input name="fno" value="9"></form></div></div>
 <div id="panel-heading">别的面板</div>''';
+
+String _documents(int page) => '''$_menu<table class="table table-striped"><tbody>
+<tr><td><form action="/index/common/documentDownload.html" method="POST" class="inline">
+<input type="hidden" name="fname" value="$page.讲义.pdf"><input type="hidden" name="fno" value="10$page">
+<input type="submit" name="submit" value="$page.讲义.pdf"></form><small class="pull-right">2026-12-0$page 21:58:56</small></td></tr>
+</tbody></table><form action="/index/feed_back/Add.html"></form>
+${page < 3 ? '<a href="/index/document/index/cno/x/p/${page + 1}.html">下一页</a>' : '<a href="/index/document/index/cno/x/p/1.html">1</a>'}''';
 
 /// 假的平台：[online] 是会话还在不在。
 class _Obe implements HttpClientAdapter {
   bool online = false;
   Map<String, Object?> answer = {'status': 2, 'initial': 0};
   final sent = <String>[];
+
+  /// 要下载的文件；[broken] 时回的是网页。
+  final asked = <String>[];
+  bool broken = false;
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? body, Future<void>? cancel) async {
@@ -38,6 +68,16 @@ class _Obe implements HttpClientAdapter {
       return ResponseBody.fromString('', 302, headers: {
         'location': ['/index/index/index.html'],
       });
+    }
+    if (path.contains('Download')) {
+      asked.add(utf8.decode([await for (final part in body!) ...part]));
+      return broken
+          ? ResponseBody.fromString('<html>', 200, headers: {'content-type': ['text/html']})
+          : ResponseBody.fromBytes([1, 2, 3], 200, headers: {'content-type': ['application/octet-stream']});
+    }
+    if (path.contains('/document/')) {
+      final page = int.parse(RegExp(r'/p/(\d)').firstMatch(path)?[1] ?? '1');
+      return ResponseBody.fromString(_documents(page), 200);
     }
     return ResponseBody.fromString(_page, 200, headers: {
       'content-type': ['text/html; charset=utf-8'],
@@ -59,7 +99,7 @@ void main() {
     client = ObeClient(
       RucHttp(jar: CookieJar(), userAgent: 'test', adapter: server),
       account: () async => stored,
-      onRejected: (a) async => stored = a.reject(),
+      onExpired: (a) async => stored = a.expire(),
     );
   });
 
@@ -67,7 +107,11 @@ void main() {
     final [a, b] = parseHomeworks(_page);
     expect((a.id, a.title, a.due, a.finished), ('31', '实验 4 查询分析', DateTime(2026, 12, 23, 22), false));
     expect(a.text, '写出执行计划。\n交 PDF\n一人一份');
-    expect((b.id, b.text, b.due, b.finished), ('30', '', null, true));
+    expect(a.at, DateTime(2026, 12, 10, 18, 4, 55));
+    expect(a.files.map((f) => (f.id, f.name, f.path, f.at)),
+        [('77', '实验 4 说明.pdf', '/index/common/homeworkDownload.html', DateTime(2026, 12, 10, 18, 4, 55))]);
+    // 自己交上去的不算老师给的附件。
+    expect((b.id, b.text, b.due, b.finished, b.files.length), ('30', '', null, true, 0));
   });
 
   test('登录的几种结果', () async {
@@ -95,7 +139,42 @@ void main() {
       await expectLater(client.homeworks('a'), throwsA(isA<ObeSignInRequired>()));
     }
     expect(server.sent, hasLength(1));
-    expect(ObeAccount.fromJson(stored!.toJson()).rejected, isTrue);
+    expect(ObeAccount.fromJson(stored!.toJson()).expired, isTrue);
+  });
+
+  test('课程菜单；菜单没有了要报错', () {
+    expect(parseCourses(_page).map((c) => (c.id, c.name)), [('2026aaaa1111bbbb', 'DBMS 2026'), ('2026cccc2222dddd', '网络与通信')]);
+    expect(() => parseCourses('<html></html>'), throwsFormatException);
+  });
+
+  test('大纲的文字不含课程菜单', () {
+    expect(parseOutline('$_menu<div>课程名称：数据库系统</div><script>x</script>'), '课程名称：数据库系统');
+  });
+
+  test('课件翻到最后一页', () async {
+    server.online = true;
+    final files = await client.documents('x');
+    expect(files.map((f) => f.name), ['1.讲义.pdf', '2.讲义.pdf', '3.讲义.pdf']);
+    expect(files.first.at, DateTime(2026, 12, 1, 21, 58, 56));
+  });
+
+  test('下载：掉线先登录；回的是网页就报错，不留半个文件', () async {
+    final dir = await Directory.systemTemp.createTemp('obe');
+    addTearDown(() => dir.delete(recursive: true));
+    const file = ObeFile(id: '101', name: 'a.pdf', path: '/index/common/documentDownload.html');
+    await client.download(file, '${dir.path}/a.pdf');
+    expect(await File('${dir.path}/a.pdf').readAsBytes(), [1, 2, 3]);
+    expect(server.sent, hasLength(1));
+    expect(server.asked, ['fname=a.pdf&fno=101']);
+    server.broken = true;
+    await expectLater(client.download(file, '${dir.path}/b.pdf'), throwsStateError);
+    expect(await File('${dir.path}/b.pdf').exists(), isFalse);
+  });
+
+  test('没记住密码：会话过期后要重新登录', () async {
+    stored = const ObeAccount(number: '2026000000');
+    await expectLater(client.homeworks('a'), throwsA(isA<ObeSignInRequired>()));
+    expect((server.sent.length, stored!.expired), (0, true));
   });
 
   test('没登录过就不联系登录接口', () async {

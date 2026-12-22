@@ -1,0 +1,169 @@
+/// 课程平台 OBE：账号，各门课的作业与课件，以及它们在待办里的样子。
+library;
+
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../agenda/agenda.dart';
+import '../courses/my_course.dart';
+import '../courses/obe_match.dart';
+import '../systems/obe/obe.dart';
+import 'agenda.dart' show TodoSource;
+import 'assistant_config.dart' show SecretStore, secretStoreProvider;
+import 'dependencies.dart';
+import 'identity.dart' show accountProvider;
+import 'my_courses.dart';
+import 'portal.dart' show storedTermProvider;
+import 'sources.dart';
+
+/// 安全存储里的键。值是 JSON：学号对账号。同一个人的本科、研究生身份各有各的 OBE 账号，
+/// 换身份时各用各的。
+const obeAccountsKey = 'obe.accounts';
+
+/// 现在这个身份的 OBE 账号，没登录过是 null。
+final obeAccountProvider = AsyncNotifierProvider<ObeAccountNotifier, ObeAccount?>(ObeAccountNotifier.new, name: 'obeAccount');
+
+class ObeAccountNotifier extends AsyncNotifier<ObeAccount?> {
+  late String _identity;
+
+  @override
+  Future<ObeAccount?> build() async {
+    _identity = (await ref.watch(accountProvider.future)).currentCode;
+    return switch ((await _read())[_identity]) {
+      final Map<String, dynamic> json => ObeAccount.fromJson(json),
+      _ => null,
+    };
+  }
+
+  Future<Map<String, dynamic>> _read() async {
+    final text = await ref.read(secretStoreProvider).read(obeAccountsKey);
+    return text == null || text.isEmpty ? {} : jsonDecode(text) as Map<String, dynamic>;
+  }
+
+  Future<void> _save(ObeAccount? account) async {
+    final all = await _read();
+    account == null ? all.remove(_identity) : all[_identity] = account.toJson();
+    await ref.read(secretStoreProvider).write(obeAccountsKey, all.isEmpty ? null : jsonEncode(all));
+    state = AsyncData(account);
+  }
+
+  /// 登录一次。成功才存下来；[remember] 为假时不存密码。
+  Future<ObeSignIn> signIn(String number, String password, {required bool remember}) async {
+    await future;
+    final result = await ref.read(obeClientProvider).signIn(number, password);
+    if (result == ObeSignIn.done) {
+      await _save(ObeAccount(number: number, password: remember ? password : null));
+      ref.invalidate(obeContentProvider);
+    }
+    return result;
+  }
+
+  Future<void> expire(ObeAccount account) async {
+    if (state.value?.number == account.number) await _save(account.expire());
+  }
+
+  Future<void> signOut() async {
+    await ref.read(obeClientProvider).forget();
+    await _save(null);
+    ref.invalidate(obeContentProvider);
+  }
+}
+
+/// 退出 RUCGo 时删掉各个身份的账号。
+Future<void> forgetObeAccounts(SecretStore secrets) => secrets.write(obeAccountsKey, null);
+
+final obeClientProvider = Provider<ObeClient>(
+  (ref) => ObeClient(
+    ref.watch(sessionManagerProvider).http,
+    account: () => ref.read(obeAccountProvider.future),
+    onExpired: (account) => ref.read(obeAccountProvider.notifier).expire(account),
+  ),
+  name: 'obeClient',
+);
+
+/// 平台上各门课的内容。没登录是空的；要重新登录时抛 [ObeSignInRequired]。
+final obeContentProvider = FutureProvider.autoDispose<List<ObeCourseContent>>(
+  (ref) => ref.source(Sources.obe, () async {
+    ref.watch(signInEpochProvider);
+    final number = await ref.watch(obeAccountProvider.selectAsync((a) => a?.number));
+    if (number == null) return const [];
+    final client = ref.watch(obeClientProvider);
+    final now = ref.read(sourceClockProvider)();
+    // 教学班号以开课那年打头。往期的课只多不少，不必逐门去取。
+    final year = DateTime(now.year, now.month - 8).year;
+    return Future.wait([
+      for (final course in await client.courses())
+        if ((int.tryParse(course.id.substring(0, course.id.length.clamp(0, 4))) ?? year) >= year) _content(client, course),
+    ]);
+  }),
+  name: Sources.obe.name,
+  // 要重新登录、被拒，自己重试没有用。
+  retry: (_, _) => null,
+);
+
+Future<ObeCourseContent> _content(ObeClient client, ObeCourse course) async {
+  final (homeworks, documents, outline) =
+      await (client.homeworks(course.id), client.documents(course.id), client.outline(course.id)).wait;
+  return ObeCourseContent(course: course, homeworks: homeworks, documents: documents, outline: outline);
+}
+
+/// 归到各门课名下以后的平台内容。课表还没取到时先按平台上的名字列，不等它。
+final obeMatchedProvider = Provider.autoDispose<AsyncValue<List<ObeMatched>>>((ref) {
+  final courses = ref.watch(myCoursesProvider).value ?? const <MyCourse>[];
+  final now = ref.read(sourceClockProvider)();
+  final monday = ref.watch(storedTermProvider).value?.timetable.firstMonday;
+  // 开学前两周就可能布置东西。没有校历时往前看五个月。
+  final since = monday == null ? DateTime(now.year, now.month - 5, now.day) : monday.subtract(const Duration(days: 14));
+  return ref.watch(obeContentProvider).whenData((contents) => matchObe(contents, courses, since: since));
+}, name: 'obeMatched');
+
+/// 一项作业和它属于哪门课。
+class ObeWork {
+  const ObeWork({required this.course, required this.obeCourse, required this.homework});
+
+  final MyCourse course;
+
+  /// 平台的教学班号。
+  final String obeCourse;
+  final ObeHomework homework;
+
+  bool get finished => homework.finished ?? false;
+  bool overdue(DateTime now) => !finished && homework.due != null && !homework.due!.isAfter(now);
+  bool open(DateTime now) => !finished && !overdue(now);
+  TodoDue? get due => homework.due == null ? null : TodoDue.at(homework.due!);
+}
+
+final obeWorksProvider = Provider.autoDispose<AsyncValue<List<ObeWork>>>(
+  (ref) => ref.watch(obeMatchedProvider).whenData((matched) => [
+        for (final (:course, :content) in matched)
+          for (final h in content.homeworks) ObeWork(course: course, obeCourse: content.course.id, homework: h),
+      ]),
+  name: 'obeWorks',
+);
+
+/// 没交、没过截止的在待办页各占一行，在平台上交了就消失。
+final obeTodoSource = TodoSource(
+  id: AgendaSource.obe,
+  todos: _todosProvider,
+  failed: (l10n) => l10n.obeTodosFailed,
+  retry: (container) => container.invalidate(obeContentProvider),
+);
+
+final _todosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  final now = DateTime.now();
+  return ref.watch(obeWorksProvider).whenData((works) => [
+        for (final w in works)
+          if (w.open(now))
+            AgendaTodo(
+              id: '${AgendaSource.obe}:${w.homework.id}',
+              title: w.homework.title,
+              source: AgendaSource.obe,
+              about: [w.course.link],
+              open: AgendaSource.obe,
+              openId: w.homework.id,
+              can: const {AgendaCan.hide},
+              due: w.due,
+            ),
+      ]);
+}, name: 'obeTodos');

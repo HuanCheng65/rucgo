@@ -82,6 +82,7 @@ abstract final class Sources {
 
   // 我的课程
   static const courseMails = Source('courseMails', Duration(minutes: 15));
+  static const obe = Source('obe', Duration(minutes: 30));
 
   // 场地
   static const reservations = Source('myReservations', Duration(minutes: 15), staleIsWorse: true);

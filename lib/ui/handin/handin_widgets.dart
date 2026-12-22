@@ -1,11 +1,13 @@
-/// 提交页上画文件的几块。
+/// 提交页与课程平台的作业页共用的几块。
 library;
 
 import 'package:flutter/material.dart';
 
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../handin/handin.dart' show extensionOf;
+import '../../l10n/l10n.dart';
 
 /// 文件的种类，像一张小纸：颜色随格式，写着扩展名。
 class FileBadge extends StatelessWidget {
@@ -156,4 +158,72 @@ class _Dashes extends CustomPainter {
 
   @override
   bool shouldRepaint(_Dashes old) => old.color != color;
+}
+
+class QuoteRow extends StatelessWidget {
+  const QuoteRow({super.key, required this.text, required this.open, required this.onTap});
+
+  final String text;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          expanded: open,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 52),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(L10n.of(context).handinQuote, style: t.rowTitle)),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: Motion.of(context, Motion.enter),
+                      curve: Motion.enterCurve,
+                      child: Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        RucExpand(
+          open: open,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
+            child: SelectableText(text, style: t.body.copyWith(color: c.textSecondary, height: 1.7)),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 一块白底，左右与页面对齐。
+class HandinCard extends StatelessWidget {
+  const HandinCard({super.key, required this.child, this.padding = const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.xs)});
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageInset),
+        child: Material(
+          color: context.colors.surface,
+          shape: rucShape(Radii.card),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(padding: padding, child: child),
+        ),
+      );
 }

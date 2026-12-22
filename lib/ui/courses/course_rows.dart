@@ -44,12 +44,15 @@ class CourseNone extends StatelessWidget {
 
 /// 一行：名字，下面一句，行尾的值与箭头。
 class CourseRow extends StatelessWidget {
-  const CourseRow({super.key, required this.title, this.meta, this.leading, this.value, this.onTap});
+  const CourseRow({super.key, required this.title, this.meta, this.leading, this.value, this.busy = false, this.onTap});
 
   final String title;
   final String? meta;
   final Widget? leading;
   final String? value;
+
+  /// 正在取，行尾的箭头换成转圈。
+  final bool busy;
   final VoidCallback? onTap;
 
   @override
@@ -64,7 +67,10 @@ class CourseRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (value case final value?) ...[Text(value, style: t.rowMeta), const SizedBox(width: Gap.s)],
-          Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
+          if (busy)
+            const RucSpinner(size: 20)
+          else
+            Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
         ],
       ),
     );
@@ -73,17 +79,18 @@ class CourseRow extends StatelessWidget {
 
 /// 一个文件，或以文件代表的一次提交。
 class CourseFileRow extends StatelessWidget {
-  const CourseFileRow({super.key, required this.file, required this.title, required this.meta, this.onTap});
+  const CourseFileRow({super.key, required this.file, required this.title, required this.meta, this.busy = false, this.onTap});
 
   /// 文件名，行首的小图按它的格式画。
   final String file;
   final String title;
   final String meta;
+  final bool busy;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) =>
-      CourseRow(title: title, meta: meta, leading: FileBadge(file), onTap: onTap);
+      CourseRow(title: title, meta: meta, leading: FileBadge(file), busy: busy, onTap: onTap);
 }
 
 /// 有截止的一件事：右边写还剩几天、几点截止。

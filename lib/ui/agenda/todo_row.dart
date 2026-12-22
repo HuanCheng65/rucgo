@@ -107,7 +107,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
             child: Icon(
               switch (todo.source) {
                 AgendaSource.evaluation => Icons.rate_review_outlined,
-                AgendaSource.handin => Icons.description_outlined,
+                AgendaSource.handin || AgendaSource.obe => Icons.description_outlined,
                 _ => Icons.school_outlined,
               },
               size: 22,

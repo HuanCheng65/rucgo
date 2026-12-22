@@ -251,6 +251,23 @@ class RucHttp {
   }) =>
       _postFormOnce(url, fields, headers);
 
+  /// 同 [submitForm]，响应体写进 [savePath]。不检查写进去的是不是文件：跳转、出错的网页
+  /// 也会写，由调用方看状态与内容类型，不是文件就删掉。
+  Future<(Uri, Response<dynamic>)> submitDownload(Uri url, Map<String, String> fields, String savePath) async {
+    final response = await _throughGateway(() => _dio.downloadUri(
+          url,
+          savePath,
+          data: fields,
+          options: Options(
+            method: 'POST',
+            contentType: Headers.formUrlEncodedContentType,
+            headers: {'Referer': '${url.origin}/'},
+          ),
+        ));
+    final location = response.headers.value('location');
+    return (location == null ? url : url.resolve(location), response);
+  }
+
   /// 多部分表单 POST（上传文件）。会话与跳转的处理与 [postForm] 相同。
   ///
   /// 请求体由 [body] 现造：dio 的 [FormData] 发过一次就不能再发，而跳转之后要

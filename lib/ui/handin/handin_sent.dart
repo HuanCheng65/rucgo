@@ -58,7 +58,7 @@ class _SentView extends ConsumerWidget {
         const SizedBox(height: Gap.s),
         if (record.files.isNotEmpty) ...[
           RucSectionLabel(text: l10n.handinFiles),
-          _Card(
+          HandinCard(
             padding: const EdgeInsets.symmetric(vertical: Gap.xs),
             child: Column(
               children: [for (final f in record.files) FileRow(name: f.name, meta: formatBytes(f.size))],
@@ -66,7 +66,7 @@ class _SentView extends ConsumerWidget {
           ),
         ],
         RucSectionLabel(text: l10n.handinMail),
-        _Card(
+        HandinCard(
           child: Column(
             children: [
               people(l10n.mailTo, record.to),
@@ -76,7 +76,7 @@ class _SentView extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: Gap.m),
-        _Card(
+        HandinCard(
           padding: EdgeInsets.zero,
           child: InkWell(
             onTap: onAgain,
