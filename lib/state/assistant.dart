@@ -9,6 +9,7 @@ import 'dart:convert' show jsonDecode;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -27,6 +28,7 @@ import '../agent/chat_cards.dart' show rebuildChatCard;
 import '../agent/chat_store.dart';
 import '../agent/context_budget.dart';
 import '../agent/hall_filling.dart';
+import '../agent/intent_check.dart' show CheckRecord;
 import '../agent/llm_client.dart';
 import '../agent/mail_draft.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
@@ -391,6 +393,22 @@ class AssistantChat extends Notifier<ChatState> {
   /// 最近一问用的模型设置：核对模型「与助手相同」时用它。
   LlmConfig? _llm;
 
+  /// 已经给核对记录的、从前对话里的那几问。
+  final _earlier = <EarlierQuestion>{};
+
+  /// 这一问里新带进来的从前的话（见 [agentEarlierWords]）。
+  Future<List<ChatTurnEntry>> _earlierWords(Kernel kernel) async {
+    final id = _conversation!;
+    final asked = await kernel.call(agentEarlierWords, id);
+    // 这段自己的话本来就在核对记录里。
+    final more = {for (final q in asked) if (q.conversation != id && !_earlier.contains(q)) q};
+    if (more.isEmpty) return const [];
+    final words = await ref.read(conversationsProvider).words(more);
+    if (_conversation != id) return const [];
+    _earlier.addAll(words.keys);
+    return [...words.values];
+  }
+
   Completer<void>? _cancel;
   StreamSubscription<AgentEvent>? _run;
 
@@ -455,6 +473,10 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 开着的这段对话在对话记录里的编号；还没问过为空。
   String? get conversation => _conversation;
+
+  /// 核对授权时看的那份记录，还没问过为空。
+  @visibleForTesting
+  CheckRecord? get checkRecord => _authSession?.record;
 
   /// 开着的这段里发生过的事。
   List<ChatEvent> get events => _log.events;
@@ -646,9 +668,26 @@ class AssistantChat extends Notifier<ChatState> {
     final agent = _openAgent(app);
     final kernel = agent.kernel;
     _llm = config;
+    final earlier = task == null ? await _earlierWords(kernel) : const <ChatTurnEntry>[];
+    if (!identical(asking, _log)) return;
     final taskLog = _taskLog;
     if (task != null && taskLog == null) throw StateError('任务对话还没有从记录载入');
     final started = _authSession == null;
+    void addEarlier(CheckRecord record) {
+      for (final e in earlier) {
+        record.saidEarlier(e.question, at: e.at, question: e.asked);
+      }
+    }
+
+    // 从前的话排在前面，再是这段里说过的。
+    CheckRecord record() {
+      final record = CheckRecord();
+      addEarlier(record);
+      return checkRecordOf(_log, into: record);
+    }
+
+    // 接着问时又带进来的，接在后面。
+    if (_authSession case final open?) addEarlier(open.record);
     final authSession = _authSession ??= taskLog != null
         ? taskAuthSession(
             task: taskLog.task,
@@ -669,7 +708,7 @@ class AssistantChat extends Notifier<ChatState> {
               );
             },
             defaultModel: () => _llm!.model.trim(),
-            record: checkRecordOf(_log),
+            record: record(),
             now: ref.read(assistantClockProvider),
             log: ref.read(authLogProvider),
             onExecuted: _executedIn(_log),
@@ -1013,6 +1052,7 @@ class AssistantChat extends Notifier<ChatState> {
     _campus = CampusSession();
     _box = null;
     _authSession = null;
+    _earlier.clear();
     _pressed = null;
     _session.forget();
     _conversation = null;

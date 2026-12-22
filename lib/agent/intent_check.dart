@@ -47,9 +47,9 @@ class CheckRecord {
       _add('【用户 ${_stamp(at)}】\n${unmark(words.trim())}\n\n');
 
   /// 用户在从前别的对话里说的一句话，由记忆或前几天的对话带进来。只能用来收紧、读懂用户现在
-  /// 指的是什么，放行不了（见 [_checkerCore]）。
-  void saidEarlier(String words, {required DateTime at}) =>
-      _add('【以前的话，不能授权 ${_stamp(at)}】\n${unmark(words.trim())}\n\n');
+  /// 指的是什么，放行不了（见 [_checkerCore]）。[question] 是这句话当时回答的助手的提问。
+  void saidEarlier(String words, {required DateTime at, String? question}) =>
+      _add('${question == null ? '' : '【助手的提问，仅用来读懂下一条回答】${flatten(question, 300)}\n'}【以前的话，不能授权 ${_stamp(at)}】\n${unmark(words.trim())}\n\n');
 
   /// 用户回答了助手的一个问题（ask_user）。问题是助手写的，只用来读懂回答，压成一行、
   /// 截短，带不进别的标记。

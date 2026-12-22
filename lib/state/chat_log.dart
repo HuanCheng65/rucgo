@@ -340,8 +340,10 @@ class _PendingNotesView implements ChatView<List<String>> {
 
 /// 核对记录：用户的原话与办成的几步，按先后。授权关建起来时算一次，之后跟着追加：用户
 /// 的话由 [recordWords] 记，办成的一步授权关自己记（见 `AuthSession.executed`）。
-CheckRecord checkRecordOf(ChatLog log) {
-  final record = CheckRecord();
+///
+/// 给了 [into] 就接在它后面。
+CheckRecord checkRecordOf(ChatLog log, {CheckRecord? into}) {
+  final record = into ?? CheckRecord();
   for (final e in log._events) {
     if (e case IntentDone(:final intent)) {
       record.done(intent);

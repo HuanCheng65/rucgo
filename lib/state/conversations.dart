@@ -41,6 +41,18 @@ const conversationSplit = SyncMethod<SplitInput, bool>(
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
+/// 从前某段对话里的第几问（从 0 数）。
+typedef EarlierQuestion = ({String conversation, int question});
+
+/// 这段对话里模型还看得到从前哪几问用户的话：核对授权时也要看到它们，用户昨天说的「先别交」才
+/// 不会漏。插件只说是哪几问，原话由 App 从对话记录里取，标成以前的话，只能用来收紧，放行不了。
+///
+/// 每一问都问一次，多给出的接在后面，给过的不会收回。只由 App 自带的插件定。
+const agentEarlierWords = Method<String, List<EarlierQuestion>>(
+  'agent.check.earlier@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
 /// 一直接着原来那段，用户点「新对话」才另起。
 class KeepConversationPlugin extends Plugin {
   @override
@@ -50,7 +62,9 @@ class KeepConversationPlugin extends Plugin {
   Trust get trust => Trust.builtin;
 
   @override
-  void setup(PluginScope scope) => scope.provideSync(conversationSplit, (_) => false);
+  void setup(PluginScope scope) => scope
+    ..provideSync(conversationSplit, (_) => false)
+    ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[]);
 }
 
 /// 对话的编号：开始的时刻。
@@ -72,6 +86,19 @@ class Conversations {
 
   /// 一段的记录。
   Future<List<TaskLogEntry>> log(String id) => _store.log(id);
+
+  /// [questions] 里用户当时的原话，按说的先后。对话已经删了、没有那一问的不在里面。
+  Future<Map<EarlierQuestion, ChatTurnEntry>> words(Iterable<EarlierQuestion> questions) async {
+    final found = <(EarlierQuestion, ChatTurnEntry)>[];
+    for (final id in {for (final q in questions) q.conversation}) {
+      final turns = (await log(id)).whereType<ChatTurnEntry>().toList();
+      for (final q in questions) {
+        if (q.conversation == id && q.question >= 0 && q.question < turns.length) found.add((q, turns[q.question]));
+      }
+    }
+    found.sort((a, b) => a.$2.at.compareTo(b.$2.at));
+    return {for (final (q, turn) in found) q: turn};
+  }
 
   /// 往主对话里放一条，不是在回答用户：界面上是 Remi 说的一段，下一问时模型知道自己发过它；
   /// 不算用户说的话，不能拿来当授权。

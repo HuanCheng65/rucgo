@@ -47,6 +47,18 @@ class _ByGap extends Plugin {
       scope.provideSync(conversationSplit, (i) => i.now.difference(i.last) >= const Duration(hours: 4));
 }
 
+class _Earlier extends Plugin {
+  _Earlier(this.questions);
+
+  final List<EarlierQuestion> questions;
+  @override
+  String get id => 'test.earlier';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  void setup(PluginScope scope) => scope.after(agentEarlierWords, (all, _) => [...all, ...questions]);
+}
+
 final _zh = lookupL10n(const Locale('zh'));
 
 void main() {
@@ -179,5 +191,24 @@ void main() {
     await container.read(chatHistorySettingsProvider.notifier).setSave(false);
     expect(await post('a', '甲'), isNull);
     expect(await store.all(), isEmpty);
+  });
+
+  test('带进来的从前的话进核对记录：按先后、标成不能授权，只给一次；没有的那一问不管', () async {
+    make([
+      for (var i = 0; i < 2; i++) [const TextDelta('答。'), done],
+    ]);
+    ChatTurnEntry turn(int day, String q, {String? asked}) => ChatTurnEntry(DateTime(2026, 11, day),
+        question: q, asked: asked, answer: '好', steps: const [], cards: const [], status: ChatTurnStatus.done);
+    await store.append('old', turn(28, '留校申请先别交'));
+    await store.append('old', turn(29, '周五', asked: '哪天约？'));
+    final asked = [(conversation: 'old', question: 1), (conversation: 'old', question: 0), (conversation: 'gone', question: 0)];
+    await container.read(pluginKernelProvider).install(_Earlier(asked));
+    await say('把留校申请办了');
+    await say('办好了吗');
+    final text = chat().checkRecord!.text;
+    expect('【以前的话，不能授权'.allMatches(text), hasLength(2));
+    final order = ['留校申请先别交', '哪天约？', '周五', '把留校申请办了', '办好了吗'].map(text.indexOf).toList();
+    expect(order, [...order]..sort());
+    expect(order.first, greaterThan(0));
   });
 }
