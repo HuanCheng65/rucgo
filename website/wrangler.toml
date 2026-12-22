@@ -1,0 +1,10 @@
+name = "rucgo"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-12-01"
+
+[vars]
+DOWNLOAD_BASE = "https://rucgo.huanchengfly.top"
+
+[[r2_buckets]]
+binding = "RELEASES"
+bucket_name = "rucgo-releases"

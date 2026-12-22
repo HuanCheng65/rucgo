@@ -1,0 +1,13 @@
+{
+  "name": "rucgo-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "deploy": "node build.mjs && wrangler pages deploy"
+  },
+  "devDependencies": {
+    "qrcode": "1.5.4",
+    "wrangler": "^4.0.0"
+  }
+}
