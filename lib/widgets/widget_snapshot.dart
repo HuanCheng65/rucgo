@@ -16,15 +16,22 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 
+import '../agenda/agenda.dart';
+import '../agenda/repeat.dart' show addDays, dateOf;
+import '../agenda/school.dart';
 import '../design/tokens.dart';
 import '../reminders/reminder_plan.dart' show ReminderTarget, scheduleClassCategory;
+import '../state/academic.dart';
+import '../state/agenda.dart';
 import '../state/booking.dart';
 import '../state/portal.dart';
 import '../state/reminders.dart';
+import '../state/sample_scope.dart';
 import '../state/smartcard.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
+import '../systems/undergraduate/exams.dart';
 
 /// 原生侧四种小组件的接收器，见 android/app/src/main/kotlin/.../widget/。
 enum HomeWidgetKind {
@@ -43,6 +50,8 @@ enum HomeWidgetKind {
 /// 快照里的键。原生侧按同样的名字读，改了要两边一起改。
 abstract final class SnapshotKeys {
   static const classes = 'snapshot.classes';
+  static const events = 'snapshot.events';
+  static const exams = 'snapshot.exams';
   static const card = 'snapshot.card';
   static const power = 'snapshot.power';
   static const reservations = 'snapshot.reservations';
@@ -53,7 +62,7 @@ abstract final class SnapshotKeys {
   /// 小组件上的字用哪种语言：设置里选的语言代码，跟随系统时不存。
   static const locale = 'snapshot.locale';
 
-  static const all = [classes, card, power, reservations, signIn, locale];
+  static const all = [classes, events, exams, card, power, reservations, signIn, locale];
 }
 
 int _ms(DateTime t) => t.millisecondsSinceEpoch;
@@ -101,6 +110,22 @@ Map<String, int> _tint(int slot) {
   };
 }
 
+/// 自己添加的日程，或者考试：从 [now] 起还没结束的。样子由原生侧按是哪个键决定。
+Map<String, Object?> eventsSnapshot(List<AgendaEvent> events, DateTime now) => {
+      'at': _ms(now),
+      'items': [
+        for (final e in events)
+          if (e.end.isAfter(now))
+            {
+              'from': _ms(e.start),
+              'to': _ms(e.end),
+              'title': e.title,
+              'place': e.place ?? '',
+              'allDay': e.allDay,
+            },
+      ],
+    };
+
 /// 余额（分）与提醒阈值（分，关了提醒是 null）。
 Map<String, Object?> cardSnapshot(CardAccount account, int? below, DateTime now) =>
     {'at': _ms(now), 'balance': account.balance, 'below': below};
@@ -140,7 +165,8 @@ List<DateTime> classesRedrawTimes(Map<String, Object?> snapshot) => [
         ],
     ];
 
-List<DateTime> reservationsRedrawTimes(Map<String, Object?> snapshot) => [
+/// 自己添加的日程、考试、预约：每一项的起止。
+List<DateTime> itemsRedrawTimes(Map<String, Object?> snapshot) => [
       for (final r in snapshot['items']! as List) ...[
         DateTime.fromMillisecondsSinceEpoch((r as Map)['from'] as int),
         DateTime.fromMillisecondsSinceEpoch(r['to'] as int),
@@ -174,6 +200,38 @@ abstract final class WidgetSnapshot {
   /// 上一次是否记下了「需要登录」：登录恢复时才需要顺带重绘其余几种小组件，平时只
   /// 重绘数据变动的那一种，避免冷启动 4 个源各触发全部 4 种小组件重绘（16 次）。
   static bool _signInMarked = true;
+
+  /// 「日程」小组件拼这几个键来画，任一个变了都要按全部几份重新登记重画的时刻：登记一次
+  /// 就换掉上一次的。
+  static const _schedule = [
+    SnapshotKeys.classes,
+    SnapshotKeys.events,
+    SnapshotKeys.exams,
+    SnapshotKeys.reservations,
+  ];
+
+  /// 几份挨着写时依次来，免得后登记的那次漏掉前一份。
+  static Future<void> _tail = Future.value();
+
+  static Future<void> _writeSchedule(String key, Map<String, Object?> value) {
+    final done = _tail.then((_) async {
+      final times = <DateTime>[];
+      for (final k in _schedule) {
+        final Map<String, Object?>? snapshot;
+        if (k == key) {
+          snapshot = value;
+        } else {
+          final stored = await HomeWidget.getWidgetData<String>(k);
+          snapshot = stored == null ? null : jsonDecode(stored) as Map<String, Object?>;
+        }
+        if (snapshot == null) continue;
+        times.addAll(k == SnapshotKeys.classes ? classesRedrawTimes(snapshot) : itemsRedrawTimes(snapshot));
+      }
+      await _write(key, value, HomeWidgetKind.classes, redrawAt: {...times}.toList()..sort());
+    });
+    _tail = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
 
   static Future<void> _write(
     String key,
@@ -245,7 +303,10 @@ final class WidgetSnapshotObserver extends ProviderObserver {
     final provider = context.provider;
     final container = context.container;
     void later(Future<void> Function() job) {
-      final done = Future.microtask(job);
+      final done = Future.microtask(() async {
+        if (container.read(sampleDataProvider)) return;
+        await job();
+      });
       if (track case final track?) {
         track(done);
       } else {
@@ -259,9 +320,16 @@ final class WidgetSnapshotObserver extends ProviderObserver {
       later(() async {
         final courses = await container.read(scheduleCoursesProvider.future);
         final snapshot = classesSnapshot(outlook.days, courses, now);
-        await WidgetSnapshot._write(SnapshotKeys.classes, snapshot, HomeWidgetKind.classes,
-            redrawAt: classesRedrawTimes(snapshot));
+        await WidgetSnapshot._writeSchedule(SnapshotKeys.classes, snapshot);
       });
+    } else if (provider == storedAgendaProvider) {
+      final agenda = value.value as StoredAgenda;
+      final today = dateOf(now);
+      later(() => WidgetSnapshot._writeSchedule(
+          SnapshotKeys.events, eventsSnapshot(agenda.events(today, addDays(today, 14)), now)));
+    } else if (provider == examsProvider) {
+      final exams = examEvents(value.value as List<(ExamBatch, List<Exam>)>).events;
+      later(() => WidgetSnapshot._writeSchedule(SnapshotKeys.exams, eventsSnapshot(exams, now)));
     } else if (provider == cardAccountProvider) {
       final account = value.value as CardAccount;
       later(() => WidgetSnapshot._write(
@@ -278,8 +346,11 @@ final class WidgetSnapshotObserver extends ProviderObserver {
           ));
     } else if (provider == myReservationsProvider) {
       final snapshot = reservationsSnapshot(value.value as List<Reservation>, now);
-      later(() => WidgetSnapshot._write(SnapshotKeys.reservations, snapshot, HomeWidgetKind.reservations,
-          redrawAt: reservationsRedrawTimes(snapshot)));
+      later(() async {
+        await WidgetSnapshot._write(SnapshotKeys.reservations, snapshot, HomeWidgetKind.reservations,
+            redrawAt: itemsRedrawTimes(snapshot));
+        await WidgetSnapshot._writeSchedule(SnapshotKeys.reservations, snapshot);
+      });
     }
   }
 }

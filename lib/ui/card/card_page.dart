@@ -79,6 +79,7 @@ class _CardPageState extends ConsumerState<CardPage> {
         ref.refresh(cardAccountProvider.future),
         ref.refresh(dormPowerProvider.future),
         ref.refresh(monthTradesProvider((thisMonth(), TradeKind.all)).future),
+        ref.refresh(monthlyBillProvider(billMonthKey(thisMonth())).future),
       ]).then((_) {}, onError: (Object _) {
         // 失败由各块自己显示出来；下拉的转圈只需要知道结束了。
       });
@@ -107,7 +108,7 @@ class _CardPageState extends ConsumerState<CardPage> {
       RucBarAction(
         icon: Icons.open_in_browser_rounded,
         tooltip: l10n.cardWebVersion,
-        onPressed: () => openInApp(context, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider]),
+        onPressed: () => openInApp(context, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider, monthlyBillProvider]),
       ),
     ];
 
@@ -239,7 +240,7 @@ class _CardPageState extends ConsumerState<CardPage> {
             ],
           ),
         ),
-        _monthHeader(context, l10n, trades),
+        _monthHeader(context, l10n, ref.watch(monthlyBillProvider(billMonthKey(thisMonth())))),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: Material(
@@ -278,13 +279,11 @@ class _CardPageState extends ConsumerState<CardPage> {
 
   /// 「11月 ›   −¥65.55」：本月支出合计，点进去看账单。
   ///
-  /// 合计由本月流水里的支出相加得来，不另取账单接口——实测两者一致。
+  /// 合计取自账单，与点进去看到的是同一个数，见 [monthlyBillProvider]。
   Widget _monthHeader(
-      BuildContext context, L10n l10n, AsyncValue<List<Trade>> trades) {
+      BuildContext context, L10n l10n, AsyncValue<MonthlyBill> bill) {
     final t = context.type;
-    final spent = trades.value
-        ?.where((trade) => trade.amount < 0)
-        .fold<int>(0, (sum, trade) => sum + trade.amount);
+    final spent = bill.value?.total;
     return InkWell(
       onTap: () => _push(const BillPage()),
       child: Padding(
@@ -297,7 +296,7 @@ class _CardPageState extends ConsumerState<CardPage> {
             const SizedBox(width: 2),
             const Icon(Icons.chevron_right_rounded, size: 22),
             const Spacer(),
-            if (spent != null) Text(yuanSign(spent), style: t.figureM),
+            if (spent != null) Text(yuanSign(-spent), style: t.figureM),
           ],
         ),
       ),

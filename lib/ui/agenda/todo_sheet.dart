@@ -11,9 +11,11 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
+import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
 import 'agenda_format.dart';
 import 'due_sheet.dart';
+import 'repeat_sheet.dart';
 
 /// 一件待办的详情：改内容与截止，看它出自哪句话，删除，标为完成。
 class TodoSheet extends ConsumerStatefulWidget {
@@ -25,18 +27,23 @@ class TodoSheet extends ConsumerStatefulWidget {
   static Future<void> open(BuildContext context, AgendaTodo todo) async {
     final title = TextEditingController(text: todo.title);
     final container = ProviderScope.containerOf(context, listen: false);
-    await showRucSheet<void>(context: context, builder: (_) => TodoSheet._(todo: todo, title: title));
-    // 关上就存，不另设「保存」。清空了算没改。点了删除、完成的已经不在，改名跟着作罢。
+    final settled = await showRucSheet<bool>(context: context, builder: (_) => TodoSheet._(todo: todo, title: title));
+    // 关上就存，不另设「保存」。清空了算没改。点了删除、完成、跳过的，改名已经一起做了。
     final text = title.text.trim();
-    final still = container.read(agendaTodosProvider).open.any((t) => t.id == todo.id);
-    if (still && text.isNotEmpty && text != todo.title) {
-      await container
-          .read(agendaChangeProvider)([UpdateTodo(todo.id, title: text, scope: _scope(todo))]);
+    if (settled == true || text.isEmpty) return;
+    // 换过重复规则的编号跟着变。
+    final now = _latest(container.read(agendaBookProvider).value, todo);
+    if (now != null && now.title != text) {
+      await container.read(agendaChangeProvider)([UpdateTodo(now.id, title: text, scope: _renaming(now))]);
     }
   }
 
-  /// 重复的只改眼下这一件。
-  static EditScope? _scope(AgendaTodo todo) => todo.repeats ? EditScope.one : null;
+  /// [todo] 此刻的样子，已经不在、做完了的为 null。
+  static AgendaTodo? _latest(AgendaBook? book, AgendaTodo todo) =>
+      book?.todoOf(todo.id)?.items().where((t) => !t.done).firstOrNull;
+
+  /// 名字从眼下这一件起都改，截止只挪这一件。
+  static EditScope? _renaming(AgendaTodo todo) => todo.repeats ? EditScope.following : null;
 
   @override
   ConsumerState<TodoSheet> createState() => _TodoSheetState();
@@ -45,28 +52,61 @@ class TodoSheet extends ConsumerStatefulWidget {
 class _TodoSheetState extends ConsumerState<TodoSheet> {
   late AgendaTodo _todo = widget.todo;
 
+  AgendaLink? get _course => _todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull;
+
   Future<void> _editDue() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    final course = _todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull;
-    final picked = await showDueSheet(context, due: _todo.due, course: course);
+    // 重复的只挪这一件，没有「下次课前」：那是「每次课前」的事。
+    final picked = await showDueSheet(context, due: _todo.due, course: _todo.repeats ? null : _course);
     if (picked == null || !mounted) return;
-    await changeAgenda(context, ref, [UpdateTodo(_todo.id, due: () => picked.due, scope: TodoSheet._scope(_todo))]);
+    await changeAgenda(context, ref,
+        [UpdateTodo(_todo.id, due: () => picked.due, scope: _todo.repeats ? EditScope.one : null)]);
+  }
+
+  Future<void> _editRepeat(TodoRepeat? now) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final due = _todo.due;
+    final day = due?.date ?? dateOf(DateTime.now());
+    final picked = await showTodoRepeat(
+      context,
+      now: now,
+      day: day,
+      before: now is BeforeEach ? _todo.about.where((l) => l.to == now.target).firstOrNull ?? _course : _course,
+    );
+    if (picked == null || !mounted) return;
+    final at = due?.at;
+    final rule = switch (picked.rule) {
+      ByCalendar(:final repeat, :final until) => ByCalendar(
+          repeat.from(day),
+          until: until,
+          clock: at == null ? null : Duration(hours: at.hour, minutes: at.minute),
+        ),
+      final other => other,
+    };
+    final same = switch ((now, rule)) {
+      (null, null) => true,
+      (final AfterDone a, final AfterDone b) => a.days == b.days,
+      (final BeforeEach a, final BeforeEach b) => a.target == b.target,
+      (final ByCalendar a, final ByCalendar b) => a.until == b.until && b.repeat.sameAs(a.repeat, day),
+      _ => false,
+    };
+    if (!same) await changeAgenda(context, ref, [RescheduleTodo(_todo.id, rule)]);
   }
 
   /// 连同改过的名字一起做，撤销时一起退回。
-  void _finish(AgendaChange change, String said) {
+  void _finish(AgendaChange change, String Function(AgendaResult) say) {
     final text = widget.title.text.trim();
     unawaited(changeAgenda(
       context,
       ref,
       [
-        if (text.isNotEmpty && text != widget.todo.title)
-          UpdateTodo(_todo.id, title: text, scope: TodoSheet._scope(_todo)),
+        if (text.isNotEmpty && text != _todo.title)
+          UpdateTodo(_todo.id, title: text, scope: TodoSheet._renaming(_todo)),
         change,
       ],
-      said: said,
+      say: say,
     ));
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -74,8 +114,25 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
-    // 截止改过、课调走了，这里跟着变。
-    _todo = ref.watch(agendaTodosProvider).open.where((x) => x.id == _todo.id).firstOrNull ?? _todo;
+    // 截止与规则改过、课调走了，这里跟着变。换规则以后编号可能不同，按本机存的认。
+    final book = ref.watch(agendaBookProvider).value;
+    final latest = TodoSheet._latest(book, _todo) ?? _todo;
+    // 开着的时候整理好了：名字没动过就跟着换。
+    ref.listen(agendaBookProvider, (_, next) {
+      final title = TodoSheet._latest(next.value, _todo)?.title;
+      if (title != null && title != _todo.title && widget.title.text.trim() == _todo.title) widget.title.text = title;
+    });
+    _todo = ref.watch(agendaTodosProvider).open.where((x) => x.id == latest.id).firstOrNull ?? latest;
+    final stored = book?.todoOf(_todo.id);
+    final repeat = _todo.repeats ? stored?.series?.repeat : null;
+    final now = DateTime.now();
+    final next = repeat == null || repeat is AfterDone
+        ? null
+        : stored!.nextDue(
+            now,
+            repeat is BeforeEach
+                ? startsOf(repeat.target, ref.watch(agendaAheadProvider).value ?? const [])
+                : const []);
     final quote = _todo.origin?.quote;
     return RucSheetFrame(
       header: RucTextField.inline(
@@ -91,7 +148,8 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
             child: RucButton(
               label: l10n.todoDelete,
               muted: true,
-              onPressed: () => _finish(RemoveItem(_todo.id, scope: TodoSheet._scope(_todo)), l10n.todoDeleted),
+              onPressed: () => _finish(
+                  RemoveItem(_todo.id, scope: _todo.repeats ? EditScope.following : null), (_) => l10n.todoDeleted),
             ),
           ),
           const SizedBox(width: Gap.s),
@@ -99,7 +157,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
             child: RucButton(
               label: l10n.todoComplete,
               primary: true,
-              onPressed: () => _finish(CompleteTodo(_todo.id), l10n.todoDone),
+              onPressed: () => _finish(CompleteTodo(_todo.id), settledText(l10n, _todo)),
             ),
           ),
         ],
@@ -108,14 +166,27 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
         RucSheetGroup(children: [
           RucSheetOption(
             label: l10n.todoDue,
-            value: dueText(l10n, _todo.due, DateTime.now()) ?? l10n.todoDueNone,
-            chevron: true,
-            onTap: _editDue,
+            value: dueText(l10n, _todo.due, now, short: repeat is BeforeEach) ?? l10n.todoDueNone,
+            // 每次课前的截止由课定。
+            chevron: repeat is! BeforeEach,
+            onTap: repeat is BeforeEach ? null : _editDue,
           ),
           for (final link in _todo.about)
             RucSheetOption(
               label: link.to.startsWith(courseId('')) ? l10n.todoCourse : l10n.todoAbout,
               value: link.title,
+            ),
+          RucSheetOption(
+            label: l10n.repeatTitle,
+            value: repeatText(l10n, repeat, term: ref.watch(agendaTermProvider)),
+            chevron: true,
+            onTap: () => unawaited(_editRepeat(repeat)),
+          ),
+          if (repeat != null && repeat is! AfterDone)
+            RucSheetOption(
+              label: l10n.repeatSkip,
+              value: next == null ? null : l10n.repeatNext(dueText(l10n, next, now, short: true)!),
+              onTap: () => _finish(SkipTodo(_todo.id), settledText(l10n, _todo, skipped: true)),
             ),
         ]),
         if (quote != null)

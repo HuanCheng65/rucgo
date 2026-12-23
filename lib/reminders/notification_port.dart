@@ -293,4 +293,6 @@ String reminderChannelName(L10n l10n, ReminderKind kind) => switch (kind) {
       ReminderKind.grades => l10n.reminderChannelGrades,
       ReminderKind.applications => l10n.reminderChannelApplications,
       ReminderKind.exams => l10n.reminderChannelExams,
+      ReminderKind.events => l10n.reminderChannelEvents,
+      ReminderKind.todos => l10n.reminderChannelTodos,
     };

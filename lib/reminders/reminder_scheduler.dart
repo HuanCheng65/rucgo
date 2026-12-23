@@ -11,6 +11,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../agenda/agenda.dart';
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
@@ -176,6 +177,20 @@ class ReminderScheduler {
     _latest[ReminderKind.exams] = (l10n, lead, now) =>
         planExams(l10n: l10n, exams: exams, lead: lead, now: now);
     return _replan(ReminderKind.exams);
+  }
+
+  /// 自己添加的日程，往后一个月的。
+  Future<void> syncEvents(List<AgendaEvent> events) {
+    _latest[ReminderKind.events] =
+        (l10n, lead, now) => planEvents(l10n: l10n, events: events, lead: lead, now: now);
+    return _replan(ReminderKind.events);
+  }
+
+  /// 存在本机的待办，做完的也可以在里面。
+  Future<void> syncTodos(List<AgendaTodo> todos) {
+    _latest[ReminderKind.todos] =
+        (l10n, lead, now) => planTodos(l10n: l10n, todos: todos, lead: lead, now: now);
+    return _replan(ReminderKind.todos);
   }
 
   /// 取到余额时。[below] 为 null 是磁贴上关了提醒。

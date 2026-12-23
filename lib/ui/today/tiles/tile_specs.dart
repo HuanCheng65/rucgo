@@ -319,7 +319,7 @@ final List<TileSpec> _fixedTileSpecs = [
     // 高两格时余额下面写着本月支出，那一份跟着重取。
     refresh: () => TileRefresh([
       cardAccountProvider,
-      monthTradesProvider((thisMonth(), TradeKind.all)),
+      monthlyBillProvider(billMonthKey(thisMonth())),
     ]),
   ),
   _infoTile(

@@ -1,4 +1,4 @@
-/// 各页「粘贴」「图片」的共用做法：取来原文，打开核对面板，说一句添加了几项并给出撤销。
+/// 各页整理文字、图片的共用做法：取来原文，打开核对面板，说一句添加了几项并给出撤销。
 library;
 
 import 'dart:async';
@@ -18,8 +18,9 @@ import 'intake_sheet.dart';
 /// 一次最多几张图，与分享进来的一样。
 const intakeImageLimit = 4;
 
-/// 打开核对面板。从一门课的页面用时给 [course]，读不出是哪门课的归到它。
-Future<void> intake(BuildContext context, IntakeSource source, {AgendaLink? course}) async {
+/// 打开核对面板，返回添加了几项。从一门课的页面用时给 [course]，读不出是哪门课的归到它。
+/// 撤销做成以后调 [onUndone]。
+Future<int> intake(BuildContext context, IntakeSource source, {AgendaLink? course, VoidCallback? onUndone}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   FocusManager.instance.primaryFocus?.unfocus();
@@ -29,7 +30,7 @@ Future<void> intake(BuildContext context, IntakeSource source, {AgendaLink? cour
     course: course,
     onSettings: () => AssistantSettingsPage.open(context),
   );
-  if (result.count == 0) return;
+  if (result.count == 0) return 0;
   messenger.showRucSnackBar(
     l10n.intakeAddedCount(result.count),
     replace: true,
@@ -38,25 +39,14 @@ Future<void> intake(BuildContext context, IntakeSource source, {AgendaLink? cour
       onPressed: () async {
         try {
           await result.undo();
+          onUndone?.call();
         } on Object catch (error) {
           messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
         }
       },
     ),
   );
-}
-
-/// 剪贴板里的文字。
-Future<void> intakeClipboard(BuildContext context, {AgendaLink? course}) async {
-  final l10n = L10n.of(context);
-  final messenger = ScaffoldMessenger.of(context);
-  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
-  if (!context.mounted) return;
-  if (text.isEmpty) {
-    messenger.showRucSnackBar(l10n.todoClipboardEmpty, replace: true);
-    return;
-  }
-  await intake(context, IntakeSource.text(text), course: course);
+  return result.count;
 }
 
 /// 从相册选，或拍一张。

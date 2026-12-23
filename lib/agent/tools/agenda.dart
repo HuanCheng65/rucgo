@@ -130,12 +130,12 @@ class AgendaChangeTool extends AgentTool {
                 'source': {'type': 'string', 'description': '从邮件或通知整理时，那一封、那一条的 n_ 编号'},
                 'repeat': {
                   'type': 'object',
-                  'description': '重复的给。第一次由 due 或 date 决定',
+                  'description': '重复的给，第一次由 due 或 date 决定。update 时给就是换规则，与改别的分成两项',
                   'properties': {
                     'every': {
                       'type': 'string',
-                      'enum': ['day', 'week', 'month', 'after_done', 'each_time'],
-                      'description': 'after_done 是做完后再过 interval 天，each_time 是每次 before 那门课或日程之前，两者只用于待办',
+                      'enum': ['day', 'week', 'month', 'after_done', 'each_time', 'none'],
+                      'description': 'none 是改成不重复，只用于 update；after_done 是做完后再过 interval 天，each_time 是每次 before 那门课或日程之前，两者只用于待办',
                     },
                     'interval': {'type': 'integer', 'description': '每几天、几周；默认 1。单双周写 2'},
                     'weekdays': {
@@ -215,6 +215,7 @@ class AgendaChangeTool extends AgentTool {
         AgendaProblem.notFound => '有一条已经不在，或已经做完了。用 day_overview 重新查一次再改',
         AgendaProblem.scopeNeeded => '这一条是重复的，要给 scope：one 仅这次、following 这次及以后、all 全部',
         AgendaProblem.notAllowed => '重复的一条不能这样改：换到别的日子重复要给 repeat，或 scope 用 one 只挪这一次',
+        AgendaProblem.neverHappens => '照这样重复一次也没有：until 在第一次之前，检查 weekdays 与 until',
         AgendaProblem.dismissed => '这封邮件或这条通知里的事用户删掉过，不再添加；用户明确要加时不给 source 再调一次',
       });
     }
@@ -270,7 +271,9 @@ class AgendaChangeTool extends AgentTool {
     final (base, _) = AgendaBook.split(id);
     if (book.todos[base] case final todo?) {
       final items = todo.items();
-      final item = items.where((t) => t.id == id).firstOrNull ?? items.first;
+      final item = items.where((t) => t.id == id).firstOrNull ??
+          items.where((t) => !t.done).firstOrNull ??
+          (or is AgendaTodo ? or : items.first);
       final d = describeTodo(item, context);
       return _Shown(item.title, item.due == null ? null : _cardDue(item.due!), d.data, (d.id, d.item));
     }
@@ -382,23 +385,9 @@ class _Reader {
     } else if (before == null) {
       due = _due(c.string('due'));
     }
-    final TodoRepeat? repeat;
-    switch (rule?.every) {
-      case null:
-        repeat = null;
-      case 'after_done':
-        repeat = AfterDone(rule!.interval);
-      case 'each_time':
-        repeat = BeforeEach(before?.to ?? (throw const ToolArgumentError('each_time 要同时给 before')));
-      default:
-        final first = due ?? (throw const ToolArgumentError('重复的待办要给第一次的 due'));
-        final at = first.at;
-        repeat = ByCalendar(
-          rule!.repeat(first.date),
-          until: rule.until,
-          clock: at == null ? null : Duration(hours: at.hour, minutes: at.minute),
-        );
-    }
+    if (rule?.every == 'none') throw const ToolArgumentError('不重复的不用给 repeat');
+    if ((rule?.byCalendar ?? false) && due == null) throw const ToolArgumentError('重复的待办要给第一次的 due');
+    final repeat = rule == null ? null : _todoRepeat(rule, before, due);
     return AddTodo(
       _title(c),
       due: due,
@@ -410,8 +399,31 @@ class _Reader {
     );
   }
 
+  /// [first] 是第一次的截止，按日期重复的从它数起。
+  TodoRepeat? _todoRepeat(_Rule rule, AgendaLink? before, TodoDue? first) {
+    switch (rule.every) {
+      case 'none':
+        return null;
+      case 'after_done':
+        return AfterDone(rule.interval);
+      case 'each_time':
+        return BeforeEach(before?.to ?? (throw const ToolArgumentError('each_time 要同时给 before')));
+    }
+    final at = first?.at;
+    return ByCalendar(
+      rule.repeat(first?.date ?? dateOf(context.now)),
+      until: rule.until,
+      clock: at == null ? null : Duration(hours: at.hour, minutes: at.minute),
+    );
+  }
+
   Future<AgendaChange> _updateTodo(ToolArgs c, AgendaTodo todo, EditScope? scope) async {
-    if (c.raw['repeat'] != null) throw const ToolArgumentError('待办的重复规则改不了，删掉再添加一条');
+    if (_rule(c) case final rule?) {
+      if (['title', 'due', 'note'].any((k) => c.raw[k] != null)) {
+        throw const ToolArgumentError('换重复规则与改别的分成两项');
+      }
+      return RescheduleTodo(todo.id, _todoRepeat(rule, await _target(c.string('before')), todo.due));
+    }
     if (c.raw['date'] != null || c.raw['start'] != null) throw const ToolArgumentError('待办的时间写在 due 里');
     if (scope == EditScope.all) throw const ToolArgumentError('做完的不改，scope 用 one 或 following');
     TodoDue? Function()? due;
@@ -433,6 +445,7 @@ class _Reader {
     final day = c.date('date') ?? (throw const ToolArgumentError('日程的 date 必填'));
     final (start, end, allDay) = _span(c, day, null);
     final rule = _rule(c);
+    if (rule?.every == 'none') throw const ToolArgumentError('不重复的不用给 repeat');
     if (rule != null && !rule.byCalendar) throw ToolArgumentError('日程不能用 ${rule.every} 重复');
     return AddEvent(
       SingleEvent(title: _title(c), place: c.string('place'), start: start, end: end, allDay: allDay),
@@ -446,12 +459,18 @@ class _Reader {
   AgendaChange _updateEvent(ToolArgs c, AgendaEvent e, EditScope? scope) {
     final rule = _rule(c);
     if (rule != null) {
-      if (!e.repeats) throw const ToolArgumentError('这条原来不重复，要改成重复的就删掉再添加');
-      if (!rule.byCalendar) throw ToolArgumentError('日程不能用 ${rule.every} 重复');
+      if (rule.every != 'none' && !rule.byCalendar) throw ToolArgumentError('日程不能用 ${rule.every} 重复');
       if (['title', 'place', 'start', 'end', 'date'].any((k) => c.raw[k] != null)) {
         throw const ToolArgumentError('换重复规则与改别的分成两项');
       }
-      return RescheduleEvent(e.id, rule.repeat(dateOf(e.start)), until: rule.until);
+      if (scope == EditScope.one) throw const ToolArgumentError('换重复规则的 scope 用 following 或 all');
+      return RescheduleEvent(
+        e.id,
+        rule.every == 'none' ? null : rule.repeat(dateOf(e.start)),
+        until: rule.until,
+        skipHolidays: rule.skipHolidays,
+        scope: scope ?? EditScope.following,
+      );
     }
     final day = c.date('date');
     final moved = ['date', 'start', 'end', 'end_date'].any((k) => c.raw[k] != null);
@@ -550,8 +569,8 @@ class _Reader {
     if (raw is! Map) throw const ToolArgumentError('repeat 应是一个对象');
     final r = ToolArgs(Map<String, dynamic>.from(raw));
     final every = r.string('every');
-    if (!const {'day', 'week', 'month', 'after_done', 'each_time'}.contains(every)) {
-      throw const ToolArgumentError('repeat.every 只能是 day、week、month、after_done、each_time');
+    if (!const {'day', 'week', 'month', 'after_done', 'each_time', 'none'}.contains(every)) {
+      throw const ToolArgumentError('repeat.every 只能是 day、week、month、after_done、each_time、none');
     }
     final interval = r.integer('interval') ?? 1;
     if (interval < 1) throw const ToolArgumentError('repeat.interval 至少是 1');
@@ -565,7 +584,7 @@ class _Reader {
       interval: interval,
       weekdays: weekdays == null ? null : {...(weekdays as List).cast<int>()},
       until: r.date('until'),
-      skipHolidays: r.flag('skip_holidays'),
+      skipHolidays: r.raw['skip_holidays'] == null ? null : r.flag('skip_holidays'),
     );
   }
 }
@@ -581,7 +600,7 @@ class _Rule {
   final int interval;
   final Set<int>? weekdays;
   final DateTime? until;
-  final bool skipHolidays;
+  final bool? skipHolidays;
 
   bool get byCalendar => every == 'day' || every == 'week' || every == 'month';
 

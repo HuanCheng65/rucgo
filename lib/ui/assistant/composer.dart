@@ -64,7 +64,19 @@ class AssistantComposer extends StatelessWidget {
     required this.meter,
     this.hint,
     this.top,
+    this.sendLabel,
+    this.extras = const [],
+    this.flat = false,
   });
+
+  /// 发送键叫什么，默认「发送」。
+  final String? sendLabel;
+
+  /// 空着时排在麦克风左边的几颗钮，有字或在说话时收起。
+  final List<Widget> extras;
+
+  /// 下面没有内容滚过时用实底，不用玻璃。
+  final bool flat;
 
   /// 输入框上面、同一块玻璃里的一条，如写信页里选中的那一句。
   final Widget? top;
@@ -126,13 +138,15 @@ class AssistantComposer extends StatelessWidget {
                   tween: Tween(end: multi ? Radii.field : composerMinHeight / 2),
                   duration: Motion.of(context, Motion.enter),
                   curve: Motion.enterCurve,
-                  builder: (context, radius, _) => GlassContainer(
-                    useOwnLayer: true,
-                    settings: floatingGlassSettings(context),
-                    quality: floatingGlassQuality,
-                    shape: LiquidRoundedSuperellipse(borderRadius: radius),
-                    child: const SizedBox.expand(),
-                  ),
+                  builder: (context, radius, _) => flat
+                      ? DecoratedBox(decoration: ShapeDecoration(color: c.surface, shape: rucShape(radius)))
+                      : GlassContainer(
+                          useOwnLayer: true,
+                          settings: floatingGlassSettings(context),
+                          quality: floatingGlassQuality,
+                          shape: LiquidRoundedSuperellipse(borderRadius: radius),
+                          child: const SizedBox.expand(),
+                        ),
                 ),
               ),
               Column(
@@ -173,9 +187,18 @@ class AssistantComposer extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: Gap.s),
+                            if (extras.isNotEmpty && empty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: _end),
+                                child: _Shown(
+                                  shown: !speaking,
+                                  child: Row(mainAxisSize: MainAxisSize.min, children: extras),
+                                ),
+                              )
+                            else
+                              const SizedBox(width: Gap.s),
                             Padding(
-                              padding: const EdgeInsets.all(_end),
+                              padding: EdgeInsets.fromLTRB(extras.isNotEmpty && empty ? 0 : _end, _end, _end, _end),
                               child: SizedBox.square(
                                 dimension: _button,
                                 child: Stack(
@@ -188,7 +211,7 @@ class AssistantComposer extends StatelessWidget {
                                         _Slot.stop when recognizing => l10n.voiceStopRecognizing,
                                         _Slot.stop => l10n.assistantStop,
                                         _Slot.done => l10n.voiceDone,
-                                        _Slot.send || _Slot.mic => l10n.assistantSend,
+                                        _Slot.send || _Slot.mic => sendLabel ?? l10n.assistantSend,
                                       },
                                       onTap: switch (slot) {
                                         _Slot.stop when recognizing => voice.cancel,
@@ -276,11 +299,15 @@ class _Recording extends StatelessWidget {
           ),
           _Fade(
             shown: recognizing,
-            child: RucShimmerText(
-              l10n.voiceRecognizing,
-              style: t.rowTitle,
-              base: c.textTertiary,
-              highlight: c.textPrimary,
+            // 没在识别时看不见，光也停下：不然整页一直在重画。
+            child: TickerMode(
+              enabled: recognizing,
+              child: RucShimmerText(
+                l10n.voiceRecognizing,
+                style: t.rowTitle,
+                base: c.textTertiary,
+                highlight: c.textPrimary,
+              ),
             ),
           ),
         ],

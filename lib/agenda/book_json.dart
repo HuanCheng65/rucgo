@@ -72,10 +72,14 @@ _Json _event(PersonalEvent e) => _tidy({
       if (e.series case final s?)
         'series': _tidy({
           'until': _at(s.until),
-          'skipHolidays': s.skipHolidays,
           'segments': [
             for (final g in s.segments)
-              {'from': _at(g.from), 'repeat': _repeat(g.repeat), 'content': _content(g.content)},
+              _tidy({
+                'from': _at(g.from),
+                'repeat': _repeat(g.repeat),
+                'content': _content(g.content),
+                'skipHolidays': g.skipHolidays,
+              }),
           ],
           'exceptions': [
             for (final MapEntry(:key, :value) in s.exceptions.entries)
@@ -120,10 +124,15 @@ PersonalEvent _eventOf(_Json m) {
     series: EventSeries(
       id: id,
       until: _timeOrNull(s['until']),
-      skipHolidays: s['skipHolidays'] == true,
       segments: [
         for (final g in _list(s['segments']).map(_map))
-          Segment(from: _time(g['from']), repeat: _repeatOf(_map(g['repeat'])), content: _contentOf(_map(g['content']))),
+          Segment(
+            from: _time(g['from']),
+            repeat: _repeatOf(_map(g['repeat'])),
+            content: _contentOf(_map(g['content'])),
+            // 早先写在整个系列上。
+            skipHolidays: (g['skipHolidays'] ?? s['skipHolidays']) == true,
+          ),
       ],
       exceptions: {
         for (final x in _list(s['exceptions']).map(_map))
@@ -223,6 +232,7 @@ _Json _todo(PersonalTodo t) => _tidy({
           'due': _at(s.due),
           'ended': s.ended,
           'number': s.number,
+          if (s.once case final once?) 'once': _tidy({'clock': _minutes(once.clock)}),
           'history': [
             for (final h in s.history)
               _tidy({
@@ -269,6 +279,7 @@ PersonalTodo _todoOf(_Json m) {
             due: _timeOrNull(s['due']),
             ended: s['ended'] == true,
             number: s['number']! as int,
+            once: s['once'] == null ? null : (clock: _duration(_map(s['once'])['clock'])),
             history: [
               for (final h in _list(s['history']).map(_map))
                 Settled(

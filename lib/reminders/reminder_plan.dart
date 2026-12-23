@@ -7,16 +7,19 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+import '../agenda/agenda.dart';
+import '../agenda/repeat.dart' show addDays, dateOf;
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/repair/repair.dart';
 import '../systems/undergraduate/exams.dart';
+import '../ui/agenda/agenda_format.dart' show dayText;
 import '../ui/card/card_format.dart';
 import '../ui/repair/repair_common.dart';
 
-/// 几类提醒。上课、预约、活动、考试按时刻排成闹钟；余额、电量在取到数据时越过阈值
+/// 几类提醒。上课、预约、活动、考试、自己添加的日程、待办截止按时刻排成闹钟；余额、电量在取到数据时越过阈值
 /// 就发；新成绩、申请有结果在后台取到时发。
 ///
 /// 只往后加：编号段按序号算，改了顺序，已经排好的闹钟就认不出是哪一类了。
@@ -28,23 +31,39 @@ enum ReminderKind {
   power,
   grades,
   applications,
-  exams;
+  exams,
+  events,
+  todos;
 
-  /// 按时刻提醒的那几类。考试排在阈值类之后（只能往后加），所以逐个列出，不按序号
+  /// 按时刻提醒的那几类。考试等排在阈值类之后（只能往后加），所以逐个列出，不按序号
   /// 划界。
   bool get timed => switch (this) {
-        ReminderKind.classes || ReminderKind.reservations || ReminderKind.activities || ReminderKind.exams =>
+        ReminderKind.classes ||
+        ReminderKind.reservations ||
+        ReminderKind.activities ||
+        ReminderKind.exams ||
+        ReminderKind.events ||
+        ReminderKind.todos =>
           true,
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => false,
       };
 
   /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
   ///
-  /// 考试是第八类，编号段 800000 起。**再加第九类会落在 900000，与 [signInNoticeId]
-  /// 撞上**：到时要先把那条通知的编号挪出这套编号段。
-  int get idBase => (index + 1) * 100000;
+  /// 前八类各占十万个。900000 是 [signInNoticeId]，1000000 起归迷你应用（见
+  /// `capabilities/general/notify.dart`），后加的两类挤在两者之间，各占四万个。
+  int get idBase => switch (this) {
+        ReminderKind.events => 910000,
+        ReminderKind.todos => 950000,
+        _ => (index + 1) * 100000,
+      };
 
-  bool owns(int id) => id >= idBase && id < idBase + 100000;
+  int get _idCount => switch (this) {
+        ReminderKind.events || ReminderKind.todos => 40000,
+        _ => 100000,
+      };
+
+  bool owns(int id) => id >= idBase && id < idBase + _idCount;
 }
 
 /// 点开通知去哪一页。
@@ -513,6 +532,83 @@ List<String> _examPlace(L10n l10n, Exam e) => [
       ?e.room,
       if (e.seat case final seat?) l10n.reminderExamSeat(seat),
     ];
+
+/// 自己添加的日程：有时刻的开始前 [lead] 提醒，标题「15:00 组会」，正文「15 分钟后开始 ·
+/// 明德主楼 0302」；全天的当天 8:00 提醒，正文「今天」。
+List<Reminder> planEvents({
+  required L10n l10n,
+  required List<AgendaEvent> events,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final body = l10n.reminderStartBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.events, now, [
+    for (final e in events)
+      if (e.allDay)
+        (
+          at: _at(e.start, 8),
+          until: addDays(e.start, 1),
+          title: e.title,
+          body: [l10n.agendaToday, ?e.place].join(' · '),
+          target: const OpenTimetable(),
+        )
+      else
+        (
+          at: e.start.subtract(lead),
+          until: e.start,
+          title: '${_clock(e.start)} ${e.title}',
+          body: [body, ?e.place].join(' · '),
+          target: const OpenTimetable(),
+        ),
+  ]);
+}
+
+DateTime _at(DateTime day, int hour) => DateTime(day.year, day.month, day.day, hour);
+
+/// 待办截止前 [lead] 提醒，正文「今天 22:00 截止」。
+///
+/// 早于 8:00 的挪到前一晚 20:00：第二天第一节课前截止的，半夜提醒没有用。只说了哪一天的
+/// 当天 9:00 提醒，提前量选了一天就再早一天。同一刻的几件合成一条。
+List<Reminder> planTodos({
+  required L10n l10n,
+  required List<AgendaTodo> todos,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final byTime = <DateTime, List<AgendaTodo>>{};
+  for (final t in todos) {
+    final due = t.due;
+    if (t.done || due == null) continue;
+    final DateTime at;
+    if (due.at case final time?) {
+      final early = time.subtract(lead);
+      at = early.hour < 8 ? _at(addDays(dateOf(early), -1), 20) : early;
+    } else {
+      at = _at(lead.inDays > 0 ? addDays(due.date, -lead.inDays) : due.date, 9);
+    }
+    (byTime[at] ??= []).add(t);
+  }
+  String when(TodoDue due, DateTime at) {
+    final day = dayText(l10n, due.date, at);
+    return switch (due.at) {
+      null => l10n.reminderTodoDueDay(day),
+      final time => l10n.reminderTodoDue(l10n.agendaDayTime(day, _clock(time))),
+    };
+  }
+
+  return _number(ReminderKind.todos, now, [
+    for (final MapEntry(key: at, value: items) in byTime.entries)
+      (
+        at: at,
+        until: items.map((t) => t.due!.deadline).reduce((a, b) => a.isAfter(b) ? a : b),
+        title: items.length == 1 ? items.single.title : l10n.reminderTodosTitle(items.length),
+        body: items.length == 1
+            ? when(items.single.due!, at)
+            : [for (final t in items) t.title].join(l10n.listSeparator),
+        target: const OpenTodos(),
+      ),
+  ]);
+}
 
 /// 余额低：「余额 ¥12.40」「低于 ¥20.00」。
 Reminder balanceReminder(L10n l10n, {required int cents, required int below, required DateTime now}) =>

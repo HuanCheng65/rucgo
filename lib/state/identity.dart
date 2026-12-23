@@ -58,13 +58,17 @@ final avatarProvider = FutureProvider<Uint8List>((ref) async {
   return file.readAsBytes();
 }, name: 'avatar');
 
+/// 查微人大登录状态最多等多久。
+const campusProbeLimit = Duration(seconds: 30);
+
 /// 微人大现在登没登着。它是另一套账号，与统一身份认证各管各的。
 ///
-/// 只认「会话失效」这一种答案为「没登录」；别的错照常抛出去显示。
+/// 只认「会话失效」这一种答案为「没登录」；别的错照常抛出去显示，太久没有答案抛
+/// [TimeoutException]。
 final campusSignedInProvider = FutureProvider<bool>((ref) async {
   ref.watch(signInEpochProvider);
   try {
-    await ref.watch(sessionManagerProvider).probe(campusSystem);
+    await ref.watch(sessionManagerProvider).probe(campusSystem).timeout(campusProbeLimit);
     return true;
   } on SessionExpired {
     return false;

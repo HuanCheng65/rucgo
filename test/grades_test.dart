@@ -81,6 +81,15 @@ class _Graduate implements GraduateRepository {
 }
 
 void main() {
+  test('全是通过制的学期没有绩点，有计绩点课的 0.00 照写', () {
+    UndergradTerm term(String gpa, num graded) => UndergradTerm(
+        name: '', earnedCredits: 2, gpa: gpa, gradedCredits: graded, gradedPoints: 0, courses: const []);
+    expect(term('0.00', 0).shownGpa, isNull);
+    expect(term('', 0).shownGpa, isNull);
+    expect(term('0.00', 3).shownGpa, '0.00');
+    expect(term('3.70', 3).shownGpa, '3.70');
+  });
+
   group('解析', () {
     test('按学期分组，新学期在前', () {
       final terms = parseGrades(_fixture());

@@ -4,16 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
-import '../../agenda/book.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
-import 'agenda_actions.dart';
 import 'due_sheet.dart';
 import 'todo_row.dart';
+import 'todo_tidy.dart';
 
 /// 详情面板里的「待办」一组：关联到这门课、这条日程的，最后一行直接添加。
 class TodosAbout extends ConsumerStatefulWidget {
@@ -55,8 +54,9 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
   Future<void> _add() async {
     final text = _text.text.trim();
     if (text.isEmpty) return;
-    final done = await changeAgenda(context, ref, [AddTodo(text, due: _defaultDue(), about: [widget.link])]);
-    if (done != null && mounted) setState(_text.clear);
+    // 写了截止的照写的，没写的用默认的。
+    final done = await addTodoText(context, ref, text, about: widget.link, due: _defaultDue(), quiet: true);
+    if (done && mounted) setState(_text.clear);
   }
 
   @override

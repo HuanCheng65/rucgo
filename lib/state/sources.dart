@@ -61,6 +61,7 @@ abstract final class Sources {
   static const cardAccount = Source('cardAccount', Duration(minutes: 15));
   static const dormPower = Source('dormPower', Duration(minutes: 15));
   static const monthTrades = Source('monthTrades', Duration(minutes: 15));
+  static const monthlyBill = Source('monthlyBill', Duration(minutes: 15));
 
   // 成绩、考试、评教、学分
   static const grades = Source('grades', Duration(hours: 6));

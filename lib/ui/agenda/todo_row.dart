@@ -9,11 +9,15 @@ import '../../agenda/book.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/agenda.dart';
+import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
 import 'agenda_format.dart';
 import 'todo_sheet.dart';
+import 'todo_tidy.dart';
 
 /// 一件待办：左边勾选圈，右边内容与截止。
 ///
@@ -55,7 +59,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
       context,
       ref,
       [todo.done ? ReopenTodo(todo.id) : CompleteTodo(todo.id)],
-      said: todo.done || widget.quiet ? null : L10n.of(context).todoDone,
+      say: todo.done || widget.quiet ? null : settledText(L10n.of(context), todo),
     );
     // 没存下来，圈回到原样。
     if (result == null && mounted) setState(() => _ticked = null);
@@ -86,11 +90,19 @@ class _TodoRowState extends ConsumerState<TodoRow> {
     final todo = widget.todo;
     final now = DateTime.now();
     final on = _ticked ?? todo.done;
-    final due = todo.done ? null : dueText(l10n, todo.due, now);
+    final repeat = todo.done || !todo.repeats
+        ? null
+        : ref.watch(agendaBookProvider.select((b) => b.value?.todoOf(todo.id)?.series?.repeat));
+    final (:due, :rule) = todo.done
+        ? (due: null, rule: null)
+        : repeat == null
+            ? (due: dueText(l10n, todo.due, now), rule: null)
+            : repeatingDueText(l10n, repeat, todo.due, now, term: ref.watch(agendaTermProvider));
     final course = widget.showCourse && !todo.done
         ? todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull?.title
         : null;
     final go = todo.done ? null : openText(l10n, todo.open);
+    final tidying = !todo.done && ref.watch(todoTidyingProvider.select((ids) => ids.contains(todo.id)));
     void open() => todo.can.contains(AgendaCan.edit)
         ? unawaited(TodoSheet.open(context, todo))
         : unawaited(openAgendaItem(context, todo));
@@ -134,14 +146,28 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                           .style
                           .merge(t.rowTitle)
                           .copyWith(color: on ? c.textSecondary : c.textPrimary),
-                      child: Text(todo.title),
+                      // 整理好的换上来时淡入。
+                      child: RucSwitcher(
+                        alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+                        child: tidying
+                            ? RucShimmerText(
+                                todo.title,
+                                key: const ValueKey('tidying'),
+                                style: t.rowTitle,
+                                base: c.textSecondary,
+                                highlight: c.textPrimary,
+                                maxLines: null,
+                              )
+                            : Text(todo.title, key: ValueKey(todo.title)),
+                      ),
                     ),
-                    if (course != null || due != null) ...[
+                    if (course != null || due != null || rule != null) ...[
                       const SizedBox(height: 2),
                       Text.rich(
                         TextSpan(children: [
-                          if (course != null) TextSpan(text: due == null ? course : '$course，'),
+                          if (course != null) TextSpan(text: due == null && rule == null ? course : '$course，'),
                           if (due != null) TextSpan(text: due, style: TextStyle(color: dueColor(c, todo.due, now))),
+                          if (rule != null) TextSpan(text: due == null ? rule : '，$rule'),
                         ]),
                         style: t.rowMeta.copyWith(color: c.textSecondary),
                       ),

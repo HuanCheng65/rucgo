@@ -107,6 +107,56 @@ void main() {
     });
   });
 
+  group('换重复规则', () {
+    const second = 'personal:1/2026-09-14';
+    final (from, to) = (DateTime(2026, 9, 7), DateTime(2026, 10, 4));
+    WeeklyRepeat on(Set<int> weekdays, {int every = 1}) =>
+        WeeklyRepeat(start: DateTime(2026, 9, 14), weekdays: weekdays, every: every);
+    List<String> days(AgendaBook b) => [for (final e in _events(b, from, to)) '${e.start.month}/${e.start.day}'];
+    AgendaBook change(AgendaChange c, [AgendaBook? book]) => _apply(book ?? _meeting(), [c]).book;
+
+    test('此次及以后：之前的不动；全部：以前的也按新的排', () {
+      expect(days(change(RescheduleEvent(second, on({4})))), ['9/7', '9/17', '9/24', '10/1']);
+      expect(days(change(RescheduleEvent(second, on({4}), scope: EditScope.all))), ['9/10', '9/17', '9/24', '10/1']);
+    });
+
+    test('同时把这一次挪到更早的一天，那天有', () {
+      final b = change(RescheduleEvent('personal:1/2026-09-21', on({6}), day: DateTime(2026, 9, 19)));
+      expect(days(b), ['9/7', '9/14', '9/19', '9/26', '10/3']);
+    });
+
+    test('从这一次起不重复：之前的留着，这一次单独一条', () {
+      final b = change(RescheduleEvent(second, null, day: DateTime(2026, 9, 16)));
+      expect(days(b), ['9/7', '9/16']);
+      expect(b.events, hasLength(2));
+      final all = change(const RescheduleEvent(second, null, scope: EditScope.all));
+      expect(days(all), ['9/14']);
+      expect(all.events.keys, ['personal:1']);
+    });
+
+    test('不重复的改成重复，编号不变；那天不合规则就从下一个合的开始', () {
+      var b = _apply(const AgendaBook(), [
+        AddEvent(SingleEvent(title: '组会', start: DateTime(2026, 9, 8, 14), end: DateTime(2026, 9, 8, 15))),
+      ]).book;
+      b = change(RescheduleEvent('personal:1', WeeklyRepeat(start: DateTime(2026, 9, 8), weekdays: const {3})), b);
+      expect(days(b), ['9/9', '9/16', '9/23', '9/30']);
+      // 从第一次删就是整个删掉。
+      expect(change(const RemoveItem('personal:1/2026-09-09', scope: EditScope.following), b).events, isEmpty);
+    });
+
+    test('一次也没有就不改', () {
+      expect(() => change(RescheduleEvent(second, on({4}), until: DateTime(2026, 9, 15))),
+          _refuses(AgendaProblem.neverHappens));
+    });
+
+    test('放假跳过只从这次起算', () {
+      final b = change(RescheduleEvent(second, on({1}), skipHolidays: true));
+      final holidays = {DateTime(2026, 9, 7), DateTime(2026, 9, 21)};
+      expect([for (final e in b.events.values.single.between(from, to, holidays: holidays)) e.start.day], [7, 14, 28]);
+      expect(_json(decodeBook(_json(b))), _json(b));
+    });
+  });
+
   group('重复待办', () {
     AgendaBook weekly() => _apply(const AgendaBook(), [
           AddTodo('周报',
@@ -114,6 +164,44 @@ void main() {
               repeat: ByCalendar(WeeklyRepeat(start: DateTime(2026, 9, 13), weekdays: const {7}),
                   clock: const Duration(hours: 20))),
         ]).book;
+
+    ByCalendar sundays({DateTime? until}) =>
+        ByCalendar(WeeklyRepeat(start: DateTime(2026, 9, 7), weekdays: const {7}), until: until);
+
+    test('只改这一件的日期与钟点，下一件照规则', () {
+      var b = _apply(weekly(), [
+        UpdateTodo('personal:1/1', due: () => TodoDue.at(DateTime(2026, 9, 14, 9)), scope: EditScope.one),
+      ]).book;
+      expect(_json(decodeBook(_json(b))), _json(b));
+      expect(_todos(b).single.due!.at, DateTime(2026, 9, 14, 9));
+      expect(b.todos.values.single.nextDue(_now, const [])!.at, DateTime(2026, 9, 20, 20));
+      b = _apply(b, const [CompleteTodo('personal:1/1')]).book;
+      expect(_todos(b).first.due!.at, DateTime(2026, 9, 20, 20));
+    });
+
+    test('不重复的改成每周日，截止挪到周日；改回不重复，做完过的留着', () {
+      var b = _apply(const AgendaBook(), [AddTodo('周报', due: TodoDue.day(DateTime(2026, 9, 9)))]).book;
+      b = _apply(b, [RescheduleTodo('personal:1', sundays())]).book;
+      expect((_todos(b).single.id, _todos(b).single.due!.date), ('personal:1/1', DateTime(2026, 9, 13)));
+      expect(_apply(b, const [RescheduleTodo('personal:1/1', null)]).book.todos.keys, ['personal:1']);
+      b = _apply(b, const [CompleteTodo('personal:1/1')]).book;
+      b = _apply(b, const [RescheduleTodo('personal:1/2', null)]).book;
+      expect([for (final t in _todos(b)) (t.done, t.repeats, t.due!.date.day)], [(false, false, 20), (true, true, 13)]);
+    });
+
+    test('换成每次课前、做完后隔几天；一次也没有就不改', () {
+      expect(_todos(_apply(weekly(), const [RescheduleTodo('personal:1/1', BeforeEach('course:数据库01'))]).book).single.due!.at,
+          DateTime(2026, 9, 10, 14));
+      final after = _apply(weekly(), const [RescheduleTodo('personal:1/1', AfterDone(3))]).book;
+      expect(_todos(after).single.due!.at, DateTime(2026, 9, 13, 20));
+      expect(() => _apply(weekly(), [RescheduleTodo('personal:1/1', sundays(until: DateTime(2026, 9, 12)))]),
+          _refuses(AgendaProblem.neverHappens));
+    });
+
+    test('删除以后不再出现，做完过的留着', () {
+      final b = _apply(weekly(), const [CompleteTodo('personal:1/1'), RemoveItem('personal:1/2', scope: EditScope.following)]).book;
+      expect(_todos(b).map((t) => t.done), [true]);
+    });
 
     test('做完出下一件，取消完成就收回', () {
       final done = _apply(weekly(), const [CompleteTodo('personal:1/1')]).book;

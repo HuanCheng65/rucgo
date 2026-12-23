@@ -40,6 +40,19 @@ extension ReminderDefaults on ReminderKind {
             Duration(hours: 1),
             Duration(hours: 2),
           ],
+        ReminderKind.events => const [
+            Duration(minutes: 5),
+            Duration(minutes: 15),
+            Duration(minutes: 30),
+            Duration(hours: 1),
+            Duration(days: 1),
+          ],
+        ReminderKind.todos => const [
+            Duration(hours: 1),
+            Duration(hours: 3),
+            Duration(hours: 12),
+            Duration(days: 1),
+          ],
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => const [],
       };
 
@@ -48,6 +61,8 @@ extension ReminderDefaults on ReminderKind {
         ReminderKind.reservations => const Duration(minutes: 30),
         ReminderKind.activities => const Duration(hours: 1),
         ReminderKind.exams => const Duration(hours: 1),
+        ReminderKind.events => const Duration(minutes: 15),
+        ReminderKind.todos => const Duration(hours: 3),
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications =>
           throw StateError('$name 不按时刻提醒，没有提前量'),
       };

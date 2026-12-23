@@ -68,6 +68,16 @@ Set<DateTime> _holidays(Ref ref) {
   return readAdjustments(notes, from: monday, to: term.timetable.lastSunday(monday)).holidays;
 }
 
+/// 本机存着的那个学期从哪个星期一起、到哪天止，给重复规则的单双周与「学期末」用。
+typedef AgendaTerm = ({DateTime firstMonday, DateTime lastDay});
+
+/// 没有课表、或不知道第一周从哪天起时是 null。
+final agendaTermProvider = Provider.autoDispose<AgendaTerm?>((ref) {
+  final timetable = ref.watch(storedTermProvider).value?.timetable;
+  final monday = timetable?.firstMonday;
+  return timetable == null || monday == null ? null : (firstMonday: monday, lastDay: dateOf(timetable.lastSunday(monday)));
+}, name: 'agendaTerm');
+
 /// 一周的日程。
 class AgendaWeek {
   const AgendaWeek({required this.school, required this.others, required this.sources});
@@ -154,13 +164,25 @@ final agendaAheadProvider = FutureProvider<List<AgendaEvent>>((ref) async {
 /// 加一个来源：在 [todoSourcesProvider] 里登记一行。待办的编号要以「[id]:」开头，对它的
 /// 修改靠这个转回来。
 class TodoSource {
-  const TodoSource({required this.id, required this.todos, this.failed, this.retry, this.settle, this.moveDues});
+  const TodoSource({
+    required this.id,
+    required this.todos,
+    this.local = false,
+    this.failed,
+    this.retry,
+    this.settle,
+    this.moveDues,
+  });
 
   /// 见 [AgendaSource]，与它给出的待办的 `source` 相同。
   final String id;
 
   /// 全部待办，做完的也在里面。办完就该消失的（评教）直接不给出。
   final ProviderListenable<AsyncValue<List<AgendaTodo>>> todos;
+
+  /// 存在本机、读它不联网。截止前的提醒只排这样的：后台随时读得到，不会因为一次取不到就
+  /// 把排好的撤掉。
+  final bool local;
 
   /// 取不到时说的话与怎么重试。[failed] 为 null 时不说。
   final String Function(L10n l10n)? failed;
@@ -194,6 +216,56 @@ final _evaluationTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo
         if (e != null) evaluationTodo(e.batch, e.pending.length, l10n.agendaEvaluation),
       ]);
 }, name: 'agendaEvaluation');
+
+/// 存在本机的日程与待办，读它不联网。提醒、桌面小组件、系统日历用这一份。
+class StoredAgenda {
+  const StoredAgenda({required this.book, required this.holidays, required this.todos});
+
+  final AgendaBook book;
+  final Set<DateTime> holidays;
+
+  /// 没做完的。跟着课走的截止用上次算好存下的。
+  final List<AgendaTodo> todos;
+
+  /// 自己添加的日程，从 [from] 到 [to]（含）。
+  List<AgendaEvent> events(DateTime from, DateTime to) =>
+      [for (final e in book.events.values) ...e.between(from, to, holidays: holidays)];
+}
+
+/// 只在 [keepStoredAgenda] 之后跟着本机的改动更新。各处都读完了才有值；日程与待办读坏了是
+/// 错误，别的来源读坏了就不含它的。
+final storedAgendaProvider = Provider<AsyncValue<StoredAgenda>>((ref) {
+  final book = ref.watch(agendaBookProvider);
+  final term = ref.watch(storedTermProvider);
+  final others = [
+    for (final s in ref.watch(todoSourcesProvider))
+      if (s.local) ref.watch(s.todos),
+  ];
+  bool reading(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
+  if (reading(term) || others.any(reading)) return const AsyncLoading();
+  final holidays = _holidays(ref);
+  return book.whenData((book) {
+    final moved = [for (final v in others) ...v.value ?? const <AgendaTodo>[]];
+    final ids = {for (final t in moved) t.id};
+    return StoredAgenda(book: book, holidays: holidays, todos: [
+      for (final t in moved)
+        if (!t.done && !book.hidden.contains(t.id)) t,
+      for (final stored in book.todos.values)
+        for (final t in stored.items())
+          if (!t.done && !ids.contains(t.origin?.sameAs)) t,
+    ]);
+  });
+}, name: 'storedAgenda');
+
+/// 让 [storedAgendaProvider] 一直跟着更新，直到 [container] 销毁。等第一次读完再返回，读坏了
+/// 也返回：待办页会说。
+Future<void> keepStoredAgenda(ProviderContainer container) async {
+  final read = Completer<void>();
+  container.listen(storedAgendaProvider, fireImmediately: true, (_, value) {
+    if (!value.isLoading && !read.isCompleted) read.complete();
+  });
+  await read.future;
+}
 
 /// 全部待办，与各来源的情况。
 class AgendaTodos {

@@ -10,6 +10,7 @@
 /// - 预约：[myReservationsProvider]，「今天」页的预约磁贴与「我的预约」页。
 /// - 活动：[joinedActivitiesProvider]，只在活动页取，「今天」页上没有。
 /// - 考试：[examsProvider]，考试安排页，以及前台的定时取数（见 `background/refresh.dart`）。
+/// - 自己添加的日程、待办截止：[storedAgendaProvider]，读本机存着的，改了就重排。
 /// - 余额、电量：[cardAccountProvider]、[dormPowerProvider]。
 library;
 
@@ -17,11 +18,14 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agenda/repeat.dart' show addDays, dateOf;
 import '../state/academic.dart';
 import '../state/activities.dart';
+import '../state/agenda.dart';
 import '../state/booking.dart';
 import '../state/portal.dart';
 import '../state/reminders.dart';
+import '../state/sample_scope.dart';
 import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
@@ -57,7 +61,10 @@ final class ReminderObserver extends ProviderObserver {
     // 下一个微任务。排程出错不在这里接：交给区域的未捕获错误，与别处的异步错误一样
     // 报出来。
     void later(Future<void> Function() job) {
-      final done = Future.microtask(job);
+      final done = Future.microtask(() async {
+        if (container.read(sampleDataProvider)) return;
+        await job();
+      });
       if (track case final track?) {
         track(done);
       } else {
@@ -82,6 +89,11 @@ final class ReminderObserver extends ProviderObserver {
     } else if (provider == examsProvider) {
       final batches = value.value as List<(ExamBatch, List<Exam>)>;
       later(() => scheduler.syncExams([for (final (_, exams) in batches) ...exams]));
+    } else if (provider == storedAgendaProvider) {
+      final agenda = value.value as StoredAgenda;
+      final today = dateOf(DateTime.now());
+      later(() => scheduler.syncEvents(agenda.events(today, addDays(today, 30))));
+      later(() => scheduler.syncTodos(agenda.todos));
     } else if (provider == cardAccountProvider) {
       final account = value.value as CardAccount;
       later(() => scheduler.checkBalance(
