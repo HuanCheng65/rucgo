@@ -12,7 +12,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart' show Response;
-import 'package:html/dom.dart' show Document, Element;
+import 'package:html/dom.dart' show Element;
 import 'package:html/parser.dart' as html;
 
 import '../../net/http_client.dart';
@@ -73,6 +73,9 @@ class ObeCourse {
   /// 老师起的名字，如「DBMS 2026」，常与课表上的课程名不同。
   final String name;
 }
+
+/// 大纲里写的正式课程名与教师姓名，没填的是空的。
+typedef ObeOutline = ({String course, String teacher});
 
 /// 作业的附件或课件。
 class ObeFile {
@@ -179,8 +182,8 @@ class ObeClient {
     }
   }
 
-  /// 课程大纲页上的文字，里面有正式的课程名与教师姓名。
-  Future<String> outline(String course) async =>
+  /// 课程大纲里写的课程名与教师。
+  Future<ObeOutline> outline(String course) async =>
       parseOutline(await _page(base.resolve('/index/Outline/index/cno/$course.html')));
 
   /// 把 [file] 下载到 [savePath]。
@@ -236,7 +239,7 @@ class ObeClient {
 /// 顶栏「课程」菜单里的课。
 List<ObeCourse> parseCourses(String page) {
   final document = html.parse(page);
-  final menu = document.querySelector('.header-course');
+  final menu = document.querySelector('#header-course');
   // 没有课的账号菜单也在；菜单都没有，说明页面变了，不能当成没有课。
   if (menu == null) throw const FormatException('OBE 页面上没有课程菜单');
   return [
@@ -275,12 +278,12 @@ List<ObeHomework> parseHomeworks(String page) => [
   );
 }
 
-String parseOutline(String page) {
-  final Document document = html.parse(page);
-  for (final e in document.querySelectorAll('script, style, .header-course')) {
-    e.remove();
-  }
-  return _line(document.body!);
+/// 大纲页。各项是「名目 内容」依次排着的文字，老师常常不填，内容就是空的。
+ObeOutline parseOutline(String page) {
+  final text = _line(html.parse(page).body!);
+  String between(String from, String to) =>
+      RegExp('$from(.*?)$to').firstMatch(text)?[1]?.trim() ?? '';
+  return (course: between('课程名称', '教学班号'), teacher: between('教师姓名', '教师联系电话'));
 }
 
 /// [within] 里各个下载表单，一行一个文件。

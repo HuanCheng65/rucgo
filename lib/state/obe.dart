@@ -119,7 +119,7 @@ Future<ObeCourseContent> _content(ObeClient client, ObeCourse course) async {
   // 大纲只用来对课表，取不到时按名字对，不连累作业与课件。
   final outline = client.outline(course.id).onError((error, stack) {
     log('${course.name}的大纲没取到', name: 'obe', error: error, stackTrace: stack);
-    return '';
+    return (course: '', teacher: '');
   });
   // 不用 `(…).wait`：它把错误包成一层，界面就认不出要登录、没网这几种。
   await Future.wait([homeworks, documents]);

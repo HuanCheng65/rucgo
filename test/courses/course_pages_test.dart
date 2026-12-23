@@ -94,7 +94,7 @@ ObeFile _doc(int n) =>
 final _obe = [
   ObeCourseContent(
     course: const ObeCourse(id: '2026aaaa', name: 'DBMS 2026'),
-    outline: '课程名称 数据库系统 教师 张孝',
+    outline: (course: '', teacher: '张孝'),
     homeworks: [
       ObeHomework(
           id: '31',

@@ -15,7 +15,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 
 import '../voice/fake_voice.dart' show MemorySecrets;
 
-const _menu = '<li class="header-course dropdown"><ul class="dropdown-menu">'
+const _menu = '<li class="dropdown" id="header-course"><ul class="dropdown-menu">'
     '<li><a href="/index/notice/index/cno/2026aaaa.html">DBMS 2026</a></li>'
     '<li><a href="/index/notice/index/cno/2026bbbb.html">网络与通信</a></li></ul></li>';
 
@@ -86,7 +86,7 @@ void main() {
     final container = _open(site);
     await container.read(obeAccountProvider.notifier).signIn('2026000000', 'x', remember: true);
     final contents = await container.read(obeContentProvider.future);
-    expect(contents.map((c) => (c.homeworks.length, c.documents.length, c.outline)), [(1, 2, ''), (1, 2, '')]);
+    expect(contents.map((c) => (c.homeworks.length, c.documents.length, c.outline)), [(1, 2, (course: '', teacher: '')), (1, 2, (course: '', teacher: ''))]);
   });
 
   test('作业页打不开：报错写明是哪个地址', () async {

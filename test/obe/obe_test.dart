@@ -11,7 +11,7 @@ import 'package:rucgo/systems/obe/obe.dart';
 
 // 结构照 2026-12-22 在平台上看到的，内容是编的。
 const _menu = '''
-<ul class="nav navbar-nav"><li class="header-course dropdown"><ul class="dropdown-menu">
+<ul class="nav navbar-nav"><li class="dropdown" id="header-course"><ul class="dropdown-menu">
 <li><a href="/index/notice/index/cno/2026aaaa1111bbbb.html">DBMS 2026</a></li>
 <li><a href="/index/notice/index/cno/2026cccc2222dddd.html"> 网络与通信 </a></li>
 <li class="divider"></li><li><a href="/index/square/index.html">课程广场</a></li></ul></li></ul>''';
@@ -147,8 +147,13 @@ void main() {
     expect(() => parseCourses('<html></html>'), throwsFormatException);
   });
 
-  test('大纲的文字不含课程菜单', () {
-    expect(parseOutline('$_menu<div>课程名称：数据库系统</div><script>x</script>'), '课程名称：数据库系统');
+  test('大纲里的课程名与教师，没填课程名的是空的', () {
+    String page(String course) => '$_menu<table><tr><td>课程名称</td><td> $course </td></tr>'
+        '<tr><td>教学班号</td> <td>2026aaaa</td></tr></table><h4>教师基本信息</h4>'
+        '<p>教师职工号 1</p><p>教师姓名 <b>张孝</b></p><p>教师联系电话</p>';
+    expect(parseOutline(page('计算机网络')), (course: '计算机网络', teacher: '张孝'));
+    expect(parseOutline(page('')), (course: '', teacher: '张孝'));
+    expect(parseOutline('<p>别的页面</p>'), (course: '', teacher: ''));
   });
 
   test('课件翻到最后一页', () async {
