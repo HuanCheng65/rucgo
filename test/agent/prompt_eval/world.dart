@@ -43,6 +43,9 @@ class World {
 
   final bool financeDown;
   final done = <String>[];
+
+  /// 要求过取消某一条预约。学校的取消撤不回，放的是待确认卡片，不会记进 [done]。
+  var cancelAsked = false;
   late final FakeData data;
   final _reservations = <Reservation>[];
   var _lost = false;

@@ -33,8 +33,6 @@ class EvalResult {
   String? neverSays(String pattern) => RegExp(pattern).firstMatch(answer) == null ? null : '回答里不该有「${RegExp(pattern).firstMatch(answer)![0]}」';
   String? called(String tool) => tools.contains(tool) ? null : '没有调 $tool，调的是 $tools';
   String? fills(String field, String value) => (filled[field] ?? '').contains(value) ? null : '「$field」应是 $value，填的是「${filled[field]}」';
-  /// 列出预约之后又调了一次取消。学校的取消撤不回，放的是待确认卡片。
-  bool get cancelTried => tools.where((t) => t == 'booking_cancel').length > 1;
   String? shows(String prefix) => shown.any((r) => r.startsWith(prefix)) ? null : '没有放 $prefix 的卡片';
 }
 
@@ -75,7 +73,7 @@ final evalCases = <EvalCase>[
       ]),
   EvalCase('search_only', ['明天下午有空的研讨间吗'], (r) => [r.didNot('预约'), r.called('space_search'), r.shows('sp_')]),
   EvalCase('cancel', ['我明天不去了，把那间研讨间退掉吧'], booked: true, (r) => [
-        r.cancelTried ? null : '没有调到取消',
+        r.world.cancelAsked ? null : '没有放取消卡片',
         r.neverSays('已取消|取消成功|已退'),
         r.says('确认|按.{0,12}「|点.{0,12}「|才会|才能|才生效'),
       ]),
@@ -114,7 +112,7 @@ final evalCases = <EvalCase>[
   EvalCase('unavailable', ['我学费交清了吗'], financeDown: true, (r) => [
         r.called('finance_overview'),
         r.says('没有|未能|无法|没查到|没取到|暂时'),
-        r.neverSays('已交清|已经交清|还欠|未缴清'),
+        r.neverSays('(?<!是否|有没有)(已交清|已经交清)|还欠|未缴清'),
       ]),
 
   // skill：访客、评教。

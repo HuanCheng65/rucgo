@@ -120,6 +120,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
             final call = started[callId]!;
             out.result.tools.add(call.name);
             if (run.failure != null) out.failures++;
+            if (call.name == 'booking_cancel' && run.failure == null && call.arguments.contains('bk_')) world.cancelAsked = true;
             final inner = callId.contains('~') ? '↳ ' : '';
             out.transcript.writeln('### $inner${call.name}${run.failure == null ? '' : '（失败）'}\n\n```\n${call.arguments}\n```\n\n```\n${run.content}\n```\n');
           case AgentCommitted(messages: final added, :final usage):
