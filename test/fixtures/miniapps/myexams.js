@@ -433,7 +433,9 @@ var __app = (() => {
     application: "hall.applications.events@1",
     repair: "repair.tickets.events@1",
     todo: "agenda.todos.events@1",
-    mail: "mail.messages.events@1"
+    mail: "mail.messages.events@1",
+    homework: "courses.homework.events@1",
+    courseware: "courses.files.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});

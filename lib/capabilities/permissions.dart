@@ -142,6 +142,8 @@ const _reads = <String, (AppPermission, String)>{
   'agenda.todos.complete': (AppPermission.todos, PermissionNeed.add),
   'agenda.todos.remove': (AppPermission.todos, PermissionNeed.add),
   'agenda.todos.events': (AppPermission.todos, PermissionNeed.add),
+  'courses.homework.events': (AppPermission.todos, 'homework'),
+  'courses.files.events': (AppPermission.schedule, 'courseware'),
   'academic.grades.list': (AppPermission.grades, 'grades'),
   'academic.grades.events': (AppPermission.grades, 'grades'),
   'academic.program.progress': (AppPermission.grades, 'credits'),

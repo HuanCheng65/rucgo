@@ -79,6 +79,8 @@ const _eventTimes = {
   'repair': '报修状态变化时',
   'todo': '添加的待办完成或移除时',
   'mail': '收到新邮件时',
+  'homework': '课程平台有新作业时',
+  'courseware': '课程平台有新课件时',
 };
 
 /// 「对 RUCGo 的改动」：按清单里的 wraps（包装点）与 hooks（服务）。
@@ -169,6 +171,9 @@ const changeNames = {
   'visitor.booking@1': '访客预约',
   'mail.item@1': '邮件',
   'mail.item.detail@1': '邮件',
+  'courses.homework@1': '作业',
+  'courses.homework.detail@1': '作业',
+  'courses.file@1': '课件',
   'agenda.lesson.detail@1': '课程详情',
   'agenda.event.detail@1': '日程详情',
   'agenda.todo.detail@1': '待办详情',
@@ -191,7 +196,6 @@ const changeNames = {
   'page.freeRooms@1': '空教室',
   'page.creditProgress@1': '学分进度',
   'page.card@1': '校园卡',
-  'page.paycode@1': '付款码',
   'page.trades@1': '校园卡流水',
   'page.bill@1': '校园卡账单',
   'page.power@1': '宿舍电费',
@@ -211,6 +215,8 @@ const changeNames = {
   'page.spaces.hall@1': '空间列表',
   'page.spaces.room@1': '空间详情',
   'page.hall.apply@1': '办事大厅申请表',
+  'page.handin@1': '提交材料',
+  'page.homework@1': '课程平台的作业',
   'page.remi@1': 'Remi 对话',
   'agent.prompt.session@1': '系统提示与工具',
   'agent.prompt.opening@1': '对话开头的资料',

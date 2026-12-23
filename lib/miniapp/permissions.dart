@@ -539,6 +539,8 @@ const eventReads = {
   'application': AppPermission.records,
   'repair': AppPermission.records,
   'todo': AppPermission.todos,
+  'homework': AppPermission.todos,
+  'courseware': AppPermission.schedule,
   'mail': AppPermission.mail,
 };
 
@@ -554,6 +556,8 @@ String? backgroundTiming(Map<String, Object?> manifest, AppPermission permission
       AppPermission.mail => '收到新邮件时',
       AppPermission.payments => '有新流水时',
       AppPermission.grades => '有新成绩时',
+      AppPermission.schedule => '有新课件时',
+      AppPermission.todos when !events.contains('todo') => '有新作业时',
       _ => '状态变化时',
     };
   }
@@ -609,6 +613,8 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
       ('repair', 'repair.tickets.events'),
       ('todo', 'agenda.todos.events'),
       ('mail', 'mail.messages.events'),
+      ('homework', 'courses.homework.events'),
+      ('courseware', 'courses.files.events'),
     ])
       if (code.contains(RegExp('\\bon\\(\\s*[\'"]${RegExp.escape(event)}[\'"]'))) name,
   };
@@ -626,6 +632,11 @@ const changeReads = <String, (AppPermission, String)>{
   'agenda.event.detail@1': (AppPermission.schedule, 'agenda'),
   'agenda.todo@1': (AppPermission.todos, 'todos'),
   'agenda.todo.detail@1': (AppPermission.todos, 'todos'),
+  'courses.homework@1': (AppPermission.todos, 'homework'),
+  'courses.homework.detail@1': (AppPermission.todos, 'homework'),
+  'page.handin@1': (AppPermission.todos, 'homework'),
+  'page.homework@1': (AppPermission.todos, 'homework'),
+  'courses.file@1': (AppPermission.schedule, 'courseware'),
   'bookings.item@1': (AppPermission.records, 'bookings'),
   'spaces.item@1': (AppPermission.records, 'bookings'),
   'hall.application@1': (AppPermission.records, 'applications'),
@@ -902,6 +913,8 @@ const rangeNames = {
   'events': '课程、考试、会议与个人日程',
   'agenda': '课程、考试、预约与自己添加的日程',
   'todos': '未完成与已完成的待办',
+  'homework': '课程作业',
+  'courseware': '课件',
   'grades': '成绩',
   'credits': '学分进度',
   'chats': '以前问过的话与 Remi 的回答',

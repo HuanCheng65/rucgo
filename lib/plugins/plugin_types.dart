@@ -16,6 +16,7 @@ import 'agenda_services.dart';
 import 'agent_services.dart';
 import 'data_services.dart';
 import 'details.dart';
+import 'homework.dart' show coursewareShape, homeworkShape;
 import 'points.dart';
 import 'record_services.dart';
 import 'calendar_services.dart' show calendarEventShape;
@@ -65,6 +66,8 @@ final pluginNamedTypes = <String, (String, Object?)>{
   'ApplicationItem': ('办事大厅的一条申请，同 hall.applications。', applicationItemShape),
   'RepairItem': ('一单报修，同 repair.list。', repairItemShape),
   'MailItem': ('收件箱里的一封邮件，同 mail.list 列出的。', mailItemShape),
+  'Homework': ('一项作业。source 是 handin（用户自己添加的要交的材料，用邮件交）或 obe（课程平台上布置的）。', homeworkShape),
+  'Courseware': ('课程平台上的一个课件。', coursewareShape),
   'VisitorItem': ('一条访客预约，不含访客电话。', visitorItemShape),
   'CalendarEvent': ('写进系统日历的一条。', calendarEventShape),
   'AppColors': ('全 App 的颜色。', appColorsShape),

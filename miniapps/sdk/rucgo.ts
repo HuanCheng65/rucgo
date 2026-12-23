@@ -477,12 +477,13 @@ export type AppPage =
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
   | 'notices' | 'mail' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
-  | 'spaces.room' | 'spaces.application' | 'hall.apply' | 'mail.compose';
+  | 'homework' | 'spaces.room' | 'spaces.application' | 'hall.apply' | 'mail.compose';
 
 /**
  * 打开 RUCGo 的一个页面（要声明 pages）。只能在用户正看着这个应用时调，比如按钮的 onPress 里；
  * 页面里的事由用户自己操作，应用替不了用户提交。
  *   openPage('timetable', { week: 5 })                   课表第 5 周
+ *   openPage('homework', { id })                         一项作业（id 是 todos.list 里 source 为 handin、obe 的，或作业事件的 homeworkId）
  *   openPage('spaces.room', { room })                    成长空间某间房的预约页
  *   openPage('spaces.application', { room, id })         约好后要交的申请表（id 是 spaces.book 返回的）
  *   openPage('hall.apply', { matter, values })           办事大厅某个事项的申请表（matter 是 hall.search 的 id）；
@@ -1870,6 +1871,36 @@ export interface RepairEvent extends StateEvent {
   status: 'processing' | 'done' | 'returned' | 'canceled';
 }
 
+/** 课程平台（OBE）上新布置的作业，或改了截止。用户自己添加的材料不在这里。用户没登录课程平台时没有。 */
+export interface HomeworkEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  /** 同 todos.list 的 id，也交给 openPage('homework', { id })。 */
+  homeworkId: string;
+  title: string;
+  /** 课程名。 */
+  course: string;
+  /** 哪门课，同 timetable() 里课的 id；课表里没有这门课为 null。 */
+  courseId: string | null;
+  /** YYYY-MM-DDTHH:mm:ss，没有截止为 null。 */
+  due: string | null;
+  /** 改了截止的，是原来的截止（原来没有截止是空的）；新布置的为 null。 */
+  was: string | null;
+}
+
+/** 课程平台上的新课件。at 是上传的时间。 */
+export interface CoursewareEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  fileId: string;
+  /** 文件名。 */
+  name: string;
+  course: string;
+  courseId: string | null;
+}
+
 /** 这个应用添加的待办被用户（或应用自己）勾选完成、恢复成没做完、移除。 */
 export interface TodoEvent {
   id: number;
@@ -1894,6 +1925,10 @@ export interface Events {
   mail: MailEvent;
   /** permissions 写 todos。 */
   todo: TodoEvent;
+  /** permissions 写 todos。 */
+  homework: HomeworkEvent;
+  /** permissions 写 schedule。 */
+  courseware: CoursewareEvent;
   /** permissions 写 payments。 */
   'card.trade': CardTradeEvent;
   /** 要声明 notices:read。 */
@@ -1928,6 +1963,8 @@ const eventCapability: Record<string, string> = {
   repair: 'repair.tickets.events@1',
   todo: 'agenda.todos.events@1',
   mail: 'mail.messages.events@1',
+  homework: 'courses.homework.events@1',
+  courseware: 'courses.files.events@1',
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
@@ -1945,6 +1982,8 @@ let eventsScanning = false;
  *   on('grade', null, (g) => …)                     // 出了新成绩（g.was 为 null）或成绩改了
  *   on('repair', { status: 'done' }, (r) => …)
  *   on('todo', { status: 'done' }, (t) => …)        // 用户勾选了这个应用添加的待办
+ *   on('homework', null, (h) => …)                  // 课程平台有新作业（h.was 为 null）或改了截止
+ *   on('courseware', { course: '并行计算' }, (f) => …) // 有新课件
  *   on('mail', { from: '教务处' }, (m) => …)         // 新邮件，m.mailId 给 mail.get 用
  *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
  *

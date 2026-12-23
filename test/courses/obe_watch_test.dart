@@ -1,5 +1,6 @@
 // 后台查 OBE：什么算新的、怎么通知、查不了时不打扰。
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,8 @@ import 'package:rucgo/auth/topology.dart' show webvpnSystem;
 import 'package:rucgo/background/refresh.dart';
 import 'package:rucgo/courses/obe_book.dart';
 import 'package:rucgo/courses/obe_match.dart';
+import 'package:rucgo/events/event_log.dart';
+import 'package:rucgo/events/event_observer.dart';
 import 'package:rucgo/net/http_client.dart' show SecondFactorRequired;
 import 'package:rucgo/net/webvpn.dart';
 import 'package:rucgo/reminders/reminder_plan.dart';
@@ -55,7 +58,8 @@ void main() {
   });
 
   /// 每一遍后台都是新的容器。
-  ProviderContainer open() => ProviderContainer.test(retry: (_, _) => null, overrides: [
+  ProviderContainer open({List<ProviderObserver> observers = const []}) =>
+      ProviderContainer.test(retry: (_, _) => null, observers: observers, overrides: [
         preferencesProvider.overrideWithValue(prefs),
         reminderSchedulerProvider.overrideWithValue(
             ReminderScheduler(port: port, settings: ReminderSettings(prefs), locale: () => const Locale('zh'))),
@@ -86,6 +90,37 @@ void main() {
     expect([for (final u in store.book.upcoming) u.title], containsAll(['实验1', '实验3']));
     await run();
     expect(port.shown, hasLength(1));
+  });
+
+  test('新作业、改了的截止、新课件记成事件；第一次见到这门课只当起点', () async {
+    final tmp = Directory.systemTemp.createTempSync('events');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final log = EventLog(() async => tmp);
+    final arrived = <String>[];
+    Future<void> pass() async {
+      final writing = <Future<void>>[];
+      await watchObe(open(observers: [
+        EventObserver(log, arrived: (_, kinds) async => arrived.addAll(kinds), track: writing.add),
+      ]));
+      await Future.wait(writing);
+    }
+
+    await pass();
+    expect(arrived, isEmpty);
+    works = [work('1', 8), work('2', -5), work('3', 9)];
+    files = [...files, file('b')];
+    await pass();
+    await pass();
+    expect(arrived, ['homework', 'courseware']);
+    String at(int days) => due(days).toIso8601String().split('.').first;
+    expect([
+      for (final e in (await log.after(EventKinds.homework, 0)).events) e.data,
+    ], [
+      {'homeworkId': 'obe:x-1', 'title': '实验1', 'course': '网络与通信', 'courseId': null, 'due': at(8), 'was': at(5)},
+      {'homeworkId': 'obe:x-3', 'title': '实验3', 'course': '网络与通信', 'courseId': null, 'due': at(9), 'was': null},
+    ]);
+    expect((await log.after(EventKinds.courseware, 0)).events.single.data,
+        {'fileId': 'x-b', 'name': 'b.pdf', 'course': '网络与通信', 'courseId': null});
   });
 
   test('截止改了说一声；标为已交的不说', () async {

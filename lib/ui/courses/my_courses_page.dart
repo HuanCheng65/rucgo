@@ -11,6 +11,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../handin/handin.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/homework.dart';
 import '../../state/handin.dart';
 import '../../state/my_courses.dart';
 import '../../state/obe.dart';
@@ -81,12 +82,17 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
           else if (works.isNotEmpty)
             CourseGroup(children: [
               for (final w in works)
-                CourseDueRow(
+                HomeworkRow(
                   key: ValueKey(w.id),
-                  title: w.title,
-                  course: w.course.title,
-                  due: w.due,
-                  onTap: () => unawaited(w.open(context)),
+                  data: w.data,
+                  onOpen: () => unawaited(w.open(context)),
+                  builder: (item) => CourseDueRow(
+                    item: item,
+                    title: item.text('title', w.title),
+                    course: w.course.title,
+                    due: w.due,
+                    onTap: () => unawaited(w.open(context)),
+                  ),
                 ),
             ]),
           if (obeFailed) ObeProblem(error: obe.error!),
@@ -159,13 +165,21 @@ typedef OpenWork = ({
   String title,
   AgendaLink course,
   TodoDue? due,
+  HomeworkProps data,
   Future<void> Function(BuildContext context) open,
 });
 
 /// 自己加的与平台上的合成一列，截止早的在前，没有截止的在后。平台上过了截止的不在这里。
 List<OpenWork> openWorks(List<Handin> handins, List<ObeWork> obe, DateTime now) => [
       for (final h in handins)
-        (id: h.id, title: h.title, course: h.course!, due: h.due, open: (context) => HandinPage.open(context, h.id)),
+        (
+          id: h.id,
+          title: h.title,
+          course: h.course!,
+          due: h.due,
+          data: HomeworkProps.handin(h),
+          open: (context) => HandinPage.open(context, h.id),
+        ),
       for (final w in obe)
         if (w.open(now))
           (
@@ -173,6 +187,7 @@ List<OpenWork> openWorks(List<Handin> handins, List<ObeWork> obe, DateTime now) 
             title: w.homework.title,
             course: w.course.link,
             due: w.due,
+            data: HomeworkProps.obe(w),
             open: (context) => ObeHomeworkPage.open(context, w.id),
           ),
     ]..sort((a, b) => switch ((a.due?.deadline, b.due?.deadline)) {

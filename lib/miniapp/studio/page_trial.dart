@@ -13,6 +13,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../capabilities/general/store.dart' show CallerStores;
+import '../../courses/my_course.dart';
 import '../../plugins/action_services.dart';
 import '../../plugins/agenda_services.dart';
 import '../../plugins/data_services.dart';
@@ -22,7 +23,9 @@ import '../../plugins/miniapp_plugin.dart';
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
 import '../../state/campus_actions.dart' show rootNavigatorProvider;
+import '../../state/obe.dart' show obeMatchedProvider;
 import '../../state/plugins.dart' show miniAppHookCodecs;
+import '../../ui/courses/course_page.dart';
 import '../../ui/entries.dart';
 import '../../ui/services/features.dart';
 import '../apps.dart';
@@ -48,7 +51,12 @@ const _pageOf = <String, String>{
   'hall.application@1': 'applications',
   'repair.ticket@1': 'repair',
   'visitor.booking@1': 'visitor',
+  'courses.homework@1': 'myCourses',
+  _courseware: 'myCourses',
 };
+
+/// 课件在一门课的页面里，要从「我的课程」再点开一门有课件的课。
+const _courseware = 'courses.file@1';
 
 /// 详情 → 列表里点开它的那一种。
 const _items = <String, String>{
@@ -61,6 +69,7 @@ const _items = <String, String>{
   'hall.application.detail@1': 'hall.application@1',
   'repair.ticket.detail@1': 'repair.ticket@1',
   'visitor.booking.detail@1': 'visitor.booking@1',
+  'courses.homework.detail@1': 'courses.homework@1',
 };
 
 /// 应用在页面上的一处。
@@ -155,6 +164,16 @@ class PageTrial {
       await trial._until(() => navigator.currentState != null, const Duration(seconds: 2));
       final feature = builtinFeatures.firstWhere((f) => f.id == (_pageOf[point] ?? _pageOf[_items[point]]));
       unawaited(feature.open(navigator.currentContext!));
+      if (point == _courseware) {
+        MyCourse? course() => state
+            .read(obeMatchedProvider)
+            .value
+            ?.where((m) => m.content.documents.isNotEmpty)
+            .firstOrNull
+            ?.course;
+        await trial._until(() => course() != null, _load);
+        if (course() case final course?) unawaited(CoursePage.open(navigator.currentContext!, course));
+      }
       if (_items[point] case final item?) {
         await trial._until(() => trial._marks(item).isNotEmpty, _load);
         await trial._openDetail(point, item);

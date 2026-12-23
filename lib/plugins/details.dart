@@ -19,6 +19,7 @@ import '../systems/visitor/visitor.dart' show VisitorBooking;
 import 'agenda_services.dart';
 import 'blocks.dart' show GradeProps;
 import 'data_services.dart';
+import 'homework.dart';
 import 'ui.dart';
 
 /// 课程详情里的那门课；从某一节课点开的，带着那一节。
@@ -185,7 +186,7 @@ const mailItem = ItemPoint<MailProps>(
 
 const listItems = <WrapPoint<Object?>>[
   agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,
-  repairItem, visitorItem, mailItem,
+  repairItem, visitorItem, mailItem, homeworkItem, coursewareItem,
 ];
 
 // 详情 ----------------------------------------------------------------
@@ -282,7 +283,7 @@ const mailDetail = SlotPoint<MailProps>(
 
 const detailSlots = <SlotPoint<Object?>>[
   lessonDetail, eventDetail, todoDetail, gradeDetail, noticeDetail, activityDetail, applicationDetail, repairDetail,
-  visitorDetail, mailDetail,
+  visitorDetail, mailDetail, homeworkDetail,
 ];
 
 // 形状与样例 ------------------------------------------------------------------
@@ -462,4 +463,7 @@ const detailSamples = <String, List<Object?>>{
   'visitor.booking.detail@1': _visitors,
   'mail.item@1': _mails,
   'mail.item.detail@1': _mails,
+  'courses.homework@1': homeworkSamples,
+  'courses.homework.detail@1': homeworkSamples,
+  'courses.file@1': coursewareSamples,
 };

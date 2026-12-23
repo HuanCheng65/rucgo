@@ -9,6 +9,8 @@ import '../../courses/my_course.dart';
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/homework.dart';
+import '../../plugins/ui.dart';
 import '../agenda/agenda_format.dart';
 import '../format.dart';
 import '../handin/handin_widgets.dart';
@@ -42,9 +44,38 @@ class CourseNone extends StatelessWidget {
       );
 }
 
+/// 一项作业：列在哪里、什么样子由 [builder] 画，应用改的、加的放在里面。
+class HomeworkRow extends StatelessWidget {
+  const HomeworkRow({super.key, required this.data, required this.onOpen, required this.builder, this.rowInset = Gap.l});
+
+  final HomeworkProps data;
+  final VoidCallback onOpen;
+  final double rowInset;
+  final Widget Function(PluginItem<HomeworkProps> item) builder;
+
+  @override
+  Widget build(BuildContext context) => PluginWrap.item(
+        point: homeworkItem,
+        rowInset: rowInset,
+        data: data,
+        onOpen: onOpen,
+        builder: (_, item) => builder(item),
+      );
+}
+
 /// 一行：名字，下面一句，行尾的值与箭头。
 class CourseRow extends StatelessWidget {
-  const CourseRow({super.key, required this.title, this.meta, this.leading, this.value, this.action, this.busy = false, this.onTap});
+  const CourseRow({
+    super.key,
+    required this.title,
+    this.meta,
+    this.leading,
+    this.value,
+    this.action,
+    this.busy = false,
+    this.item,
+    this.onTap,
+  });
 
   final String title;
   final String? meta;
@@ -56,12 +87,16 @@ class CourseRow extends StatelessWidget {
 
   /// 正在取，行尾的箭头换成转圈。
   final bool busy;
+
+  /// 应用能改的那一种（作业、课件）才有。
+  final PluginItem<Object?>? item;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = context.type;
     return _Row(
+      item: item,
       onTap: onTap,
       title: title,
       meta: meta,
@@ -102,29 +137,42 @@ class CourseMoreRow extends StatelessWidget {
 
 /// 一个文件，或以文件代表的一次提交。
 class CourseFileRow extends StatelessWidget {
-  const CourseFileRow({super.key, required this.file, required this.title, required this.meta, this.busy = false, this.onTap});
+  const CourseFileRow({
+    super.key,
+    required this.file,
+    required this.title,
+    required this.meta,
+    this.busy = false,
+    this.item,
+    this.onTap,
+  });
+
+  /// 名字从行的左边多远开始。
+  static const inset = Gap.l + FileBadge.width + Gap.m;
 
   /// 文件名，行首的小图按它的格式画。
   final String file;
   final String title;
   final String meta;
   final bool busy;
+  final PluginItem<Object?>? item;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) =>
-      CourseRow(title: title, meta: meta, leading: FileBadge(file), busy: busy, onTap: onTap);
+      CourseRow(title: title, meta: meta, leading: FileBadge(file), busy: busy, item: item, onTap: onTap);
 }
 
 /// 有截止的一件事：右边写还剩几天、几点截止。
 class CourseDueRow extends StatelessWidget {
-  const CourseDueRow({super.key, required this.title, this.course, this.due, this.onTap});
+  const CourseDueRow({super.key, required this.title, this.course, this.due, this.item, this.onTap});
 
   final String title;
 
   /// 哪门课的。已经在那门课里时不写。
   final String? course;
   final TodoDue? due;
+  final PluginItem<Object?>? item;
   final VoidCallback? onTap;
 
   @override
@@ -135,6 +183,7 @@ class CourseDueRow extends StatelessWidget {
     final due = this.due;
     final left = due == null ? null : dueLeft(l10n, due, DateTime.now());
     return _Row(
+      item: item,
       onTap: onTap,
       title: title,
       meta: course,
@@ -170,17 +219,19 @@ class CourseDueRow extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.title, this.meta, this.leading, this.trailing, this.onTap});
+  const _Row({required this.title, this.meta, this.leading, this.trailing, this.item, this.onTap});
 
   final String title;
   final String? meta;
   final Widget? leading;
   final Widget? trailing;
+  final PluginItem<Object?>? item;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final t = context.type;
+    final name = Text(title, style: item?.title(t.rowTitle) ?? t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis);
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
@@ -195,11 +246,12 @@ class _Row extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(title, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    item?.withAfterTitle(name) ?? name,
                     if (meta case final meta? when meta.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
                     ],
+                    ?item?.belowInfo(),
                   ],
                 ),
               ),

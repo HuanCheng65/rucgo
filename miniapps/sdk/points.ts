@@ -515,6 +515,37 @@ export interface MailItem {
   subscription: boolean;
 }
 
+/** 一项作业。source 是 handin（用户自己添加的要交的材料，用邮件交）或 obe（课程平台上布置的）。 */
+export interface Homework {
+  /** 同 todos.list 的 id，也交给 openPage('homework', { id }) */
+  id: string;
+  title: string;
+  source: "handin" | "obe";
+  /** 课程名；不属于哪门课时没有 */
+  course?: string;
+  /** 哪门课，同 timetable() 里课的 id；课表里没有这门课时没有 */
+  courseId?: string;
+  /** 截止，YYYY-MM-DDTHH:mm:ss，或只有日期 YYYY-MM-DD；没有截止为 null */
+  due?: string;
+  /** 交了，或用户标为已交 */
+  done: boolean;
+  /** 要求的原文，只在作业的那一页给 */
+  text?: string;
+}
+
+/** 课程平台上的一个课件。 */
+export interface Courseware {
+  id: string;
+  /** 文件名 */
+  name: string;
+  /** 课程名 */
+  course: string;
+  /** 哪门课，同 timetable() 里课的 id；课表里没有这门课时没有 */
+  courseId?: string;
+  /** 什么时候上传的，YYYY-MM-DDTHH:mm:ss */
+  at?: string;
+}
+
 /** 一条访客预约，不含访客电话。 */
 export interface VisitorItem {
   id: string;
@@ -669,6 +700,10 @@ export interface WrapPoints {
   'visitor.booking@1': VisitorItem;
   /** 邮箱里的一封，只有收件箱里的。一段往来只列最新的一封，数据就是那封的；id 能交给 mail.read、mail.move 等。 */
   'mail.item@1': MailItem;
+  /** 「我的课程」与每门课里的一项作业：没交的、已截止的、交了的。待办页、日程页里的那条见 agenda.todo@1。 */
+  'courses.homework@1': Homework;
+  /** 一门课里的一个课件（课程平台上的）。 */
+  'courses.file@1': Courseware;
   /** 课程详情：点日程页的一节课、课程清单里的一门课打开的。 */
   'agenda.lesson.detail@1': CourseDetail;
   /** 日程详情（考试、预约、自己添加的日程；课的见 agenda.lesson.detail@1）。 */
@@ -695,6 +730,8 @@ export interface WrapPoints {
   'visitor.booking.detail@1': VisitorItem;
   /** 收件箱里一封邮件的正文页。加的固定在底部、回复那一排上面，不跟着正文滚，放一两行或一个按钮。正文用 mail.read。 */
   'mail.item.detail@1': MailItem;
+  /** 一项作业的页面：自己添加的要交的材料、课程平台上的作业都是它，加在页面最后。 */
+  'courses.homework.detail@1': Homework;
   /** 今天页。 */
   'page.today@1': null;
   /** 服务页。 */
@@ -721,8 +758,6 @@ export interface WrapPoints {
   'page.creditProgress@1': null;
   /** 校园卡页。 */
   'page.card@1': null;
-  /** 付款码页。 */
-  'page.paycode@1': null;
   /** 校园卡流水页。 */
   'page.trades@1': null;
   /** 校园卡账单页。 */
@@ -770,6 +805,10 @@ export interface WrapPoints {
     /** 事项编号，同 hall.matters.search 的 id */
     matter: number;
   };
+  /** 一项要交的材料：选文件、核对邮件、发送。只加内容用 courses.homework.detail@1。 */
+  'page.handin@1': Homework;
+  /** 课程平台上的一项作业：要求、附件、交没交。只加内容用 courses.homework.detail@1。 */
+  'page.homework@1': Homework;
   /** Remi 的对话页。 */
   'page.remi@1': {
     /** 用户正看着这一页 */
@@ -795,6 +834,8 @@ export interface Places {
   'repair.ticket@1': 'AfterTitle' | 'BelowInfo';
   'visitor.booking@1': 'AfterTitle' | 'BelowInfo';
   'mail.item@1': 'AfterTitle' | 'BelowInfo';
+  'courses.homework@1': 'AfterTitle' | 'BelowInfo';
+  'courses.file@1': 'AfterTitle' | 'BelowInfo';
 }
 
 /** <Original /> 上能改的字段，只改这一处显示的；没列的组件只能整个变淡。 */
@@ -813,6 +854,8 @@ export interface Edits {
   'repair.ticket@1': never;
   'visitor.booking@1': 'name' | 'purpose';
   'mail.item@1': 'title';
+  'courses.homework@1': 'title';
+  'courses.file@1': 'name';
 }
 
 /** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */

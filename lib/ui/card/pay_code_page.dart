@@ -13,7 +13,6 @@ import '../../design/theme.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
-import '../../plugins/points.dart';
 import '../../state/dependencies.dart';
 import '../../state/settings.dart';
 import '../../state/smartcard.dart';
@@ -39,7 +38,7 @@ class PayCodePage extends ConsumerStatefulWidget {
     if (!await passGuard(context, AuthScope.payCode) || !context.mounted) return;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => AppPages.payCode(const PayCodePage()),
+      builder: (_) => const PayCodePage(),
     ));
     invalidateBalance(container);
   }

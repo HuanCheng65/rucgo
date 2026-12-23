@@ -10,9 +10,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../agenda/book.dart';
 import '../capabilities/campus/agenda.dart' show todoDrafts;
 import '../capabilities/campus/common.dart' show hm, ymd;
+import '../courses/obe_match.dart';
+import '../plugins/homework.dart' show coursewareEvent, homeworkDue, homeworkEvent;
 import '../state/booking.dart';
 import '../state/grade_watch.dart';
 import '../state/hall.dart';
+import '../state/obe.dart';
 import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/sample_scope.dart';
@@ -60,6 +63,26 @@ StateDraft repairDraft(RepairTicket t) => (
       state: t.watchContent,
       data: {'ticketId': t.processId, 'repairKind': t.kind.name, 'formNo': t.formNo, 'status': t.state.name},
     );
+
+/// 一门课的作业：新布置的、改了截止的算一件，was 是原来的截止。
+List<StateDraft> homeworkDrafts(ObeMatched m) => [
+      for (final h in m.content.homeworks)
+        (
+          key: '${m.content.course.id}|${h.id}',
+          state: homeworkDue(h) ?? '',
+          data: homeworkEvent(m.course, m.content.course.id, h),
+        ),
+    ];
+
+/// 一门课的课件。平台没写上传时间的按发现的时刻。
+List<EventDraft> coursewareDrafts(ObeMatched m, DateTime now) => [
+      for (final f in m.content.documents)
+        (
+          key: '${m.content.course.id}|${f.id}',
+          at: f.at ?? now,
+          data: coursewareEvent((course: m.course, obeCourse: m.content.course.id, file: f)),
+        ),
+    ];
 
 final class EventObserver extends ProviderObserver {
   const EventObserver(this.log, {required this.arrived, this.track});
@@ -150,6 +173,22 @@ final class EventObserver extends ProviderObserver {
     } else if (provider == repairTicketsProvider) {
       final tickets = value.value as List<RepairTicket>;
       later(() => changes(EventKinds.repair, tickets.map(repairDraft)));
+    } else if (provider == obeMatchedProvider) {
+      if (value.isLoading) return;
+      final matched = value.value as List<ObeMatched>;
+      later(() async {
+        // 课表还没读出来时，课先按平台上的名字算，读出来以后会再来一次。
+        if (container.read(storedTermProvider).isLoading) return;
+        for (final m in matched) {
+          final course = m.content.course.id;
+          if ((await log.changes(EventKinds.homework, homeworkDrafts(m), group: course)).isNotEmpty) {
+            await arrived(container, {EventKinds.homework});
+          }
+          if ((await log.add(EventKinds.courseware, coursewareDrafts(m, log.now), group: course)).isNotEmpty) {
+            await arrived(container, {EventKinds.courseware});
+          }
+        }
+      });
     }
   }
 }

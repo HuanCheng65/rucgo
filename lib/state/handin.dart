@@ -128,11 +128,14 @@ final handinTodoSource = TodoSource(
   },
 );
 
+/// [Handin.id] 在待办里的编号。
+String handinTodoId(String handin) => '${AgendaSource.handin}:$handin';
+
 final _todosProvider = Provider<AsyncValue<List<AgendaTodo>>>(
   (ref) => ref.watch(handinBookProvider).whenData((book) => [
         for (final h in book.handins.values)
           AgendaTodo(
-            id: '${AgendaSource.handin}:${h.id}',
+            id: handinTodoId(h.id),
             title: h.title,
             source: AgendaSource.handin,
             about: [?h.course],

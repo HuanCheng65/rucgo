@@ -19,6 +19,9 @@ import '../../design/tokens.dart';
 import '../../handin/handin.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
+import '../../plugins/homework.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/assistant.dart' show assistantClockProvider;
 import '../../state/handin.dart';
 import '../../state/identity.dart' show accountProvider;
@@ -61,6 +64,9 @@ class _HandinPageState extends ConsumerState<HandinPage> {
   /// 点了「重新提交」。
   bool _again = false;
 
+  /// 材料读出来以后外面才包得上一层，用它把页面原样挪进去，切换的淡入淡出不断。
+  final _page = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final book = ref.watch(handinBookProvider);
@@ -87,7 +93,8 @@ class _HandinPageState extends ConsumerState<HandinPage> {
         onSent: () => setState(() => _again = false),
       );
     }
-    return Scaffold(
+    final shown = Scaffold(
+      key: _page,
       body: AnimatedSwitcher(
         duration: Motion.of(context, Motion.page),
         switchInCurve: Motion.enterCurve,
@@ -95,6 +102,7 @@ class _HandinPageState extends ConsumerState<HandinPage> {
         child: page,
       ),
     );
+    return handin == null ? shown : AppPages.handin.of(shown, data: HomeworkProps.handin(handin));
   }
 }
 
@@ -460,6 +468,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                     ],
                   ),
                 ),
+                PluginSlot(point: homeworkDetail, data: HomeworkProps.handin(handin)),
                 RucExpand(
                   open: _draft.complete && _checks(l10n).isNotEmpty,
                   builder: (_) => Padding(

@@ -13,6 +13,8 @@ import '../../l10n/l10n.dart';
 class FileBadge extends StatelessWidget {
   const FileBadge(this.name, {super.key});
 
+  static const width = 36.0;
+
   final String name;
 
   @override
@@ -20,7 +22,7 @@ class FileBadge extends StatelessWidget {
     final ext = extensionOf(name).toUpperCase();
     return ExcludeSemantics(
       child: Container(
-        width: 36,
+        width: width,
         height: 44,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 2),

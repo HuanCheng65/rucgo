@@ -14,6 +14,7 @@ import 'package:rucgo/handin/handin_book.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/plugins/points.dart' show AppPages;
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/handin.dart';
 import 'package:rucgo/state/identity.dart';
@@ -21,6 +22,7 @@ import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/handin/handin_page.dart';
 
+import '../support/fills.dart';
 import '../mail/fake_mail.dart';
 import 'samples.dart';
 
@@ -150,6 +152,7 @@ Future<_Env> _show(
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(brightness),
+        builder: fillsHost,
         home: const Scaffold(body: Text('待办')),
       ),
     ),
@@ -405,6 +408,31 @@ void main() {
     await tester.tap(find.text('撤销'));
     await _settle(tester);
     expect(env.store.book.handins['hd_1']!.fill.values['题目'], '写了一半');
+    await _end(tester);
+  });
+
+  testWidgets('应用在提交页里加一行，交之前、交过以后都在；整页换掉', (tester) async {
+    await installFills(tester, source: '''
+wrap('courses.homework.detail@1', (x, Original) => h(Original, null, h('Row', { title: '计时', value: String(x.done) })));
+''');
+    await _show(tester, paper);
+    await tester.scrollUntilVisible(find.text('计时'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('false'), findsOneWidget);
+    await shotFills(tester, 'handin-page');
+    await _end(tester);
+
+    await _show(tester, paper.copyWith(records: [
+      HandinRecord(at: mailNow, account: 'ruc', to: const [], subject: 'x', files: const []),
+    ]));
+    expect(find.text('重新提交'), findsOneWidget);
+    expect(find.text('true'), findsOneWidget);
+    await shotFills(tester, 'handin-sent');
+    await _end(tester);
+
+    await installPage(tester, AppPages.handin, (work) => Scaffold(body: Text('我的提交页，${work.course!.title}')));
+    await _show(tester, paper);
+    expect(find.text('我的提交页，传播学概论'), findsOneWidget);
+    expect(find.text('发送'), findsNothing);
     await _end(tester);
   });
 }

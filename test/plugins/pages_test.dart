@@ -244,7 +244,13 @@ void main() {
     final files = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'));
     final sources = {for (final f in files) f.path: f.readAsStringSync()};
     final pages = {for (final s in sources.values) for (final m in wrapped.allMatches(s)) m[1]!};
-    expect(pages.length, AppPages.all.length);
+    // 作业的两种页面读出内容以后自己包。
+    final inside = {
+      for (final s in sources.values)
+        for (final m in RegExp(r'AppPages\.(handin|homework)\.of\(').allMatches(s)) m[1]!,
+    };
+    expect(inside, {'handin', 'homework'});
+    expect(pages.length + inside.length, AppPages.all.length);
     final missed = <String>[];
     for (final MapEntry(key: path, value: source) in sources.entries) {
       for (final page in pages) {

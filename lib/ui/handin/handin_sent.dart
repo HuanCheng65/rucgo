@@ -75,6 +75,7 @@ class _SentView extends ConsumerWidget {
             ],
           ),
         ),
+        PluginSlot(point: homeworkDetail, data: HomeworkProps.handin(handin)),
         const SizedBox(height: Gap.m),
         HandinCard(
           padding: EdgeInsets.zero,
