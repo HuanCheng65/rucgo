@@ -1,4 +1,4 @@
-/// 新版 Remi 的对话页：以前的各段接在上面、按天分隔，往上翻时再读且不跳；搜索点一条回到那一句。
+/// Remi Ally 的对话页：以前的各段接在上面、按天分隔，往上翻时再读且不跳；搜索点一条回到那一句。
 /// ONE_CHAT_SHOTS=目录 FLUTTER_ROOT=… 出截图。
 library;
 
@@ -313,11 +313,11 @@ void main() {
     expect(kernel.isInstalled(OneChatPlugin.pluginId), isFalse);
     await tester.tap(find.byTooltip('Remi 设置'));
     await settle(tester);
-    await tester.scrollUntilVisible(find.text('新版 Remi'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.text('Remi Ally'), 200, scrollable: find.byType(Scrollable).last);
     await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
     await settle(tester);
     await _shot(tester, '10-settings');
-    await tester.tap(find.text('新版 Remi'));
+    await tester.tap(find.text('Remi Ally'));
     await settle(tester);
     expect(kernel.isInstalled(OneChatPlugin.pluginId), isTrue);
     expect(tester.takeException(), isNull);
