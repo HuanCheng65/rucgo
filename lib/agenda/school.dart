@@ -4,8 +4,10 @@ library;
 import '../calendar/schedule_fill.dart';
 import '../systems/booking/booking.dart';
 import '../systems/evaluation.dart';
+import '../systems/finance/finance.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/schedule.dart';
+import '../systems/repair/repair.dart';
 import '../systems/undergraduate/exams.dart';
 import 'agenda.dart';
 
@@ -127,3 +129,30 @@ AgendaTodo evaluationTodo(EvaluationBatch batch, int pending, String Function(in
       open: 'evaluation',
       can: const {AgendaCan.hide},
     );
+
+/// 该交还没交清的费用，一项一条，交清后就没有了。学校不给截止日期，所以没有截止。同一年度
+/// 里同名的几笔合成一条。
+List<AgendaTodo> feeTodos(List<FeeItem> owed, String Function(int year, String item) title) => [
+      for (final (year, item) in {for (final f in owed) (f.year, f.item)})
+        AgendaTodo(
+          id: '${AgendaSource.fees}:$year:$item',
+          title: title(year, item),
+          source: AgendaSource.fees,
+          open: 'fees',
+          can: const {AgendaCan.hide},
+        ),
+    ];
+
+/// 退回来要改了再交的报修，一单一条，重新提交后就没有了。被驳回、取消的没有可做的，不算。
+List<AgendaTodo> repairTodos(List<RepairTicket> tickets, String Function(RepairKind) title) => [
+      for (final t in tickets)
+        if (t.toModify)
+          AgendaTodo(
+            id: '${AgendaSource.repair}:${t.processId}',
+            title: title(t.kind),
+            source: AgendaSource.repair,
+            open: 'repair',
+            openId: t.processId,
+            can: const {AgendaCan.hide},
+          ),
+    ];

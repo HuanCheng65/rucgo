@@ -21,6 +21,8 @@ abstract final class AgendaSource {
   static const exams = 'exams';
   static const bookings = 'bookings';
   static const evaluation = 'evaluation';
+  static const fees = 'fees';
+  static const repair = 'repair';
 
   /// 要交的材料，见 `handin/handin.dart`。
   static const handin = 'handin';

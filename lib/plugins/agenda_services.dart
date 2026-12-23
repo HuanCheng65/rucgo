@@ -159,6 +159,7 @@ AgendaTodo _todo(Map<String, Object?> json, AgendaTodo? original, String app) {
     due: json['due'] == dueJson(original.due) ? original.due : agendaDue(json['due']),
     note: original.note,
     origin: original.origin,
+    doneAt: original.doneAt,
     lapsed: original.lapsed,
     change: (app: app, before: original.change?.before ?? original),
   );
@@ -204,7 +205,7 @@ AgendaEvent _event(Map<String, Object?> json, AgendaEvent? original, String app)
 }
 
 const _title = {'string': '做什么、什么事，简短的一句'};
-const _source = {'string': '从哪里来：personal 是用户自己添加的，handin 是要交的作业，evaluation、exams、bookings 是学校的，app:编号 是迷你应用的'};
+const _source = {'string': '从哪里来：personal 是用户自己添加的，handin 与 obe 是要交的作业，evaluation 是评教，fees 是欠费，repair 是退回的报修，exams、bookings 是学校的，app:编号 是迷你应用的'};
 const _due = {
   'optional': {'string': '截止：YYYY-MM-DD，有钟点的写 YYYY-MM-DDTHH:mm'},
 };

@@ -881,7 +881,7 @@ export const agenda = {
 export interface TodoItem {
   id: string;
   title: string;
-  /** personal 是用户自己添加的，handin 是要交的作业，evaluation 是评教，app:编号 是迷你应用的。 */
+  /** personal 是用户自己添加的，handin 与 obe 是要交的作业，evaluation 是评教，fees 是欠费，repair 是退回的报修，app:编号 是迷你应用的。 */
   source: string;
   due: string | null;
   /** 关联的课、日程的名字。 */

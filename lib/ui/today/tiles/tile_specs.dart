@@ -12,6 +12,7 @@ import '../../../state/grade_watch.dart';
 import '../../../state/graduate.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
+import '../../../state/repair.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
@@ -357,7 +358,8 @@ final List<TileSpec> builtinTiles = [
     size: (4, 2),
     build: (extent) => TodosTile(extent: extent),
     level: todosLevel,
-    refresh: () => TileRefresh([evaluationReminderProvider], roots: [evaluationBatchesProvider, evaluationRoundProvider]),
+    refresh: () => TileRefresh([evaluationReminderProvider],
+        roots: [evaluationBatchesProvider, evaluationRoundProvider, repairTicketsProvider]),
   ),
   _infoTile(
     'exams',

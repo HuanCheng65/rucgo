@@ -56,10 +56,13 @@ void main() {
   late EventLog log;
   final arrived = <Set<String>>[];
 
+  /// 还在写盘的，删临时目录之前要等它们。
+  final writing = <Future<void>>[];
+
   ProviderContainer open() {
     final c = ProviderContainer(
       retry: (_, _) => null,
-      observers: [EventObserver(log, arrived: (_, kinds) async => arrived.add(kinds))],
+      observers: [EventObserver(log, arrived: (_, kinds) async => arrived.add(kinds), track: writing.add)],
       overrides: [
         todoSourcesProvider.overrideWithValue(const []),
         storedTermProvider.overrideWith((ref) async => null),
@@ -116,6 +119,8 @@ void main() {
     UserApps.installed = const [];
     MiniAppHosts.stopAll();
     await pumpEventQueue();
+    await Future.wait(writing);
+    writing.clear();
     await dir.delete(recursive: true);
   });
 

@@ -155,6 +155,8 @@ String? openText(L10n l10n, String? open) => switch (open) {
       'evaluation' => l10n.agendaOpenEvaluation,
       'handin' => l10n.agendaOpenHandin,
       final app? when AgendaSource.isApp(app) => l10n.agendaOpenApp,
+      'fees' => l10n.agendaOpenFees,
+      'repair' => l10n.agendaOpenRepair,
       'obe' => l10n.agendaOpenObe,
       _ => null,
     };

@@ -251,6 +251,7 @@ final builtinFeatures = <AppFeature>[
     icon: Icons.build_rounded,
     label: (l10n) => l10n.repairTitle,
     open: (context) => _push(context, AppPages.repair(const RepairPage())),
+    openItem: RepairPage.openTicket,
   ),
   AppFeature(
     id: 'canteen',
