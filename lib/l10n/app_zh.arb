@@ -1567,6 +1567,7 @@
   "betaGroup": "Beta",
   "oneChatTitle": "新版 Remi",
   "oneChatNote": "所有对话连成一段，可以查看以前的内容。Remi 会参考最近三天的对话。",
+  "chatDeleteDay": "删除当天对话",
   "chatDeleteDayBody": "删除后无法恢复，Remi 也无法再查到当天的对话。",
   "storageChats": "对话记录",
   "storageChatsDelete": "删除对话记录",

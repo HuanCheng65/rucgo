@@ -116,6 +116,19 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
       (record: MailRecord(:final draft), outcome: _) => draft.sent ? ChatResult.done : null,
     };
 
+/// 存着的一问一答。[user] 为空的是别处放进来的（[PostedEntry]）。
+typedef Exchange = ({String chat, DateTime at, String? user, String answer});
+
+/// 各段对话里的每一问，没有先后。
+Future<List<Exchange>> exchangesIn(ChatStore store) async => [
+      for (final chat in await store.all())
+        for (final e in await store.log(chat.id))
+          if (e is ChatTurnEntry)
+            (chat: chat.id, at: e.at, user: e.question, answer: hideComponentTags(e.answer))
+          else if (e is PostedEntry)
+            (chat: chat.id, at: e.at, user: null, answer: hideComponentTags(e.text)),
+    ];
+
 abstract interface class ChatStore {
   /// 存着的各段对话，最近的在前。
   Future<List<ChatSummary>> all();

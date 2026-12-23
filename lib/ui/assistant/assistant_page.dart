@@ -30,6 +30,7 @@ import '../../agent/tasks/task.dart' show AgentTask;
 import '../../state/past_chats.dart';
 import '../../state/tasks.dart';
 import '../failure.dart';
+import '../settings/settings_widgets.dart' show SettingsSpotlight;
 import '../../state/identity.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
@@ -40,7 +41,7 @@ import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant_settings_page.dart';
-import 'chat_days_page.dart';
+import 'chat_search_page.dart';
 import 'chat_history_sheet.dart';
 import 'day_break.dart';
 import 'sliver_prepend.dart';
@@ -183,12 +184,15 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   final _introChipsHeight = ValueNotifier<double>(0);
   Animation<double>? _entrance;
 
-  /// 每一天的分隔在哪，从对话记录里点一天时滚过去。
-  final _days = <DateTime, GlobalKey>{};
-  GlobalKey _dayKey(DateTime day) => _days[day] ??= GlobalKey();
+  /// 每一问在哪，从搜索里点一条时滚过去。按问的时刻认。
+  final _placeKeys = <DateTime, GlobalKey>{};
+  GlobalKey _placeKey(DateTime at) => _placeKeys[at] ??= GlobalKey();
+
+  /// 刚从搜索里点过来的那一问，衬一层底再褪掉。
+  final _found = ValueNotifier<DateTime?>(null);
 
   /// 以前的各段：开着的这段逐字更新时它不跟着重建，所以留着同一个。
-  late final _pastView = _PastView(nav: widget.nav, dayKey: _dayKey, onSettled: _wake);
+  late final _pastView = _PastView(nav: widget.nav, placeKey: _placeKey, found: _found, onSettled: _wake);
 
   /// 一句话都没说过。
   bool _isEmpty(ChatState chat, PastChats? past) =>
@@ -298,6 +302,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     _scroll.dispose();
     _spacer.dispose();
     _behind.dispose();
+    _found.dispose();
     _composerHeight.dispose();
     _introChipsHeight.dispose();
     _flightEntry?.remove();
@@ -390,16 +395,18 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     }
   }
 
-  /// 对话记录里点了一天：读到那天，滚过去。
-  Future<void> _openDays() async {
-    final picked = await ChatDaysPage.open(context);
+  /// 搜索里点了一条：读到那一问，滚过去。
+  Future<void> _openSearch() async {
+    final picked = await ChatSearchPage.open(context);
     if (picked == null || !mounted) return;
     _follow = false;
+    _found.value = null;
     await ref.read(pastChatsProvider.notifier).loadUntil(picked.chat);
     await SchedulerBinding.instance.endOfFrame;
     if (!mounted) return;
-    final at = _topOf(_dayKey(picked.day));
+    final at = _topOf(_placeKey(picked.at));
     if (at == null) return;
+    _found.value = picked.at;
     final p = _scroll.position;
     final top = _topLine;
     p.jumpTo((p.pixels + at - top).clamp(p.minScrollExtent, p.maxScrollExtent));
@@ -611,7 +618,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final breaks = widget.continuous
         ? dayBreaks(chat.turns, after: past!.shown.lastOrNull?.turns)
         : const <int, DateTime>{};
-    final pastDays = {for (final c in past?.shown ?? const <PastChat>[]) ...dayBreaks(c.turns).values};
+    final places = widget.continuous ? _places(chat.turns, {}) : const <int, DateTime>{};
 
     final children = <Widget>[
       if (config case AsyncError(:final error))
@@ -626,12 +633,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         )
       else
         for (final (i, turn) in chat.turns.indexed) ...[
-          if (breaks[i] case final day?) DayBreak(key: pastDays.contains(day) ? null : _dayKey(day), day: day),
+          if (breaks[i] case final day?) DayBreak(day: day),
           _Appear(
             key: ValueKey(i),
             child: KeyedSubtree(
               key: i == lastUser ? _anchorKey : null,
-              child: switch (turn) {
+              child: _place(places[i], _placeKey, _found, switch (turn) {
                 UserTurn(:final text) => _UserBubble(text),
                 TaskHeadTurn(:final card) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -650,7 +657,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
                   ),
-              },
+              }),
             ),
           ),
         ],
@@ -732,9 +739,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       actions: [
                         if (widget.task == null)
                           RucBarAction(
-                            icon: Icons.history_rounded,
-                            tooltip: l10n.chatHistoryTitle,
-                            onPressed: widget.continuous ? _openDays : _openHistory,
+                            icon: widget.continuous ? Icons.search_rounded : Icons.history_rounded,
+                            tooltip: widget.continuous ? l10n.chatHistorySearch : l10n.chatHistoryTitle,
+                            onPressed: widget.continuous ? _openSearch : _openHistory,
                           ),
                         if (chat.turns.isNotEmpty && widget.task == null && !widget.continuous)
                           RucBarAction(
@@ -924,12 +931,34 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   }
 }
 
+/// 哪几条是一问的开头：第几条 → 问的时刻。时刻相同的只认先出现的，[taken] 是认过的。
+Map<int, DateTime> _places(List<ChatTurn> turns, Set<DateTime> taken) => {
+      for (final (i, turn) in turns.indexed)
+        if (switch (turn) {
+          UserTurn() => switch (turns.elementAtOrNull(i + 1)) { ReplyTurn(:final started) => started, _ => null },
+          ReplyTurn(:final started) when i == 0 || turns[i - 1] is! UserTurn => started,
+          _ => null,
+        } case final at? when taken.add(at))
+          i: at,
+    };
+
+/// 一问的开头，给它一个找得到的 key，搜索里点过来时亮一下。
+Widget _place(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifier<DateTime?> found, Widget child) {
+  if (at == null) return child;
+  final placed = KeyedSubtree(key: keyOf(at), child: child);
+  return ValueListenableBuilder(
+    valueListenable: found,
+    builder: (context, now, _) => now == at ? SettingsSpotlight(scroll: false, bleed: Gap.s, child: placed) : placed,
+  );
+}
+
 /// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
 class _PastView extends ConsumerWidget {
-  const _PastView({required this.nav, required this.dayKey, required this.onSettled});
+  const _PastView({required this.nav, required this.placeKey, required this.found, required this.onSettled});
 
   final TodayNav nav;
-  final GlobalKey Function(DateTime day) dayKey;
+  final GlobalKey Function(DateTime at) placeKey;
+  final ValueNotifier<DateTime?> found;
 
   /// 又读出来一批，或某一段换了样子。
   final VoidCallback onSettled;
@@ -942,19 +971,19 @@ class _PastView extends ConsumerWidget {
       for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id,
     };
     final children = <Widget>[];
-    // 同一天可能断开出现两回（以前的一段隔天接着问过）：滚过去时认先出现的。
-    final days = <DateTime>{};
+    final taken = <DateTime>{};
     List<ChatTurn>? before;
     for (final chat in chats) {
       final breaks = dayBreaks(chat.turns, after: before);
       before = chat.turns;
+      final places = _places(chat.turns, taken);
       var seen = <String, ViewItem>{};
       for (final (i, turn) in chat.turns.indexed) {
-        if (breaks[i] case final day?) children.add(DayBreak(key: days.add(day) ? dayKey(day) : null, day: day));
+        if (breaks[i] case final day?) children.add(DayBreak(day: day));
         children.add(
           RepaintBoundary(
             key: ValueKey('${chat.id}/$i'),
-            child: switch (turn) {
+            child: _place(places[i], placeKey, found, switch (turn) {
               UserTurn(:final text) => _UserBubble(text),
               final ReplyTurn reply => _Reply(
                   reply: reply,
@@ -966,7 +995,7 @@ class _PastView extends ConsumerWidget {
                   onOther: () {},
                 ),
               _ => const SizedBox.shrink(),
-            },
+            }),
           ),
         );
         if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);

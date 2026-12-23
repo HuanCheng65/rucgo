@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/dialogs.dart';
+import '../../design/menu.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/chat_history.dart';
 import '../format.dart';
 
 /// 哪几条前面要写日期：第几条 → 哪一天。[after] 是接在谁后面，同一天的不再写。
@@ -33,19 +36,68 @@ String chatDayName(L10n l10n, DateTime day, {required DateTime now}) =>
       _ => formatDate(l10n, day, now: now),
     };
 
-/// 一段式对话里两天之间的日期。
+/// 一段式对话里两天之间的日期。点了可以删掉那天的对话。
 class DayBreak extends ConsumerWidget {
   const DayBreak({super.key, required this.day});
 
   final DateTime day;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Semantics(
-        header: true,
-        child: Text(
-          chatDayName(L10n.of(context), day, now: ref.watch(assistantClockProvider)()),
-          textAlign: TextAlign.center,
-          style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    return Center(
+      child: RucMenu(
+        semanticLabel: l10n.chatMore,
+        groups: [
+          [
+            RucMenuItem(
+              icon: Icons.delete_outline_rounded,
+              label: l10n.chatDeleteDay,
+              destructive: true,
+              onTap: () => _delete(context, ref),
+            ),
+          ],
+        ],
+        triggerBuilder: (context, toggle) => Semantics(
+          header: true,
+          button: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: toggle,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.m),
+              child: Text(
+                chatDayName(l10n, day, now: ref.watch(assistantClockProvider)()),
+                style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
+              ),
+            ),
+          ),
         ),
-      );
+      ),
+    );
+  }
+
+  Future<void> _delete(BuildContext context, WidgetRef ref) async {
+    final l10n = L10n.of(context);
+    final chat = ref.read(assistantChatProvider.notifier);
+    final all = await ref.read(chatStoreProvider).all();
+    if (!context.mounted) return;
+    final started = [for (final c in all) if (DateUtils.isSameDay(c.started, day)) c.id];
+    // 那天只有前一天夜里接过来的一段：删的是整段，说清楚。
+    final ids = started.isNotEmpty
+        ? started
+        : [for (final c in all) if (c.started.isBefore(day) && !c.updated.isBefore(day)) c.id];
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.chatDeleteTitle,
+      body: started.isEmpty ? l10n.chatDeleteBody : l10n.chatDeleteDayBody,
+      confirm: l10n.chatDelete,
+      dismiss: l10n.actionCancel,
+      destructive: true,
+    );
+    if (!ok) return;
+    for (final id in ids) {
+      await chat.deleteChat(id);
+    }
+  }
 }

@@ -77,6 +77,12 @@ final chatStoreProvider = Provider<ChatStore>(
   name: 'chatStore',
 );
 
+/// 存着的每一问，搜索对话用，最近的在前。
+final exchangesProvider = FutureProvider.autoDispose<List<Exchange>>((ref) async {
+  ref.watch(chatDeletionsProvider);
+  return (await exchangesIn(ref.watch(chatStoreProvider)))..sort((a, b) => b.at.compareTo(a.at));
+}, name: 'exchanges');
+
 /// 对话记录列表，最近的在前。打开列表时先删掉超过保存期限的。对话记下一问、改名、
 /// 删除后由改的那一方作废它。
 final chatListProvider = FutureProvider.autoDispose<List<ChatSummary>>((ref) async {

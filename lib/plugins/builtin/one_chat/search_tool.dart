@@ -1,10 +1,8 @@
-import '../../../agent/chat_store.dart' show ChatStore;
+import '../../../agent/chat_store.dart' show ChatStore, exchangesIn;
 import '../../../agent/memory.dart' show matchesAll;
 import '../../../agent/results.dart';
-import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tool.dart';
 import '../../../agent/tools/format.dart';
-import '../../../agent/views.dart' show hideComponentTags;
 
 /// 查以前的对话，关键词之外还能按日期。名字与返回的样子同 `ConversationSearchTool`，装着时换掉它。
 class DatedConversationSearchTool extends AgentTool {
@@ -51,19 +49,13 @@ class DatedConversationSearchTool extends AgentTool {
     if (query.isEmpty && from == null && to == null) throw const ToolArgumentError('query、from、to 至少给一个');
     if (from != null && to != null && to.isBefore(from)) throw const ToolArgumentError('to 不能早于 from');
     final end = to == null ? null : DateTime(to.year, to.month, to.day + 1);
-    final hits = <({DateTime at, String? user, String answer})>[];
-    for (final chat in await log.all()) {
-      for (final e in await log.log(chat.id)) {
-        final (at, user, answer) = switch (e) {
-          ChatTurnEntry(:final at, :final question, :final answer) => (at, question, answer),
-          PostedEntry(:final at, :final text) => (at, null, text),
-          _ => (null, null, ''),
-        };
-        if (at == null || (from != null && at.isBefore(from)) || (end != null && !at.isBefore(end))) continue;
-        final said = hideComponentTags(answer);
-        if (query.isEmpty || matchesAll('${user ?? ''}\n$said', query)) hits.add((at: at, user: user, answer: said));
-      }
-    }
+    final hits = [
+      for (final e in await exchangesIn(log))
+        if ((from == null || !e.at.isBefore(from)) &&
+            (end == null || e.at.isBefore(end)) &&
+            (query.isEmpty || matchesAll('${e.user ?? ''}\n${e.answer}', query)))
+          e,
+    ];
     // 指定了日期就按先后从头给，只有关键词时最近的在前。
     final dated = from != null || to != null;
     hits.sort((a, b) => dated ? a.at.compareTo(b.at) : b.at.compareTo(a.at));

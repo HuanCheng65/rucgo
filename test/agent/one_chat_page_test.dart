@@ -1,4 +1,4 @@
-/// 新版 Remi 的对话页：以前的各段接在上面、按天分隔，往上翻时再读且不跳；对话记录按天。
+/// 新版 Remi 的对话页：以前的各段接在上面、按天分隔，往上翻时再读且不跳；搜索点一条回到那一句。
 /// ONE_CHAT_SHOTS=目录 FLUTTER_ROOT=… 出截图。
 library;
 
@@ -235,38 +235,71 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('对话记录：一天一行，能搜；点一天回到那天；删掉一天', (tester) async {
+  for (final brightness in Brightness.values) {
+    testWidgets('搜索对话：没输入时空着；点一条回到那一句（${brightness.name}）', (tester) async {
+      await several();
+      await store.append(
+        'c03',
+        _turn(DateTime(2026, 12, 3, 14, 20), '晚上想找个地方讨论', '**图书馆** 三层还有两间，要去的话我帮你约 309，坐得下六个人，插座也够。'),
+      );
+      await show(tester, const [], brightness: brightness);
+      expect(find.byTooltip('对话记录'), findsNothing);
+      await tester.tap(find.byTooltip('搜索对话'));
+      await settle(tester);
+      expect(find.byType(InkWell), findsNothing);
+      await tester.enterText(find.byType(TextField), '没有说过的话');
+      await settle(tester);
+      expect(find.text('未找到相关对话'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '问题');
+      await settle(tester);
+      expect(find.text('12月20日的问题', findRichText: true), findsOneWidget);
+      await _shot(tester, '4-search-${brightness.name}');
+
+      await tester.enterText(find.byType(TextField), '309');
+      await settle(tester);
+      expect(find.text('12月20日的问题', findRichText: true), findsNothing);
+      expect(find.textContaining('**', findRichText: true), findsNothing);
+      await _shot(tester, '5-found-${brightness.name}');
+      await tester.tap(find.text('晚上想找个地方讨论', findRichText: true));
+      await settle(tester);
+      final at = tester.getTopLeft(find.text('晚上想找个地方讨论').hitTestable());
+      expect(at.dy, inInclusiveRange(47 + 52 + 20, 47 + 52 + 50));
+      await _shot(tester, '6-place-${brightness.name}');
+      await tester.pump(const Duration(seconds: 3));
+      await _shot(tester, '7-settled-${brightness.name}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('搜到开着的那段里的一句，也滚得到', (tester) async {
+    for (var i = 0; i < 6; i++) {
+      await store.append('now', _turn(DateTime(2026, 12, 23, 14, i), '第$i句', '这是第 $i 句的回答。' * 20));
+    }
+    await show(tester, const []);
+    await tester.tap(find.byTooltip('搜索对话'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField), '第1');
+    await settle(tester);
+    await tester.tap(find.text('第1句', findRichText: true).last);
+    await settle(tester);
+    expect(tester.getTopLeft(find.text('第1句').hitTestable()).dy, inInclusiveRange(47 + 52 + 20, 47 + 52 + 50));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点日期：删掉当天的对话', (tester) async {
     await several();
     await show(tester, const []);
-    await tester.tap(find.byTooltip('对话记录'));
+    await tester.tap(find.text('昨天'));
     await settle(tester);
-    expect(find.text('昨天'), findsOneWidget);
-    expect(find.text('12月20日的问题'), findsOneWidget);
-    await _shot(tester, '4-days');
-
-    await tester.enterText(find.byType(TextField), '12月3日');
+    await _shot(tester, '8-day-menu');
+    await tester.tap(find.text('删除当天对话'));
     await settle(tester);
-    expect(find.text('12月3日'), findsWidgets);
-    expect(find.text('12月20日的问题'), findsNothing);
-    await tester.tap(find.text('12月3日的问题'));
-    await settle(tester);
-    final day = tester.getTopLeft(find.text('12月3日').hitTestable());
-    expect(day.dy, inInclusiveRange(47 + 52 + 20, 47 + 52 + 32));
-    expect(find.text('12月3日的问题').hitTestable(), findsOneWidget);
-    await _shot(tester, '5-day');
-
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 40));
-    await settle(tester);
-    await tester.tap(find.byTooltip('对话记录'));
-    await settle(tester);
-    await tester.tap(find.byTooltip('更多').first);
-    await settle(tester);
-    await tester.tap(find.text('删除'));
-    await settle(tester);
-    await _shot(tester, '6-delete');
+    await _shot(tester, '9-delete');
     await tester.tap(find.text('删除').last);
     await settle(tester);
-    expect((await store.all()).any((c) => c.id == 'c22'), isFalse);
+    final left = await store.all();
+    expect(left.any((c) => c.id == 'c22'), isFalse);
+    expect(left.any((c) => c.id == 'c21'), isTrue);
     expect(find.text('昨天'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -282,7 +315,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('新版 Remi'), 200, scrollable: find.byType(Scrollable).last);
     await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
     await settle(tester);
-    await _shot(tester, '7-settings');
+    await _shot(tester, '10-settings');
     await tester.tap(find.text('新版 Remi'));
     await settle(tester);
     expect(kernel.isInstalled(OneChatPlugin.pluginId), isTrue);

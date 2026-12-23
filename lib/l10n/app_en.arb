@@ -1194,6 +1194,7 @@
   "betaGroup": "Beta",
   "oneChatTitle": "New Remi",
   "oneChatNote": "Keeps every chat in one continuous conversation that you can scroll back through. Remi refers to the last three days of chat.",
+  "chatDeleteDay": "Delete this day",
   "chatDeleteDayBody": "This can't be undone, and Remi will no longer be able to look up that day's conversation.",
   "storageChats": "Chat history",
   "storageChatsDelete": "Delete chat history",
