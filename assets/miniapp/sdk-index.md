@@ -58,6 +58,10 @@ notify：立即、常驻、定时的通知
 - image(ref: string | Picked): ImageRef
 - ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
+location：用户此刻在哪（permissions 写 location）
+- location.here(): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean; }>  // 在哪栋楼附近
+- location.distance(to: string): Promise<{ place: { id: string; name: string; category: string; }; meters: number; minutes: number; } | null>  // 离校内一处多远、步行约几分钟
+- location.coordinates(): Promise<{ lng: number; lat: number; accuracy: number; }>  // 坐标（GCJ-02），accuracy 是误差半径（米）
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）

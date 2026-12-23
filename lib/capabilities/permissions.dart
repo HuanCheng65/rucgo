@@ -22,19 +22,23 @@ enum AppPermission {
   card('card'),
   payments('payments'),
   records('records'),
+  location('location', background: false),
   me('me', levels: false),
   apps('apps'),
   school('school'),
   notify('notify', levels: false),
   ai('ai', levels: false);
 
-  const AppPermission(this.id, {this.levels = true});
+  const AppPermission(this.id, {this.levels = true, this.background = true});
 
   /// app.json 的 permissions 与 SDK 的 permission() 里的名字。
   final String id;
 
   /// 分始终、使用时、每次询问；不分的只有允许与不允许。
   final bool levels;
+
+  /// 应用不在界面上时能不能用。不能的没有「始终允许」。
+  final bool background;
 
   /// 能做的事，其余是能读的个人数据。
   bool get action => this == school || this == notify || this == ai;
@@ -59,6 +63,9 @@ class PermissionNeed {
 
   /// 日程、待办里的：添加，与修改自己添加的。
   static const add = 'add';
+
+  /// 位置：在哪栋楼、离各处多远；精确坐标。
+  static const building = 'building', coordinates = 'coordinates';
 
   /// 邮件：标题（连同发件人、时间）与正文分开；[inbox] 是收件箱里的全部，只读一部分的写成
   /// 「from=词」「title=词」（见 [MailFilter]）。
@@ -160,6 +167,9 @@ const _reads = <String, (AppPermission, String)>{
   'activities.joined': (AppPermission.records, 'activities'),
   'evaluation.courses.list': (AppPermission.records, 'evaluation'),
   'evaluation.form.get': (AppPermission.records, 'evaluation'),
+  'location.here': (AppPermission.location, PermissionNeed.building),
+  'location.distance': (AppPermission.location, PermissionNeed.building),
+  'location.coordinates': (AppPermission.location, PermissionNeed.coordinates),
   'me.profile.get': (AppPermission.me, 'profile'),
 };
 

@@ -319,7 +319,7 @@ export interface CapabilityError extends Error {
 
 /** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
 export type PermissionName =
-  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
+  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'location' | 'me' | 'notify' | 'ai';
 
 export interface PermissionState {
   /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
@@ -739,6 +739,33 @@ export const places = {
   search: (query: string, limit?: number): Promise<Place[]> => call('places.search@1', { query, limit }),
 };
 
+/** 校内的一处；meters 是用户离它多远，约到 50 米。 */
+export interface NearbyPlace {
+  id: string;
+  name: string;
+  category: string;
+  meters: number;
+}
+
+/**
+ * 用户此刻在哪（permissions 写 location）。只在用户正看着应用时能取，every、on、磁贴里报 not_permitted。
+ * 手机系统没允许 RUCGo 使用位置时报 declined；没定到位、或系统只给大致位置时报 not_available。
+ * 几分钟内连着取是同一个结果，不用自己缓存。
+ *
+ *   const way = resource(() => location.distance('公共教学二楼'));
+ *   <Loaded value={way}>{(w) => w && <Row title={w.place.name} value={`步行 ${w.minutes} 分钟`} />}</Loaded>
+ */
+export const location = {
+  /** 在哪栋楼附近。不在中关村校区时 place 为 null；nearby 由近到远，最多 5 处。 */
+  here: (): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean }> =>
+    call('location.here@1'),
+  /** 离校内一处多远、步行约几分钟。to 是名字、别名或教室（「公共教学二楼2203」），找不到为 null。 */
+  distance: (to: string): Promise<{ place: { id: string; name: string; category: string }; meters: number; minutes: number } | null> =>
+    call('location.distance@1', { to }),
+  /** 坐标（GCJ-02），accuracy 是误差半径（米）。上面两个够用就不要取它：弹窗会写明要的是精确坐标。 */
+  coordinates: (): Promise<{ lng: number; lat: number; accuracy: number }> => call('location.coordinates@1'),
+};
+
 /** 成长空间的一间房。 */
 export interface Room {
   id: number;
@@ -1007,6 +1034,8 @@ export interface Timetable {
   /** 这学期几周。 */
   weeks: number;
   courses: {
+    /** 课的编号，同一学期里不变；课程详情、课表格子交给 wrap 的 course 是它。 */
+    id: string;
     code: string;
     name: string;
     className: string;

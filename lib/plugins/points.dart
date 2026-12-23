@@ -101,7 +101,7 @@ const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe:
 abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
   static const services = PlainPage('page.services@1', describe: '服务页。');
-  static const timetable = PlainPage('page.timetable@1', describe: '课表页。');
+  static const timetable = PlainPage('page.timetable@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
   static const todos = PlainPage('page.todos@1', describe: '待办页。');
   static const myCourses = PlainPage('page.myCourses@1', describe: '我的课程页。');
   static const mail = PlainPage('page.mail@1', describe: '邮件页（收件箱）。');

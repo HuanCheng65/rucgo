@@ -24,7 +24,7 @@ import 'package:rucgo/ui/hall/reserve_pages.dart';
 import 'package:rucgo/ui/notices/notice_detail_page.dart';
 import 'package:rucgo/ui/visitor/visitor_page.dart';
 
-import '../support/reminders.dart' show MemoryAgendaStore, MemoryPrefs;
+import '../support/reminders.dart' show MemoryPrefs;
 
 final _day = DateTime.now().add(const Duration(days: 1));
 

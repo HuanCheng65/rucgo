@@ -103,7 +103,7 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     for (final h in hooks) if (!const ['data.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
   ];
   return [
-    if (pages.isNotEmpty) (Icons.web_asset_outlined, '改动整个页面：${said(pages)}'),
+    if (pages.isNotEmpty) (Icons.web_asset_outlined, '接管整个页面，原内容可能不再显示：${said(pages)}'),
     if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
     if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
     if (listed.isNotEmpty) (Icons.playlist_add, '列出这个应用的内容：${said(listed)}'),
@@ -160,7 +160,7 @@ const changeNames = {
   'visitor.booking.detail@1': '访客预约',
   'page.today@1': '今天',
   'page.services@1': '服务',
-  'page.timetable@1': '课表',
+  'page.timetable@1': '日程',
   'page.todos@1': '待办',
   'page.myCourses@1': '我的课程',
   'page.mail@1': '邮件',

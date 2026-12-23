@@ -32,7 +32,8 @@ import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
-import '../exports.dart' show miniAppExports;
+import '../../plugins/points.dart' show isPagePoint;
+import '../exports.dart' show loadMiniAppManifest, miniAppExports;
 import '../browser/web_devtool.dart';
 import '../studio/devtool.dart';
 import '../studio/project.dart';
@@ -263,7 +264,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
       case Denied(:final reason, :final fix):
         return '没做：核对认为用户的话没有授权这一步（$reason）。'
             '${fix == null ? '' : '改法：$fix。'}'
-            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。';
+            '${action.instead ?? '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。'}';
       case ToCard():
         final c = confirming = WebConfirm(action);
         notifyListeners();
@@ -317,6 +318,11 @@ class BuildJob extends ChangeNotifier implements WebGate {
       ..onAdded = (event) => _writer.write(_log, event);
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
     b.workspace.studio.web = web;
+    // 装着的那一版已经换掉的页面，用户添加时同意过。
+    if (installed case final app?) {
+      final wraps = (await loadMiniAppManifest(app))?['wraps'] as List<Object?>?;
+      b.workspace.studio.replaced.addAll([...?wraps].whereType<String>().where(isPagePoint));
+    }
     _builder = b;
     return b;
   }();

@@ -126,6 +126,34 @@ void main() {
     });
   });
 
+  testWidgets('位置：只有使用时，不问后台；给过坐标的不再问在哪栋楼，反过来要重新问', (tester) async {
+    const app = MiniAppManifest(
+      id: 'way',
+      name: '去教室',
+      icon: Icons.abc,
+      scopes: {'can:location', 'api:2'},
+      api: 2,
+      purposes: {AppPermission.location: (use: '计算步行时间', background: '随时查看')},
+    );
+    const building = PermissionNeed(AppPermission.location, range: {PermissionNeed.building});
+    const coordinates = PermissionNeed(AppPermission.location, range: {PermissionNeed.coordinates});
+    final context = await screen(tester);
+    await tester.runAsync(() async {
+      answers = [PermissionAnswer.inUseOnly, PermissionAnswer.inUseOnly];
+      final g = gate(context, app);
+      expect(await g.permit(building), isTrue);
+      expect(asked, hasLength(1), reason: '没有后台定位，不接着问');
+      expect(permissionRange(asked.single.need), '所在的楼，与校内各处的距离');
+      expect(await g.permit(coordinates), isTrue);
+      expect(permissionRange(asked.last.need), '精确坐标');
+      expect(await g.permit(building), isTrue);
+      expect(asked, hasLength(2));
+      inUse = false;
+      await expectLater(g.permit(building), refused(CapabilityError.notPermitted, 'location'));
+      expect(const AppNeed(app, building, declared: true).choices, isNot(contains(PermissionLevel.always)));
+    });
+  });
+
   testWidgets('通知由应用请求：发的时候不弹窗；请求了才问', (tester) async {
     final context = await screen(tester);
     await tester.runAsync(() async {

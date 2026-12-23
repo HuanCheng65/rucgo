@@ -11,7 +11,9 @@ import '../../plugins/points.dart';
 import '../../plugins/ui.dart' show miniNodeFromJson;
 import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
+import '../builder/app_look.dart' show changeNames;
 import '../engine.dart';
+import '../tree.dart' show MiniNode;
 import 'devtool.dart';
 import '../../plugins/action_services.dart' show miniAppActionNames;
 import '../../plugins/agent_services.dart' show miniAppHookServices, miniAppListServices;
@@ -32,6 +34,9 @@ class MiniStudio {
   /// 预览的调试命令（rucgo open、ui、tap …）。制作页那边接上；没接时这些命令说用不了。
   /// 接上后 rucgo check 通过也会用新代码重开预览。
   MiniDevtool? devtool;
+
+  /// 用户同意整页换掉的（`page.…`）：核对过的、装着的那一版已经换掉的。
+  final replaced = <String>{};
 
   /// 浏览器命令（rucgo web …）。制作页那边接上；没接时说用不了。接上后试跑的 fetch 用
   /// 浏览器里录下的回应回答。
@@ -177,7 +182,7 @@ class MiniStudio {
 
   /// 改 App 的部分：包装点、服务名对不对；每个 wrap 拿样例数据画一遍，出错、画的时候改了数据都
   /// 算问题。交回画出来的样子（每个包装点第一份样例）。
-  static Future<String> _tryWraps(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
+  Future<String> _tryWraps(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
     final d = info['declared'] as Map<String, Object?>? ?? const {};
     for (final h in (d['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
       final list = miniAppListServices.contains(h['name']);
@@ -238,8 +243,34 @@ class MiniStudio {
       }
       b.writeln('wrap $p：\n${miniOutline(root)}');
       host.hide(p);
+      if (_keepsOriginal(root)) continue;
+      if (await _refusedPage(p) case final no?) problems.add(no);
     }
     return b.toString();
+  }
+
+  static bool _keepsOriginal(MiniNode n) => n.type == 'Original' || n.children.any(_keepsOriginal);
+
+  /// 应用把 App 的一整页换成自己写的，原来的页面和上面的功能就都没有了：用户没有这个意思时不通过。
+  /// 核对过的记着，这次制作里不再问。
+  Future<String?> _refusedPage(String point) async {
+    final gate = devtool?.gate;
+    if (gate == null || replaced.contains(point)) return null;
+    final name = changeNames[point] ?? point;
+    final action = WebAction(
+      intent: '在正在制作的应用里，把 RUCGo 的整个「$name」页换成应用自己写的页面。换掉以后，原来的「$name」页和上面的功能都看不到了',
+      verb: '替换',
+      title: '用这个应用替换整个「$name」页',
+      details: ['添加后，原来的「$name」页不再显示'],
+      web: false,
+      instead: '只想加一点内容的，用 wrap 包住页面里的一条（/sdk/points.ts 里不以 page. 开头的），或往详情的空位（.detail@1）里加几行、几个按钮；'
+          '没有合适的地方时，把功能放进应用自己的页面，finish 时向用户说明。用户确实可能想换掉整页的，先用 ask 问。',
+    );
+    final no = await gate.allow(action);
+    if (no != null) return 'wrap $point 换掉了整个「$name」页。$no';
+    gate.done(action);
+    replaced.add(point);
+    return null;
   }
 
   /// 跑一个文件（脚本或测试）：不画界面，收 console。

@@ -161,7 +161,7 @@ List<Capability> academicCapabilities(CampusData data) => [
         consequence: Consequence.read,
         scope: 'academic:read',
         description: '自己某学期的课表（term 是学期代码，不给用当前学期）：{term: {code, name}, firstMonday, weeks, '
-            'courses: [{code, name, className, teachers, campus, meetings: [{weekday, fromPeriod, toPeriod, start, end, '
+            'courses: [{id, code, name, className, teachers, campus, meetings: [{weekday, fromPeriod, toPeriod, start, end, '
             'room, weeks}]}]}。firstMonday 是第一周的星期一（YYYY-MM-DD，推不出为 null），weeks 是这学期几周；'
             'weekday 1 是星期一；start、end 是 HH:mm；meetings 里的 weeks 是有课的周次，如 [1, 2, 3]。',
         run: (caller, a) {

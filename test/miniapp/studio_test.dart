@@ -13,6 +13,8 @@ import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/exports.dart';
 import 'package:rucgo/miniapp/studio/project.dart';
 import 'package:rucgo/miniapp/studio/sandbox.dart';
+import 'package:rucgo/miniapp/browser/web_devtool.dart' show WebAction, WebGate;
+import 'package:rucgo/miniapp/studio/devtool.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
 import 'package:rucgo/miniapp/studio/types.dart';
 import 'package:rucgo/workspace/workspace.dart';
@@ -51,6 +53,20 @@ Map<String, String> _files(String dir) => {
       for (final f in Directory(dir).listSync().whereType<File>())
         f.path.substring(dir.length + 1): f.readAsStringSync(),
     };
+
+class _Gate implements WebGate {
+  String? refusal = '没做：核对认为用户的话没有授权这一步。';
+  final asked = <WebAction>[];
+
+  @override
+  Future<String?> allow(WebAction action) async {
+    asked.add(action);
+    return refusal;
+  }
+
+  @override
+  void done(WebAction action) {}
+}
 
 void main() {
   late Directory tmp;
@@ -258,6 +274,44 @@ export default function App() {
     final b = await bad.exec('rucgo check');
     expect(b.text, contains('画的时候改了数据'), reason: b.text);
     expect(b.text, contains('用样例数据'), reason: b.text);
+  });
+
+  test('rucgo check：把 App 的整页换掉要用户有这个意思；保留原页面的、同意过的不问', () async {
+    String app(String body) => '''
+import { wrap } from 'rucgo';
+import { Page, Stack, Badge } from 'rucgo/ui';
+wrap('page.timetable@1', (_, Original) => $body);
+export default function App() {
+  return <Page title="演示" />;
+}
+''';
+    const json = '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "api": 2, "scopes": ["pages"]}';
+    final s = await open({'app.json': json, 'App.tsx': app('<Page title="我的课表" />')});
+    addTearDown(s.dispose);
+    final gate = _Gate();
+    s.devtool = MiniDevtool(
+      MiniPreview(
+        sandbox: StudioSandbox(registry, appId: 'demo'),
+        runtime: () async => File('assets/miniapp/runtime.js').readAsStringSync(),
+      ),
+      open: (_) async {},
+      gate: gate,
+    );
+    final no = await s.exec('rucgo check');
+    expect(no.exitCode, isNot(0));
+    expect(no.text, contains('换掉了整个「日程」页'), reason: no.text);
+    expect(gate.asked.single.intent, contains('把 RUCGo 的整个「日程」页换成'));
+    expect(gate.asked.single.instead, contains('.detail@1'));
+
+    gate.refusal = null;
+    expect((await s.exec('rucgo check')).text, contains('检查通过'));
+    expect((await s.exec('rucgo check')).text, contains('检查通过'));
+    expect(gate.asked, hasLength(2), reason: '同意过的不再问');
+
+    final kept = await open({'app.json': json, 'App.tsx': app('<Stack><Original /><Badge text="1" /></Stack>')});
+    addTearDown(kept.dispose);
+    kept.devtool = MiniDevtool(s.devtool!.preview, open: (_) async {}, gate: gate..refusal = '没做');
+    expect((await kept.exec('rucgo check')).text, contains('检查通过'));
   });
 
   test('rucgo test 与 run', () async {

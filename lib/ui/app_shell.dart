@@ -428,7 +428,7 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenRemi():
         _openAssistant();
       case OpenCourses(:final homework):
-        push(const MyCoursesPage());
+        push(AppPages.myCourses(const MyCoursesPage()));
         if (homework != null) unawaited(ObeHomeworkPage.open(context, homework));
       case OpenTodos():
         push(AppPages.todos(const TodosPage()));

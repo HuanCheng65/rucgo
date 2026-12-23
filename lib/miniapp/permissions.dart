@@ -45,7 +45,11 @@ class PermissionGrant {
       range == null ||
       range!.contains(PermissionNeed.everything) ||
       asked.every(
-        (a) => range!.contains(a) || (range!.contains(PermissionNeed.inbox) && (a.startsWith('from=') || a.startsWith('title='))),
+        (a) =>
+            range!.contains(a) ||
+            (range!.contains(PermissionNeed.inbox) && (a.startsWith('from=') || a.startsWith('title='))) ||
+            // 给了坐标的，在哪栋楼自然也能知道。
+            (a == PermissionNeed.building && range!.contains(PermissionNeed.coordinates)),
       );
 }
 
@@ -540,6 +544,7 @@ const eventReads = {
 
 /// 它会在什么时候在后台读这一项；不会为空。
 String? backgroundTiming(Map<String, Object?> manifest, AppPermission permission) {
+  if (!permission.background) return null;
   if (permission == AppPermission.sms && (manifest['sms'] as List<Object?>? ?? const []).isNotEmpty) return '收到新短信时';
   final events = (manifest['events'] as List<Object?>? ?? const []).whereType<String>();
   // 来了新邮件就整理的，两项都在这时用。
@@ -654,6 +659,12 @@ class AppNeed {
   /// 只有允许与不允许。
   bool get two => !declared || !need.permission.levels;
 
+  /// 能选的几档。
+  List<PermissionLevel> get choices => [
+    for (final level in PermissionLevel.values)
+      if (level != PermissionLevel.always || need.permission.background) level,
+  ];
+
   /// 现在的选择；没问过为空。
   PermissionLevel? get level =>
       AppPermissions.grant(app.caller, need.key)?.level ?? (declared ? null : PermissionLevel.always);
@@ -739,6 +750,7 @@ String permissionName(PermissionNeed need) => switch (need.permission) {
   AppPermission.card => '余额与电量',
   AppPermission.payments => '收支记录',
   AppPermission.records => '办事记录',
+  AppPermission.location => '位置',
   AppPermission.me => '身份信息',
   AppPermission.apps => need.target == null ? '其他迷你应用' : miniAppByCaller('app:${need.target}')?.name ?? need.target!,
   AppPermission.school => need.target ?? '学校网站',
@@ -756,6 +768,7 @@ IconData permissionIcon(AppPermission p) => switch (p) {
   AppPermission.card => Icons.credit_card,
   AppPermission.payments => Icons.receipt_long_outlined,
   AppPermission.records => Icons.assignment_outlined,
+  AppPermission.location => Icons.location_on_outlined,
   AppPermission.me => Icons.badge_outlined,
   AppPermission.apps => Icons.extension_outlined,
   AppPermission.school => Icons.language,
@@ -788,6 +801,7 @@ String permissionAction(PermissionNeed need) => switch (need.permission) {
   AppPermission.notify => '发送通知',
   AppPermission.ai => '使用你设置的模型',
   AppPermission.mailManage => '整理邮件',
+  AppPermission.location => '使用你的位置',
   _ when need.range.contains(PermissionNeed.add) =>
     '${need.range.length > 1 ? '读取和添加' : '添加'}${permissionName(need)}',
   _ => '读取${permissionName(need)}',
@@ -811,6 +825,9 @@ String? permissionRange(PermissionNeed need) {
       return '$which，${need.range.contains(PermissionNeed.mailBody) ? '标题与正文' : '标题'}';
     case AppPermission.school:
       return '登录后可查看和提交的内容';
+    case AppPermission.location:
+      if (need.range.isEmpty) return null;
+      return need.range.contains(PermissionNeed.coordinates) ? '精确坐标' : '所在的楼，与校内各处的距离';
     case AppPermission.me:
       return '姓名、学号与院系';
     default:
@@ -819,9 +836,9 @@ String? permissionRange(PermissionNeed need) {
   }
 }
 
-/// 读短信、邮件的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
+/// 读短信、邮件、位置的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
 String? permissionNetwork(MiniAppManifest app, AppPermission p) {
-  if (p != AppPermission.sms && p != AppPermission.mail) return null;
+  if (!const {AppPermission.sms, AppPermission.mail, AppPermission.location}.contains(p)) return null;
   final hosts = {
     for (final s in app.scopes)
       if (s.startsWith('net:') || s.startsWith('school:')) s.substring(s.indexOf(':') + 1),

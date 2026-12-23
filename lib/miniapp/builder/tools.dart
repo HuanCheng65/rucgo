@@ -413,6 +413,8 @@ List<String> _apiProblems(Map<Object?, Object?> j) {
           'app.json 的 permissions 里没有「$key」这一项，可用的见 /docs/capabilities.md'
         else if (DeclaredPermissions.purposeOf(value) == null)
           'permissions.$key 要写用途："用途"，或 {"use": "用途", "background": "在后台读来做什么"}',
+    if (declared is Map && DeclaredPermissions.purposeOf(declared['location'])?.background != null)
+      'permissions.location 不写 background：位置只在用户正看着应用时能取',
     if (declared is Map && declared.containsKey('mailManage') && !declared.containsKey('mail'))
       'permissions 里有 mailManage，还要写 "mail": "用途"：要先读到邮件才能整理',
     for (final (prefix, name) in const [('school:', 'school'), ('app:', 'apps')])

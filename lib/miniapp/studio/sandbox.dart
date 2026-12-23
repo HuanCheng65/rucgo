@@ -89,6 +89,11 @@ class StudioSandbox {
     if (own.contains(DeclaredPermissions.strict) && permissionOf(capability.name) != null) {
       if (undeclared(capability, null, own) case final why?) throw CapabilityError(CapabilityError.denied, why);
     }
+    // 用户在哪不拿来试跑，免得交给写应用的模型。
+    if (_sampleLocation(capability.name, map) case final sample?) {
+      blocked.add('${capability.id}（试跑时用样例位置：立德楼旁边）');
+      return sample;
+    }
     if (capability.consequence == Consequence.read) {
       return registry.call(name, args, _caller);
     }
@@ -96,6 +101,20 @@ class StudioSandbox {
     if (shown.length > 160) shown = '${shown.substring(0, 159)}…';
     blocked.add('${capability.id}$shown');
     return null;
+  }
+
+  static Map<String, Object?>? _sampleLocation(String name, Map<String, Object?> args) {
+    const here = {'id': 'lide', 'name': '立德楼', 'category': '教学楼', 'meters': 50};
+    return switch (name) {
+      'location.here' => {'onCampus': true, 'place': here, 'nearby': [here], 'precise': true},
+      'location.distance' => {
+        'place': {'id': 'sample', 'name': '${args['to']}', 'category': '教学楼'},
+        'meters': 450,
+        'minutes': 8,
+      },
+      'location.coordinates' => {'lng': 116.3105, 'lat': 39.9705, 'accuracy': 20},
+      _ => null,
+    };
   }
 
   static const _effectKeys = {r'$notify', r'$tile', r'$views'};

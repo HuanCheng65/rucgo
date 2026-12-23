@@ -69,7 +69,7 @@ class AppPermissionPage extends ConsumerWidget {
                       ),
                     ]
                   : [
-                      for (final level in PermissionLevel.values)
+                      for (final level in n.choices)
                         SettingsChoiceTile(
                           title: permissionLevelName(level),
                           subtitle: level == PermissionLevel.always ? '包括在后台时' : null,

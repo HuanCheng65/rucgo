@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../agent/places/campus_places.dart' show CampusPlaces;
+import '../agent/places/location.dart' show LocationSource;
 import '../capabilities/campus/academic.dart';
 import '../capabilities/campus/activity_registration.dart';
 import '../capabilities/campus/agenda.dart';
@@ -19,6 +20,7 @@ import '../capabilities/campus/evaluation.dart';
 import '../capabilities/campus/hall_revoke.dart';
 import '../capabilities/campus/life.dart';
 import '../capabilities/campus/mail.dart';
+import '../capabilities/campus/location.dart';
 import '../capabilities/campus/places.dart';
 import '../capabilities/campus/repairs.dart';
 import '../capabilities/campus/spaces.dart';
@@ -54,11 +56,13 @@ import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
 import 'campus_actions.dart';
 import 'dependencies.dart';
+import 'location.dart' show locationSourceProvider;
 import 'places.dart';
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
     places: () => ref.read(campusPlacesProvider.future),
+    location: () => ref.read(locationSourceProvider),
     spaces: () async => ref.read(reserveRepositoryProvider),
     campus: CampusData(() async => ref.container),
     model: () async => (await ref.read(assistantConfigProvider.future)).llm,
@@ -71,6 +75,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
 /// 学校系统用到时才开（见 miniapp/background.dart）。
 CapabilityRegistry appCapabilities({
   Future<CampusPlaces> Function()? places,
+  LocationSource Function()? location,
   Future<ReserveRepository> Function()? spaces,
   CampusData? campus,
   Future<LlmConfig?> Function()? model,
@@ -108,6 +113,7 @@ CapabilityRegistry appCapabilities({
       },
     )),
     if (places != null) ...placeCapabilities(places),
+    if (places != null && location != null) ...locationCapabilities(location, places),
     if (spaces != null && campus != null) ...spaceCapabilities(
         spaces,
         book: (room, slots) async =>

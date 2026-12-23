@@ -420,7 +420,7 @@ export interface WrapPoints {
   'agenda.todo.detail@1': AgendaTodo;
   /** 成绩页点开一门课，展开的那几行下面的空位。 */
   'grades.course.detail@1': GradeItem;
-  /** 一条学校通知里，正文上方的空位。全文用 notices.get。 */
+  /** 一条学校通知的正文页，固定在底部的空位，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。 */
   'notices.detail@1': {
     id: number;
     title: string;
@@ -440,7 +440,7 @@ export interface WrapPoints {
   'page.today@1': null;
   /** 服务页。 */
   'page.services@1': null;
-  /** 课表页。 */
+  /** 日程页：课程、考试、预约与自己添加的日程。 */
   'page.timetable@1': null;
   /** 待办页。 */
   'page.todos@1': null;

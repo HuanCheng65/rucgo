@@ -196,6 +196,7 @@ const _permissionDocs = {
   AppPermission.card: '校园卡余额与状态、宿舍电量',
   AppPermission.payments: '校园卡流水与账单、缴费与发放',
   AppPermission.records: '空间预约、办事大厅申请、报修、访客、参加过的活动、评教',
+  AppPermission.location: '用户在哪栋楼、离校内某处多远、步行几分钟，或坐标。只在用户正看着应用时能取，every、on、磁贴里取不到',
   AppPermission.me: '姓名、学号与院系',
   AppPermission.apps: '别的应用的对外数据与动作（scopes 里还要写 app:<编号>）',
   AppPermission.school: '以用户的身份访问学校网站（scopes 里还要写 school:<主机>）',
