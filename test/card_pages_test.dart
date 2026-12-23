@@ -27,6 +27,7 @@ import 'package:rucgo/ui/card/water_code_sheet.dart';
 
 import 'support/auth.dart';
 import 'support/settings.dart';
+import 'support/fills.dart';
 
 /// 校园卡各页用样本数据渲染一遍，守住两件事：手机宽度下不溢出、不抛异常，以及
 /// 关键的数字确实摆出来了。
@@ -227,6 +228,7 @@ Future<void> _show(WidgetTester tester, Widget page,
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(brightness),
       home: page,
@@ -640,5 +642,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('¥4.30'), findsOneWidget);
+  });
+
+  testWidgets('应用能往每笔流水里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, const TradesPage());
+    await tester.pump(const Duration(milliseconds: 300));
+    await expectFills(tester, 'trades');
   });
 }

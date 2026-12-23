@@ -13,7 +13,7 @@ void main() {
   final declared = <String, String>{};
   for (final f in Directory('lib/plugins').listSync().whereType<File>()) {
     final source = f.readAsStringSync();
-    for (final m in RegExp(r"const (\w+) = (?:Wrap|Slot)Point<[^']*'([\w.-]+@\d+)'").allMatches(source)) {
+    for (final m in RegExp(r"const (\w+) = (?:Wrap|Slot|Item)Point<[^']*'([\w.-]+@\d+)'").allMatches(source)) {
       declared[m[2]!] = m[1]!;
     }
   }
@@ -31,6 +31,14 @@ void main() {
     }
   });
 
+  test('列表项都能往里放、能改', () {
+    for (final p in openWrapPoints.whereType<ItemPoint<Object?>>()) {
+      final name = declared[p.name]!;
+      // 只在 PluginWrap.item 里用，加的东西才画得出来；另写一个 PluginWrap 就漏了。
+      expect(RegExp('PluginWrap\\(\\s*point: $name\\b').hasMatch(pages), isFalse, reason: '$name 要用 PluginWrap.item');
+    }
+  });
+
   test('每个整页都有地方打开', () {
     final source = File('lib/plugins/points.dart').readAsStringSync();
     for (final p in AppPages.all) {
@@ -40,7 +48,7 @@ void main() {
     }
   });
 
-  test('有详情的都有空位，空位都说明了在哪', () {
+  test('详情都有样例数据', () {
     for (final p in detailSlots) {
       expect(p, isA<SlotPoint<Object?>>());
       expect(p.name, contains('.detail@'));

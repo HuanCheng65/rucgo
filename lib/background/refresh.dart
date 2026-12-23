@@ -36,12 +36,15 @@ import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/smartcard.dart';
 import '../state/tasks.dart';
+import '../state/plugins.dart' show serviceRevisionProvider;
+import '../state/triggers.dart';
+import '../plugins/triggers.dart' show agentTriggers;
 import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../systems/smartcard/smartcard.dart' show TradeKind;
 import '../widgets/widget_snapshot.dart';
 import 'refresh_log.dart';
-import 'worker.dart' show scheduleTaskWake;
+import 'worker.dart' show scheduleTaskWake, scheduleTriggerWake;
 
 /// 要一份新鲜的 [provider]：没过期、或者正在取，就用手上的（等它取完）；否则作废、
 /// 再等它取完。autoDispose 的那些（预约）要有人听着才不会取到一半就被丢掉，所以
@@ -84,6 +87,10 @@ void warmUp(ProviderContainer c) {
   // 打开 App 时查一遍自动任务（说明：打开 App 时也会检查）。登录态没了是预料之中的：
   // 前台别处会提示重新登录，任务下一遍再查。别的错交给 Zone 的错误处理。
   unawaited(runTaskBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
+  // 插件登记的到点要做的事：错过的现在补；插件开了、关了再看一遍，排好下一次叫醒。
+  void triggers() => unawaited(runTriggerBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
+  triggers();
+  c.listen(serviceRevisionProvider(agentTriggers), (_, _) => triggers());
   // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
   // 打开过那一页的人，第一次取到时就把现在的样子当起点。
   _fresh(c, hallApplicationsProvider)
@@ -182,6 +189,10 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
       [
         // 自动任务：各自的检查、办理与通知。
         () => runTaskBatch(c),
+      ],
+      [
+        // 插件登记的到点要做的事（简报、后台检查）。
+        () => runTriggerBatch(c),
       ],
     ];
     for (final batch in batches) {
@@ -314,6 +325,10 @@ Future<void> runTaskBatch(ProviderContainer c) async {
   return runTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
 
+/// 看一遍插件登记的到点要做的事，见 [runTriggers]。
+Future<void> runTriggerBatch(ProviderContainer c) =>
+    runTriggers(c, wakeAt: c.read(triggerWakeProvider), l10n: () => c.read(reminderSchedulerProvider).l10n);
+
 /// 有新事件了：等这几类事件的自动任务各跑一次。没有这样的任务就什么也不碰。
 Future<void> runEventTaskBatch(ProviderContainer c, Set<String> kinds) async {
   final tasks = await c.read(taskStoreProvider).all();
@@ -343,6 +358,9 @@ Future<void> planTaskNoticeBatch(ProviderContainer c) async {
 
 /// 到点叫醒一遍后台。前台直接登记；后台那一遍换成记下、跑完再登记（见 `worker.dart`）。
 final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
+
+/// 同 [taskWakeProvider]，给插件登记的事。两边各排各的，谁也不盖掉谁。
+final triggerWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTriggerWake, name: 'triggerWake');
 
 TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
       // 设置 › 通知里关了自动任务：任务照跑、照记进任务对话，只是不发通知。

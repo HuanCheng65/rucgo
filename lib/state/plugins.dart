@@ -23,6 +23,7 @@ import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
 import '../plugins/builtin/one_chat/one_chat_plugin.dart';
+import '../plugins/hook_trial.dart' show AskedData;
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
 import '../plugins/points.dart';
@@ -32,6 +33,9 @@ import 'capabilities.dart';
 import '../ui/entries.dart';
 import 'chat_history.dart';
 import 'conversations.dart';
+
+/// 各服务最近一次的输入，制作迷你应用时试跑用。
+final askedDataProvider = Provider<AskedData>((ref) => AskedData(), name: 'askedData');
 
 /// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
 /// 第一帧就生效。
@@ -43,9 +47,9 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(KeepConversationPlugin()));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
-  unawaited(kernel.install(SchoolDataPlugin()));
+  unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));
   unawaited(kernel.install(SchoolActionsPlugin()));
-  unawaited(kernel.install(BuiltinAgendaPlugin()));
+  unawaited(kernel.install(BuiltinAgendaPlugin(asked: ref.read(askedDataProvider))));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
   for (final changes in [UserApps.changes, PluginSwitches.changes]) {
@@ -197,7 +201,7 @@ class _MiniAppPlugins {
   /// 清单里去掉带着不允许的数据的改动。
   static Map<String, Object?> _permitted(MiniAppManifest app, Map<String, Object?> manifest) {
     final denied = _deniedOf(app).toSet();
-    bool ok(Object? name) => !denied.contains(changeReads[name]?.$1.id);
+    bool ok(Object? name) => !denied.contains(changeReadOf(name)?.$1.id);
     return {
       ...manifest,
       'wraps': [...(manifest['wraps'] as List<Object?>? ?? const []).where(ok)],
@@ -350,22 +354,8 @@ final jsHostProvider = Provider<JsHost>((ref) {
 const demoTimetablePluginSource = r'''
 const early = (p) => p.fromPeriod <= 2;
 
-// 周网格的一块：地方小，只在底下加一个小标签。
-wrap('timetable.block@1', (props, Original) =>
-  early(props)
-    ? h('Stack', { dir: 'column', gap: 'xs' }, h(Original, { flex: 1 }), h('Badge', { text: '早八', tone: 'warning' }))
-    : h(Original));
-
-// 按天看的一节：下面加一行提醒。
-wrap('timetable.lesson@1', (props, Original) =>
-  early(props)
-    ? h('Stack', { dir: 'column', gap: 's' },
-        h(Original),
-        h('Box', { bg: 'surface', radius: 'card', pad: 'l' },
-          h('Stack', { dir: 'row', gap: 's', align: 'center' },
-            h('Icon', { name: 'alarm', tone: 'warning', size: 18 }),
-            h('Text', { text: '早八，' + (props.room ? '去' + props.room + '，' : '') + '记得早点出门', role: 'bodyMedium' }))))
-    : h(Original));
+wrap('agenda.lesson@1', (lesson, Original) =>
+  h(Original, lesson, early(lesson) && h('Original.AfterTitle', null, h('Badge', { text: '早八', tone: 'warning' }))));
 ''';
 
 final demoTimetablePluginProvider = Provider<JsPlugin>(
@@ -373,7 +363,7 @@ final demoTimetablePluginProvider = Provider<JsPlugin>(
     id: 'demo.early-class',
     source: demoTimetablePluginSource,
     codecs: const {},
-    wraps: {timetableBlock.name, timetableLesson.name},
+    wraps: {agendaLesson.name},
     host: ref.watch(jsHostProvider),
   ),
 );

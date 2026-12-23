@@ -7,8 +7,9 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../../plugins/hook_trial.dart' show hookSpots;
 import '../../plugins/points.dart';
-import '../../plugins/ui.dart' show miniNodeFromJson;
+import '../../plugins/ui.dart' show ItemPlace, ItemPoint, SlotPoint, WrapPoint, miniNodeFromJson, originalChanges, originalLooks;
 import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
 import '../builder/app_look.dart' show changeNames;
@@ -148,6 +149,7 @@ class MiniStudio {
       if (root != null) problems.addAll(miniTreeProblems(root));
       final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
       final wrapped = await _tryWraps(host, info, problems);
+      final hooked = await _tryHooks(host, info, problems);
       switch (await typing) {
         case final List<TypeProblem> types:
           problems.insertAll(0, [for (final t in types.take(30)) '类型错误 $t']);
@@ -170,6 +172,7 @@ class MiniStudio {
       _blocked(b);
       b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
       if (wrapped.isNotEmpty) b.writeln('\n$wrapped'.trimRight());
+      if (hooked.isNotEmpty) b.writeln('\n$hooked'.trimRight());
       if (problems.isEmpty && devtool != null) {
         await devtool!.open(code);
         b.writeln('\n预览已换成这一版，从首页开始；rucgo ui 看能点的编号。');
@@ -178,6 +181,30 @@ class MiniStudio {
     } finally {
       host.dispose();
     }
+  }
+
+  /// after / before / provide 各跑一次，出错算问题。交回各处的结果。
+  Future<String> _tryHooks(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
+    final spots = hookSpots(info['declared'] as Map<String, Object?>? ?? const {});
+    if (spots.isEmpty || problems.isNotEmpty) return '';
+    final trial = _sandbox.trial(host)..real = devtool?.hookInput;
+    final b = StringBuffer();
+    await _sandbox.keepingStore(() async {
+      for (final h in spots) {
+        final r = await trial.run(h);
+        final name = '${h.kind} ${h.name}';
+        if (r.error case final e?) {
+          problems.add('$name 试跑出错：${cleanMiniStack(e)}');
+        } else {
+          b.writeln('$name 试跑：\n${r.text}');
+        }
+      }
+      await host.whenIdle(timeout: const Duration(seconds: 3));
+    });
+    if (b.isNotEmpty) {
+      b.writeln('（这里应用还没有存过数据。要看有数据时的结果：先在预览里添加，再 rucgo hook <服务名>。）');
+    }
+    return b.toString();
   }
 
   /// 改 App 的部分：包装点、服务名对不对；每个 wrap 拿样例数据画一遍，出错、画的时候改了数据都
@@ -198,30 +225,42 @@ class MiniStudio {
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];
     if (points.isEmpty) return '';
     for (final p in points) {
-      if (!miniAppWrapPoints.contains(p)) problems.add('没有包装点 $p，能包的有：${miniAppWrapPoints.join('、')}');
+      if (!miniAppWrapPoints.contains(p)) problems.add('没有 $p 这一处，能用的有：${miniAppWrapPoints.join('、')}');
     }
     final tried = await host.tryWraps(wrapSamples).timeout(const Duration(seconds: 3), onTimeout: () => const {});
     final b = StringBuffer();
+    final open = {for (final p in openWrapPoints) p.name: p};
     for (final MapEntry(key: point, :value) in tried.entries) {
+      final spot = open[point];
+      final call = 'wrap $point';
+      var replaced = false;
       for (final (i, r) in (value as List<Object?>).whereType<Map<String, Object?>>().indexed) {
         final props = jsonEncode(r['props']);
         if (r['error'] case final String e) {
-          problems.add('wrap $point 用样例数据 $props 画时出错：${cleanMiniStack(e)}');
+          problems.add('$call 用样例数据 $props 画时出错：${cleanMiniStack(e)}');
           continue;
         }
         if (r['wrote'] == true) {
-          problems.add('wrap $point 画的时候改了数据：wrap 只读数据、算界面，改数据写在按钮的处理函数里');
+          problems.add('$call 画的时候改了数据：这里只读数据、算界面，改数据写在按钮的处理函数里');
         }
         final tree = r['tree'];
         if (tree is! Map) continue;
         final node = miniNodeFromJson(tree);
         for (final p in miniTreeProblems(node)) {
           // Original 是被包住的原组件，只在 wrap 里有。
-          if (p.contains('组件 Original，')) continue;
-          final line = 'wrap $point：$p';
+          if (p.contains(_originalPart)) continue;
+          final line = '$call：$p';
           if (!problems.contains(line)) problems.add(line);
         }
-        if (i == 0) b.writeln('wrap $point（样例 $props）：\n${miniOutline(node)}');
+        for (final p in _spotProblems(spot, node, r['props'])) {
+          final line = '$call：$p';
+          if (!problems.contains(line)) problems.add(line);
+        }
+        if (spot is! SlotPoint && !_hasOriginal(node)) replaced = true;
+        if (i == 0) b.writeln('$call（样例 $props）：\n${miniOutline(node)}');
+      }
+      if (replaced) {
+        b.writeln('提醒：$call 交回的界面里没有 Original，原来的内容会整个换掉，只剩这里画的。只想加东西或改几个字的，要写成 <Original>…</Original>。');
       }
     }
     // 整页是活的界面：真的画出来，等它取完数。
@@ -239,17 +278,68 @@ class MiniStudio {
         continue;
       }
       for (final x in miniTreeProblems(root)) {
-        if (!x.contains('组件 Original，')) problems.add('wrap $p：$x');
+        if (!x.contains(_originalPart)) problems.add('wrap $p：$x');
       }
       b.writeln('wrap $p：\n${miniOutline(root)}');
       host.hide(p);
-      if (_keepsOriginal(root)) continue;
+      if (_hasOriginal(root)) continue;
       if (await _refusedPage(p) case final no?) problems.add(no);
     }
     return b.toString();
   }
 
-  static bool _keepsOriginal(MiniNode n) => n.type == 'Original' || n.children.any(_keepsOriginal);
+  /// 改 App 的一处写得对不对：加的东西放在 Original 里有的位置、只放得下小东西；Original 上只能改开放的字段；详情
+  /// 只能往里加。
+  static Iterable<String> _spotProblems(WrapPoint<Object?>? spot, MiniNode root, Object? props) sync* {
+    final detail = spot is SlotPoint && spot.detail;
+    final item = spot is ItemPoint<Object?> ? spot : null;
+    if (detail && root.type != 'Original') {
+      yield _hasOriginal(root)
+          ? '详情里要加的都写在 <Original>…</Original> 里面，不要放在外面'
+          : '没有写 Original。详情只能往里加，原来的内容换不掉：把要加的写在 <Original>…</Original> 里面';
+    }
+    final places = item?.places ?? const <ItemPlace>[];
+    final named = places.map((p) => 'Original.${p.label}').join('、');
+    final edits = {...?item?.edits, ...originalLooks};
+    final nodes = <(MiniNode, MiniNode?)>[(root, null)];
+    while (nodes.isNotEmpty) {
+      final (n, parent) = nodes.removeLast();
+      nodes.addAll([for (final c in n.children) (c, n)]);
+      if (ItemPlace.of(n.type) case final place?) {
+        if (parent?.type != 'Original') {
+          yield '${n.type} 要直接写在 <Original> 里面';
+        } else if (item == null) {
+          yield detail ? '详情里没有 ${n.type}，要加的直接写在 <Original> 里面' : '这里没有 ${n.type}，要加的放在 Original 外面';
+        } else if (!places.contains(place)) {
+          yield '这里没有 ${n.type}，有的是：$named';
+        } else {
+          for (final x in _parts(n).where((x) => !_smallParts.contains(x.type))) {
+            yield '${n.type} 只放得下 Text、Badge、Icon 和装它们的 Stack，不能放 ${x.type}；要操作的加进详情（名字以 .detail@1 结尾）';
+          }
+        }
+      } else if (parent?.type == 'Original' && !detail && n.type != 'Empty') {
+        yield item == null ? 'Original 里面放不了东西，要加的放在 Original 外面' : '${n.type} 没有写放在哪：Original 里面的要放进 $named';
+      }
+      if (n.type != 'Original' || spot is SlotPoint) continue;
+      for (final k in originalChanges(props, n.props).keys) {
+        if (!edits.contains(k)) yield 'Original 上不能改 $k，能改的有：${edits.join('、')}';
+      }
+    }
+  }
+
+  /// [n] 里面的每一个节点，不算它自己。
+  static Iterable<MiniNode> _parts(MiniNode n) sync* {
+    for (final c in n.children) {
+      yield c;
+      yield* _parts(c);
+    }
+  }
+
+  static final _originalPart = RegExp(r'组件 Original(\.\w+)?，');
+
+  static const _smallParts = {'Pieces', 'Group', 'Empty', 'Text', 'Badge', 'Icon', 'Stack', 'Box', 'Spacer', 'Motion', 'Progress', 'Ring'};
+
+  static bool _hasOriginal(MiniNode n) => n.type == 'Original' || n.children.any(_hasOriginal);
 
   /// 应用把 App 的一整页换成自己写的，原来的页面和上面的功能就都没有了：用户没有这个意思时不通过。
   /// 核对过的记着，这次制作里不再问。
@@ -263,7 +353,7 @@ class MiniStudio {
       title: '用这个应用替换整个「$name」页',
       details: ['添加后，原来的「$name」页不再显示'],
       web: false,
-      instead: '只想加一点内容的，用 wrap 包住页面里的一条（/sdk/points.ts 里不以 page. 开头的），或往详情的空位（.detail@1）里加几行、几个按钮；'
+      instead: '只想加一点内容的，用 wrap 改页面里的一个组件（/sdk/points.ts 的 WrapPoints），写在它的 Original 里面：列表里的每一条，或详情（.detail@1）里加几行、几个按钮；'
           '没有合适的地方时，把功能放进应用自己的页面，finish 时向用户说明。用户确实可能想换掉整页的，先用 ask 问。',
     );
     final no = await gate.allow(action);

@@ -17,6 +17,7 @@ import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/exams_page.dart';
 
 import 'support/reminders.dart';
+import 'support/fills.dart';
 
 /// 批次与空表是真实回包；有考试的那张表是照网页模板合成的，见样本里的 `_note`。
 Map<String, dynamic> _fixture() => asJsonObject(
@@ -60,6 +61,7 @@ Future<ReminderScheduler> _show(WidgetTester tester, String table) async {
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: const ExamsPage(),
@@ -141,5 +143,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
     expect(find.byTooltip('考试提醒：未开启'), findsOneWidget);
+  });
+
+  testWidgets('应用能往每场考试里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, 'filledTable');
+    await expectFills(tester, 'exams');
   });
 }

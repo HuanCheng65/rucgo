@@ -526,11 +526,11 @@ class ReserveOrdersPage extends ConsumerWidget {
               RucGroupedItem(
                 first: i == 0,
                 last: i == orders.length - 1,
-                child: PluginWrap(
+                child: PluginWrap.item(
                   point: communityItem,
                   rowInset: Gap.l,
                   data: o,
-                  child: Padding(
+                  builder: (context, item) => Padding(
                     padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
                     child: Row(
                       children: [
@@ -538,12 +538,18 @@ class ReserveOrdersPage extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(o.resourceName, style: t.rowTitle.copyWith(color: c.textPrimary)),
+                              item.withAfterTitle(
+                                Text(
+                                  item.text('name', o.resourceName),
+                                  style: item.title(t.rowTitle.copyWith(color: c.textPrimary)),
+                                ),
+                              ),
                               const SizedBox(height: 2),
                               Text(
-                                [o.periodText, o.statusText].where((s) => s.isNotEmpty).join(' · '),
+                                [item.text('text', o.periodText), item.text('status', o.statusText)].where((s) => s.isNotEmpty).join(' · '),
                                 style: t.rowMeta.copyWith(color: c.textSecondary),
                               ),
+                              item.belowInfo(),
                             ],
                           ),
                         ),

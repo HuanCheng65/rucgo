@@ -678,13 +678,22 @@ var __app = (() => {
     return a(input);
   }
   function Original(props = {}) {
-    return g.__h("Original", props);
+    return g.__h("Original", props, props.children);
   }
+  Original.open = () => {
+  };
+  var part = (name) => (props) => g.__h(`Original.${name}`, null, props.children);
+  Original.AfterTitle = part("AfterTitle");
+  Original.BelowInfo = part("BelowInfo");
+  Original.TopRight = part("TopRight");
   var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function wrap(point, fn) {
+    const again = wraps.has(point);
     wraps.set(point, fn);
+    if (again) return void twice.add(point);
     declarations.wraps.push(point);
-    if (point.startsWith("page.")) return rt.page(point, ({ data }) => fn(data, Original));
+    if (point.startsWith("page.")) return rt.page(point, ({ data }) => wraps.get(point)(data, Original));
     if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
   }
   function renderWrap(point, props, handlers) {
@@ -706,6 +715,7 @@ var __app = (() => {
     return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
   }
   function handlersIn(v, handlers) {
+    if (v === Original.open) return { $h: -1 };
     if (typeof v === "function") {
       handlers.push(v);
       return { $h: handlers.length - 1 };
@@ -723,6 +733,10 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (twice.has(point)) {
+        out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
+        continue;
+      }
       out[point] = (samples[point] ?? [null]).map((props) => {
         const before = unsaved.size;
         try {
@@ -961,23 +975,25 @@ var __app = (() => {
   for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) fn.$ui = name;
 
   // examples/early/App.tsx
-  var __LZ0 = ["text"];
+  var __LZ0 = ["value"];
   var quiet = stored("quiet", { names: [] });
   var early = (l) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
-  wrap(
-    "timetable.block@1",
-    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "xs" }, /* @__PURE__ */ __h(Original2, { flex: 1 }), /* @__PURE__ */ __h(Badge, { text: "早八", tone: "warning" })) : /* @__PURE__ */ __h(Original2, null)
-  );
-  wrap(
-    "timetable.lesson@1",
-    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "s" }, /* @__PURE__ */ __h(Original2, null), /* @__PURE__ */ __h(Box, { bg: "surface", radius: "card", pad: "l" }, /* @__PURE__ */ __h(Stack, { dir: "row", gap: "s", align: "center" }, /* @__PURE__ */ __h(Icon, { name: "alarm", tone: "warning", size: 18 }), /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { $lazy: __LZ0, text: __lazy(() => lesson.room ? `早八，去${lesson.room}` : "早八"), role: "bodyMedium" })), /* @__PURE__ */ __h(Button, { muted: true, onPress: () => quiet.names.push(lesson.name) }, "不再提醒")))) : /* @__PURE__ */ __h(Original2, null)
-  );
+  wrap("agenda.lesson@1", (lesson, Original2) => /* @__PURE__ */ __h(Original2, null, /* @__PURE__ */ __h(Original2.AfterTitle, null, early(lesson) && /* @__PURE__ */ __h(Badge, { text: "早八", tone: "warning" }))));
+  wrap("agenda.lesson.detail@1", (c, Original2) => /* @__PURE__ */ __h(Original2, null, c.fromPeriod != null && c.fromPeriod <= 2 && /* @__PURE__ */ __h(
+    Toggle,
+    {
+      $lazy: __LZ0,
+      label: "早八标记",
+      value: __lazy(() => !quiet.names.includes(c.name)),
+      onChange: (on) => quiet.names = on ? quiet.names.filter((n) => n !== c.name) : [...quiet.names, c.name]
+    }
+  )));
   after(
     "agent.prompt.turn@1",
     (sections) => quiet.names.length ? [...sections, { id: "early", text: `用户不需要早八提醒的课：${quiet.names.join("、")}。` }] : sections
   );
   function Home() {
-    return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不再提醒", empty: "课表里的早八都会标出" }, quiet.names.map(__memo("App.tsx:1", [], (name) => /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不标出的课", empty: "课表里的早八都会标出" }, quiet.names.map(__memo("App.tsx:1", [], (name) => /* @__PURE__ */ __h(
       Row,
       {
         key: name,

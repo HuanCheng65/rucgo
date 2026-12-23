@@ -455,6 +455,9 @@ class Kernel {
   /// 插件被自动停用时告诉外面（设置页给一句话）。
   void Function(String pluginId, Object error)? onAutoDisabled;
 
+  /// 插件每出一次错告诉外面（试跑时看原因用）。
+  void Function(String pluginId, Object error)? onFailure;
+
   /// 这一层装着它，不管启动了没有。
   bool isInstalled(String pluginId) => _entries.containsKey(pluginId);
 
@@ -606,6 +609,7 @@ class Kernel {
       _parent?._failed(plugin, error);
       return;
     }
+    onFailure?.call(plugin.id, error);
     final n = (_errors[plugin.id] ?? 0) + 1;
     _errors[plugin.id] = n;
     if (n >= maxConsecutiveErrors && plugin.trust == Trust.user) {

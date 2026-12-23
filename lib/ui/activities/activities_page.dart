@@ -398,13 +398,13 @@ class ActivityCard extends StatelessWidget {
     final locale = Localizations.localeOf(context).toString();
     final ended = !end.isAfter(now);
     final sameDay = begin.year == end.year && begin.month == end.month && begin.day == end.day;
-    final meta = [
+    String meta(PluginItem<ActivityProps> item) => [
       sameDay
           ? DateFormat.Hm(locale).format(begin)
           : '${DateFormat.Hm(locale).format(begin)} – ${DateFormat.MMMd(locale).format(end)}',
-      if (location.isNotEmpty) location,
+      if (item.text('location', location) case final where when where.isNotEmpty) where,
     ].join(' · ');
-    final card = Opacity(
+    Widget card(PluginItem<ActivityProps> item) => Opacity(
       opacity: ended ? 0.55 : 1,
       child: Material(
         color: c.surface,
@@ -437,9 +437,17 @@ class ActivityCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      item.withAfterTitle(
+                        Text(
+                          item.text('name', name),
+                          style: item.title(t.rowTitle),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                       const SizedBox(height: Gap.xs),
-                      Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(meta(item), style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      item.belowInfo(),
                     ],
                   ),
                 ),
@@ -463,10 +471,11 @@ class ActivityCard extends StatelessWidget {
         ),
       ),
     );
-    return PluginWrap(
+    return PluginWrap.item(
       point: activityItem,
       data: (id: id, name: name, begin: begin, end: end, location: location),
-      child: card,
+      onOpen: () => _open(context, id, name),
+      builder: (_, item) => card(item),
     );
   }
 }

@@ -130,7 +130,7 @@ class _OpenTicketsState extends State<_OpenTickets> {
     if (tickets.length == 1) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: pageInset),
-        child: PluginWrap(point: repairItem, data: tickets.single, child: _OpenCard(ticket: tickets.single)),
+        child: _OpenCard(ticket: tickets.single),
       );
     }
     return LayoutBuilder(builder: (context, constraints) {
@@ -153,7 +153,7 @@ class _OpenTicketsState extends State<_OpenTickets> {
               onPageChanged: (i) => setState(() => _page = i),
               itemBuilder: (context, i) => Padding(
                 padding: EdgeInsets.only(left: i == 0 ? pageInset : 0, right: Gap.s),
-                child: PluginWrap(point: repairItem, data: tickets[i], child: _OpenCard(ticket: tickets[i])),
+                child: _OpenCard(ticket: tickets[i]),
               ),
             ),
           ),
@@ -212,7 +212,14 @@ class _OpenCard extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => PluginWrap.item(
+    point: repairItem,
+    data: ticket,
+    onOpen: () => _push(context, RepairDetailPage(ticket: ticket)),
+    builder: (context, item) => _card(context, ref, item),
+  );
+
+  Widget _card(BuildContext context, WidgetRef ref, PluginItem<RepairTicket> item) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
@@ -232,14 +239,16 @@ class _OpenCard extends ConsumerWidget {
               children: [
                 Text(repairFormTitle(l10n, ticket.kind), style: t.rowMeta),
                 const SizedBox(height: Gap.xs),
-                RucSwitcher(
-                  fast: true,
-                  child: Text(
-                    headline ?? repairFormTitle(l10n, ticket.kind),
-                    key: ValueKey(headline),
-                    style: t.heading,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                item.withAfterTitle(
+                  RucSwitcher(
+                    fast: true,
+                    child: Text(
+                      headline ?? repairFormTitle(l10n, ticket.kind),
+                      key: ValueKey(headline),
+                      style: item.title(t.heading),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(height: Gap.m),
@@ -251,7 +260,21 @@ class _OpenCard extends ConsumerWidget {
                       const RepairPulse(),
                     const SizedBox(width: Gap.xs + 2),
                     Text(repairStateLabel(l10n, ticket.state), style: t.button),
-                    const Spacer(),
+                    // 卡片高度是定死的，应用加的和这一行并排，超出的裁掉。
+                    Expanded(
+                      child: !item.added.containsKey(ItemPlace.belowInfo)
+                          ? const SizedBox.shrink()
+                          : ClipRect(
+                              child: SizedBox(
+                                height: 20,
+                                child: OverflowBox(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  maxHeight: double.infinity,
+                                  child: item.belowInfo(padding: const EdgeInsets.symmetric(horizontal: Gap.s)),
+                                ),
+                              ),
+                            ),
+                    ),
                     Text(repairWaited(l10n, ticket.created, DateTime.now()),
                         style: t.rowMeta.copyWith(color: c.textTertiary)),
                   ],
@@ -405,7 +428,7 @@ class _Mine extends StatelessWidget {
     final l10n = L10n.of(context);
     final rows = <Widget>[
       for (final MapEntry(key: kind, value: values) in drafts.entries) _DraftRow(kind: kind, values: values),
-      for (final t in tickets) PluginWrap(point: repairItem, rowInset: Gap.l, data: t, child: _TicketRow(ticket: t)),
+      for (final t in tickets) _TicketRow(ticket: t),
     ];
     if (rows.isEmpty) return RucMessage(text: l10n.repairMineEmpty);
     return Column(
@@ -419,7 +442,10 @@ class _Mine extends StatelessWidget {
 
 /// 一行：左边表的图标，标题与附注，行尾状态标签。
 class _Row extends StatelessWidget {
-  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap});
+  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap, this.item});
+
+  /// 报修单的空位；草稿没有。
+  final PluginItem<RepairTicket>? item;
 
   final RepairKind kind;
   final String title;
@@ -448,9 +474,16 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  if (Text(
+                    title,
+                    style: item?.title(t.rowTitle) ?? t.rowTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ) case final name)
+                    item?.withAfterTitle(name) ?? name,
                   const SizedBox(height: 2),
                   Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ?item?.belowInfo(),
                 ],
               ),
             ),
@@ -502,12 +535,20 @@ class _TicketRow extends ConsumerWidget {
     final l10n = L10n.of(context);
     final headline = ref.watch(repairDetailProvider(ticket)).value?.headline;
     final name = repairFormTitle(l10n, ticket.kind);
-    return _Row(
-      kind: ticket.kind,
-      title: headline ?? name,
-      meta: '$name · ${formatMoment(l10n, ticket.created)}',
-      tag: RepairStateTag.of(context, ticket.state),
-      onTap: () => _push(context, RepairDetailPage(ticket: ticket)),
+    void open() => _push(context, RepairDetailPage(ticket: ticket));
+    return PluginWrap.item(
+      point: repairItem,
+      rowInset: Gap.l,
+      data: ticket,
+      onOpen: open,
+      builder: (context, item) => _Row(
+        item: item,
+        kind: ticket.kind,
+        title: headline ?? name,
+        meta: '$name · ${formatMoment(l10n, ticket.created)}',
+        tag: RepairStateTag.of(context, ticket.state),
+        onTap: open,
+      ),
     );
   }
 }

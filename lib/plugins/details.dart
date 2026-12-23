@@ -1,6 +1,6 @@
-/// 列表里的每一条（能包住）与详情里的空位（能往里加几行、几个按钮，原来的内容不动）。
+/// 列表里的每一条（能改、能往里放）与详情（能往里加几行、几个按钮，原来的内容不动）。
 ///
-/// 数据和对应的能力列出来的一样，编号对得上。一种东西有详情就要有空位，[detailSlots] 与
+/// 数据和对应的能力列出来的一样，编号对得上。一种东西有详情就要能往里加，[detailSlots] 与
 /// test/plugins/placed_test.dart 保证每一处都真的放在页面上。
 library;
 
@@ -78,32 +78,29 @@ const courseDetailShape = {
 const _event = {'ref': 'AgendaEvent'};
 const _todo = {'ref': 'AgendaTodo'};
 
-const agendaBlock = WrapPoint<AgendaEvent>(
-  'agenda.block@1',
-  toJson: eventJson,
-  type: _event,
-  describe: '日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，加的东西要放得下。',
-);
-
-const agendaEvent = WrapPoint<AgendaEvent>(
+const agendaEvent = ItemPoint<AgendaEvent>(
   'agenda.event@1',
   toJson: eventJson,
   type: _event,
-  describe: '按天看日程时，课以外的一条（考试、预约、自己添加的日程、全天的）。',
+  describe: '日程页里课以外的一条（考试、预约、自己添加的日程），周视图、按天看都是它。周视图的一块很小，加的东西要短。',
+  edits: ['title', 'place'],
+  corner: true,
 );
 
-const todoItem = WrapPoint<AgendaTodo>(
+const todoItem = ItemPoint<AgendaTodo>(
   'agenda.todo@1',
   toJson: todoJson,
   type: _todo,
   describe: '一件待办，待办页、日程页与各处详情里共用。',
+  edits: ['title'],
 );
 
-const noticeItem = WrapPoint<Notice>(
+const noticeItem = ItemPoint<Notice>(
   'notices.item@1',
   toJson: noticeJson,
   type: {'ref': 'ListedNotice'},
   describe: '学校通知列表里的一条。',
+  edits: ['title', 'org'],
 );
 
 /// 活动卡上写着的那几样；几个列表共用一种卡。
@@ -117,61 +114,66 @@ Object? _activity(ActivityProps a) => {
   'location': a.location,
 };
 
-const activityItem = WrapPoint<ActivityProps>(
+const activityItem = ItemPoint<ActivityProps>(
   'activities.item@1',
   toJson: _activity,
   type: {'ref': 'ActivityItem'},
   describe: '活动列表里的一张卡。',
+  edits: ['name', 'location'],
 );
 
-const bookingItem = WrapPoint<Reservation>(
+const bookingItem = ItemPoint<Reservation>(
   'bookings.item@1',
   toJson: reservationJson,
   type: {'ref': 'BookingItem'},
   describe: '「我的预约」里的一条（图书馆、教室等）。',
+  edits: ['room', 'status'],
 );
 
-const communityItem = WrapPoint<ReserveOrder>(
+const communityItem = ItemPoint<ReserveOrder>(
   'spaces.item@1',
   toJson: communityOrderJson,
   type: {'ref': 'CommunityBooking'},
   describe: '成长空间预约记录里的一条。',
+  edits: ['name', 'text', 'status'],
 );
 
-const applicationItem = WrapPoint<HallApplication>(
+const applicationItem = ItemPoint<HallApplication>(
   'hall.application@1',
   toJson: hallApplicationJson,
   type: {'ref': 'ApplicationItem'},
   describe: '「我的申请」里的一条。',
+  edits: ['name', 'status'],
 );
 
-const repairItem = WrapPoint<RepairTicket>(
+const repairItem = ItemPoint<RepairTicket>(
   'repair.ticket@1',
   toJson: repairTicketJson,
   type: {'ref': 'RepairItem'},
   describe: '报修页的一单。没办完的是高度固定的卡片，加的东西要放得下。',
 );
 
-const visitorItem = WrapPoint<VisitorBooking>(
+const visitorItem = ItemPoint<VisitorBooking>(
   'visitor.booking@1',
   toJson: visitorBookingJson,
   type: {'ref': 'VisitorItem'},
   describe: '访客预约里的一条。',
+  edits: ['name', 'purpose'],
 );
 
 const listItems = <WrapPoint<Object?>>[
-  agendaBlock, agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,
+  agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,
   repairItem, visitorItem,
 ];
 
-// 详情里的空位 ----------------------------------------------------------------
+// 详情 ----------------------------------------------------------------
 
-const courseDetail = SlotPoint<CourseProps>(
-  'timetable.course.detail@1',
+const lessonDetail = SlotPoint<CourseProps>(
+  'agenda.lesson.detail@1',
   place: SlotPlace.sheet,
   toJson: _course,
   type: {'ref': 'CourseDetail'},
-  describe: '课程详情里的空位：点课表上的一节课、课程清单里的一门课都会打开。',
+  describe: '课程详情：点日程页的一节课、课程清单里的一门课打开的。',
 );
 
 const eventDetail = SlotPoint<AgendaEvent>(
@@ -179,7 +181,7 @@ const eventDetail = SlotPoint<AgendaEvent>(
   place: SlotPlace.sheet,
   toJson: eventJson,
   type: _event,
-  describe: '日程详情里的空位（考试、预约、自己添加的日程；课的见 timetable.course.detail@1）。',
+  describe: '日程详情（考试、预约、自己添加的日程；课的见 agenda.lesson.detail@1）。',
 );
 
 const todoDetail = SlotPoint<AgendaTodo>(
@@ -187,7 +189,7 @@ const todoDetail = SlotPoint<AgendaTodo>(
   place: SlotPlace.sheet,
   toJson: todoJson,
   type: _todo,
-  describe: '待办详情里的空位。只有用户自己的待办有详情，学校系统与应用列的点开是对应的页面。',
+  describe: '待办详情。只有用户自己的待办有详情，学校系统与应用列的点开是对应的页面。',
 );
 
 Object? _grade(GradeProps p) => gradeJson(p.course, p.term);
@@ -197,7 +199,7 @@ const gradeDetail = SlotPoint<GradeProps>(
   place: SlotPlace.card,
   toJson: _grade,
   type: {'ref': 'GradeItem'},
-  describe: '成绩页点开一门课，展开的那几行下面的空位。',
+  describe: '成绩页点开一门课，加在展开的那几行下面。',
 );
 
 Object? _notice(NoticeDetail d) => {
@@ -212,7 +214,7 @@ const noticeDetail = SlotPoint<NoticeDetail>(
   place: SlotPlace.page,
   toJson: _notice,
   type: {'id': 'number', 'title': 'string', 'org': {'string': '发布部门'}, 'publishedAt': 'string'},
-  describe: '一条学校通知的正文页，固定在底部的空位，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。',
+  describe: '一条学校通知的正文页。加的固定在底部，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。',
 );
 
 const activityDetail = SlotPoint<ActivityProps>(
@@ -220,7 +222,7 @@ const activityDetail = SlotPoint<ActivityProps>(
   place: SlotPlace.page,
   toJson: _activity,
   type: {'ref': 'ActivityItem'},
-  describe: '活动详情页里的空位，在时间地点下面。',
+  describe: '活动详情页，加在时间地点下面。',
 );
 
 const applicationDetail = SlotPoint<HallApplication>(
@@ -228,7 +230,7 @@ const applicationDetail = SlotPoint<HallApplication>(
   place: SlotPlace.page,
   toJson: hallApplicationJson,
   type: {'ref': 'ApplicationItem'},
-  describe: '一条申请的详情页里的空位，在处理记录上面。',
+  describe: '一条申请的详情页，加在处理记录上面。',
 );
 
 const repairDetail = SlotPoint<RepairTicket>(
@@ -236,7 +238,7 @@ const repairDetail = SlotPoint<RepairTicket>(
   place: SlotPlace.page,
   toJson: repairTicketJson,
   type: {'ref': 'RepairItem'},
-  describe: '一单报修的详情页里的空位，在进度下面。',
+  describe: '一单报修的详情页，加在进度下面。',
 );
 
 const visitorDetail = SlotPoint<VisitorBooking>(
@@ -244,11 +246,11 @@ const visitorDetail = SlotPoint<VisitorBooking>(
   place: SlotPlace.sheet,
   toJson: visitorBookingJson,
   type: {'ref': 'VisitorItem'},
-  describe: '访客预约详情里的空位。',
+  describe: '访客预约详情。',
 );
 
 const detailSlots = <SlotPoint<Object?>>[
-  courseDetail, eventDetail, todoDetail, gradeDetail, noticeDetail, activityDetail, applicationDetail, repairDetail,
+  lessonDetail, eventDetail, todoDetail, gradeDetail, noticeDetail, activityDetail, applicationDetail, repairDetail,
   visitorDetail,
 ];
 
@@ -365,7 +367,6 @@ const _visitors = [
 ];
 
 const detailSamples = <String, List<Object?>>{
-  'agenda.block@1': _events,
   'agenda.event@1': _events,
   'agenda.todo@1': _todos,
   'notices.item@1': [
@@ -387,7 +388,7 @@ const detailSamples = <String, List<Object?>>{
   'hall.application@1': _applications,
   'repair.ticket@1': _repairs,
   'visitor.booking@1': _visitors,
-  'timetable.course.detail@1': [
+  'agenda.lesson.detail@1': [
     {
       'name': '机器学习', 'course': '2025ML01', 'code': 'ML101', 'className': '机器学习 1班', 'teachers': '王老师',
       'room': '公共教学一楼1201', 'date': '2026-03-02', 'week': 1, 'weekday': 1, 'fromPeriod': 1, 'toPeriod': 2,

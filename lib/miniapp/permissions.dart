@@ -612,13 +612,14 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
   };
 }
 
+/// [name] 这一处会带着哪些数据。
+(AppPermission, String)? changeReadOf(Object? name) => name is String ? changeReads[name] : null;
+
 /// 改动 App 的哪一处会带着哪些数据交给应用：包装点、服务的名字 → 权限与范围。
 const changeReads = <String, (AppPermission, String)>{
-  'timetable.block@1': (AppPermission.schedule, 'timetable'),
-  'timetable.lesson@1': (AppPermission.schedule, 'timetable'),
+  'agenda.lesson@1': (AppPermission.schedule, 'timetable'),
   'exams.exam@1': (AppPermission.schedule, 'exams'),
-  'timetable.course.detail@1': (AppPermission.schedule, 'timetable'),
-  'agenda.block@1': (AppPermission.schedule, 'agenda'),
+  'agenda.lesson.detail@1': (AppPermission.schedule, 'timetable'),
   'agenda.event@1': (AppPermission.schedule, 'agenda'),
   'agenda.event.detail@1': (AppPermission.schedule, 'agenda'),
   'agenda.todo@1': (AppPermission.todos, 'todos'),
@@ -705,7 +706,7 @@ List<AppNeed> appNeeds(MiniAppManifest app, Map<String, Object?> manifest) {
     for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>())
       if (h['kind'] != 'provide') h['name'],
   ]) {
-    if (changeReads[name] case (final p, final range)) (changed[p] ??= {}).add(range);
+    if (changeReadOf(name) case (final p, final range)) (changed[p] ??= {}).add(range);
   }
   return [
     for (final p in AppPermission.values)

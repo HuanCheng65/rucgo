@@ -191,14 +191,18 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
             return RucGroupedItem(
               first: index == 0,
               last: index == items.length - 1 && items.length >= first.total,
-              child: PluginWrap(
+              child: PluginWrap.item(
                 point: noticeItem,
                 rowInset: Gap.l,
                 data: notice,
-                child: RucListRow(
-                  title: notice.title,
+                onOpen: () => openNotice(context, notice),
+                builder: (context, item) => RucListRow(
+                  title: item.text('title', notice.title),
+                  titleStyle: item.title(context.type.rowTitle),
+                  titleEnd: item.titleEnd(),
+                  below: item.belowInfo(),
                   meta: l10n.noticeMeta(
-                      notice.org, formatMoment(l10n, notice.publishedAt)),
+                      item.text('org', notice.org), formatMoment(l10n, notice.publishedAt)),
                   badge: notice.pinned ? l10n.noticePinned : null,
                   marked: !notice.read,
                   onTap: () => openNotice(context, notice),

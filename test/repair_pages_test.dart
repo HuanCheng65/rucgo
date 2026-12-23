@@ -16,6 +16,7 @@ import 'package:rucgo/ui/repair/repair_detail_page.dart';
 import 'package:rucgo/ui/repair/repair_form_page.dart';
 import 'package:rucgo/ui/repair/repair_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'support/fills.dart';
 
 /// 报修几页用脱敏样本走一遍：报修页、表单的校验与提交、草稿、详情。不连学校。
 
@@ -126,6 +127,7 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo, {_Prefs? prefs,
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: page,
@@ -283,5 +285,16 @@ void main() {
     expect(find.text('信息技术中心处理中'), findsOneWidget);
     expect(find.text('工作日 9:00–17:00 处理，办结后会在这里给出回复，并发通知'), findsOneWidget);
     expect(find.text('无线网络'), findsOneWidget);
+  });
+
+  testWidgets('应用能往每一单报修里放东西：没办完的卡片、我的报修', (tester) async {
+    await installFills(tester);
+    await _show(
+      tester,
+      const RepairPage(),
+      _Repo(rows: [_ticket('my_apply_processing.json'), _ticket('my_apply_approved.json')]),
+      settle: false,
+    );
+    await expectFills(tester, 'repair');
   });
 }

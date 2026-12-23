@@ -11,6 +11,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../plugins/hook_trial.dart' show HookCase, hookSpots;
 import '../browser/web_devtool.dart' show WebAction, WebGate;
 import '../engine.dart';
 import '../pages.dart' show stackedPages;
@@ -180,6 +181,9 @@ class MiniDevtool {
   /// 接上自动模式），放行了才真的发。为空时这类请求不联网（测试）。
   WebGate? gate;
 
+  /// 试跑 after / provide 时用的真实数据，按服务名取；取不到是 null。
+  Future<HookCase?> Function(String service)? hookInput;
+
   /// 用刚编译好的草稿重开预览（制作那边顺带换上源码、回到最新草稿）。
   final Future<void> Function(String code) open;
 
@@ -221,6 +225,7 @@ class MiniDevtool {
         'logs' => _logs(args),
         'store' => _store(args),
         'call' => await _callExport(host, args),
+        'hook' => await _hook(host, args),
         'shot' => await _shot(host),
         _ => (ok: false, text: 'rucgo: 没有 $op 子命令'),
       };
@@ -312,6 +317,42 @@ class MiniDevtool {
     return _act(host, '把 #${node.id} 设成了 ${jsonEncode(value)}。', () => host.event(handler, value),
         step: _step(host,
             verb: '设置', title: '把$shown设成 ${jsonEncode(value)}', act: '把 ${node.type}$shown 设成 ${jsonEncode(value)}'));
+  }
+
+  /// 拿预览里存下的数据试跑改 App 服务的那几处。
+  Future<DevReply> _hook(MiniAppHost host, List<String> args) async {
+    await host.whenIdle(timeout: settle);
+    final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+    final all = hookSpots(info['declared'] as Map<String, Object?>? ?? const {});
+    if (all.isEmpty) throw const _Usage('应用里没有 after、before、provide');
+    final spots = args.isEmpty ? all : [for (final h in all) if (h.name == args[0]) h];
+    if (spots.isEmpty) throw _Usage('应用没有改 ${args[0]}，改了的有：${{for (final h in all) h.name}.join('、')}');
+    (Object?,)? given;
+    if (args.length > 1) {
+      try {
+        given = (jsonDecode(args.sublist(1).join(' ')),);
+      } on FormatException catch (e) {
+        throw _Usage('第二个参数要是 JSON：${e.message}');
+      }
+    }
+    final logs = preview.logTotal;
+    final blocked = preview.sandbox.blocked.length;
+    final trial = preview.sandbox.trial(host)..real = hookInput;
+    final b = StringBuffer();
+    var ok = true;
+    for (final h in spots) {
+      final r = await trial.run(h, given: given);
+      if (r.error != null) ok = false;
+      b.writeln('${h.kind} ${h.name}${r.error == null ? '' : ' 出错'}：\n${cleanMiniStack(r.error ?? r.text)}\n');
+    }
+    await host.whenIdle(timeout: settle);
+    for (final (level, text) in preview.logsSince(logs).take(30)) {
+      b.writeln(_logLine(level, text));
+    }
+    for (final x in preview.blockedSince(blocked)) {
+      b.writeln('拦下 $x');
+    }
+    return (ok: ok, text: b.toString().trim());
   }
 
   Future<DevReply> _back(MiniAppHost host) async {

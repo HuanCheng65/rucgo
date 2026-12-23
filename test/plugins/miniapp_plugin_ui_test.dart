@@ -16,6 +16,7 @@ import 'package:rucgo/plugins/js_plugin.dart';
 
 import 'dart:convert';
 
+import 'package:rucgo/plugins/details.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/points.dart';
 
@@ -162,23 +163,21 @@ void main() {
     await shot('app-grid');
 
     await show(day());
-    final todays = early.where((m) => m.weekday == first.weekday).length;
-    expect(find.text('不再提醒'), findsNWidgets(todays));
-    await shot('app-day-before');
+    expect(find.text('早八'), findsNWidgets(early.where((m) => m.weekday == first.weekday).length));
+    await shot('app-day');
 
-    await tester.tap(find.text('不再提醒').first);
+    final name = timetable.courseOf(first).courseName;
+    await show(PluginSlot(point: lessonDetail, data: CourseProps(name: name, fromPeriod: 1)));
+    await shot('app-detail');
+    await tester.tap(find.text('早八标记'));
     await tester.runAsync(() async {
       await background.whenIdle();
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
-    final name = timetable.courseOf(first).courseName;
     expect(store['quiet'], {
       'names': [name],
     });
-    final left = early.where((m) => m.weekday == first.weekday && timetable.courseOf(m).courseName != name).length;
-    expect(find.text('不再提醒'), findsNWidgets(left));
-    await shot('app-day-after');
 
     await show(grid());
     final leftInGrid = early.where((m) => timetable.courseOf(m).courseName != name).length;

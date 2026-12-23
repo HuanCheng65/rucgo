@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/hall_engine.dart';
 import 'support/hall_forms.dart';
+import 'support/fills.dart';
 
 /// 办事大厅几页用脱敏样本走一遍：画得出来、不溢出，看过的游标前移，点消息会
 /// 标已读。
@@ -279,6 +280,7 @@ Future<void> _show(WidgetTester tester, Widget page, {required _Hall hall, _Pref
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: page,
@@ -769,5 +771,11 @@ void main() {
     await tester.tap(find.text('提交').last);
     await tester.pumpAndSettle();
     expect(hall.submittedReserveId, 777);
+  });
+
+  testWidgets('应用能往每条申请里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, const HallApplicationsPage(), hall: _Hall());
+    await expectFills(tester, 'applications');
   });
 }

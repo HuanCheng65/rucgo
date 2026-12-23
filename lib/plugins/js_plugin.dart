@@ -291,6 +291,7 @@ class JsPlugin extends Plugin {
     this.memoryLimit = 16 << 20,
     this.env = const JsEnv(),
     this.onWrapEvent,
+    this.onStalled,
   });
 
   final JsEnv env;
@@ -300,7 +301,27 @@ class JsPlugin extends Plugin {
   /// 包出来的界面上点了按钮（见 [JsWrapper.event]）。迷你应用把它交给后台那份去跑。
   final void Function(BuildContext context, String point, Object? props, int handler, Object? value)? onWrapEvent;
 
+  /// 本线程跑超时了，这份引擎已经作废。只画界面的插件给它：结果要当场拿到，挪到后台没有用，
+  /// 由外面过一会儿 [reload]。为空时挪到后台。
+  final void Function()? onStalled;
+
   final _wrappers = <String, JsWrapper>{};
+
+  /// 照同一份代码重新起一份引擎，登记过的包装照旧。起不来时抛出。
+  void reload() {
+    if (_local != null) return;
+    _local = _Rt.load(
+      _Compiler.prelude,
+      _bytecode!,
+      timeoutMs: sliceLimit.inMilliseconds - 1,
+      memoryLimit: memoryLimit,
+      env: env,
+      sliceLimit: sliceLimit,
+      loadLimit: loadLimit,
+      name: id,
+    );
+    forget();
+  }
 
   /// 插件读的数据（不在参数里的，比如迷你应用存的数据）变了：记住的界面都不算数了。
   void forget() {
@@ -313,7 +334,14 @@ class JsPlugin extends Plugin {
   bool run(String code) {
     final local = _local;
     if (local == null) return false;
-    final ok = local._slice(() => local.js.evaluate(code).isError ? null : true) == true;
+    final ok = local._slice(() {
+          final r = local.js.evaluate(code);
+          if (!r.isError) return true;
+          // 被中断的要抛出去，才算超时。
+          if (r.stringResult.contains('interrupted')) throw StateError(r.stringResult);
+          return false;
+        }) ==
+        true;
     if (local._broken) _demote();
     return ok;
   }
@@ -376,6 +404,8 @@ class JsPlugin extends Plugin {
       _local = null;
       final key = _remote = await (_moving = host._load(code, env));
       regs = host._registrations[key]!;
+      // 登记这样拿到了，界面还得在本线程画。
+      if (onStalled case final stalled?) Timer.run(stalled);
     }
     final list = (jsonDecode(regs) as List<dynamic>).cast<Map<String, dynamic>>();
     for (var i = 0; i < list.length; i++) {
@@ -429,8 +459,9 @@ class JsPlugin extends Plugin {
     _local = null;
     Timer.run(() {
       local.dispose();
-      _moving ??= host._load(_bytecode!, env);
+      if (onStalled == null) _moving ??= host._load(_bytecode!, env);
     });
+    onStalled?.call();
   }
 
   @override

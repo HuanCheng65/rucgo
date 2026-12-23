@@ -229,6 +229,7 @@ class MiniAppPlugin extends Plugin {
       memoryLimit: 32 << 20,
       // 与后台那份一样有 URL、TextDecoder、DOMParser 这些：应用顶层用到时才载得进来。
       env: const JsEnv(webApis: miniAppWebApis, install: installMiniAppHost),
+      onStalled: _revive,
       onWrapEvent: (context, point, props, handler, value) {
         final action = 'wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}';
         // 应用起不来：和它在别处出错一样报给内核。
@@ -258,18 +259,52 @@ class MiniAppPlugin extends Plugin {
     ];
     if (changed.isEmpty) return;
     _pushed = {...data};
+    _set(surface, changed);
+    _kernel?.touch();
+  }
+
+  void _set(JsPlugin surface, Iterable<String> keys) {
     final code = StringBuffer();
-    for (final k in changed) {
-      code.write('__surfaceSet(${jsonEncode(k)}, ${jsonEncode(jsonEncode(data[k]))});');
+    for (final k in keys) {
+      code.write('__surfaceSet(${jsonEncode(k)}, ${jsonEncode(jsonEncode(_pushed[k]))});');
     }
     surface.run(code.toString());
     surface.forget();
-    _kernel?.touch();
   }
+
+  /// 画界面那份超时作废了（手机一时忙也会）：过一会儿重新起一份，不然加在页面上的东西就一直不见了。
+  /// 总是超时的越等越久，几次以后不再试。
+  void _revive() {
+    if (_stalls >= _retryAfter.length) return;
+    _reviving?.cancel();
+    _reviving = Timer(_retryAfter[_stalls++], () {
+      final surface = _surface;
+      if (surface == null) return;
+      try {
+        surface.reload();
+      } on Object {
+        return _revive();
+      }
+      _set(surface, _pushed.keys);
+      _kernel?.touch();
+      // 之后一分钟都正常，就从头数。
+      _reviving = Timer(const Duration(minutes: 1), () => _stalls = 0);
+    });
+  }
+
+  static const _retryAfter = [
+    Duration(milliseconds: 200),
+    Duration(seconds: 1),
+    Duration(seconds: 5),
+    Duration(seconds: 30),
+  ];
+  var _stalls = 0;
+  Timer? _reviving;
 
   @override
   Future<void> dispose() async {
     MiniAppHookCalls.drop(app.caller);
+    _reviving?.cancel();
     await _changes?.cancel();
     await _keptChanges?.cancel();
     await _surface?.dispose();

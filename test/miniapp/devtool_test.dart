@@ -5,6 +5,10 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agenda/agenda.dart' show AgendaTodo;
+import 'package:rucgo/plugins/agenda_services.dart';
+import 'package:rucgo/plugins/data_services.dart';
+import 'package:rucgo/plugins/hook_trial.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/exports.dart';
 import 'package:rucgo/capabilities/general/store.dart';
@@ -19,6 +23,8 @@ import 'package:rucgo/miniapp/studio/snapshot.dart';
 import 'package:rucgo/miniapp/studio/studio.dart';
 import 'package:rucgo/miniapp/tree.dart';
 import 'package:rucgo/workspace/workspace.dart';
+
+import '../support/undergraduate_timetable.dart';
 
 const _app = r'''
 import { stored, open, view, action, s } from 'rucgo';
@@ -209,6 +215,73 @@ void main() {
     expect(none.exitCode, isNot(0));
     expect(none.stderr, contains('这里没有浏览器'));
     expect((await studio.exec('rucgo help')).stdout, contains('rucgo web'));
+  });
+
+  test('rucgo hook：真的跑改课表、列待办、办理前检查，交回差别；写错的、慢的说清楚', () async {
+    const app = '''
+import { after, before, provide, stop, stored } from 'rucgo';
+import { Page, Button } from 'rucgo/ui';
+const moved = stored('moved', { on: false });
+after('data.timetable@1', (t) => (moved.on ? { ...t, courses: t.courses.map((c, i) => (i ? c : { ...c, teachers: '代课' })) } : t));
+provide('agenda.todos@1', () => (moved.on ? [{ id: 'a', title: '取快递' }] : []));
+before('action.space.book@1', (b) => {
+  if (b.periods[0].start === '08:00') stop('与早课冲突', { canContinue: true });
+});
+after('action.space.book@1', () => { moved.on = true; });
+export default function App() {
+  return <Page title="演示"><Button text="改" onPress={() => { moved.on = true; }} /></Page>;
+}
+''';
+    final (studio, _, _) = await open(app: app);
+    final asked = AskedData();
+    final table = undergraduateFixtureTimetable();
+    asked.data(timetableData, DataRequest(table.term, Future.value(table)));
+    asked.list(agendaTodoList, agendaTodoJs, const <AgendaTodo>[]);
+    studio.devtool!.hookInput = (service) async => asked[service];
+
+    final check = await studio.exec('rucgo check');
+    expect(check.exitCode, 0, reason: check.text);
+    expect(check.stdout, contains('after data.timetable@1 试跑：\n没有改动。'));
+    expect(check.stdout, contains('放行'));
+
+    final idle = await studio.exec('rucgo hook data.timetable@1');
+    expect(idle.stdout, contains('没有改动'), reason: 'check 里假设的预约不留下数据\n${idle.text}');
+    final button = idOf((await studio.exec('rucgo ui')).stdout, '改');
+    await studio.exec('rucgo tap $button');
+    final all = await studio.exec('rucgo hook');
+    expect(all.exitCode, 0, reason: all.text);
+    expect(RegExp('^~ .*teachers：.* → "代课"', multiLine: true).allMatches(all.stdout), hasLength(1), reason: all.text);
+    expect(all.stdout, contains('列了 1 条'));
+    expect(all.stdout, contains('取快递'));
+
+    final clash = await studio.exec(
+      """rucgo hook action.space.book@1 '{"kind":"room","place":"B301","periods":[{"date":"2026-03-02","start":"08:00","end":"09:30"}]}'""",
+    );
+    expect(clash.stdout, contains('拦下：与早课冲突（用户可以选择继续办理）'), reason: clash.text);
+    final shape = await studio.exec("""rucgo hook action.space.book@1 '{"place":"B301"}'""");
+    expect(shape.exitCode, isNot(0));
+    expect(shape.text, contains('给的数据不对'));
+    expect((await studio.exec('rucgo hook data.grades@1')).text, contains('应用没有改 data.grades@1'));
+  });
+
+  test('rucgo check：after 交回的数据不合要求算问题；没有真实数据时说没有试', () async {
+    const app = '''
+import { after } from 'rucgo';
+import { Page } from 'rucgo/ui';
+after('data.timetable@1', (t) => ({ ...t, courses: [{ id: '没有这门课', name: 'x', meetings: [] } as any] }));
+export default function App() { return <Page title="演示" />; }
+''';
+    final (studio, _, _) = await open(app: app);
+    final none = await studio.exec('rucgo check');
+    expect(none.exitCode, 0, reason: none.text);
+    expect(none.stdout, contains('没有试'));
+    final asked = AskedData();
+    final table = undergraduateFixtureTimetable();
+    asked.data(timetableData, DataRequest(table.term, Future.value(table)));
+    studio.devtool!.hookInput = (service) async => asked[service];
+    final bad = await studio.exec('rucgo check');
+    expect(bad.exitCode, isNot(0), reason: bad.text);
+    expect(bad.text, contains('after data.timetable@1 试跑出错：没有 id 是 没有这门课 的课'));
   });
 
   test('点、设值、退回、日志、存储：都作用在预览里的同一个应用上', () async {
