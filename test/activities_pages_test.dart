@@ -207,7 +207,7 @@ void main() {
 
   testWidgets('卡片标名额与参与分：没满、已满分得开；不给分的、结束了的不标', (tester) async {
     final now = DateTime.now();
-    ActivityCard card(DateTime begin, String registration, int? points) => ActivityCard(
+    ActivityCard card(DateTime begin, Seats seats, int? points) => ActivityCard(
           id: 1,
           name: '讲座',
           begin: begin,
@@ -215,17 +215,17 @@ void main() {
           location: '',
           poster: null,
           now: now,
-          registration: registration,
+          seats: seats,
           points: points,
         );
     final next = now.add(const Duration(days: 1));
-    await _show(tester, Scaffold(body: card(next, '进行中', 5)), _Repo(state: _open));
+    await _show(tester, Scaffold(body: card(next, Seats.left, 5)), _Repo(state: _open));
     expect(find.text('名额未满'), findsOneWidget);
     expect(find.text('+5 分'), findsOneWidget);
-    await _show(tester, Scaffold(body: card(next, '已满员', null)), _Repo(state: _open));
+    await _show(tester, Scaffold(body: card(next, Seats.full, null)), _Repo(state: _open));
     expect(find.text('名额已满'), findsOneWidget);
     expect(find.textContaining('分'), findsNothing);
-    await _show(tester, Scaffold(body: card(now.subtract(const Duration(days: 1)), '进行中', 5)), _Repo(state: _open));
+    await _show(tester, Scaffold(body: card(now.subtract(const Duration(days: 1)), Seats.left, 5)), _Repo(state: _open));
     expect(find.text('名额未满'), findsNothing);
   });
 

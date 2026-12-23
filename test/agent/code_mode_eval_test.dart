@@ -77,7 +77,7 @@ final _activity = ActivitySummary(
   campus: null,
   awardsPoints: true, points: 5,
   progress: '报名中',
-  registration: '进行中',
+  registration: '进行中', seats: Seats.left,
   capacity: 200,
   registered: 50,
 );

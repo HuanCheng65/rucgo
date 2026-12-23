@@ -62,6 +62,7 @@ class ActivitySummary {
     required this.points,
     required this.progress,
     required this.registration,
+    required this.seats,
     required this.capacity,
     required this.registered,
   });
@@ -90,6 +91,9 @@ class ActivitySummary {
 
   /// 报名情况的说法（`registname`），如「进行中」「已满员」，原样显示。
   final String registration;
+
+  /// 名额还有没有；不用报名的、报名不在进行中的为 null。
+  final Seats? seats;
 
   /// 名额（`allowednum`）与已报名人数（`registernum`）。
   ///
@@ -120,10 +124,25 @@ class ActivitySummary {
       points: _optionalInt(json['partakescore'], '活动 $id 的参与分'),
       progress: need('progressname'),
       registration: need('registname'),
+      seats: _seats(json, id),
       capacity: _int(json['allowednum'], '活动 $id 的名额'),
       registered: _int(json['registernum'], '活动 $id 的报名人数'),
     );
   }
+}
+
+/// 活动的名额状态。
+enum Seats { left, full }
+
+/// 名额状态，照网页列表的「报名名额未满」：看 `register_status` 是不是 1。
+///
+/// **不能看 `registname`**：2026-12-24 实测，写「进行中」的 6 个里有 4 个的
+/// `register_status` 是 0，详情按钮也是「名额已满」；写「已满员」的 2 个反而都是不用报名的
+/// （`needregist` 为 0）。
+Seats? _seats(Map<String, dynamic> json, int id) {
+  if (_optionalInt(json['register_status'], '活动 $id 的 register_status') == 1) return Seats.left;
+  final open = _optionalInt(json['needregist'], '活动 $id 的 needregist') == 1 && json['registname'] == '进行中';
+  return open ? Seats.full : null;
 }
 
 /// 活动详情（`/campus/v2/getActivity/<aid>`）。

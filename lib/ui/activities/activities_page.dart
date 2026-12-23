@@ -180,7 +180,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
                   if (shown.isEmpty)
                     RucMessage(text: all.isEmpty ? l10n.activitiesEmpty : l10n.activitiesFilteredEmpty)
                   else
-                    for (final a in shown) _card(a, now),
+                    for (final a in shown) _card(a, now, joined: coming.any((j) => j.id == a.id)),
                   if (filter.includeEnded) _past(filter, now),
                 ],
               );
@@ -191,7 +191,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
     );
   }
 
-  Widget _card(ActivitySummary a, DateTime now) => Padding(
+  Widget _card(ActivitySummary a, DateTime now, {bool joined = false}) => Padding(
         padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
         child: ActivityCard(
           id: a.id,
@@ -201,7 +201,8 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
           location: a.location,
           poster: a.poster,
           now: now,
-          registration: a.registration,
+          // 报了名的不标「已满」：自己已经占着一个名额。
+          seats: a.seats == Seats.full && joined ? null : a.seats,
           points: a.points,
         ),
       );
@@ -383,7 +384,7 @@ class ActivityCard extends StatelessWidget {
     required this.location,
     required this.poster,
     required this.now,
-    this.registration,
+    this.seats,
     this.points,
   });
 
@@ -395,8 +396,8 @@ class ActivityCard extends StatelessWidget {
   final Uri? poster;
   final DateTime now;
 
-  /// 报名情况（列表行的 `registname`），据此标名额；「我参加的」里不给。
-  final String? registration;
+  /// 名额状态；「我参加的」里不给。
+  final Seats? seats;
 
   /// 参与分；不给分的为 null。
   final int? points;
@@ -416,12 +417,12 @@ class ActivityCard extends StatelessWidget {
     ].join(' · ');
     final l10n = L10n.of(context);
     // 结束了的活动名额已经没有意义，不标。
-    final seats = ended
+    final seatsText = ended
         ? null
-        : switch (registration) {
-            ActivityFilter.openRegistration => (l10n.activitySeatsLeft, c.positive),
-            ActivityFilter.fullRegistration => (l10n.activitySeatsFull, c.textTertiary),
-            _ => null,
+        : switch (seats) {
+            Seats.left => (l10n.activitySeatsLeft, c.positive),
+            Seats.full => (l10n.activitySeatsFull, c.textTertiary),
+            null => null,
           };
     final card = Opacity(
       opacity: ended ? 0.55 : 1,
@@ -459,12 +460,12 @@ class ActivityCard extends StatelessWidget {
                       Text(name, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: Gap.xs),
                       Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      if (seats != null || points != null) ...[
+                      if (seatsText != null || points != null) ...[
                         const SizedBox(height: Gap.s),
                         Row(
                           spacing: Gap.s,
                           children: [
-                            if (seats case (final String label, final Color color))
+                            if (seatsText case (final String label, final Color color))
                               Text(label, style: t.rowMeta.copyWith(color: color, fontWeight: FontWeight.w500)),
                             if (points case final int points)
                               Text(l10n.activityPoints(points), style: t.rowMeta.copyWith(color: c.textPrimary)),
