@@ -14,6 +14,10 @@ import 'package:rucgo/ui/notices/notice_detail_page.dart';
 class _Web extends InAppWebViewPlatform {
   final made = <InAppWebViewSettings>[];
   late Function report;
+  late VoidCallback loaded;
+
+  /// 网页自己滚到哪里，屏幕像素。
+  final scrolled = ValueNotifier<int>(0);
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(PlatformInAppWebViewWidgetCreationParams params) =>
@@ -52,7 +56,9 @@ class _BodyState extends State<_Body> {
     super.initState();
     widget.web.made.add(widget.params.initialSettings!);
     final controller = _Controller(widget.web);
-    widget.params.onWebViewCreated?.call(widget.params.controllerFromPlatform?.call(controller) ?? controller);
+    final outer = widget.params.controllerFromPlatform?.call(controller) ?? controller;
+    widget.params.onWebViewCreated?.call(outer);
+    widget.web.loaded = () => widget.params.onLoadStop?.call(outer, null);
   }
 
   @override
@@ -66,61 +72,105 @@ class _Controller extends Fake with MockPlatformInterfaceMixin implements Platfo
 
   @override
   void addJavaScriptHandler({required String handlerName, required Function callback}) => web.report = callback;
+
+  @override
+  Future<void> scrollTo({required int x, required int y, bool animated = false}) async => web.scrolled.value = y;
+}
+
+Future<_Web> _open(WidgetTester tester, {int files = 0}) async {
+  final web = _Web();
+  InAppWebViewPlatform.instance = web;
+  await tester.pumpWidget(ProviderScope(
+    overrides: [
+      noticeDetailProvider(1).overrideWith((ref) async => NoticeDetail(
+            id: 1,
+            articleId: 1,
+            title: '示例通知',
+            org: '示例部门',
+            publishedAt: DateTime(2026, 12, 20),
+            categories: const ['公告'],
+            visitCount: 3,
+            contentHtml: '<p>正文</p>',
+            attachments: [
+              for (var i = 1; i <= files; i++) NoticeAttachment(name: '附件 $i.pdf', url: Uri.parse('https://example.com/$i')),
+            ],
+          )),
+    ],
+    child: MaterialApp(
+      theme: rucTheme(Brightness.light),
+      locale: const Locale('zh'),
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      home: const NoticeDetailPage(id: 1, title: '示例通知'),
+    ),
+  ));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  return web;
+}
+
+final _web = find.byKey(const ValueKey('web'), skipOffstage: false);
+
+Future<void> _report(WidgetTester tester, _Web web, double height) async {
+  web.report([height]);
+  await tester.pump(const Duration(milliseconds: 150));
+  await tester.pump();
 }
 
 void main() {
-  testWidgets('正文用纹理合成，高度停下来才改；太长的换成混合合成，不截断', (tester) async {
-    final web = _Web();
-    InAppWebViewPlatform.instance = web;
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        noticeDetailProvider(1).overrideWith((ref) async => NoticeDetail(
-              id: 1,
-              articleId: 1,
-              title: '示例通知',
-              org: '示例部门',
-              publishedAt: DateTime(2026, 12, 20),
-              categories: const ['公告'],
-              visitCount: 3,
-              contentHtml: '<p>正文</p>',
-              attachments: const [],
-            )),
-      ],
-      child: MaterialApp(
-        theme: rucTheme(Brightness.light),
-        locale: const Locale('zh'),
-        localizationsDelegates: L10n.localizationsDelegates,
-        supportedLocales: L10n.supportedLocales,
-        home: const NoticeDetailPage(id: 1, title: '示例通知'),
-      ),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    double height() => tester.getSize(find.byKey(const ValueKey('web'), skipOffstage: false)).height;
-
+  testWidgets('正文用纹理合成，高度停下来才改', (tester) async {
+    final web = await _open(tester);
     expect(web.made.single.useHybridComposition, isFalse);
-    web.report([600]);
+    web.report([500]);
     await tester.pump(const Duration(milliseconds: 60));
-    web.report([900]);
+    web.report([550]);
     await tester.pump(const Duration(milliseconds: 60));
-    expect(height(), 480);
+    expect(tester.getSize(_web).height, 480);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
-    expect(height(), 900);
+    expect(tester.getSize(_web).height, 550);
+  });
+
+  testWidgets('长文只画一屏：滚动的每一帧，网页的位置与它自己滚的合起来都对得上', (tester) async {
+    final web = await _open(tester, files: 2);
+    const long = 20000.0;
+    await _report(tester, web, long);
+    final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    expect(tester.getSize(_web).height, screen);
+
+    final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    double inner() => web.scrolled.value / tester.view.devicePixelRatio;
+    final start = tester.getTopLeft(_web).dy;
+    void check() => expect(tester.getTopLeft(_web).dy - inner(), closeTo(start - position.pixels, 0.5));
+
+    var fixed = 0;
+    for (final speed in [-6000.0, 4000.0]) {
+      await tester.fling(find.byType(Scrollable).first, Offset(0, speed.sign * 200), speed.abs());
+      for (var i = 0; i < 120; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        check();
+        if (inner() > 0) {
+          fixed++;
+          expect(tester.getTopLeft(_web).dy, closeTo(0, 0.5));
+        }
+      }
+    }
+    expect(fixed, greaterThan(60));
+
+    // 末尾跟着列表走，附件接在正文后面。
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    await tester.pump();
+    check();
+    expect(inner(), long - screen);
+    expect(tester.getBottomLeft(_web).dy, lessThan(tester.getTopLeft(find.text('附件 1.pdf')).dy));
+
+    // 重新加载的网页回到了开头，补滚一次。
+    web.scrolled.value = 0;
+    web.loaded();
+    await tester.pump();
+    await tester.pump();
+    expect(inner(), long - screen);
     expect(web.made, hasLength(1));
-
-    final tall = 9000 / tester.view.devicePixelRatio;
-    web.report([tall]);
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump();
-    expect(height(), tall);
-    expect([for (final s in web.made) s.useHybridComposition], [false, true]);
-
-    // 量出来又短了一些，不来回换。
-    web.report([1000]);
-    await tester.pump(const Duration(milliseconds: 150));
-    await tester.pump();
-    expect(height(), 1000);
-    expect(web.made, hasLength(2));
   });
 }

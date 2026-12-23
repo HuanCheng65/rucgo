@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -14,7 +13,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_text.dart';
 import '../browser/browser.dart';
-import '../browser/web_texture.dart';
+import '../browser/tall_web.dart';
 import 'mail_task_cards.dart' show MailPill;
 
 /// 有版式的邮件怎么画。测试里没有网页内核，换成别的。
@@ -57,8 +56,7 @@ Future<NavigationActionPolicy> _openLink(BuildContext context, NavigationAction 
 
 /// 按原样显示一封有版式的邮件，内容多高它就多高，跟着外面一起滚。
 ///
-/// 底色一直是白的：信里的颜色都是按白底配的。太长的只画前面一截，太宽的会缩小，这两种下面
-/// 给「全屏查看」。
+/// 底色一直是白的：信里的颜色都是按白底配的。太宽的会缩小，下面给「全屏查看」。
 class MailHtml extends StatefulWidget {
   const MailHtml({super.key, required this.html, required this.subject});
 
@@ -74,6 +72,8 @@ class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin 
   double? _height;
   double _scale = 1;
   Timer? _timer;
+  InAppWebViewController? _controller;
+  int _loads = 0;
 
   /// 滚出屏幕再滚回来不重新加载。
   @override
@@ -107,9 +107,8 @@ class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final limit = maxWebTexture / MediaQuery.devicePixelRatioOf(context);
     final height = _height;
-    final cut = height != null && height > limit;
+    final shown = height ?? 240;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -118,17 +117,23 @@ class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin 
           child: ColoredBox(
             color: Colors.white,
             child: SizedBox(
-              height: math.min(height ?? 240, limit),
+              height: shown,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // 外面滚动、玻璃重画时，网页这一层不跟着重画。
-                  RepaintBoundary(
+                  TallWeb(
+                    height: shown,
+                    loads: _loads,
+                    onScroll: (y) => scrollWebTo(context, _controller, y),
                     child: InAppWebView(
                       initialData: InAppWebViewInitialData(data: _page),
                       initialSettings: mailWebSettings(zoom: false),
+                      onWebViewCreated: (controller) => _controller = controller,
                       shouldOverrideUrlLoading: (_, action) => _openLink(this.context, action),
-                      onLoadStop: (controller, _) => _measureSoon(controller),
+                      onLoadStop: (controller, _) {
+                        if (mounted) setState(() => _loads++);
+                        _measureSoon(controller);
+                      },
                       onContentSizeChanged: (controller, _, _) => _measureSoon(controller),
                       onProgressChanged: (controller, _) => _measureSoon(controller),
                       onZoomScaleChanged: (controller, _, _) => _measureSoon(controller),
@@ -149,7 +154,7 @@ class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin 
             ),
           ),
         ),
-        if (cut || (height != null && _scale < 0.9))
+        if (height != null && _scale < 0.9)
           Padding(
             padding: const EdgeInsets.only(top: Gap.m),
             child: Align(

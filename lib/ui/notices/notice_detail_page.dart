@@ -20,7 +20,7 @@ import '../../systems/public_downloads.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../browser/browser.dart';
-import '../browser/web_texture.dart';
+import '../browser/tall_web.dart';
 import '../intake/intake_actions.dart';
 import '../intake/intake_sheet.dart';
 
@@ -88,11 +88,10 @@ IntakeSource noticeSource(NoticeDetail detail) {
 
 /// 正文的网页怎么开。
 ///
-/// 用纹理合成：混合合成下滚动很卡，浮在上面的玻璃按钮也取不到背后的内容。[tall] 是超过
-/// [maxWebTexture] 的长文，纹理画不下，仍用混合合成。
+/// 用纹理合成：混合合成下滚动很卡，浮在上面的玻璃按钮也取不到背后的内容。
 @visibleForTesting
-InAppWebViewSettings noticeWebSettings({required bool tall}) => InAppWebViewSettings(
-      useHybridComposition: tall,
+InAppWebViewSettings noticeWebSettings() => InAppWebViewSettings(
+      useHybridComposition: false,
       transparentBackground: true,
       // 竖向滚动交给外层列表，否则手指按在正文上时两边抢手势。
       disableVerticalScroll: true,
@@ -102,8 +101,8 @@ InAppWebViewSettings noticeWebSettings({required bool tall}) => InAppWebViewSett
 /// 页眉、正文、附件三段排成一条滚动流。
 ///
 /// 正文不再是一个自己滚动的独立区域：那样页眉会一直钉在上面，附件也只能塞到
-/// 正文前面去，而附件本来就该跟在正文末尾。做法是关掉 WebView 自身的滚动，把它
-/// 的高度设成内容的实际高度，整页交给外层的 [ListView] 滚。高度由页面里那段脚本
+/// 正文前面去，而附件本来就该跟在正文末尾。做法是让外层的列表滚整页，
+/// 网页只跟着走，见 [TallWeb]。高度由页面里那段脚本
 /// 量好回传，图片加载完尺寸变化也会再报一次。
 class _Article extends StatefulWidget {
   const _Article({required this.detail});
@@ -117,10 +116,9 @@ class _Article extends StatefulWidget {
 class _ArticleState extends State<_Article> {
   /// 正文的实际高度。量出来之前先给一屏，免得一进来是一条缝。
   double _contentHeight = 480;
-
-  /// 正文太长，见 [noticeWebSettings]。合成方式只在创建时定，变了要换一个 WebView；长过一次就不再换回来。
-  bool _tall = false;
   Timer? _timer;
+  InAppWebViewController? _controller;
+  int _loads = 0;
 
   @override
   void dispose() {
@@ -128,16 +126,13 @@ class _ArticleState extends State<_Article> {
     super.dispose();
   }
 
-  /// 图片一张张出来，高度会连着变好几次。攒到停下来再改：每改一次，整块画面都要重新分配。
+  /// 图片一张张出来，高度会连着变好几次。攒到停下来再改：每改一次，网页都要重新排一遍。
   void _measured(double height) {
     if (height <= 0) return;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 120), () {
       if (!mounted || (height - _contentHeight).abs() <= 2) return;
-      setState(() {
-        _contentHeight = height;
-        _tall = _tall || height * MediaQuery.devicePixelRatioOf(context) > maxWebTexture;
-      });
+      setState(() => _contentHeight = height);
     });
   }
 
@@ -171,27 +166,35 @@ class _ArticleState extends State<_Article> {
             ],
           ),
         ),
-        SizedBox(
+        TallWeb(
           height: _contentHeight,
+          loads: _loads,
+          onScroll: (y) => scrollWebTo(context, _controller, y),
           child: InAppWebView(
             // 换主题必须换掉这个 WebView。`initialData` 只在创建时读一次，之后
             // 重建不会重新加载，于是深浅切换只改了原生那一半，正文仍是旧主题的
             // 样式——底色透明加深色页面，就是一片看不见的深色字。
-            key: ValueKey((Theme.of(context).brightness, _tall)),
+            key: ValueKey(Theme.of(context).brightness),
             initialData: InAppWebViewInitialData(
               data: _document(context, detail.contentHtml),
               // 正文里的图片用的是相对地址，没有基地址就取不到；而且要落在门户
               // 这个源上，请求才带得上会话 Cookie。
               baseUrl: WebUri('https://my.ruc.edu.cn/'),
             ),
-            initialSettings: noticeWebSettings(tall: _tall),
-            onWebViewCreated: (controller) => controller.addJavaScriptHandler(
-              handlerName: _heightHandler,
-              callback: (args) {
-                _measured((args.first as num).toDouble());
-                return null;
-              },
-            ),
+            initialSettings: noticeWebSettings(),
+            onWebViewCreated: (controller) {
+              _controller = controller;
+              controller.addJavaScriptHandler(
+                handlerName: _heightHandler,
+                callback: (args) {
+                  _measured((args.first as num).toDouble());
+                  return null;
+                },
+              );
+            },
+            onLoadStop: (_, _) {
+              if (mounted) setState(() => _loads++);
+            },
             // 正文里的链接不在这一层跳走，另开一页，返回后正文还在。
             shouldOverrideUrlLoading: (controller, action) async {
               final url = action.request.url;
