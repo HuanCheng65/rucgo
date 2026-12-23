@@ -244,8 +244,8 @@ void main() {
 
       final request = model.requests.single;
       expect(request.first.content, weekPrompt);
-      expect(request[1].content, contains('没有查到考试安排'));
-      expect(request[1].content, contains('2026-12-22（周二）：无'));
+      expect(request[1].content, contains('没有查到考试安排，不代表没有考试'));
+      expect(request[1].content, contains('2026-12-22（周二，明天）：无'));
       expect(request[1].content, isNot(contains('校车')));
       expect(tester.takeException(), isNull);
     });
