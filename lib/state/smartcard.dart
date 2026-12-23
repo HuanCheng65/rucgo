@@ -63,6 +63,8 @@ final _dormPowerSnapshot = SnapshotCodec<DormPower>(
 /// 某个月的流水，键是那个月的头一天与类别。当月只取到今天。
 ///
 /// 校园卡页的「本月」与流水页的第一个月是同一个键，共用一次请求。
+///
+/// `dependencies` 空着也要写：「添加磁贴」的预览在子容器里把它换成示例，见 `TileSamples`。
 final monthTradesProvider =
     FutureProvider.family<List<Trade>, (DateTime, TradeKind)>((ref, key) {
   final (month, kind) = key;
@@ -74,7 +76,7 @@ final monthTradesProvider =
       ref.source(
           Sources.monthTrades, () => _repo(ref).trades(from: month, to: end.isAfter(now) ? now : end, kind: kind),
           argument: key, plugs: const [cardTradesData]));
-}, name: Sources.monthTrades.name);
+}, name: Sources.monthTrades.name, dependencies: const []);
 
 /// 本月的头一天。
 DateTime thisMonth() {
@@ -105,11 +107,20 @@ final billOverviewProvider = FutureProvider<BillOverview>((ref) async {
   );
 }, name: 'billOverview');
 
-/// [month] 形如 `2026-11`。
+/// [month] 形如 `2026-11`，见 [billMonthKey]。
+///
+/// 「这个月花了多少」一律用它的合计：余额磁贴、校园卡页、账单页写的是同一个数。流水里
+/// 的支出自己相加，会与学校的账单对不上（2026-12-23 本科同学反馈）。
+///
+/// `dependencies` 的缘故同 [monthTradesProvider]。
 final monthlyBillProvider = FutureProvider.family<MonthlyBill, String>(
-  (ref, month) => _repo(ref).monthlyBill(month),
-  name: 'monthlyBill',
+  (ref, month) => ref.source(Sources.monthlyBill, () => _repo(ref).monthlyBill(month), argument: month),
+  name: Sources.monthlyBill.name,
+  dependencies: const [],
 );
+
+/// 账单接口认的月份写法，如 `2026-11`。
+String billMonthKey(DateTime month) => '${month.year}-${month.month.toString().padLeft(2, '0')}';
 
 /// 今天的用水码，没有为 null。
 final waterCodeProvider = FutureProvider.autoDispose<WaterCode?>(

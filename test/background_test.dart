@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/auth/topology.dart';
@@ -299,6 +300,26 @@ void main() {
         DateTime(2026, 11, 30, 11, 50),
         DateTime(2026, 12, 1),
       ]);
+    });
+
+    test('自己添加的日程：没结束的都写，全天的标出来；起止时刻重画', () {
+      AgendaEvent event(String title, DateTime from, DateTime to, {bool allDay = false}) => AgendaEvent(
+            id: title,
+            title: title,
+            source: AgendaSource.personal,
+            kind: EventKind.other,
+            start: from,
+            end: to,
+            allDay: allDay,
+          );
+      final snapshot = eventsSnapshot([
+        event('晨会', DateTime(2026, 11, 30, 8), DateTime(2026, 11, 30, 9)),
+        event('组会', DateTime(2026, 11, 30, 15), DateTime(2026, 11, 30, 16)),
+        event('开题', DateTime(2026, 12, 1), DateTime(2026, 12, 2), allDay: true),
+      ], now);
+      final items = (snapshot['items']! as List).cast<Map<String, Object?>>();
+      expect([for (final i in items) (i['title'], i['place'], i['allDay'])], [('组会', '', false), ('开题', '', true)]);
+      expect(itemsRedrawTimes(snapshot).first, DateTime(2026, 11, 30, 15));
     });
 
     test('预约：只留有效、还没结束的，早的在前', () {

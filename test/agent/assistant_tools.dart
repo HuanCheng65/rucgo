@@ -5,6 +5,7 @@ library;
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/activities.dart';
+import 'package:rucgo/agent/tools/agenda.dart';
 import 'package:rucgo/agent/tools/ask_user.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
 import 'package:rucgo/agent/tools/build_app.dart';
@@ -28,6 +29,7 @@ import 'package:rucgo/agent/tools/workspace_tools.dart';
 
 List<AgentTool> assistantTools({required bool memory, required SiteDirectory directory, bool task = false}) => [
       const DayOverviewTool(),
+      const AgendaChangeTool(),
       const GradesSearchTool(),
       CampusSearchTool(directory: directory),
       CampusReadTool(directory: directory),

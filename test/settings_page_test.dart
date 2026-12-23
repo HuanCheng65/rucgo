@@ -109,7 +109,7 @@ void main() {
 
   late _Snapshots snapshots;
 
-  Future<ProviderContainer> show(WidgetTester tester, {bool developer = false}) async {
+  Future<ProviderContainer> show(WidgetTester tester, {bool developer = false, bool allowed = true}) async {
     snapshots = _Snapshots();
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -136,7 +136,7 @@ void main() {
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
         snapshotStoreProvider.overrideWithValue(snapshots),
         reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
-          port: FakeNotifications(),
+          port: FakeNotifications()..allowed = allowed,
           settings: ReminderSettings(MemoryPrefs()),
           locale: () => null,
         )),
@@ -186,9 +186,16 @@ void main() {
     expect(find.text('3.8 MB'), findsOneWidget);
     // 通知默认开着上课、考试、预约、活动、电量、申请有结果、自动任务七项，余额低默认
     // 关；这个身份是研究生，还有新成绩一项。
-    expect(find.text('已开启 8 项'), findsOneWidget);
+    expect(find.text('已开启 10 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
+  });
+
+  testWidgets('系统没给通知权限时，通知一行写「未开启」', (tester) async {
+    await show(tester, allowed: false);
+    expect(find.textContaining('已开启'), findsNothing);
+    expect(find.descendant(of: find.widgetWithText(SettingsCategoryRow, '通知'), matching: find.text('未开启')),
+        findsOneWidget);
   });
 
   testWidgets('点账号卡进账号页：身份、登录，最下面退出登录', (tester) async {

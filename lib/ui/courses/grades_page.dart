@@ -238,7 +238,7 @@ class _UndergradTerm extends StatelessWidget {
               Expanded(child: Text(term.name, style: t.label)),
               Text(
                   l10n.gradesTermSummary(
-                      term.gpa, credits(term.earnedCredits.toDouble())),
+                      term.shownGpa ?? '—', credits(term.earnedCredits.toDouble())),
                   style: t.label),
             ],
           ),

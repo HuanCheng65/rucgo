@@ -2,8 +2,8 @@
 <!-- 桌面小组件的文字。小组件在原生侧画，用安卓的资源做多语言；App 里的文字在 lib/l10n。
      默认是中文，与 App 的模板语言一致。 -->
 <resources>
-    <string name="widget_classes_name">课程</string>
-    <string name="widget_classes_description">下一节课与当天的课程</string>
+    <string name="widget_classes_name">日程</string>
+    <string name="widget_classes_description">接下来的课程、考试与其他日程</string>
     <string name="widget_card_name">校园卡</string>
     <string name="widget_card_description">一卡通余额与宿舍电量</string>
     <string name="widget_reservations_name">预约</string>
@@ -13,11 +13,12 @@
 
     <string name="widget_today">今天</string>
     <string name="widget_tomorrow">明天</string>
+    <string name="widget_all_day">全天</string>
     <string name="widget_yesterday">昨天</string>
-    <string name="widget_next_class">下一节</string>
-    <string name="widget_no_classes">近两周没有课程</string>
-    <plurals name="widget_classes_left">
-        <item quantity="other">还有 %d 节</item>
+    <string name="widget_next">接下来</string>
+    <string name="widget_no_schedule">近两周没有日程</string>
+    <plurals name="widget_schedule_left">
+        <item quantity="other">还有 %d 项</item>
     </plurals>
     <string name="widget_long_date">M月d日 EEEE</string>
     <string name="widget_short_date">M月d日</string>
@@ -40,4 +41,5 @@
     <string name="widget_scan">扫一扫</string>
     <string name="widget_water_code">用水码</string>
     <string name="widget_pay_power">缴电费</string>
+    <string name="share_todos">添加到待办</string>
 </resources>

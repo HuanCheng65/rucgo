@@ -26,6 +26,8 @@ import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
 import '../systems/undergraduate/undergraduate_repository.dart';
 import '../widgets/widget_snapshot.dart';
+import 'agenda_book.dart' show AgendaStore, agendaStoreProvider;
+import 'handin.dart' show HandinStore, handinStoreProvider;
 import 'assistant.dart' show assistantMemoryProvider;
 import 'chat_history.dart' show chatStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
@@ -53,13 +55,17 @@ final avatarProvider = FutureProvider<Uint8List>((ref) async {
   return file.readAsBytes();
 }, name: 'avatar');
 
+/// 查微人大登录状态最多等多久。
+const campusProbeLimit = Duration(seconds: 30);
+
 /// 微人大现在登没登着。它是另一套账号，与统一身份认证各管各的。
 ///
-/// 只认「会话失效」这一种答案为「没登录」；别的错照常抛出去显示。
+/// 只认「会话失效」这一种答案为「没登录」；别的错照常抛出去显示，太久没有答案抛
+/// [TimeoutException]。
 final campusSignedInProvider = FutureProvider<bool>((ref) async {
   ref.watch(signInEpochProvider);
   try {
-    await ref.watch(sessionManagerProvider).probe(campusSystem);
+    await ref.watch(sessionManagerProvider).probe(campusSystem).timeout(campusProbeLimit);
     return true;
   } on SessionExpired {
     return false;
@@ -85,6 +91,8 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     calendar: ref.watch(calendarEngineProvider),
     preferences: ref.watch(preferencesProvider),
     snapshots: ref.watch(snapshotStoreProvider),
+    agenda: ref.watch(agendaStoreProvider),
+    handins: ref.watch(handinStoreProvider),
   ),
   name: 'identitySwitch',
 );
@@ -115,6 +123,8 @@ class IdentitySwitch {
     required this.calendar,
     required this.preferences,
     required this.snapshots,
+    required this.agenda,
+    required this.handins,
   });
 
   final SessionStore store;
@@ -134,6 +144,10 @@ class IdentitySwitch {
   /// 数据源落盘的快照（余额、成绩……）：是这个人的，退出、换身份都清掉。没有注入时是
   /// null（测试里）。
   final SnapshotStore? snapshots;
+
+  /// 自己添加的日程与待办：是这个人的，退出时删掉；换身份（同一个人的另一个学号）不删。
+  final AgendaStore agenda;
+  final HandinStore handins;
 
   /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
   /// 不删。
@@ -182,6 +196,8 @@ class IdentitySwitch {
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
     await conversations.clear();
+    await agenda.clear();
+    await handins.clear();
     await forgetAuthorization(preferences);
     await authLog.clear();
     await tasks.clear();

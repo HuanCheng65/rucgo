@@ -81,7 +81,7 @@ class GradesSearchTool extends AgentTool {
               _Term(
                 code: undergradTermCodeOf(t.name, book?.terms ?? const []),
                 name: t.name,
-                gpa: t.gpa.trim().isEmpty ? null : t.gpa.trim(),
+                gpa: t.shownGpa,
                 rows: [for (final c in t.courses) _Row(c.name, c.credits, c.score, c.gradePoint, c.nature)],
               ),
           ]

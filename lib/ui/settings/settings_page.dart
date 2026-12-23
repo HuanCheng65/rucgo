@@ -131,6 +131,7 @@ class _Categories extends ConsumerWidget {
     final version = ref.watch(appVersionProvider).value;
     final reminders =
         ref.watch(reminderChoicesProvider).count(ref.watch(shownReminderKindsProvider));
+    final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
     final calendarOn = ref.watch(calendarSyncProvider.select((s) => s.on));
     final assistant = ref.watch(assistantConfigProvider).value;
 
@@ -146,7 +147,8 @@ class _Categories extends ConsumerWidget {
           SettingsCategoryRow(
             icon: icon(hues.reminders, Icons.notifications_rounded),
             title: l10n.reminderSettingsTitle,
-            value: reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
+            // 系统没给通知权限时，开着几项都不会响。
+            value: !allowed || reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
             onTap: () => push(const RemindersPage()),
           ),
           SettingsCategoryRow(

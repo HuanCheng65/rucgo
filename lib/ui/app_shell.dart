@@ -23,6 +23,9 @@ import '../l10n/l10n.dart';
 import '../plugins/points.dart';
 import '../plugins/ui.dart';
 import '../reminders/reminder_plan.dart';
+import 'agenda/todos_page.dart';
+import '../state/handin.dart' show handinBookProvider;
+import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
 import '../state/mcp.dart';
 import '../state/smartcard.dart';
@@ -198,6 +201,13 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.read(sourceLedgerProvider.notifier).revalidate();
           // App 没开着时后台跑过的迷你应用可能交了新磁贴。
           ref.invalidate(miniAppTileProvider);
+          // 自动任务也可能改了待办与日程。读不出时页面上自有说明。
+          if (ref.read(agendaBookProvider.exists)) {
+            ref.read(agendaBookProvider.notifier).reread().ignore();
+          }
+          if (ref.read(handinBookProvider.exists)) {
+            ref.read(handinBookProvider.notifier).reread().ignore();
+          }
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
@@ -385,6 +395,10 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
       case OpenRemi():
         _openAssistant();
+      case OpenTodos():
+        push(const TodosPage());
+      case OpenModelSettings():
+        AssistantSettingsPage.open(context);
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():

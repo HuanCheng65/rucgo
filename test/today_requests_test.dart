@@ -135,6 +135,7 @@ void main() {
         termCalendarProvider.overrideWith((ref) => fake(ref, Sources.termCalendar, _term())),
         noticePreviewProvider.overrideWith((ref) => fake(ref, Sources.notices, const NoticePage(items: [], total: 0))),
         cardAccountProvider.overrideWith((ref) => fake(ref, Sources.cardAccount, _account)),
+        monthlyBillProvider.overrideWith((ref, key) => ref.source(Sources.monthlyBill, () async => const MonthlyBill(total: 0, items: []), argument: key)),
         monthTradesProvider.overrideWith((ref, key) => ref.source(Sources.monthTrades, () async => const <Trade>[], argument: key)),
         dormPowerProvider.overrideWith((ref) => fake(ref, Sources.dormPower, const DormPower(null, null))),
         myReservationsProvider.overrideWith((ref) => fake(ref, Sources.reservations, const <Reservation>[])),

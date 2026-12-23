@@ -95,6 +95,7 @@ class DeviceCalendarPort implements CalendarPort {
         title: event.title,
         startDate: event.start,
         endDate: event.end,
+        isAllDay: event.allDay,
         description: event.notes,
         location: event.location,
         timeZone: calendarTimeZone,
@@ -106,6 +107,7 @@ class DeviceCalendarPort implements CalendarPort {
         title: event.title,
         startDate: event.start,
         endDate: event.end,
+        isAllDay: event.allDay,
         description: Patch.set(event.notes),
         location: switch (event.location) {
           null => const Patch.clear(),

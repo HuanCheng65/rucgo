@@ -398,6 +398,8 @@ extension RucSnackBars on ScaffoldMessengerState {
         content: content,
         action: action,
         duration: duration ?? const Duration(milliseconds: 4000),
+        // 带按钮的默认一直不收，会挡住页面底部的按钮。
+        persist: false,
       ),
       snackBarAnimationStyle: Motion.reduced(context)
           ? AnimationStyle.noAnimation

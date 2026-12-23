@@ -44,6 +44,8 @@ import kotlin.math.abs
 /** 与 lib/widgets/widget_snapshot.dart 的 SnapshotKeys 一致。 */
 object Keys {
     const val CLASSES = "snapshot.classes"
+    const val EVENTS = "snapshot.events"
+    const val EXAMS = "snapshot.exams"
     const val CARD = "snapshot.card"
     const val POWER = "snapshot.power"
     const val RESERVATIONS = "snapshot.reservations"

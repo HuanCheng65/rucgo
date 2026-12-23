@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +43,12 @@ class _Portal implements PortalRepository {
       throw StateError('账号页不该用到 ${invocation.memberName}');
 }
 
+/// 微人大一直没有答案。
+class _Stuck extends _Sessions {
+  @override
+  Future<Never> probe(RemoteSystem system, {List<String>? hops, bool refresh = true}) => Completer<Never>().future;
+}
+
 /// 微人大没登录。
 class _Sessions implements SessionManager {
   @override
@@ -68,7 +76,8 @@ class _Switch implements IdentitySwitch {
 }
 
 void main() {
-  Future<void> show(WidgetTester tester, _Switch switcher, void Function() onBuild) async {
+  Future<void> show(WidgetTester tester, _Switch switcher, void Function() onBuild,
+      {SessionManager? sessions}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -88,7 +97,7 @@ void main() {
       authSettingsProvider.overrideWith(FixedAuthSettings.new),
       checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
             portalRepositoryProvider.overrideWithValue(_Portal()),
-            sessionManagerProvider.overrideWithValue(_Sessions()),
+            sessionManagerProvider.overrideWithValue(sessions ?? _Sessions()),
             identitySwitchProvider.overrideWithValue(switcher),
           ],
           child: MaterialApp(
@@ -101,8 +110,21 @@ void main() {
         );
       },
     ));
-    await tester.pumpAndSettle();
+    // 有转圈时停不下来，只推几帧。
+    if (sessions == null) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
   }
+
+  testWidgets('微人大查了半分钟没有答案：转圈换成登录按钮', (tester) async {
+    await show(tester, _Switch(), () {}, sessions: _Stuck());
+    expect(find.text('登录'), findsOneWidget); // 只有组名
+    await tester.pump(campusProbeLimit);
+    await tester.pump();
+    expect(find.text('登录'), findsNWidgets(2));
+  });
 
   testWidgets('点另一个身份就切过去，切完整个界面从头来过', (tester) async {
     final switcher = _Switch();

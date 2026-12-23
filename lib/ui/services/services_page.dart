@@ -391,15 +391,20 @@ class _FeatureGrid extends StatelessWidget {
                         onLongPress: open,
                       ),
                     )
-                  : RucMenuBystander(
-                      child: _FeatureIcon(
-                        icon: feature.icon,
-                        label: feature.label(l10n),
-                        badge: badges[feature.id],
-                        onTap: () {
-                          recordOpen(context, feature.id);
-                          feature.open(context);
-                        },
+                  // 自成一个读屏节点：一组里只有这一枚时，不圈出来就会与整块合并，读屏
+                  // 点它的中心点到空白处。
+                  : Semantics(
+                      container: true,
+                      child: RucMenuBystander(
+                        child: _FeatureIcon(
+                          icon: feature.icon,
+                          label: feature.label(l10n),
+                          badge: badges[feature.id],
+                          onTap: () {
+                            recordOpen(context, feature.id);
+                            feature.open(context);
+                          },
+                        ),
                       ),
                     ),
             ),

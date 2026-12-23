@@ -34,7 +34,7 @@ class ShellTabChoice {
 
 /// 能放的：底栏原来的两格、资讯订阅，加上装了的迷你应用。
 List<ShellTabChoice> get shellTabChoices => [
-  const ShellTabChoice('timetable', '课表', Icons.calendar_view_week_outlined, Icons.calendar_view_week),
+  const ShellTabChoice('timetable', '日程', Icons.calendar_view_week_outlined, Icons.calendar_view_week),
   const ShellTabChoice('card', '校园卡', Icons.credit_card_outlined, Icons.credit_card),
   const ShellTabChoice('news', '资讯订阅', Icons.newspaper_outlined, Icons.newspaper),
   for (final app in allMiniApps) ShellTabChoice(app.caller, app.name, app.icon, app.activeIcon, app: app),

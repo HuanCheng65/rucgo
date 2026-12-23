@@ -94,6 +94,15 @@ void main() {
     expect(find.text('评教'), findsNothing);
   });
 
+  testWidgets('「我的」只有一枚「新建」时，读屏的范围就是那一枚', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _show(tester);
+    final node = tester.getSemantics(find.text('新建'));
+    expect(node.label, '新建');
+    expect(node.rect.width, lessThan(100));
+    handle.dispose();
+  });
+
   testWidgets('搜索先列名字对得上的应用', (tester) async {
     await _show(tester);
 
@@ -184,8 +193,12 @@ void main() {
       expect(find.text('评教'), findsOneWidget);
       expect(find.text('${round.pending.length}'), findsOneWidget);
       // 评教排在考试安排之后、课程查询之前。
-      double x(String name) => tester.getCenter(find.text(name)).dx;
-      expect(x('考试安排') < x('评教') && x('评教') < x('课程查询'), isTrue);
+      double order(String name) {
+        final at = tester.getCenter(find.text(name));
+        return at.dy * 1000 + at.dx;
+      }
+
+      expect(order('考试安排') < order('评教') && order('评教') < order('课程查询'), isTrue);
     });
   }
 

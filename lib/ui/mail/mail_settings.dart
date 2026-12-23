@@ -15,7 +15,8 @@ import 'mail_labels.dart';
 class MailSettingsGroup extends ConsumerWidget {
   const MailSettingsGroup({super.key});
 
-  Future<void> _add(BuildContext context) async {
+  /// 选一家、填授权码，加一个邮箱。
+  static Future<void> add(BuildContext context) async {
     final navigator = Navigator.of(context);
     final kind = await showRucSheet<MailKind>(context: context, builder: (_) => const _KindSheet());
     if (kind == null) return;
@@ -48,7 +49,7 @@ class MailSettingsGroup extends ConsumerWidget {
                   child: Icon(Icons.add_rounded, size: 20, color: c.textPrimary),
                 ),
           title: l10n.mailAdd,
-          onTap: () => _add(context),
+          onTap: () => add(context),
         ),
       ],
     );

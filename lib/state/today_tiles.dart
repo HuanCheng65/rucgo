@@ -60,12 +60,13 @@ class TileSlot {
 /// 默认时的布局，已经排过的人不动。
 const defaultTodayTiles = [
   TileSlot(key: 'schedule', members: ['schedule'], rect: GridRect('schedule', 0, 0, 4, 3)),
-  TileSlot(key: 'suggestions', members: ['suggestions'], rect: GridRect('suggestions', 0, 3, 4, 2)),
-  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 5, 4, 1)),
-  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 6, 2, 2)),
-  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 6, 2, 2)),
-  TileSlot(key: 'smart', members: ['week', 'newGrades', 'evaluation'], rect: GridRect('smart', 0, 8, 4, 1)),
-  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 9, 4, 3)),
+  TileSlot(key: 'todos', members: ['todos'], rect: GridRect('todos', 0, 3, 4, 2)),
+  TileSlot(key: 'suggestions', members: ['suggestions'], rect: GridRect('suggestions', 0, 5, 4, 2)),
+  TileSlot(key: 'reservations', members: ['reservations'], rect: GridRect('reservations', 0, 7, 4, 1)),
+  TileSlot(key: 'balance', members: ['balance'], rect: GridRect('balance', 0, 8, 2, 2)),
+  TileSlot(key: 'power', members: ['power'], rect: GridRect('power', 2, 8, 2, 2)),
+  TileSlot(key: 'smart', members: ['week', 'newGrades', 'evaluation'], rect: GridRect('smart', 0, 10, 4, 1)),
+  TileSlot(key: 'notices', members: ['notices'], rect: GridRect('notices', 0, 11, 4, 3)),
 ];
 
 /// 存布局的键，与设置项在同一个 [SharedPreferencesWithCache] 里。

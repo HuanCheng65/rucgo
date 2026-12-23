@@ -14,10 +14,13 @@ import 'package:intl/intl.dart';
 
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
+import '../../../agenda/agenda.dart';
 import '../../../l10n/l10n.dart';
 import '../../../net/http_client.dart';
 import '../../../plugins/points.dart';
 import '../../../state/academic.dart';
+import '../../../state/agenda.dart';
+import '../../../state/agenda_book.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
@@ -32,6 +35,7 @@ import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../../systems/sports/traffic.dart';
+import '../../agenda/agenda_format.dart' show dueColor, dueText;
 import '../../async_view.dart';
 import '../../booking/booking_page.dart';
 import '../../booking/room_timeline.dart';
@@ -265,6 +269,7 @@ class _Row extends StatelessWidget {
     this.lead,
     required this.text,
     this.trailing,
+    this.trailingColor,
     this.marked = false,
     this.dim = false,
     this.onTap,
@@ -273,6 +278,9 @@ class _Row extends StatelessWidget {
   final String? lead;
   final String text;
   final String? trailing;
+
+  /// 行尾的字用别的颜色（到期的待办）。
+  final Color? trailingColor;
 
   /// 未读：字加粗，左边空白里挂一个点，与通知列表一样。
   final bool marked;
@@ -303,7 +311,7 @@ class _Row extends StatelessWidget {
           ),
           if (trailing case final trailing?) ...[
             const SizedBox(width: Gap.s),
-            Text(trailing, style: t.rowMeta),
+            Text(trailing, style: t.rowMeta.copyWith(color: trailingColor)),
           ],
         ],
       ),
@@ -816,20 +824,13 @@ class BalanceTile extends ConsumerWidget {
         foreground: c.onCardSurface,
       );
     }
-    // 本月支出写在余额下面那行，与校园卡页流水上方的那个数同一个算法。一行高的
-    // 地方不够，不写。
-    final spent = extent.h >= 2
-        ? ref
-            .watch(monthTradesProvider((thisMonth(), TradeKind.all)))
-            .value
-            ?.where((trade) => trade.amount < 0)
-            .fold<int>(0, (sum, trade) => sum + trade.amount)
-        : null;
+    // 本月支出写在余额下面那行，与校园卡页、账单页是同一个数。一行高的地方不够，不写。
+    final spent = extent.h >= 2 ? ref.watch(monthlyBillProvider(billMonthKey(thisMonth()))).value?.total : null;
     return _figureTile(
       context,
       extent: extent,
       label: label,
-      detail: spent == null ? null : l10n.tileMonthSpent(yuanSign(spent)),
+      detail: spent == null ? null : l10n.tileMonthSpent(yuanSign(-spent)),
       color: c.cardSurface,
       foreground: c.onCardSurface,
       figure: (style) => Text(yuanSign(account.requireValue.balance), style: style),
@@ -1950,6 +1951,59 @@ class ApplicationsTile extends ConsumerWidget {
       rows: [
         for (final a in items)
           _Row(text: a.name, trailing: state(a), marked: updatedKeys.contains(a.watchKey)),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 待办
+// ---------------------------------------------------------------------------
+
+/// 最先截止的几件待办，见 [agendaTodosProvider]。
+class TodosTile extends ConsumerWidget {
+  const TodosTile({super.key, required this.extent});
+
+  final TileExtent extent;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final label = l10n.todosTitle;
+    final book = ref.watch(agendaBookProvider);
+    if (!book.showsValue) {
+      return TileState(value: book, onRetry: () => ref.invalidate(agendaBookProvider), extent: extent, label: label);
+    }
+    final todos = ref.watch(agendaTodosProvider).open;
+    if (todos.isEmpty) {
+      return TileFrame(extent: extent, label: label, body: _Note(l10n.todosEmpty, extent: extent));
+    }
+    final now = DateTime.now();
+    String? due(AgendaTodo todo) => dueText(l10n, todo.due, now, short: true);
+    if (extent.h == 1) {
+      final first = todos.first;
+      return TileFrame(
+        extent: extent,
+        label: label,
+        body: _Line(
+          text: first.title,
+          trailing: extent.w < 4 || due(first) == null
+              ? null
+              : Text(due(first)!, style: context.type.rowMeta.copyWith(color: dueColor(c, first.due, now))),
+        ),
+      );
+    }
+    return TileFrame(
+      extent: extent,
+      label: label,
+      rows: [
+        for (final todo in todos)
+          _Row(
+            text: todo.title,
+            trailing: extent.w < 4 ? null : due(todo),
+            trailingColor: dueColor(c, todo.due, now),
+          ),
       ],
     );
   }

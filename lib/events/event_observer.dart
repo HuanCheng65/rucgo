@@ -13,6 +13,7 @@ import '../state/grade_watch.dart';
 import '../state/hall.dart';
 import '../state/portal.dart';
 import '../state/repair.dart';
+import '../state/sample_scope.dart';
 import '../state/smartcard.dart';
 import '../state/sources.dart';
 import '../systems/booking/booking.dart';
@@ -81,7 +82,10 @@ final class EventObserver extends ProviderObserver {
     final provider = context.provider;
     final container = context.container;
     void later(Future<void> Function() job) {
-      final done = Future.microtask(job);
+      final done = Future.microtask(() async {
+        if (container.read(sampleDataProvider)) return;
+        await job();
+      });
       if (track case final track?) {
         track(done);
       } else {

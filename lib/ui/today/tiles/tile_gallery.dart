@@ -98,6 +98,7 @@ String tileDescription(L10n l10n, String id) => switch (id) {
       'power' => l10n.tileDescPower,
       'notices' => l10n.tileDescNotices,
       'exams' => l10n.tileDescExams,
+      'todos' => l10n.tileDescTodos,
       'freeRooms' => l10n.tileDescFreeRooms,
       'sports' => l10n.tileDescTraffic,
       'applications' => l10n.tileDescApplications,

@@ -102,6 +102,10 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
           ActionKind.bookingCancel || ActionKind.taskCancel => ChatResult.cancelled,
           ActionKind.taskBooking || ActionKind.spaceBooking || ActionKind.visitorBook || ActionKind.activityJoin => ChatResult.booked,
           ActionKind.cardLoss ||
+          ActionKind.agendaAdd ||
+          ActionKind.agendaUpdate ||
+          ActionKind.agendaComplete ||
+          ActionKind.agendaRemove ||
           ActionKind.cardUnloss ||
           ActionKind.evaluationSubmit ||
           ActionKind.taskCreate ||

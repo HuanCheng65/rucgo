@@ -77,6 +77,7 @@ class _CalendarSyncPageState extends ConsumerState<CalendarSyncPage> {
                     for (final (scope, title) in [
                       (CalendarScope.courses, l10n.calendarScopeCourses),
                       (CalendarScope.exams, l10n.calendarScopeExams),
+                      (CalendarScope.personal, l10n.calendarScopePersonal),
                     ])
                       SettingsSwitchTile(
                         title: title,

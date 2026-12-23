@@ -2,12 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
+import '../../../agenda/agenda.dart';
+import '../../../agenda/book.dart';
 import '../../../state/academic.dart';
+import '../../../state/agenda.dart';
+import '../../../state/agenda_book.dart';
 import '../../../state/booking.dart';
 import '../../../state/evaluation.dart';
 import '../../../state/grade_watch.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
+import '../../../state/sample_scope.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
@@ -33,6 +38,9 @@ import 'suggestions_tile.dart';
 /// 看不出这块磁贴是做什么的。
 ///
 /// 画法与首页完全相同，只是把磁贴取数的那几个 provider 在这一小块里换成示例。
+/// 换成示例的 family 必须声明 `dependencies`（空的也行）：没声明的，Riverpod 让子容器与
+/// 根容器共用同一份目录，在这里一换，真正的页面也跟着变成示例。
+///
 /// 时间都相对此刻算，「下一节」总在之后、「本周」总是这一周。
 ///
 /// 示例里的课名、地点是数据，不是界面文字，与测试里的样本同一性质，不走 i18n。
@@ -121,6 +129,7 @@ List<Override> tileSampleOverrides(DateTime now) {
   const building = BuildingVacancy(id: '1', name: '公共教学一楼', campus: '中关村校区', free: 23, total: 61);
 
   return [
+    sampleDataProvider.overrideWithValue(true),
     scheduleOutlookProvider.overrideWith((ref) async => ScheduleOutlook(allDay: const [], remaining: remaining)),
     scheduleCoursesProvider.overrideWith((ref) async => const {
           '宏观经济学01': (course: '宏观经济学', tint: 12),
@@ -169,6 +178,7 @@ List<Override> tileSampleOverrides(DateTime now) {
           kind: '',
         )),
     monthTradesProvider.overrideWith((ref, key) async => trades),
+    monthlyBillProvider.overrideWith((ref, month) async => const MonthlyBill(total: 38640, items: [])),
     dormPowerProvider.overrideWith((ref) async => const DormPower(
           MyDorm(
               building: DormBuilding(name: '知行1号楼', group: ''),
@@ -245,6 +255,20 @@ List<Override> tileSampleOverrides(DateTime now) {
               thirdParty: false),
         ]),
     hallUpdatesProvider.overrideWith((ref) async => const []),
+    agendaBookProvider.overrideWithBuild((ref, notifier) => const AgendaBook()),
+    agendaTodosProvider.overrideWithValue(AgendaTodos(
+      open: [
+        for (final (i, title) in const ['计量经济学作业', '小组展示选题', '班级信息表'].indexed)
+          AgendaTodo(
+            id: 'sample:$i',
+            title: title,
+            source: AgendaSource.personal,
+            due: TodoDue.day(today.add(Duration(days: i))),
+          ),
+      ],
+      done: const [],
+      sources: const [],
+    )),
     // 还剩五天，三门没提交，其中一门已保存。
     evaluationReminderProvider.overrideWith((ref) async {
       String stamp(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')} 00:00:00';

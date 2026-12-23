@@ -1,3 +1,5 @@
+import '../agenda/agenda.dart';
+import '../agenda/book.dart';
 import '../state/activities.dart' show ScoreBreakdown;
 import '../state/evaluation.dart' show EvaluationRound;
 import '../state/smartcard.dart';
@@ -296,4 +298,20 @@ abstract interface class AssistantData {
   Future<List<RepairTicket>> repairTickets();
 
   Future<void> submitRepair(RepairKind kind, Map<String, Object> body);
+
+  // 日程与待办（见 state/agenda.dart）。
+
+  /// 本机自己添加的日程，从 [from] 到 [to]（含）。
+  Future<List<AgendaEvent>> ownEvents(DateTime from, DateTime to);
+
+  /// 全部待办，学校系统里的也在内。[failed] 是没取到的来源。
+  Future<AgendaTodoList> agendaTodos();
+
+  /// 从今天到学期末已知的日程，算「下次课前」用。
+  Future<List<AgendaEvent>> agendaAhead();
+
+  /// 改待办与自己添加的日程，一组全部做成或全部不做。
+  Future<AgendaResult> changeAgenda(List<AgendaChange> changes);
 }
+
+typedef AgendaTodoList = ({List<AgendaTodo> open, List<AgendaTodo> done, List<SourceState> failed});

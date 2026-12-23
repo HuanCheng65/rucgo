@@ -425,7 +425,7 @@ export const clipboard = {
 
 /** RUCGo 自己的页面（page.open 能开的）。 */
 export type AppPage =
-  | 'timetable' | 'grades' | 'exams' | 'evaluation' | 'courseSearch' | 'freeRooms' | 'creditProgress'
+  | 'timetable' | 'todos' | 'grades' | 'exams' | 'evaluation' | 'courseSearch' | 'freeRooms' | 'creditProgress'
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
   | 'notices' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'

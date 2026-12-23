@@ -10,17 +10,20 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:intl/intl.dart';
 
+import '../agenda/agenda.dart';
+import '../agenda/repeat.dart' show addDays;
 import '../l10n/l10n.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/undergraduate/exams.dart';
 import '../ui/format.dart';
 
-/// 日历里的两类日程。键的前缀区分它们，各自单独同步：考试那边取不到时，课表照常
+/// 日历里的几类日程。键的前缀区分它们，各自单独同步：考试那边取不到时，课表照常
 /// 更新，反过来也一样。
 enum CalendarScope {
   courses('course:'),
-  exams('exam:');
+  exams('exam:'),
+  personal('own:');
 
   const CalendarScope(this.prefix);
 
@@ -36,6 +39,7 @@ class PlannedEvent {
     required this.notes,
     required this.start,
     required this.end,
+    this.allDay = false,
   });
 
   final String key;
@@ -45,9 +49,10 @@ class PlannedEvent {
   final String? location;
   final String notes;
 
-  /// 起止时刻，UTC。
+  /// 起止时刻，UTC。全天的是第一天与最后一天的后一天，只看日期。
   final DateTime start;
   final DateTime end;
+  final bool allDay;
 
   /// 内容的摘要。与上次写进去的那份不同就要更新。
   String get fingerprint => md5
@@ -57,6 +62,8 @@ class PlannedEvent {
         notes,
         start.toUtc().toIso8601String(),
         end.toUtc().toIso8601String(),
+        // 只在全天时写：别的日程的摘要与以前存下的一样，不必全部更新一遍。
+        if (allDay) 'allDay',
       ].join('\u0000')))
       .toString();
 }
@@ -245,6 +252,23 @@ List<Meeting> _makeupMeetings(Timetable timetable, int week, DateTime source) =>
             (meeting.inWeek(week) || (meeting.inWeek(week - 1) && meeting.inWeek(week + 1))))
           meeting,
     ];
+
+/// 自己添加的日程，过去一年到往后半年的。重复的一次写一条：放假跳过、单独改过的那几次，
+/// 系统日历的重复规则表达不了。
+List<PlannedEvent> planPersonal(List<AgendaEvent> Function(DateTime from, DateTime to) events, DateTime today) => [
+      for (final e in events(addDays(today, -365), addDays(today, 180)))
+        PlannedEvent(
+          key: '${CalendarScope.personal.prefix}${e.id}',
+          title: e.title,
+          location: e.place,
+          notes: '',
+          start: e.allDay ? e.start : _beijing(e.start),
+          end: e.allDay ? e.end : _beijing(e.end),
+          allDay: e.allDay,
+        ),
+    ];
+
+DateTime _beijing(DateTime t) => beijingTime(t, Duration(hours: t.hour, minutes: t.minute));
 
 /// 考试排成的日程，以及读不出时刻、这次不动的那几场。
 class ExamPlan {

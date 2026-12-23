@@ -141,7 +141,7 @@ class AppEntries {
   /// 当前身份用得上的功能，不含用户自己的应用。身份还没取到时，只给人人都有的。
   List<AppFeature> featuresFor(StudyLevel? level) => [
         for (final f in features)
-          if (f.group != FeatureGroup.mine && f.availableTo(level)) f,
+          if (f.listed && f.group != FeatureGroup.mine && f.availableTo(level)) f,
       ];
 
   /// 用户自己的应用。

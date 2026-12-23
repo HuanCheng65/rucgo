@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../agenda/todos_page.dart';
 import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/kernel.dart';
@@ -20,6 +21,7 @@ import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
 import '../finance/finance_pages.dart';
+import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
@@ -54,12 +56,14 @@ class AppFeature {
     required this.icon,
     required this.label,
     required this.open,
+    this.openItem,
     this.studentOnly = false,
     this.pinnable = true,
     this.offBarOnly = false,
     this.menu,
     this.unfinished = false,
     this.faded = false,
+    this.listed = true,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [todayTiles]。
@@ -71,6 +75,9 @@ class AppFeature {
 
   /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
+
+  /// 直接打开其中一项，日程与待办里点某一项时用（`AgendaItem.openId`）。没有就只能打开功能。
+  final Future<void> Function(BuildContext, String id)? openItem;
 
   /// 只有学生身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
   final bool studentOnly;
@@ -91,6 +98,9 @@ class AppFeature {
 
   /// 停用了的迷你应用：图标和名字变淡。
   final bool faded;
+
+  /// 列不列在服务页、搜索与助手里。要交的材料平时从待办进，不单独列。
+  final bool listed;
 
   bool availableTo(StudyLevel? level) =>
       !studentOnly || level == StudyLevel.undergraduate || level == StudyLevel.graduate;
@@ -117,6 +127,23 @@ final builtinFeatures = <AppFeature>[
     open: (context) => _push(context, AppPages.timetable(const TimetablePage())),
     pinnable: false,
     offBarOnly: true,
+  ),
+  AppFeature(
+    id: 'todos',
+    group: FeatureGroup.study,
+    icon: Icons.check_circle_outline_rounded,
+    label: (l10n) => l10n.todosTitle,
+    open: (context) => _push(context, const TodosPage()),
+  ),
+  AppFeature(
+    id: 'handin',
+    group: FeatureGroup.study,
+    icon: Icons.description_outlined,
+    label: (l10n) => l10n.handinKind,
+    open: (context) => _push(context, const TodosPage()),
+    openItem: HandinPage.open,
+    pinnable: false,
+    listed: false,
   ),
   AppFeature(
     id: 'grades',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -283,7 +285,8 @@ class _LoginRow extends ConsumerWidget {
     final c = context.colors;
     final t = context.type;
     final signedIn = state.value == true;
-    final expired = state.error is SessionExpired || state.value == false;
+    // 查了很久没有答案的，也给登录按钮：登录页会再查一次，登着就直接回来。
+    final expired = state.error is SessionExpired || state.error is TimeoutException || state.value == false;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
