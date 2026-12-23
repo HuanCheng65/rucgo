@@ -27,7 +27,7 @@ import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
 import '../../../state/past_chats.dart';
-import '../../../state/proactive.dart' show allyPluginId;
+import '../../../state/proactive.dart' show allyGap, allyPluginId;
 import '../../../ui/assistant/assistant_page.dart';
 import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../../agent_services.dart';
@@ -46,9 +46,6 @@ const _earlierSection = '''
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
 ''';
-
-/// 隔多久另起一段：查到过的余额、空位这时多半已经变了。
-const _gap = Duration(hours: 4);
 
 /// 原文长了，歇过这么久再问时另起一段：正说着的事不打断。
 const _pause = Duration(minutes: 30);
@@ -73,7 +70,7 @@ const _handoffGap = Duration(minutes: 10);
 bool shouldSplit(SplitInput input, {required bool open, required ({int rest, int force}) lines}) {
   final idle = input.now.difference(input.last);
   if (open && idle < _hold) return false;
-  if (idle >= _gap) return true;
+  if (idle >= allyGap) return true;
   final length = estimateMessages(input.history, withReasoning: false);
   return length > lines.force || (idle >= _pause && length > lines.rest);
 }

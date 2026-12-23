@@ -25,6 +25,7 @@ import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/plugins/ui.dart';
+import 'package:rucgo/state/ally_back.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
@@ -81,6 +82,7 @@ void main() {
   late MemoryChatStore store;
   late DateTime now;
   late ProviderContainer container;
+  const said = (text: '14:00 有「网络与通信」，\n在明德楼 0301。', asks: ['怎么去明德楼 0301', '帮我记一件事']);
 
   setUpAll(() async {
     if (_shots == null) return;
@@ -128,6 +130,7 @@ void main() {
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
         voiceRecorderProvider.overrideWithValue(FakeRecorder()),
         assistantClockProvider.overrideWithValue(() => now),
+        allyBackProvider.overrideWith((ref, _) => said),
       ],
     );
     addTearDown(container.dispose);
@@ -293,6 +296,8 @@ void main() {
   testWidgets('点日期：删掉当天的对话', (tester) async {
     await several();
     await show(tester, const []);
+    await tester.ensureVisible(find.text('昨天'));
+    await settle(tester);
     await tester.tap(find.text('昨天'));
     await settle(tester);
     await _shot(tester, '8-day-menu');
@@ -342,6 +347,102 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  /// 滚到屏幕上面去了，一点都不露。
+  bool above(WidgetTester tester, String text) {
+    final found = find.text(text);
+    return found.evaluate().isEmpty || tester.getBottomLeft(found).dy <= 0;
+  }
+
+  Future<void> yesterday() async {
+    await store.append('a', _turn(DateTime(2026, 12, 21, 20, 10), '这周有什么讲座', '周三 19:00 有一场「大模型与数据库」，在立德楼 1031，不用报名。你那天晚上没有课。'));
+    await store.append('b', _turn(DateTime(2026, 12, 22, 22, 2), '宿舍还剩多少电', '还剩 23.6 kWh，按最近的用量大约够 4 天。'));
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('隔了一夜再打开：停在新的一屏；问一句，接在同一个地方；往上翻是以前的（${brightness.name}）', (tester) async {
+      await yesterday();
+      now = DateTime(2026, 12, 23, 11, 40);
+      await show(tester, [
+        [const TextDelta('从宿舍步行到明德楼大约 9 分钟，13:45 出门来得及。'), done],
+      ], brightness: brightness);
+      final line = find.text(said.text);
+      expect(line.hitTestable(), findsOneWidget);
+      expect(above(tester, '宿舍还剩多少电'), isTrue);
+      final day = tester.getTopLeft(find.text('今天')).dy;
+      expect(day, inInclusiveRange(47 + 52 + 20, 47 + 52 + 50));
+      await _shot(tester, '20-back-${brightness.name}');
+
+      await tester.timedDrag(find.byType(Scrollable).first, const Offset(0, 420), const Duration(milliseconds: 400));
+      await settle(tester);
+      expect(find.text('宿舍还剩多少电').hitTestable(), findsOneWidget);
+      await _shot(tester, '21-back-up-${brightness.name}');
+      await tester.tap(find.byIcon(Icons.arrow_downward_rounded));
+      await settle(tester);
+      expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1));
+
+      await tester.tap(find.text('怎么去明德楼 0301'));
+      for (var i = 0; i < 16; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+        if (brightness == Brightness.light) await _shot(tester, '22-ask-${i.toString().padLeft(2, '0')}');
+        expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1), reason: '第 $i 帧');
+      }
+      await settle(tester);
+      expect(line, findsNothing);
+      expect(find.textContaining('大约 9 分钟').hitTestable(), findsOneWidget);
+      expect(above(tester, '宿舍还剩多少电'), isTrue);
+      expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1));
+      await _shot(tester, '23-asked-${brightness.name}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('一直开着，过了一夜回到前台：也停在新的一屏；4 小时以内不变', (tester) async {
+    await show(tester, [
+      [const TextDelta('还剩 23.6 kWh。'), done],
+    ]);
+    await ask(tester, '宿舍还剩多少电');
+    Future<void> away(Duration time) async {
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      now = now.add(time);
+      for (final s in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(s);
+      }
+      await settle(tester);
+    }
+
+    await away(const Duration(hours: 2));
+    expect(find.text(said.text), findsNothing);
+    await away(const Duration(hours: 16));
+    expect(find.text(said.text).hitTestable(), findsOneWidget);
+    await ask(tester, '怎么去明德楼 0301');
+    expect(find.text(said.text), findsNothing);
+    expect(find.text('怎么去明德楼 0301').hitTestable(), findsOneWidget);
+    expect(above(tester, '宿舍还剩多少电'), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('早上的简报还没看过：先停在简报，它在最上面；看过再隔久了才是新的一屏', (tester) async {
+    await yesterday();
+    await store.append(
+      'c',
+      PostedEntry(DateTime(2026, 12, 23, 7), source: briefingSource, key: 'k', text: '今天下午有一节课，上午空着。14:00 网络与通信，在明德楼 0301。'),
+    );
+    now = DateTime(2026, 12, 23, 11, 40);
+    await show(tester, const []);
+    expect(find.text(said.text), findsNothing);
+    expect(tester.getTopLeft(find.text('今天')).dy, inInclusiveRange(47 + 52, 47 + 52 + 50));
+    expect(above(tester, '宿舍还剩多少电'), isTrue);
+    await _shot(tester, '24-brief');
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await settle(tester);
+    expect(find.text(said.text).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('离开 App：写一份交接单存进这段的记录', (tester) async {
     // 每次请求都从剧本的第一轮答起。

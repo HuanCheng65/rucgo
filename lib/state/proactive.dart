@@ -17,6 +17,9 @@ const changesSource = 'builtin.one_chat.changes';
 const welcomeSource = 'builtin.one_chat.welcome';
 const weekSource = 'builtin.one_chat.week';
 
+/// 隔多久算隔久了：对话另起一段，再打开时停在新的一屏。查到过的余额、空位这时多半已经变了。
+const allyGap = Duration(hours: 4);
+
 /// Remi Ally 这个插件的编号。
 const allyPluginId = 'builtin.one_chat';
 
@@ -45,7 +48,10 @@ abstract final class ProactiveKeys {
   /// 哪几段时间启用着 Remi Ally，见 `AllyChats`。
   static const spans = 'proactive.spans';
 
-  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen, spans};
+  /// 上次看着对话是什么时候，见 `AllyLooked`。
+  static const looked = 'proactive.looked';
+
+  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen, spans, looked};
 }
 
 /// 主动程度。

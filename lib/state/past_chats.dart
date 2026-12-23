@@ -19,6 +19,7 @@ import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../l10n/l10n.dart';
 import '../plugins/kernel.dart' show Kernel;
+import 'ally_back.dart';
 import 'ally_chats.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
@@ -118,6 +119,11 @@ class PastChatsNotifier extends Notifier<PastChats> {
   /// 最近那段该不该另起，与问的时候同一套规矩；停在提问上的要等回答。
   Future<bool> _over(ChatSummary latest) async {
     final log = await _store.log(latest.id);
+    // 停在没看过的简报、变化提醒上。
+    if (log.where((e) => e is! PluginEntry).lastOrNull case PostedEntry(:final source, :final at)
+        when ref.read(allyLookedProvider).missed(source, at)) {
+      return false;
+    }
     final kernel = ref.read(pluginKernelProvider);
     return conversationOver(
       kernel,

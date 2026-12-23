@@ -37,6 +37,25 @@ String chatDayName(L10n l10n, DateTime day, {required DateTime now}) =>
       _ => formatDate(l10n, day, now: now),
     };
 
+/// 只写日期，不能点：这一天还没有对话。
+class DayLabel extends StatelessWidget {
+  const DayLabel({super.key, required this.day, required this.now});
+
+  final DateTime day;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.m),
+          child: Text(
+            chatDayName(L10n.of(context), day, now: now),
+            style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
+          ),
+        ),
+      );
+}
+
 /// 一段式对话里两天之间的日期。点了可以删掉那天的对话。
 class DayBreak extends ConsumerWidget {
   const DayBreak({super.key, required this.day});
@@ -65,13 +84,7 @@ class DayBreak extends ConsumerWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: toggle,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.xl, vertical: Gap.m),
-              child: Text(
-                chatDayName(l10n, day, now: ref.watch(assistantClockProvider)()),
-                style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
-              ),
-            ),
+            child: DayLabel(day: day, now: ref.watch(assistantClockProvider)()),
           ),
         ),
       ),
