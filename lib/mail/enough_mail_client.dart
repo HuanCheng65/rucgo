@@ -554,10 +554,11 @@ class EnoughMailClient implements MailClient {
         if (body == null) throw const MailRefused('这封邮件已不在文件夹里');
         final plain = body.decodeTextPlainPart();
         final rich = body.decodeTextHtmlPart();
-        final text = plain != null && plain.trim().isNotEmpty ? tidyText(plain) : (rich == null ? '' : htmlToText(rich));
+        final written = plain != null && plain.trim().isNotEmpty;
         return MailMessage(
           summary: mail,
-          text: text,
+          text: written ? tidyText(plain) : (rich == null ? '' : htmlToText(rich)),
+          plain: written ? plain : null,
           html: rich != null && isStyledHtml(rich) ? _withImages(rich, body) : null,
           bcc: _people(body.bcc),
           attachments: [

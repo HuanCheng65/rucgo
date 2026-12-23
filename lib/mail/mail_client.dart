@@ -213,6 +213,7 @@ class MailMessage {
   const MailMessage({
     required this.summary,
     required this.text,
+    this.plain,
     this.html,
     this.bcc = const [],
     this.attachments = const [],
@@ -223,6 +224,9 @@ class MailMessage {
 
   /// 正文，纯文字，一行一段。
   final String text;
+
+  /// 发件人写的纯文字正文，空行与断行都在。没有纯文字版本的为空。
+  final String? plain;
 
   /// 有版式的正文（图片、表格、颜色），行内图片已经换成 data 地址。纯文字就说得清的为空。
   final String? html;

@@ -50,4 +50,6 @@ dependencies {
     // 与 workmanager_android 用同一版：收到短信时排它的后台任务。
     implementation "androidx.work:work-runtime:2.11.2"
     implementation "androidx.core:core-ktx:1.13.1"
+    // 语言识别，模型随包，不经 Google Play 服务下载。
+    implementation "com.google.mlkit:language-id:17.0.6"
 }
