@@ -18,7 +18,6 @@ import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/assistant_data.dart';
 import 'package:rucgo/agent/agent_loop.dart' show AgentLimit;
 import 'package:rucgo/agent/chat.dart';
@@ -96,7 +95,6 @@ Future<_FixedConfig> _show(
   Future<List<String>> Function(LlmConfig)? models,
   DateTime Function()? clock,
   AssistantData? data,
-  MemoryStore? memory,
   VoiceConfig voice = sameAsChat,
   bool realVoice = false,
   FakeRecorder? recorder,
@@ -109,7 +107,6 @@ Future<_FixedConfig> _show(
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
-      assistantMemoryProvider.overrideWithValue(memory ?? InMemoryMemoryStore()),
       chatStoreProvider.overrideWithValue(MemoryChatStore()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),

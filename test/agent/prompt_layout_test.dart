@@ -12,7 +12,6 @@ import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/opening.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/plugins/builtin/memory_plugin.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
 import 'assistant_tools.dart';

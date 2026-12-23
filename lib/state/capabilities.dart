@@ -33,6 +33,7 @@ import '../plugins/switches.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
+import '../capabilities/general/files.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
@@ -87,6 +88,7 @@ CapabilityRegistry appCapabilities({
   Future<String?> userAgent() async => (await openPreferences()).getString(SettingKeys.userAgent);
   return registry = CapabilityRegistry([
     ...storeCapabilities(stores),
+    ...fileCapabilities(PluginFolders(root, stores).files),
     ...notifyCapabilities(LocalCallerNotifier()),
     ...smsCapabilities(ChannelSmsInbox.forPlatform),
     ...clipboardCapabilities(),

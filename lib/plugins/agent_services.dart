@@ -34,6 +34,7 @@ class PromptInput {
     this.features = const {},
     this.mail = false,
     this.tools = const [],
+    this.about,
   });
 
   final SiteDirectory directory;
@@ -42,6 +43,9 @@ class PromptInput {
 
   /// 接了邮箱没有。
   final bool mail;
+
+  /// `<context>`：身份、学期、常用地点。没有时（只算系统提示）为空。
+  final OpeningBlock? about;
 
   /// 这段对话的工具名单，由 [agentTools] 合成（见 [sessionPrompt]）。
   final List<AgentTool> tools;
@@ -106,11 +110,11 @@ const agentPromptSession = Method<PromptInput, PromptParts>(
   policy: ServicePolicy(timeout: Duration(milliseconds: 500)),
 );
 
-/// 对话开头写一次的资料，接在 `<context>` 后面。每一问都取一遍，与已经告诉模型的比对，变了的写进
+/// 对话开头写一次的资料，最前面是 `<context>`（[PromptInput.about]）。每一问都取一遍，与已经告诉模型的比对，变了的写进
 /// 这一问的 `<updates>`（见 `agent/opening.dart`）。
 const agentPromptOpening = Method<PromptInput, List<OpeningBlock>>(
   'agent.prompt.opening@1',
-  policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
+  policy: ServicePolicy(timeout: Duration(milliseconds: 800)),
 );
 
 /// 这一问要加的段，接在用户消息的 `<now>` 后面。每一问都跑。
@@ -132,12 +136,12 @@ Future<PromptParts> sessionPrompt(Kernel kernel, PromptInput input) => kernel.ca
 );
 
 /// 一段对话的 [sessionPrompt] 只算一次：对话中途装、撤插件不改动它，前缀缓存不断，从下一段
-/// 对话起生效。换了输入，或用户改了 [PromptCache.session] 的 basis 里的设置才重算。
+/// 对话起生效。换了输入，或 [PromptCache.session] 的 basis 变了才重算。
 class PromptCache {
   (Kernel, Object, Map<String, String>, bool, Object?)? _key;
   PromptParts? _parts;
 
-  /// [basis] 是用户当场要见效的设置（开关「使用记忆」、换身份），按 `==` 比。
+  /// [basis] 变了的当场重算（用户刚改了插件的设置），按 `==` 比。
   Future<PromptParts> session(Kernel kernel, PromptInput input, {Object? basis}) async {
     if ((_key, _parts) case ((final k, final directory, final features, final mail, final b), final parts?)
         when identical(k, kernel) &&
@@ -159,7 +163,7 @@ class PromptCache {
 /// 内置的工具：哪种对话都有的，加上长尾的。
 class CommonToolsPlugin extends Plugin {
   @override
-  String get id => 'builtin.tools';
+  String get id => 'remi.tools';
 
   @override
   Trust get trust => Trust.builtin;
@@ -175,9 +179,9 @@ class CommonToolsPlugin extends Plugin {
 
 /// 只在某种对话里有的工具，装进那段对话的内核（[Kernel.fork]）。
 class ConversationToolsPlugin extends Plugin {
-  ConversationToolsPlugin.chat() : id = 'builtin.tools.chat', _tools = chatOnlyTools;
+  ConversationToolsPlugin.chat() : id = 'remi.tools.chat', _tools = chatOnlyTools;
 
-  ConversationToolsPlugin.task() : id = 'builtin.tools.task', _tools = taskOnlyTools;
+  ConversationToolsPlugin.task() : id = 'remi.tools.task', _tools = taskOnlyTools;
 
   @override
   final String id;
@@ -193,7 +197,7 @@ class ConversationToolsPlugin extends Plugin {
 /// 邮箱的工具：接了邮箱才有。只装进主对话，后台不读邮件。
 class MailToolsPlugin extends Plugin {
   @override
-  String get id => 'builtin.tools.mail';
+  String get id => 'remi.tools.mail';
 
   @override
   Trust get trust => Trust.builtin;
@@ -206,7 +210,7 @@ class MailToolsPlugin extends Plugin {
 /// App 自带的几种 Agent。
 class ProfilesPlugin extends Plugin {
   @override
-  String get id => 'builtin.profiles';
+  String get id => 'remi.profiles';
 
   @override
   Trust get trust => Trust.builtin;
@@ -247,7 +251,7 @@ Kernel builtinAgentKernel() => loopKernel(agentPlugins());
 /// 内置的提示：系统提示各段（记忆那几段由 [MemoryPlugin] 加）与合成好的工具名单。
 class BasePromptPlugin extends Plugin {
   @override
-  String get id => 'builtin.prompt';
+  String get id => 'remi.prompt';
 
   @override
   Trust get trust => Trust.builtin;
@@ -261,7 +265,7 @@ class BasePromptPlugin extends Plugin {
         tools: input.tools,
       ),
     );
-    scope.provide(agentPromptOpening, (_) => const <OpeningBlock>[]);
+    scope.provide(agentPromptOpening, (input) => [?input.about]);
     scope.provide(agentPromptTurn, (_) => const <PromptSection>[]);
   }
 }

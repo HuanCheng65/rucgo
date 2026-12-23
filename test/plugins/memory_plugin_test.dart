@@ -8,6 +8,7 @@ import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/tool.dart' show AgentTool;
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/builtin/memory_plugin.dart';
+import 'package:rucgo/plugins/conversation_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/tasks.dart';
 
@@ -32,12 +33,13 @@ void main() {
   }
 
   test('装上记忆插件和停用它，提示与原来两份逐字节相同', () async {
-    final store = InMemoryMemoryStore();
-    await store.save(text: '约研讨间常和 2023000001 一起', now: now);
     final k = Kernel();
+    final store = MemoryStore(k.dataOf('remi.memory').files);
+    await store.save(text: '约研讨间常和 2023000001 一起', now: now);
+    await k.install(ConversationsPlugin(MemoryChatStore.new));
     await k.install(CommonToolsPlugin());
     await k.install(BasePromptPlugin());
-    final plugin = MemoryPlugin(store: store, log: MemoryChatStore());
+    final plugin = MemoryPlugin();
 
     final off = await build(k);
     expect(off.systemText, systemPrompt(memory: false, features: features));
@@ -54,10 +56,10 @@ void main() {
     expect(await k.call(agentPromptTurn, input), isEmpty);
 
     // 关了「使用记忆」与没装一样。
-    plugin.setEnabled(false);
+    await plugin.setEnabled(false);
     expect((await build(k)).tools.map((t) => t.name), off.tools.map((t) => t.name));
     expect((await build(k)).systemText, off.systemText);
-    plugin.setEnabled(true);
+    await plugin.setEnabled(true);
 
     await k.uninstall(plugin.id);
     expect((await build(k)).systemText, systemPrompt(memory: false, features: features));

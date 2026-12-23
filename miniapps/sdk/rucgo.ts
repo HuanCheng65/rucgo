@@ -396,6 +396,47 @@ export const store = {
   keys: (): Promise<string[]> => call('store.keys@1'),
 };
 
+export interface FileEntry {
+  /** 相对自己文件夹的路径，如 'topics/自习.md'。 */
+  path: string;
+  /** 字节数。 */
+  size: number;
+  modified: Date;
+}
+
+/**
+ * 这个应用自己的文件夹，存在本机。路径是相对的，用 / 分文件夹，写的时候自动建。一篇篇的文字、要整个换掉的大块
+ * 内容放这里；要跟着界面更新的列表、开关用 stored。一共最大 50 MB，一个文件最大 5 MB。删掉应用时一起删。
+ *
+ *   await files.write('topics/自习.md', text);
+ *   const text = await files.read('topics/自习.md');   // 没有是 null
+ *   const hits = await files.search('图书馆 三层');     // 哪个文件、第几行
+ */
+export const files = {
+  list: async (folder?: string): Promise<FileEntry[]> =>
+    ((await call('files.list@1', { folder })) as (Omit<FileEntry, 'modified'> & { modified: string })[]).map((f) => ({
+      ...f,
+      modified: new Date(f.modified),
+    })),
+  /** 读文字；没有这个文件是 null。 */
+  read: (path: string): Promise<string | null> => call('files.read@1', { path }),
+  readBytes: async (path: string): Promise<Uint8Array | null> => {
+    const text = (await call('files.read@1', { path, as: 'base64' })) as string | null;
+    return text === null ? null : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  },
+  /** 写一个文件，已有的整个换掉。 */
+  write: (path: string, content: string | Uint8Array): Promise<void> =>
+    call(
+      'files.write@1',
+      typeof content === 'string' ? { path, text: content } : { path, base64: btoa(Array.from(content, (b) => String.fromCharCode(b)).join('')) },
+    ),
+  /** 删掉一个文件或整个文件夹。 */
+  remove: (path: string): Promise<void> => call('files.remove@1', { path }),
+  /** 找字：几个词用空格分开，要同时出现在一行里。 */
+  search: (query: string, options: { folder?: string; limit?: number } = {}): Promise<{ path: string; line: number; text: string }[]> =>
+    call('files.search@1', { query, ...options }),
+};
+
 // 用户没有允许通知：不发，也不算出错。记下来，允许了再补。
 let notifyRefused = false;
 const quietly = (p: Promise<void>): Promise<void> =>

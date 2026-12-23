@@ -9,6 +9,12 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
+
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+
+import '../capabilities/general/files.dart';
+import 'opening.dart';
 
 /// 一条记忆。
 class MemoryEntry {
@@ -28,107 +34,78 @@ class MemoryEntry {
       );
 }
 
-/// 记忆存在哪。测试里换成 [InMemoryMemoryStore]。
-abstract interface class MemoryStore {
+/// 全部记忆，存在记忆插件自己的文件夹里：一条一个 `mem_N.json`。改过以后通知读它的界面。
+class MemoryStore extends ChangeNotifier {
+  MemoryStore(this.files);
+
+  final FileArea files;
+
+  /// 发过的最大编号记在这里：删光以后也不从头编，免得模型拿旧编号改到新的一条上。
+  static const counter = 'last.txt';
+
+  /// 以前的版本写在这里（[FileArea] 不收点开头的名字），搬过来时改名。
+  static const earlierCounter = '.last';
+
+  static String _file(String id) => '$id.json';
+  static final _isEntry = RegExp(r'^mem_\d+$');
+
   /// 全部记忆，最近改过的在前。
-  Future<List<MemoryEntry>> all();
-
-  /// 新增（[id] 为空）或改写一条。改写不存在的 [id] 抛 [ArgumentError]。
-  Future<MemoryEntry> save({String? id, required String text, required DateTime now});
-
-  /// 删掉一条。没有这一条抛 [ArgumentError]。
-  Future<void> delete(String id);
-
-  /// 全部删掉（退出登录时）。
-  Future<void> clear();
-}
-
-/// 下一个编号：已有的最大号加一。删掉的号不再用，免得模型拿旧编号改到新的一条上。
-String _nextId(Iterable<String> ids, int floor) {
-  var max = floor;
-  for (final id in ids) {
-    final n = int.tryParse(id.replaceFirst('mem_', ''));
-    if (n != null && n > max) max = n;
-  }
-  return 'mem_${max + 1}';
-}
-
-class InMemoryMemoryStore implements MemoryStore {
-  final _entries = <String, MemoryEntry>{};
-  var _issued = 0;
-
-  @override
-  Future<List<MemoryEntry>> all() async => [..._entries.values]..sort((a, b) => b.updated.compareTo(a.updated));
-
-  @override
-  Future<MemoryEntry> save({String? id, required String text, required DateTime now}) async {
-    if (id != null && !_entries.containsKey(id)) throw ArgumentError('没有编号为 $id 的记忆');
-    final key = id ?? _nextId(_entries.keys, _issued);
-    final n = int.parse(key.replaceFirst('mem_', ''));
-    if (n > _issued) _issued = n;
-    return _entries[key] = MemoryEntry(id: key, text: text, updated: now);
-  }
-
-  @override
-  Future<void> delete(String id) async {
-    if (_entries.remove(id) == null) throw ArgumentError('没有编号为 $id 的记忆');
-  }
-
-  @override
-  Future<void> clear() async => _entries.clear();
-}
-
-/// 存在应用数据目录下 `assistant/memory/`，一条一个 `mem_N.json`。
-class FileMemoryStore implements MemoryStore {
-  FileMemoryStore(this.directory);
-
-  final Directory directory;
-
-  /// 发过的最大编号记在这里：删光以后也不从头编。
-  File get _counter => File('${directory.path}/.last');
-
-  File _file(String id) => File('${directory.path}/$id.json');
-
-  @override
   Future<List<MemoryEntry>> all() async {
-    if (!await directory.exists()) return const [];
     final entries = <MemoryEntry>[];
-    await for (final f in directory.list()) {
-      if (f is File && f.path.endsWith('.json')) {
-        entries.add(MemoryEntry.fromJson(jsonDecode(await f.readAsString()) as Map<String, dynamic>));
+    for (final f in await files.list()) {
+      if (!f.path.endsWith('.json')) continue;
+      if (await files.read(f.path) case final text?) {
+        entries.add(MemoryEntry.fromJson(jsonDecode(text) as Map<String, dynamic>));
       }
     }
     return entries..sort((a, b) => b.updated.compareTo(a.updated));
   }
 
-  @override
+  Future<void> _need(String id) async {
+    if (!_isEntry.hasMatch(id) || await files.readBytes(_file(id)) == null) throw ArgumentError('没有编号为 $id 的记忆');
+  }
+
+  /// 新增（[id] 为空）或改写一条。改写不存在的 [id] 抛 [ArgumentError]。
   Future<MemoryEntry> save({String? id, required String text, required DateTime now}) async {
-    await directory.create(recursive: true);
-    if (id != null && !await _file(id).exists()) throw ArgumentError('没有编号为 $id 的记忆');
     final String key;
     if (id != null) {
+      await _need(id);
       key = id;
     } else {
-      final issued = await _counter.exists() ? int.parse(await _counter.readAsString()) : 0;
-      key = _nextId([for (final e in await all()) e.id], issued);
-      await _counter.writeAsString(key.replaceFirst('mem_', ''));
+      final last = [
+        int.tryParse(await files.read(counter) ?? '') ?? 0,
+        for (final e in await all()) int.parse(e.id.replaceFirst('mem_', '')),
+      ].reduce(max);
+      key = 'mem_${last + 1}';
+      await files.write(counter, '${last + 1}');
     }
     final entry = MemoryEntry(id: key, text: text, updated: now);
-    await _file(key).writeAsString(jsonEncode(entry.toJson()));
+    await files.write(_file(key), jsonEncode(entry.toJson()));
+    notifyListeners();
     return entry;
   }
 
-  @override
+  /// 删掉一条。没有这一条抛 [ArgumentError]。
   Future<void> delete(String id) async {
-    final file = _file(id);
-    if (!await file.exists()) throw ArgumentError('没有编号为 $id 的记忆');
-    await file.delete();
+    await _need(id);
+    await files.remove(_file(id));
+    notifyListeners();
   }
+}
 
-  @override
-  Future<void> clear() async {
-    if (await directory.exists()) await directory.delete(recursive: true);
+/// 把以前存在 [old] 里的记忆搬进 [files]。搬好才删旧的，中途断了下次再来。
+Future<void> moveEarlierMemory(Directory old, FileArea files) async {
+  if (!await old.exists()) return;
+  await for (final f in old.list()) {
+    if (f is! File) continue;
+    final name = f.uri.pathSegments.last;
+    if (name == MemoryStore.earlierCounter) {
+      await files.write(MemoryStore.counter, await f.readAsString());
+    } else if (name.endsWith('.json')) {
+      await files.write(name, await f.readAsString());
+    }
   }
+  await old.delete(recursive: true);
 }
 
 /// 「关于你」索引最多几条、多少字：每一问都带着，长了既费又让模型分心。超出的留给
@@ -155,6 +132,19 @@ String? memoryIndex(List<MemoryEntry> entries) {
   if (rest > 0) lines.add('- 另有 $rest 条，用 memory_search 查');
   return lines.join('\n');
 }
+
+/// `<memory>` 段的标签名。
+const memoryTag = 'memory';
+
+/// 对话开头的 `<memory>`：每条一行摘要。比对变化时按全部记忆算，不只是列出来的这几十条。
+OpeningBlock memoryBlock(List<MemoryEntry> entries) => OpeningBlock(
+      tag: memoryTag,
+      text: memoryIndex(entries) ?? '（还没有记忆）',
+      facts: {for (final e in entries) e.id: memoryFact(e.id, e.text)},
+    );
+
+/// 一条记忆在 `<updates>` 里的写法。
+OpeningFact memoryFact(String id, String text) => OpeningFact('记忆 $id', text.replaceAll(RegExp(r'\s+'), ' ').trim());
 
 /// 按关键词找：空白分开的每个词都出现才算。
 bool matchesAll(String text, String query) {

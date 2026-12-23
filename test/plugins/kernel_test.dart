@@ -12,7 +12,6 @@ class _P extends Plugin {
     this.needs = const {},
     this.replaces = const {},
     this.replaceableBy = Trust.user,
-    this.conversations,
     this.onDispose,
   });
 
@@ -20,9 +19,6 @@ class _P extends Plugin {
   final Set<String> replaces;
   @override
   final Trust replaceableBy;
-  @override
-  final Set<String>? conversations;
-
   @override
   final String id;
   @override
@@ -490,7 +486,7 @@ void main() {
       expect(names(), ['app:mine']);
       expect(await k.call(_greet, 'x'), 'hi x');
       expect(k.wrappers('p'), isEmpty);
-      k.emit(_ev, 1);
+      await k.emit(_ev, 1);
       expect(heard, isEmpty);
       expect(k.revision(_greet), greaterThan(before), reason: '新的没碰这个服务，读它的地方也要重读');
       expect((k.isActive('notes'), k.replacedBy('notes')), (false, 'app:mine'));

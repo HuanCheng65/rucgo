@@ -9,7 +9,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../agent/authorization.dart' show AuthLog;
 import '../agent/chat_store.dart' show ChatStore;
 import '../agent/hall_history.dart';
-import '../agent/memory.dart';
 import '../agent/tasks/task_store.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
@@ -34,7 +33,8 @@ import 'assistant_config.dart' show SecretStore, secretStoreProvider;
 import 'mail.dart' show forgetMail;
 import 'mail_tidy.dart' show forgetAppMailProvider;
 import 'mailbox.dart' show MailStore, mailStoreProvider;
-import 'assistant.dart' show assistantMemoryProvider;
+import '../capabilities/general/files.dart' show PluginStorage;
+import 'plugins.dart' show pluginStorageProvider;
 import 'chat_history.dart' show chatStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
 import 'hall_history.dart';
@@ -89,7 +89,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     downloads: ref.watch(downloadsProvider),
     finance: ref.watch(financeRepositoryProvider),
     reminders: ref.watch(reminderSchedulerProvider),
-    assistantMemory: ref.watch(assistantMemoryProvider),
+    pluginFiles: ref.watch(pluginStorageProvider),
     conversations: ref.watch(chatStoreProvider),
     authLog: ref.watch(authLogProvider),
     tasks: ref.watch(taskStoreProvider),
@@ -125,7 +125,7 @@ class IdentitySwitch {
     required this.downloads,
     required this.finance,
     required this.reminders,
-    required this.assistantMemory,
+    required this.pluginFiles,
     required this.conversations,
     required this.authLog,
     required this.tasks,
@@ -173,9 +173,9 @@ class IdentitySwitch {
   /// 删掉迷你应用整理邮件的记录、给它们的新邮件。
   final Future<void> Function() forgetAppMail;
 
-  /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
-  /// 不删。
-  final MemoryStore assistantMemory;
+  /// App 自带的插件记下的（如记忆）与对话记录。是这个人的，退出时删掉；换身份（同一个人的
+  /// 另一个学号）不删。
+  final PluginStorage pluginFiles;
   final ChatStore conversations;
 
   /// 助手的授权记录（始终允许的规则、确认过的声明、提交过的事项）与判断日志：是这个
@@ -218,7 +218,7 @@ class IdentitySwitch {
     await reminders.forgetIdentity();
     await calendar.removeCalendar();
     await WidgetSnapshot.clear();
-    await assistantMemory.clear();
+    await pluginFiles.clearFiles();
     await conversations.clear();
     await agenda.clear();
     await handins.clear();

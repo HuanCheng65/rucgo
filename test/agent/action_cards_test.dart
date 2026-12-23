@@ -10,7 +10,6 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/hall_filling.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tools/hall_fill.dart' show submitIntent;
@@ -74,7 +73,6 @@ Future<void> _show(
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
-      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       chatStoreProvider.overrideWithValue(_JsonChatStore()),
       preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),

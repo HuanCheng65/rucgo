@@ -165,7 +165,6 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
 
   AssistantConfig get _config => AssistantConfig(
         provider: _provider,
-        memory: widget.initial.memory,
         llm: LlmConfig(
             baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking),
       );

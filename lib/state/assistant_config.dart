@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart' show SharedPreferenc
 
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
-import '../agent/memory.dart';
 import '../agent/tool.dart';
 import 'dependencies.dart';
 
@@ -38,6 +37,7 @@ abstract final class AssistantKeys {
   static const baseUrl = 'assistant.baseUrl';
   static const model = 'assistant.model';
   static const thinking = 'assistant.thinking';
+  /// 以前「使用记忆」存在这里，现在由记忆插件自己存，启动时搬过去。
   static const memory = 'assistant.memory';
 
   /// 各模型能不能看图，一个键存整张表（见 [ImageInputStore]）。设置存储只认名单里的
@@ -51,14 +51,10 @@ abstract final class AssistantKeys {
 }
 
 class AssistantConfig {
-  const AssistantConfig({required this.provider, required this.llm, this.memory = true});
+  const AssistantConfig({required this.provider, required this.llm});
 
   final LlmProvider provider;
   final LlmConfig llm;
-
-  /// 使用记忆：每一问带上「关于你」索引，给模型记忆与检索对话记录的工具。关掉以后
-  /// 这些都没有，已经记下的留着，再打开还在。对话记录存不存另由对话记录设置管。
-  final bool memory;
 }
 
 /// 放 API Key 的地方。测试里换成内存里的一张表。
@@ -100,7 +96,6 @@ Future<AssistantConfig> readAssistantConfig(SharedPreferencesWithCache prefs, Se
   final key = await secrets.read(AssistantKeys.apiKey);
   return AssistantConfig(
     provider: provider,
-    memory: prefs.getBool(AssistantKeys.memory) ?? true,
     llm: LlmConfig(
       baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
       apiKey: key ?? '',
@@ -125,23 +120,10 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
     await prefs.setString(AssistantKeys.baseUrl, config.llm.baseUrl.trim());
     await prefs.setString(AssistantKeys.model, config.llm.model.trim());
     await prefs.setString(AssistantKeys.thinking, config.llm.thinking.name);
-    await prefs.setBool(AssistantKeys.memory, config.memory);
     await ref.read(secretStoreProvider).write(AssistantKeys.apiKey, config.llm.apiKey.trim());
     state = AsyncData(config);
   }
 }
-
-/// 记忆存在哪，在 `AppServices` 里按应用数据目录给。测试里换成内存里的。
-final assistantMemoryProvider = Provider<MemoryStore>(
-  (ref) => throw UnimplementedError('assistantMemoryProvider 要在 AppServices 里给'),
-  name: 'assistantMemory',
-);
-
-/// 全部记忆，设置页列出来用。记忆的工具改过以后由对话作废它。
-final memoryEntriesProvider = FutureProvider.autoDispose<List<MemoryEntry>>(
-  (ref) => ref.watch(assistantMemoryProvider).all(),
-  name: 'memoryEntries',
-);
 
 /// 模型客户端共用的独立 Dio（不挂学校 Cookie 罐），复用 TCP/TLS 连接池，容器销毁时关闭。
 final _llmDioProvider = Provider<Dio>((ref) {

@@ -186,7 +186,6 @@ class ThinkingPage extends ConsumerWidget {
                   selected: e == llm.thinking,
                   onTap: () => ref.read(assistantConfigProvider.notifier).save(AssistantConfig(
                         provider: config.provider,
-                        memory: config.memory,
                         llm: LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: llm.model, thinking: e),
                       )),
                 ),

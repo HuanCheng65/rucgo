@@ -143,7 +143,7 @@ class DebugPage extends ConsumerWidget {
       ),
       SettingsSwitchTile(
         title: '插件试验：记忆插件',
-        value: kernel.isActive('builtin.memory'),
+        value: kernel.isActive('remi.memory'),
         onChanged: (on) => kernel.setEnabled(ref.read(memoryPluginProvider), on),
       ),
     ];

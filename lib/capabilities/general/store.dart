@@ -20,10 +20,11 @@ class CallerStores {
   static final changes = StreamController<(String caller, Map<String, Object?> data)>.broadcast();
   final _writing = <String, Future<void>>{};
 
-  static String _safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
+  /// 编号当文件夹名用。
+  static String safe(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
 
   Future<File> _file(String caller) async {
-    final dir = Directory('${(await _root()).path}/${_safe(caller)}');
+    final dir = Directory('${(await _root()).path}/${safe(caller)}');
     await dir.create(recursive: true);
     return File('${dir.path}/store.json');
   }

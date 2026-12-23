@@ -24,11 +24,9 @@ import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
 import 'code_mode.dart';
-import 'chat_store.dart';
 import 'hall_filling.dart';
 import 'loop_plugins.dart' show loopKernel;
 import 'mail_draft.dart';
-import 'memory.dart';
 import 'places/amap.dart';
 import 'places/campus_places.dart';
 import 'places/location.dart';
@@ -134,8 +132,6 @@ class ToolContext {
     HallFillings? fillings,
     RepairFillings? repairs,
     TaskStore? tasks,
-    this.memory,
-    this.conversations,
     CampusSession? campus,
     AuthStore? auth,
     HallHistory? history,
@@ -159,10 +155,6 @@ class ToolContext {
         history = history ?? MemoryHallHistory();
 
   final AssistantData data;
-
-  /// 记忆与以前的对话。关掉「使用记忆」时为空，记忆的几个工具也不给模型。
-  final MemoryStore? memory;
-  final ChatStore? conversations;
 
   /// 本次对话的短编号表。
   final RefTable refs;

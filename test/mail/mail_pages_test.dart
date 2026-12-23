@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
@@ -99,7 +98,6 @@ Future<ProviderContainer> _show(
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
-      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       chatStoreProvider.overrideWithValue(MemoryChatStore()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),

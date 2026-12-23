@@ -38,7 +38,7 @@ class BuiltinAgendaPlugin extends Plugin {
   final AskedData? asked;
 
   @override
-  String get id => 'builtin.agenda';
+  String get id => 'app.agenda';
 
   @override
   Trust get trust => Trust.builtin;

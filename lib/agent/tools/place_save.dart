@@ -1,3 +1,4 @@
+import '../opening.dart';
 import '../places/campus_places.dart';
 import '../places/saved_places.dart';
 import '../results.dart';
@@ -70,6 +71,9 @@ class PlaceSaveTool extends AgentTool {
       'place': spot.name,
       'note': ?place.note,
       if (old != null) 'replaced': '原来是${old.spot?.name ?? ''}',
+    }, told: {
+      ('context', 'place:${place.label}'):
+          OpeningFact('常用地点「${place.label}」', placeFact(spot.name, place.note)),
     });
   }
 

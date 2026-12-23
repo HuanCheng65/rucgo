@@ -33,7 +33,7 @@ import '../agent/llm_client.dart';
 import '../agent/mail_draft.dart';
 import '../agent/loop_plugins.dart' show CompactionPlugin;
 import '../agent/mcp/mcp.dart' show McpServer;
-import '../agent/places/saved_places.dart' show placeFact, savedPlacesFacts;
+import '../agent/places/saved_places.dart' show savedPlacesFacts;
 import '../agent/opening.dart';
 import '../agent/prompt.dart';
 import '../agent/repair_filling.dart';
@@ -49,8 +49,7 @@ import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../plugins/agent_services.dart';
-import '../plugins/builtin/memory_plugin.dart' show memoryFact, memoryTag;
-import '../plugins/kernel.dart' show Kernel;
+import '../plugins/kernel.dart' show CallTrace, Kernel;
 import '../systems/portal/identity.dart' show StudyLevel;
 import 'assistant_config.dart';
 import 'assistant_data_provider.dart';
@@ -621,7 +620,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 压缩会去掉对话的第一条，写在那里的资料跟着没了：在摘要后面重写一份最新的。这一问自己
   /// 带着的，压缩时原样留下，不重复写。
   CompactionPlugin _compaction() => CompactionPlugin(
-        id: 'builtin.compaction.chat',
+        id: 'remi.compaction.chat',
         compaction: Compaction(
           appendix: () async => _openingAsked ? null : [for (final b in await _resources?.call() ?? const <OpeningBlock>[]) b.block].join('\n'),
         ),
@@ -651,24 +650,6 @@ class AssistantChat extends Notifier<ChatState> {
         null => null,
       };
 
-  /// 模型自己刚改过的资料：它已经知道，不再当成变化告诉它。
-  void _ownChange(ToolCall call, ToolRun run) {
-    final data = run.output?.data;
-    if (data is! Map<String, Object?>) return;
-    switch (call.name) {
-      case 'memory_save':
-        if ((data['saved'], data['text']) case (final String id, final String text)) {
-          _told.own(memoryTag, id, memoryFact(id, text));
-        }
-      case 'memory_delete':
-        if (data['deleted'] case final String id) _told.own(memoryTag, id, null);
-      case 'place_save':
-        if ((data['saved'], data['place']) case (final String label, final String place)) {
-          _told.own('context', 'place:$label', OpeningFact('常用地点「$label」', placeFact(place, data['note'] as String?)));
-        }
-    }
-  }
-
   void _closeKernel() {
     _agent?.close();
     _agent = null;
@@ -696,12 +677,9 @@ class AssistantChat extends Notifier<ChatState> {
     final settings = await ref.read(assistantConfigProvider.future);
     final config = settings.llm;
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
-    // 任务对话不读写「关于你」：后台与前台的系统提示、工具一字不差（见 [taskPrompt]）。
-    final memoryOn = settings.memory && task == null;
-    final memory = memoryOn ? ref.read(assistantMemoryProvider) : null;
-    final log = memoryOn ? ref.read(chatStoreProvider) : null;
-    // 记忆由插件加（见 plugins/builtin/memory_plugin.dart）：关了「使用记忆」就是停用它。
-    final app = await readyKernel(ref, memory: settings.memory);
+    // 自带的插件都启动完：它们的设置要读出来，工具与提示才定得下来。
+    final app = ref.read(pluginKernelProvider);
+    await app.ready();
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {
@@ -794,30 +772,34 @@ class AssistantChat extends Notifier<ChatState> {
     // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
     // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
     final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
-    final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null);
+    final about = contextBlock(
+      level: level,
+      organization: organization,
+      term: term,
+      places: await _placeFacts(),
+      apps: task == null ? await _appNames() : const [],
+      services: task == null ? _serviceNames() : const [],
+    );
+    final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null, about: about);
     final PromptParts? parts = task == null
         ? await _promptCache.session(
             kernel,
             input,
-            // 开关「使用记忆」、换身份当场见效，不等下一段对话。
-            basis: (memoryOn, memory),
+            // 插件说自己的设置变了（开关「使用记忆」）当场见效，不等下一段对话。
+            basis: kernel.announced(agentTools) + kernel.announced(agentPromptSession),
           )
         : null;
     final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
     // 对话开头的资料只写一次，之后只说变化（见 agent/opening.dart）。
-    Future<List<OpeningBlock>> resources() async => [
-          contextBlock(
-            level: level,
-            organization: organization,
-            term: term,
-            places: await _placeFacts(),
-            apps: task == null ? await _appNames() : const [],
-            services: task == null ? _serviceNames() : const [],
-          ),
-          if (task == null) ...await kernel.call(agentPromptOpening, input),
-        ];
+    Future<List<OpeningBlock>> resources([CallTrace? trace]) => kernel.call(agentPromptOpening, input, trace: trace);
     _resources = resources;
-    final (:opening, :updates) = _told.next(await resources(), closed: {if (!memoryOn) memoryTag});
+    final trace = CallTrace(agentPromptOpening.name);
+    final blocks = await resources(trace);
+    // 哪一段不见了，是给它的插件关了、停用了；有插件这次出了错时不算，仍按上次说的。
+    final (:opening, :updates) = _told.next(
+      blocks,
+      closed: trace.clean ? _told.tags.difference({for (final b in blocks) b.tag}) : const {},
+    );
     final ChatMessage message;
     if (answering != null) {
       // 回答可能隔天才来：带上此刻，「明天」才换算得对。
@@ -878,8 +860,6 @@ class AssistantChat extends Notifier<ChatState> {
         mail: mail,
         drafts: mail == null ? null : _mailDrafts,
         campus: _campus,
-        memory: memory,
-        conversations: log,
         auth: authSession.store,
         history: ref.read(hallHistoryProvider),
         said: [for (final w in words) w.text],
@@ -939,10 +919,12 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   void _apply(AgentEvent event) {
-    if (event case StepFinished(:final callId, :final run)) {
+    if (event case StepFinished(:final run)) {
       _hook(run);
-      if (_stepOf(callId) case final step?) _ownChange(step.call, run);
-      if (run.output != null && _changesMemory(callId)) ref.invalidate(memoryEntriesProvider);
+      // 模型自己刚改过的资料：它已经知道，不再当成变化告诉它。
+      for (final MapEntry(key: (tag, key), :value) in (run.output?.told ?? const {}).entries) {
+        _told.own(tag, key, value);
+      }
     }
     _recorder.apply(event, retryable: (call) => _box!.retryable(call));
     switch (event) {
@@ -956,14 +938,6 @@ class AssistantChat extends Notifier<ChatState> {
         break;
     }
   }
-
-  StepView? _stepOf(String callId) => switch (state.turns.last) {
-        ReplyTurn(:final steps) => steps.where((s) => s.id == callId).firstOrNull,
-        _ => null,
-      };
-
-  bool _changesMemory(String callId) =>
-      switch (_stepOf(callId)?.topic) { MemorySaveTopic() || MemoryDeleteTopic() => true, _ => false };
 
   /// 记一条：任务对话进任务记录，主对话进对话记录（这段对话记的话）。写不进去不能挡住
   /// 回答，但也不能当没发生：交给 Zone 的错误处理报出来。

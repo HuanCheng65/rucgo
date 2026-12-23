@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'agent/chat_store.dart';
+import 'capabilities/general/files.dart' show PluginFolders;
 import 'agent/hall_history.dart';
 import 'agent/tasks/task_store.dart';
 import 'auth/session_manager.dart';
@@ -33,7 +34,9 @@ import 'state/obe_book.dart';
 import 'state/mail_tidy.dart' show forgetAppMail, forgetAppMailProvider;
 import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider, mailWatchSchedulerProvider;
 import 'background/mail_watch.dart' show scheduleMailWatch;
-import 'state/assistant.dart' show assistantMemoryProvider;
+import 'plugins/builtin/memory_plugin.dart' show MemoryPlugin;
+import 'state/assistant_config.dart' show AssistantKeys;
+import 'state/plugins.dart' show pluginStorageProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
 import 'state/hall_history.dart';
@@ -70,6 +73,7 @@ class AppServices {
   AppServices._({
     required this.preferences,
     required this.chats,
+    required this.plugins,
     required this.store,
     required this.sessions,
     required this.downloads,
@@ -96,6 +100,7 @@ class AppServices {
 
   final SharedPreferencesWithCache preferences;
   final ChatStore chats;
+  final PluginFolders plugins;
   final SessionStore store;
   final SessionManager sessions;
   final Downloads downloads;
@@ -198,12 +203,23 @@ class AppServices {
     // [maintainChats] 在首帧之后做，不挡冷启动。后台只用任务对话，不动它。
     final chats = FileChatStore(Directory('$support/assistant/chats'));
 
+    // 记忆以前存在自己的目录里，现在和别的插件一样存在 plugins/ 下。
+    final plugins = PluginFolders(() async => Directory('$support/plugins'));
+    final memory = plugins.data('remi.memory');
+    await moveEarlierMemory(Directory('$support/assistant/memory'), memory.files);
+    // 「使用记忆」以前存在 Remi 的设置里。
+    if (preferences.getBool(AssistantKeys.memory) case final use?) {
+      await memory.settings.set(MemoryPlugin.useKey, use);
+      await preferences.remove(AssistantKeys.memory);
+    }
+
     final portal = PortalRepository(sessions, downloads, portalCache, accountCache,
         avatars: Directory('$support/avatar'));
 
     return AppServices._(
       preferences: preferences,
       chats: chats,
+      plugins: plugins,
       store: store,
       sessions: sessions,
       downloads: downloads,
@@ -260,7 +276,7 @@ class AppServices {
         mailWatchSchedulerProvider.overrideWithValue(scheduleMailWatch),
         forgetAppMailProvider.overrideWithValue(forgetAppMail),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
-        assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
+        pluginStorageProvider.overrideWithValue(plugins),
         chatStoreProvider.overrideWithValue(chats),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),

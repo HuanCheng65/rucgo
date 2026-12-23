@@ -51,7 +51,7 @@ abstract class _Builtin extends Plugin {
 /// 真的发请求。
 class ModelPlugin extends _Builtin {
   @override
-  String get id => 'builtin.model';
+  String get id => 'remi.model';
 
   @override
   void setup(PluginScope scope) => scope.provideStream(agentModel, _ask);
@@ -83,7 +83,7 @@ class ReconnectPlugin extends _Builtin {
   final Duration Function(int attempt) delay;
 
   @override
-  String get id => 'builtin.model.reconnect';
+  String get id => 'remi.model.reconnect';
 
   @override
   void setup(PluginScope scope) => scope.interceptStream(agentModel, _run);
@@ -125,7 +125,7 @@ class _Cuts {
 /// 图片：去掉图片重发；重发成功才记下它看不了图，重发也失败的照常报那次的错。
 class ImageFallbackPlugin extends _Builtin {
   @override
-  String get id => 'builtin.model.images';
+  String get id => 'remi.model.images';
 
   @override
   void setup(PluginScope scope) => scope.interceptStream(agentModel, _run);
@@ -176,7 +176,7 @@ class _Withheld {
 /// 要模型交一个符合形状的结果（[RunOutput]）：按档位写进请求；这一档服务不认就降一档重发。
 class OutputShapePlugin extends _Builtin {
   @override
-  String get id => 'builtin.model.output';
+  String get id => 'remi.model.output';
 
   @override
   void setup(PluginScope scope) => scope.interceptStream(agentModel, _run);
@@ -249,7 +249,7 @@ class OutputShapePlugin extends _Builtin {
 /// 历史快满时压成一段摘要（做法见 [Compaction]）。写应用给自己的那份 [compaction]，装在它
 /// 那段对话里就顶替这一份。
 class CompactionPlugin extends _Builtin {
-  CompactionPlugin({this.id = 'builtin.compaction', this.compaction = const Compaction()});
+  CompactionPlugin({this.id = 'remi.compaction', this.compaction = const Compaction()});
 
   @override
   final String id;
@@ -318,7 +318,7 @@ class CompactionPlugin extends _Builtin {
 /// 真的执行。
 class ToolRunPlugin extends _Builtin {
   @override
-  String get id => 'builtin.tools.run';
+  String get id => 'remi.tools.run';
 
   @override
   void setup(PluginScope scope) => scope.provide(agentToolRun, (ToolInvocation i) async {
@@ -334,7 +334,7 @@ class ToolRunPlugin extends _Builtin {
 /// 上下文。
 class SpillPlugin extends _Builtin {
   @override
-  String get id => 'builtin.tools.spill';
+  String get id => 'remi.tools.spill';
 
   @override
   void setup(PluginScope scope) => scope.after(agentToolRun, _spill);
@@ -371,7 +371,7 @@ class SpillPlugin extends _Builtin {
 /// 防失控的兜底（[AgentLimit]）：同一个调用连着要、轮数用满、核对多次没通过。
 class LimitsPlugin extends _Builtin {
   @override
-  String get id => 'builtin.limits';
+  String get id => 'remi.limits';
 
   @override
   void setup(PluginScope scope) => scope.provide(agentNext, _decide);
@@ -447,7 +447,7 @@ String _sameCall(ToolCall call) {
 /// 回复。同一轮里的几个调用并行执行。
 class DriverPlugin extends _Builtin {
   @override
-  String get id => 'builtin.driver';
+  String get id => 'remi.driver';
 
   @override
   void setup(PluginScope scope) => scope.provideStream(agentDriver, _drive);

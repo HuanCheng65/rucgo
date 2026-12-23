@@ -7,6 +7,7 @@ import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/builtin/memory_plugin.dart';
 import 'package:rucgo/plugins/js_plugin.dart';
+import 'package:rucgo/plugins/conversation_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 
 class _Base extends Plugin {
@@ -104,9 +105,9 @@ void main() {
     final k6 = Kernel();
     await k6.install(CommonToolsPlugin());
     await k6.install(BasePromptPlugin());
-    final store = InMemoryMemoryStore();
-    await store.save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
-    await k6.install(MemoryPlugin(store: store, log: MemoryChatStore()));
+    await k6.install(ConversationsPlugin(MemoryChatStore.new));
+    await MemoryStore(k6.dataOf('remi.memory').files).save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
+    await k6.install(MemoryPlugin());
     final style = JsPlugin(id: 'js.style', source: _style, codecs: _promptCodecs, host: host);
     await k6.install(style);
     results.add('载入一个 JS 插件（编译+建引擎+登记）${style.startupMicros} µs');

@@ -12,6 +12,7 @@ import 'dart:convert';
 
 import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
+import '../../capabilities/general/files.dart';
 import '../../capabilities/registry.dart';
 import '../../plugins/hook_trial.dart' show HookTrial;
 import '../../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
@@ -27,6 +28,10 @@ class StudioSandbox {
 
   /// 试跑存下的数据（看用，不能改）。
   Map<String, Object?> get stored => Map.unmodifiable(_store);
+
+  /// 试跑写下的文件，同样只在内存里。
+  final files = MemoryFileArea();
+  late final _fileCalls = {for (final c in fileCapabilities((_) => files)) c.name: c};
 
   /// 一次制作里试跑最多调几次模型（工具来回的几轮算一次）。
   static const aiLimit = 10;
@@ -64,12 +69,14 @@ class StudioSandbox {
   /// 跑 [body]，跑完把试跑存下的数据恢复成之前的：试跑 after 时应用可能记下一件假设的事。
   Future<T> keepingStore<T>(Future<T> Function() body) async {
     final before = _copy(_store)! as Map;
+    final written = files.snapshot();
     try {
       return await body();
     } finally {
       _store
         ..clear()
         ..addAll(before.cast<String, Object?>());
+      files.restore(written);
     }
   }
 
@@ -78,6 +85,7 @@ class StudioSandbox {
       final Map<Object?, Object?> m => m.cast<String, Object?>(),
       _ => const <String, Object?>{},
     };
+    if (_fileCalls[name.split('@').first] case final file?) return file.run(_caller, map);
     switch (name.split('@').first) {
       case 'store.get':
         return _copy(_store[map['key']]);

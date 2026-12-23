@@ -21,6 +21,8 @@ library;
 import 'dart:async';
 import 'dart:collection';
 
+import '../capabilities/general/files.dart' show PluginData;
+
 /// 插件的来历。`builtin` 是 App 自带的（Dart 写），`user` 是用户或同学写的（TSX）。
 enum Trust { builtin, user }
 
@@ -92,7 +94,7 @@ class Method<A, R> extends Service {
 
   /// 用这个方法自己的类型参数调用：调用处推出来的类型可能更宽（如 `R?`），按它造的
   /// next 会对不上插件登记时的类型。
-  Future<R> _invoke(Kernel kernel, A args) => kernel._run<A, R>(this, args);
+  Future<R> _invoke(Kernel kernel, A args, CallTrace? trace) => kernel._run<A, R>(this, args, trace);
 }
 
 /// 当场交结果的服务，界面 build 里能直接读。没法给一层计时，所以包它的用户插件要自己
@@ -185,6 +187,9 @@ class CallTrace {
 
   final String method;
   final steps = <TraceStep>[];
+
+  /// 没有哪一层出错、超时。
+  bool get clean => !steps.any((s) => s.outcome == 'timeout' || s.outcome.startsWith('error'));
 }
 
 /// 清单里写了能碰的东西，都是名字。
@@ -225,8 +230,9 @@ abstract class Plugin {
   /// （[conversations]），被代替的照旧。
   Set<String> get replaces => const {};
 
-  /// 至少什么来历的才能整个代替它。App 离了就不能用的（对话循环、授权、办理）只许可信的插件。
-  Trust get replaceableBy => Trust.user;
+  /// 至少什么来历的才能整个代替它。不写的只许可信的插件：对话循环、授权、办理换坏了 App 就不能用。开放给
+  /// 应用代替的还要写进 [openPlugins]（replaceable.dart）。
+  Trust get replaceableBy => Trust.builtin;
 
   /// 登记服务、拦截、事件。可以是异步的（JS 插件要先起引擎）。
   FutureOr<void> setup(PluginScope scope);
@@ -275,6 +281,9 @@ class PluginScope {
 
   Kernel get kernel => _kernel;
   final _undo = <void Function()>[];
+
+  /// 这个插件自己存在本机的东西：文件夹与设置。停用后留着，再启用还在。
+  PluginData get data => _kernel.dataOf(plugin.id);
 
   void _granted(Set<String> Function(Grants grants) allowed, String name, String verb) {
     if (plugin.trust == Trust.user && !allowed(plugin.grants).contains(name)) {
@@ -326,6 +335,7 @@ class PluginScope {
 
   /// 自己加进 [service] 的东西变了，读它的地方要重读。
   void changed(Service service) {
+    _kernel._announced[service.name] = (_kernel._announced[service.name] ?? 0) + 1;
     _kernel._bump(service.name);
     _kernel.touch();
   }
@@ -414,14 +424,24 @@ class _Entry {
 
 /// 内核：装插件、停插件、调服务、发事件。
 class Kernel {
-  Kernel() : _parent = null, _admits = null;
+  Kernel({this.data}) : _parent = null, _admits = null;
 
-  Kernel._fork(Kernel parent, this._admits) : _parent = parent {
+  Kernel._fork(Kernel parent, this._admits) : _parent = parent, data = null {
     parent._changeListeners.add(_parentChanged);
   }
 
   /// 上一层。这里没有的服务往上找；一起用的（拦截、列表、包装）上一层的在前、在外。
   final Kernel? _parent;
+
+  /// 各插件存东西的地方。没有给就放在内存里。
+  final PluginData Function(String pluginId)? data;
+  final _memoryData = <String, PluginData>{};
+
+  /// 插件 [pluginId] 存东西的地方。
+  PluginData dataOf(String pluginId) =>
+      _parent?.dataOf(pluginId) ??
+      data?.call(pluginId) ??
+      (_memoryData[pluginId] ??= PluginData.memory());
 
   /// 上一层的哪些插件在这里看得见；为空是都看得见。
   final bool Function(Plugin plugin)? _admits;
@@ -566,6 +586,11 @@ class Kernel {
   int revision(Service service) => _revisionOf(service.name);
 
   int _revisionOf(String name) => (_revisions[name] ?? 0) + (_parent?._revisionOf(name) ?? 0);
+
+  final _announced = <String, int>{};
+
+  /// 插件自己说 [service] 变了（[PluginScope.changed]）几次。装、撤插件不算。
+  int announced(Service service) => (_announced[service.name] ?? 0) + (_parent?.announced(service) ?? 0);
 
   void _bump(String name) => _revisions[name] = (_revisions[name] ?? 0) + 1;
 
@@ -713,7 +738,7 @@ class Kernel {
       done();
       return null;
     }
-    return setup.then(
+    final started = setup.then(
       (_) async {
         // 启动到一半被撤了：把它后来登记的也撤掉。
         if (identical(_entries[entry.plugin.id], entry) && identical(entry.scope, scope)) return done();
@@ -732,6 +757,12 @@ class Kernel {
         Error.throwWithStackTrace(e, s);
       },
     );
+    if (entry.plugin.trust == Trust.builtin) {
+      final settled = started.then((_) {}, onError: (_) {});
+      _starting.add(settled);
+      unawaited(settled.whenComplete(() => _starting.remove(settled)));
+    }
+    return started;
   }
 
   static void _undo(PluginScope scope) {
@@ -785,6 +816,16 @@ class Kernel {
     if (!entry.starting) await entry.plugin.dispose();
   }
 
+  final _starting = <Future<void>>{};
+
+  /// 等 App 自带的插件启动完（读自己的设置之类）。启动不起来的不等，用户装的不等。
+  Future<void> ready() async {
+    await _parent?.ready();
+    while (_starting.isNotEmpty) {
+      await Future.wait([..._starting]);
+    }
+  }
+
   /// 开关一个已知的插件：开着就装上，关着就撤掉。
   Future<void> setEnabled(Plugin plugin, bool enabled) => enabled ? install(plugin) : uninstall(plugin.id);
 
@@ -825,12 +866,13 @@ class Kernel {
   }
 
   /// 调一个服务方法：先按登记顺序一层层往里（先装的在最外层），最里面是最后提供的实现。
-  Future<R> call<A, R>(Method<A, R> method, A args) => method._invoke(this, args);
+  /// 给了 [trace] 就把经过的每一层记在它上面。
+  Future<R> call<A, R>(Method<A, R> method, A args, {CallTrace? trace}) => method._invoke(this, args, trace);
 
-  Future<R> _run<A, R>(Method<A, R> method, A args) {
+  Future<R> _run<A, R>(Method<A, R> method, A args, CallTrace? into) {
     final providers = _providersOf(method);
     final layers = _live((k) => k._layers, method.name);
-    final trace = CallTrace(method.name);
+    final trace = into ?? CallTrace(method.name);
     traces.add(trace);
     if (traces.length > _keepTraces) traces.removeAt(0);
 

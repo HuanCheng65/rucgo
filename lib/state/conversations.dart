@@ -56,7 +56,7 @@ const agentEarlierWords = Method<String, List<EarlierQuestion>>(
 /// 一直接着原来那段，用户点「新对话」才另起。
 class KeepConversationPlugin extends Plugin {
   @override
-  String get id => 'builtin.conversation';
+  String get id => 'remi.conversation';
 
   @override
   Trust get trust => Trust.builtin;

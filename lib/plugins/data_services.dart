@@ -77,7 +77,7 @@ class SchoolDataPlugin extends Plugin {
   final AskedData? asked;
 
   @override
-  String get id => 'builtin.data';
+  String get id => 'school.data';
 
   @override
   Trust get trust => Trust.builtin;

@@ -15,10 +15,12 @@ import '../miniapp/apps.dart';
 import '../miniapp/hosts.dart';
 import '../miniapp/permissions.dart';
 import '../miniapp/user_apps.dart';
+import '../capabilities/general/files.dart';
 import '../capabilities/general/store.dart';
 import '../plugins/action_services.dart';
 import '../plugins/agenda_services.dart';
 import '../plugins/agent_services.dart';
+import '../plugins/conversation_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
@@ -27,7 +29,6 @@ import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
 import '../plugins/points.dart';
 import '../plugins/switches.dart';
-import 'assistant.dart' show assistantMemoryProvider;
 import 'capabilities.dart';
 import '../ui/entries.dart';
 import 'chat_history.dart';
@@ -39,12 +40,14 @@ final askedDataProvider = Provider<AskedData>((ref) => AskedData(), name: 'asked
 /// 全 App 一个内核。App 自带的插件（提示、记忆）在建内核时就装上：它们的 setup 是同步的，
 /// 第一帧就生效。
 final pluginKernelProvider = Provider<Kernel>((ref) {
-  final kernel = Kernel();
+  final kernel = Kernel(data: ref.read(pluginStorageProvider).data);
   for (final p in agentPlugins()) {
     unawaited(kernel.install(p));
   }
   unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(KeepConversationPlugin()));
+  unawaited(kernel.install(ConversationsPlugin(() => ref.read(chatStoreProvider))));
+  unawaited(kernel.install(ref.read(memoryPluginProvider)));
   unawaited(kernel.install(BuiltinEntriesPlugin()));
   unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));
   unawaited(kernel.install(SchoolActionsPlugin()));
@@ -56,17 +59,6 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
     ref.onDispose(() => changes.removeListener(entries.sync));
   }
   entries.sync();
-  // 记忆插件跟着身份换：旧实例撤掉，装新的。
-  ref.listen(
-    memoryPluginProvider,
-    (prev, next) async {
-      if (prev != null) await kernel.uninstall(prev.id);
-      await kernel.install(next);
-    },
-    // 没有存储（只测某个页面时）就不装记忆插件。
-    onError: (_, _) {},
-    fireImmediately: true,
-  );
   // 能开关的自带插件：开着就装，关了就撤。
   void optional() {
     for (final o in ref.read(optionalPluginsProvider)) {
@@ -328,17 +320,10 @@ class _Generation extends Notifier<int> {
 
 final basePromptPluginProvider = Provider<BasePromptPlugin>((ref) => BasePromptPlugin());
 
-/// 记忆插件：存储与对话记录跟着身份走，换身份时整个重建。
-final memoryPluginProvider = Provider<MemoryPlugin>(
-  (ref) => MemoryPlugin(store: ref.watch(assistantMemoryProvider), log: ref.watch(chatStoreProvider)),
-);
+final memoryPluginProvider = Provider<MemoryPlugin>((ref) => MemoryPlugin());
 
-/// 拿到装好内置服务的内核，并按设置开关记忆。
-Future<Kernel> readyKernel(Ref ref, {required bool memory}) async {
-  final kernel = ref.read(pluginKernelProvider);
-  ref.read(memoryPluginProvider).setEnabled(memory);
-  return kernel;
-}
+/// App 自带的插件存文件、存设置的地方，在 `AppServices` 里按应用数据目录给。没有给就放在内存里。
+final pluginStorageProvider = Provider<PluginStorage>((ref) => MemoryPluginStorage(), name: 'pluginStorage');
 
 /// 慢 JS 插件共用的后台。
 final jsHostProvider = Provider<JsHost>((ref) {

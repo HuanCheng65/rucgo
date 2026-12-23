@@ -136,7 +136,7 @@ const hallRevoke = ActionService<int, void>('action.hall.revoke@1', policy: _pol
 /// App 自带的实现：交给学校系统。
 class SchoolActionsPlugin extends Plugin {
   @override
-  String get id => 'builtin.actions';
+  String get id => 'school.actions';
 
   @override
   Trust get trust => Trust.builtin;

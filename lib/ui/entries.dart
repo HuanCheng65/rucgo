@@ -22,7 +22,7 @@ import 'today/tiles/tile_specs.dart';
 /// App 自带的磁贴与应用。
 class BuiltinEntriesPlugin extends Plugin {
   @override
-  String get id => 'builtin.entries';
+  String get id => 'app.entries';
 
   @override
   Trust get trust => Trust.builtin;

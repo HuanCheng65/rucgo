@@ -15,7 +15,10 @@ import 'package:rucgo/agent/tools/day_overview.dart';
 import 'package:rucgo/agent/tools/grades_search.dart';
 import 'package:rucgo/agent/tools/hall_search.dart';
 import 'package:rucgo/agent/tools/hall_status.dart';
-import 'package:rucgo/agent/tools/memory_tools.dart';
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/capabilities/general/files.dart';
+import 'package:rucgo/plugins/builtin/memory_plugin.dart' show memoryTools;
+import 'package:rucgo/plugins/conversation_services.dart' show PastExchange;
 import 'package:rucgo/agent/tools/place_search.dart';
 import 'package:rucgo/agent/tools/route_plan.dart';
 import 'package:rucgo/agent/tools/space_search.dart';
@@ -23,7 +26,8 @@ import 'package:rucgo/agent/tools/tasks.dart';
 import 'package:rucgo/agent/tools/weather.dart';
 import 'package:rucgo/agent/tools/workspace_tools.dart';
 
-List<AgentTool> assistantTools({required bool memory, required SiteDirectory directory, bool task = false}) => [
+List<AgentTool> assistantTools({required bool memory, required SiteDirectory directory, bool task = false, MemoryStore? store,
+        Future<List<PastExchange>> Function(String)? search}) => [
       const DayOverviewTool(),
       const AgendaChangeTool(),
       const GradesSearchTool(),
@@ -43,5 +47,5 @@ List<AgentTool> assistantTools({required bool memory, required SiteDirectory dir
       if (!task) const BuildAppTool(),
       if (task) ...const [TaskNoteTool(), TaskDoneTool()],
       ...workspaceTools,
-      if (memory) ...const [MemorySaveTool(), MemorySearchTool(), MemoryDeleteTool(), ConversationSearchTool()],
+      if (memory) ...memoryTools(store ?? MemoryStore(MemoryFileArea()), search ?? (_) async => const []),
     ];

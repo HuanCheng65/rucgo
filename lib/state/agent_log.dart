@@ -85,7 +85,7 @@ class _Guarded implements ChatView<_Computed> {
 /// App 自带的几份视图。
 class ViewsPlugin extends Plugin {
   @override
-  String get id => 'builtin.views';
+  String get id => 'remi.views';
 
   @override
   Trust get trust => Trust.builtin;
@@ -110,7 +110,7 @@ class ConversationLogPlugin extends Plugin {
   final AgentLog log;
 
   @override
-  String get id => 'builtin.log';
+  String get id => 'remi.log';
 
   @override
   Trust get trust => Trust.builtin;

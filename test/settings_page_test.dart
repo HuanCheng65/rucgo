@@ -23,7 +23,6 @@ import 'package:rucgo/state/snapshots.dart';
 import 'package:rucgo/systems/local_data.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart' show LlmError;
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/auth/session_manager.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -182,7 +181,6 @@ void main() {
         authGateProvider.overrideWithValue(AuthGate(FakeAuth())),
         assistantConfigProvider.overrideWith(_Chat.new),
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
-        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         chatStoreProvider.overrideWithValue(MemoryChatStore()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),

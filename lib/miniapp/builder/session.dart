@@ -117,7 +117,7 @@ class BuildSession {
       ProfilesPlugin.build,
       extra: [
         CompactionPlugin(
-          id: 'builtin.build.compaction',
+          id: 'remi.compaction.build',
           compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
         ),
         ConversationLogPlugin(AgentLog(log: () => log, add: _add, now: DateTime.now)),

@@ -19,7 +19,7 @@ class AuthorizePlugin extends Plugin {
   final Map<AuthMode, List<AuthLayer>> modes;
 
   @override
-  String get id => 'builtin.authorize';
+  String get id => 'remi.authorize';
 
   @override
   Trust get trust => Trust.builtin;
