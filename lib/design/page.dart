@@ -397,12 +397,16 @@ class RucFixedPage extends StatelessWidget {
     required this.title,
     this.actions = const [],
     this.pinned,
+    this.barChild,
     required this.body,
   });
 
   final String title;
   final List<Widget> actions;
   final Widget? pinned;
+
+  /// 顶栏里换掉标题的东西，如引导的进度。
+  final Widget? barChild;
   final Widget body;
 
   @override
@@ -420,6 +424,7 @@ class RucFixedPage extends StatelessWidget {
                   title: title,
                   titleOpacity: const AlwaysStoppedAnimation(1),
                   actions: actions,
+                  child: barChild,
                 ),
                 ?pinned,
                 // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。

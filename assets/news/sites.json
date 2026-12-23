@@ -2,6 +2,27 @@
   "version": 1,
   "units": [
     {
+      "id": "jiaowu",
+      "name": "本科生院",
+      "system": "gpowersoft",
+      "base": "http://jiaowu.ruc.edu.cn/",
+      "template": {
+        "item": ".list > .item",
+        "title": "a.txt",
+        "date": [
+          ".d2",
+          ".d1"
+        ]
+      },
+      "channels": [
+        {
+          "id": "tzgg",
+          "name": "通知公告",
+          "list": "gnsz/sylb/tzggconfig/index.htm"
+        }
+      ]
+    },
+    {
       "id": "grs",
       "name": "研究生院",
       "system": "vsb",

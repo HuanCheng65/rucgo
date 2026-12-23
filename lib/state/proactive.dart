@@ -1,7 +1,8 @@
-/// Remi 主动说话的两种：每日简报与变化提醒，各自的开关。做这两件事的在
-/// `plugins/builtin/one_chat/proactive.dart`。
+/// Remi 主动说话的设置：主动程度、免打扰时段、感兴趣的内容。每日简报与变化提醒在
+/// `plugins/builtin/one_chat/proactive.dart`，关注哪些单位的通知用的是资讯订阅的那一份。
 library;
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,8 +24,10 @@ final allyOnProvider = Provider<bool>((ref) {
 }, name: 'allyOn');
 
 abstract final class ProactiveKeys {
-  static const briefing = 'proactive.briefing.on';
-  static const changes = 'proactive.changes.on';
+  static const level = 'proactive.level';
+  static const quietFrom = 'proactive.quiet.from';
+  static const quietUntil = 'proactive.quiet.until';
+  static const interests = 'proactive.interests';
 
   /// 上次看到的样子，见 `Snapshot`。
   static const snapshot = 'proactive.snapshot';
@@ -32,11 +35,80 @@ abstract final class ProactiveKeys {
   /// 哪一天发过几条变化提醒，形如「2026-12-23 1」。
   static const told = 'proactive.changes.told';
 
-  static const all = {briefing, changes, snapshot, told};
+  /// 看过哪些学校通知与活动，见 `Seen`。
+  static const seen = 'proactive.seen';
+
+  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen};
 }
 
-/// 没动过的都是开着：启用 Remi Ally 就是要它主动说。
-typedef ProactiveChoices = ({bool briefing, bool changes});
+/// 主动程度。
+enum ProactiveLevel {
+  /// 只在必须马上知道时说，没有每日简报。
+  less,
+
+  /// 每日简报，与要紧的变化。
+  medium,
+
+  /// 简报里多说几样感兴趣的内容。
+  more,
+}
+
+/// 感兴趣的内容。[prompt] 是告诉 Remi 的说法，界面上的名字在界面那边。
+enum ProactiveInterest {
+  scholarship('奖学金与资助'),
+  contest('学科竞赛'),
+  lecture('讲座'),
+  career('实习与就业'),
+  exchange('交流项目'),
+  volunteer('志愿服务'),
+  culture('文体活动'),
+  research('科研项目'),
+  policy('形势与政策'),
+  credits('有素拓积分的活动');
+
+  const ProactiveInterest(this.prompt);
+
+  final String prompt;
+}
+
+@immutable
+class ProactiveChoices {
+  const ProactiveChoices({
+    this.level = ProactiveLevel.medium,
+    this.quietFrom = 22,
+    this.quietUntil = 7,
+    this.interests = const {},
+  });
+
+  final ProactiveLevel level;
+
+  /// 免打扰从几点到几点（0 到 23）。两个相同就是没有免打扰时段。
+  final int quietFrom;
+  final int quietUntil;
+
+  final Set<ProactiveInterest> interests;
+
+  bool quietAt(DateTime at) => quietFrom <= quietUntil
+      ? at.hour >= quietFrom && at.hour < quietUntil
+      : at.hour >= quietFrom || at.hour < quietUntil;
+
+  /// [at] 在免打扰时段里就推到结束的时候。
+  DateTime outOfQuiet(DateTime at) => !quietAt(at)
+      ? at
+      : DateTime(at.year, at.month, at.day + (at.hour < quietUntil ? 0 : 1), quietUntil);
+
+  ProactiveChoices copyWith({
+    ProactiveLevel? level,
+    int? quietFrom,
+    int? quietUntil,
+    Set<ProactiveInterest>? interests,
+  }) => ProactiveChoices(
+    level: level ?? this.level,
+    quietFrom: quietFrom ?? this.quietFrom,
+    quietUntil: quietUntil ?? this.quietUntil,
+    interests: interests ?? this.interests,
+  );
+}
 
 final proactiveProvider = NotifierProvider<ProactiveNotifier, ProactiveChoices>(ProactiveNotifier.new, name: 'proactive');
 
@@ -44,25 +116,29 @@ class ProactiveNotifier extends Notifier<ProactiveChoices> {
   @override
   ProactiveChoices build() {
     final prefs = ref.watch(preferencesProvider);
-    return (
-      briefing: prefs.getBool(ProactiveKeys.briefing) ?? true,
-      changes: prefs.getBool(ProactiveKeys.changes) ?? true,
+    const byDefault = ProactiveChoices();
+    final interests = prefs.getStringList(ProactiveKeys.interests) ?? const [];
+    return ProactiveChoices(
+      level: ProactiveLevel.values.asNameMap()[prefs.getString(ProactiveKeys.level)] ?? byDefault.level,
+      quietFrom: prefs.getInt(ProactiveKeys.quietFrom) ?? byDefault.quietFrom,
+      quietUntil: prefs.getInt(ProactiveKeys.quietUntil) ?? byDefault.quietUntil,
+      interests: {for (final i in ProactiveInterest.values) if (interests.contains(i.name)) i},
     );
   }
 
-  Future<void> setBriefing(bool on) async {
-    await ref.read(preferencesProvider).setBool(ProactiveKeys.briefing, on);
-    state = (briefing: on, changes: state.changes);
-  }
-
-  Future<void> setChanges(bool on) async {
-    await ref.read(preferencesProvider).setBool(ProactiveKeys.changes, on);
-    state = (briefing: state.briefing, changes: on);
+  Future<void> save(ProactiveChoices next) async {
+    state = next;
+    final prefs = ref.read(preferencesProvider);
+    await prefs.setString(ProactiveKeys.level, next.level.name);
+    await prefs.setInt(ProactiveKeys.quietFrom, next.quietFrom);
+    await prefs.setInt(ProactiveKeys.quietUntil, next.quietUntil);
+    await prefs.setStringList(ProactiveKeys.interests, [for (final i in next.interests) i.name]);
   }
 }
 
-/// 换身份、退出时：看到过的安排是上一个人的。两个开关留着。
+/// 换身份、退出时：看到过的安排是上一个人的。设置留着。
 Future<void> forgetProactive(SharedPreferencesWithCache prefs) async {
   await prefs.remove(ProactiveKeys.snapshot);
   await prefs.remove(ProactiveKeys.told);
+  await prefs.remove(ProactiveKeys.seen);
 }

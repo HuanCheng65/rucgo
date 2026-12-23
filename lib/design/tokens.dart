@@ -283,6 +283,48 @@ class RucColors extends ThemeExtension<RucColors> {
         highlight: highlight,
       );
 
+  /// 只换页面底色与两层表面，别的不动。
+  RucColors _on({required Color background, required Color surface, required Color surfaceMuted}) => RucColors(
+        background: background,
+        surface: surface,
+        surfaceMuted: surfaceMuted,
+        border: surfaceMuted,
+        scrim: scrim,
+        textPrimary: textPrimary,
+        textSecondary: textSecondary,
+        textTertiary: textTertiary,
+        brand: brand,
+        brandMuted: brandMuted,
+        brandOnMuted: brandOnMuted,
+        warning: warning,
+        positive: positive,
+        cardSurface: cardSurface,
+        onCardSurface: onCardSurface,
+        electricity: electricity,
+        onElectricity: onElectricity,
+        water: water,
+        courses: courses,
+        settings: settings,
+        placeHues: placeHues,
+        highlight: highlight,
+      );
+
+  /// Remi Ally 那几页：浅色是米色底，深色是深蓝底，与别的设置页分得开。
+  static final allyLight = light._on(
+    background: const Color(0xFFF3E8D6),
+    surface: const Color(0xFFFFFCF6),
+    surfaceMuted: const Color(0xFFEBDDC6),
+  );
+  static final allyDark = dark._on(
+    background: const Color(0xFF1C1F31),
+    surface: const Color(0xFF282C42),
+    surfaceMuted: const Color(0xFF363B55),
+  );
+
+  /// 字标上手写的 Preview，深浅两套底色上各一个。
+  static const allyAccentLight = Color(0xFFC2502F);
+  static const allyAccentDark = Color(0xFFF0A183);
+
   @override
   RucColors copyWith() => this;
 

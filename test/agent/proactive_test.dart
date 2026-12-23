@@ -1,6 +1,9 @@
 /// 每日简报与变化提醒：什么时候写、带什么资料、放到哪里、通知几点发；没变化不问模型。
 library;
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +22,7 @@ import 'package:rucgo/plugins/builtin/one_chat/snapshot.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/academic.dart';
+import 'package:rucgo/state/activities.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -26,12 +30,18 @@ import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/news.dart';
 import 'package:rucgo/state/past_chats.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/proactive.dart';
 import 'package:rucgo/state/tasks.dart' show PrefsTaskBudget;
 import 'package:rucgo/state/triggers.dart';
+import 'package:rucgo/systems/activities/activities_repository.dart';
+import 'package:rucgo/systems/activities/activity.dart';
+import 'package:rucgo/systems/news/news.dart';
+import 'package:rucgo/systems/news/news_repository.dart';
+import 'package:rucgo/systems/news/site_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 
@@ -65,6 +75,53 @@ class _Model implements ChatModel {
       : script.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
 }
 
+/// 学院公告那一页由测试给，别的栏目连不上。
+class _News implements NewsRepository {
+  List<NewsItem> items = [];
+
+  @override
+  Future<NewsPage> sitePage(SiteChannel channel, Uri url, int page) async => channel.id == 'info.xygg'
+      ? NewsPage(items: items, hasMore: false)
+      : throw StateError('HTTP 420');
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+NewsItem _item(String title, DateTime date) => NewsItem(
+  source: 'site:info.xygg',
+  title: title,
+  url: Uri.parse('https://info.ruc.edu.cn/${title.hashCode}.htm'),
+  date: date,
+);
+
+final _catalog = SiteCatalog.fromJson(jsonDecode(File('assets/news/sites.json').readAsStringSync()) as Map<String, dynamic>);
+
+final _activityRow = (((jsonDecode(File('test/fixtures/xwzx_search.json').readAsStringSync()) as Map)['data'] as Map)['data'] as List).first as Map<String, dynamic>;
+
+/// 编号 3 的名额对这个用户已经满了。
+class _Activities implements ActivitiesRepository {
+  @override
+  Future<RegistrationState> registration(int id) async => RegistrationState(
+    label: id == 3 ? '名额已满' : '我要报名',
+    note: '',
+    action: id == 3 ? RegistrationAction.none : RegistrationAction.register,
+    registrationId: null,
+  );
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+ActivitySummary _activity(int id, DateTime begin, {String registration = '进行中'}) => ActivitySummary.fromJson({
+  ..._activityRow,
+  'aid': id,
+  'aname': '活动$id',
+  'begintime': begin.toIso8601String().replaceFirst('T', ' ').substring(0, 19),
+  'endtime': begin.add(const Duration(hours: 2)).toIso8601String().replaceFirst('T', ' ').substring(0, 19),
+  'registname': registration,
+});
+
 final _zh = lookupL10n(const Locale('zh'));
 final _plugin = Provider((ref) => OneChatPlugin(ref));
 
@@ -87,6 +144,8 @@ void main() {
   late InMemoryMemoryStore memory;
   late DateTime now;
   late List<ScheduleDay> days;
+  late _News news;
+  late List<ActivitySummary> activities;
 
   final thursday = DateTime(2026, 12, 24);
   List<ScheduleDay> week({String room = '明德楼 0301', int hour = 8}) => [
@@ -104,6 +163,8 @@ void main() {
     memory = InMemoryMemoryStore();
     now = DateTime(2026, 12, 23, 20);
     days = week();
+    news = _News();
+    activities = [];
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -123,6 +184,12 @@ void main() {
         scheduleOutlookProvider.overrideWith((ref) async => ScheduleOutlook(allDay: const [], remaining: const [], days: days)),
         examsProvider.overrideWith((ref) async => throw StateError('后台登录不了教务')),
         hallApplicationsProvider.overrideWith((ref) async => const []),
+        siteCatalogProvider.overrideWith((ref) async => _catalog),
+        newsRepositoryProvider.overrideWithValue(news),
+        activitiesRepositoryProvider.overrideWithValue(_Activities()),
+        upcomingActivitiesProvider.overrideWith((ref) async => activities),
+        joinedActivitiesProvider.overrideWith((ref) async => const []),
+        activityTypeNamesProvider.overrideWith((ref) async => const {}),
         mailAccountsProvider.overrideWith(() => throw StateError('没有接邮箱')),
       ],
     );
@@ -187,7 +254,7 @@ void main() {
     expect(asked(), 0);
 
     await make(['不该写']);
-    await container.read(proactiveProvider.notifier).setBriefing(false);
+    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(level: ProactiveLevel.less));
     await pass();
     now = DateTime(2026, 12, 24, 7, 30);
     await pass();
@@ -196,7 +263,7 @@ void main() {
 
   test('变化提醒：没变不问；换了教室才问，值得说才放进对话并通知；说过一次不再说', () async {
     await make(['周四上午的课改到 明德楼 0402。', '无']);
-    await container.read(proactiveProvider.notifier).setBriefing(false);
+    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(level: ProactiveLevel.less));
     await pass();
     now = DateTime(2026, 12, 24, 8);
     await pass();
@@ -227,7 +294,7 @@ void main() {
 
   test('夜里不打断，变化留给第二天', () async {
     await make(['改了教室。']);
-    await container.read(proactiveProvider.notifier).setBriefing(false);
+    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(level: ProactiveLevel.less));
     now = DateTime(2026, 12, 23, 18);
     await pass();
     now = DateTime(2026, 12, 23, 20);
@@ -255,6 +322,68 @@ void main() {
     expect(container.read(assistantChatProvider.notifier).conversation, isNot('old'));
     expect((container.read(assistantChatProvider).turns.single as ReplyTurn).text, '今天没有课。');
     expect([for (final c in container.read(pastChatsProvider).shown) c.id], ['old']);
+  });
+
+  test('学校通知：新发的写进简报，连不上的不耽误；说过的不再给；感兴趣才带活动', () async {
+    await make(['创新杯开始报名。', '今天没有课。']);
+    news.items = [_item('创新杯竞赛通知', DateTime(2026, 12, 23)), _item('去年的通知', DateTime(2025, 12, 1))];
+    activities = [_activity(1, DateTime(2026, 12, 25, 14)), _activity(2, DateTime(2026, 12, 25, 14), registration: '已满员'), _activity(3, DateTime(2026, 12, 25, 14))];
+    final subscriptions = container.read(newsSubscriptionsProvider.notifier);
+    await subscriptions.setAll([for (final id in ['info.xygg', 'youth.ggl']) _catalog.channel(id)!.source], on: true);
+    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(interests: {ProactiveInterest.contest}));
+    await pass();
+    now = DateTime(2026, 12, 24, 7, 5);
+    await pass();
+    final opening = model.requests.last[1].content;
+    expect(opening, contains('- 2026-12-23 信息学院：创新杯竞赛通知 https://info.ruc.edu.cn/'));
+    expect(opening, isNot(contains('去年的通知')));
+    expect(opening, contains('活动1'));
+    expect(opening, isNot(contains('活动2')));
+    expect(opening, isNot(contains('活动3')));
+    expect(opening, contains('感兴趣的内容：学科竞赛'));
+
+    now = DateTime(2026, 12, 25, 7, 5);
+    await pass();
+    expect(model.requests, hasLength(2));
+    expect(model.requests.last[1].content, isNot(contains('<notices>')));
+    expect(model.requests.last[1].content, isNot(contains('<activities>')));
+  });
+
+  test('白天来了新通知才问一次；觉得不必打断的，第二天早上的简报还会再看', () async {
+    await make(['无', '创新杯开始报名。']);
+    await container.read(newsSubscriptionsProvider.notifier).setAll([_catalog.channel('info.xygg')!.source], on: true);
+    news.items = [_item('早就有的', DateTime(2026, 12, 23))];
+    now = DateTime(2026, 12, 23, 8);
+    await pass();
+    now = DateTime(2026, 12, 23, 10);
+    await pass();
+    now = DateTime(2026, 12, 23, 12);
+    await pass();
+    expect(asked(), 0, reason: '头一回看到的不算新');
+
+    news.items = [_item('新来的', DateTime(2026, 12, 23)), ...news.items];
+    now = DateTime(2026, 12, 23, 14);
+    await pass();
+    now = DateTime(2026, 12, 23, 16);
+    await pass();
+    expect(asked(), 1);
+    expect(model.requests.single[1].content, allOf(contains('新来的'), isNot(contains('早就有的'))));
+    expect(port.shown, isEmpty);
+
+    now = DateTime(2026, 12, 24, 7, 5);
+    await pass();
+    expect(model.requests.last[1].content, allOf(contains('新来的'), contains('早就有的')));
+  });
+
+  test('免打扰时段：跨零点、不跨零点、没有；通知推到结束的时候', () {
+    bool quiet(int from, int until, int hour) =>
+        ProactiveChoices(quietFrom: from, quietUntil: until).quietAt(DateTime(2026, 12, 23, hour));
+    expect([for (final h in [21, 22, 3, 6, 7]) quiet(22, 7, h)], [false, true, true, true, false]);
+    expect([for (final h in [12, 13, 14]) quiet(13, 14, h)], [false, true, false]);
+    expect(quiet(0, 0, 0), isFalse);
+    const late = ProactiveChoices(quietFrom: 23, quietUntil: 9);
+    expect(late.outOfQuiet(DateTime(2026, 12, 24, 7)), DateTime(2026, 12, 24, 9));
+    expect(late.outOfQuiet(DateTime(2026, 12, 24, 23, 30)), DateTime(2026, 12, 25, 9));
   });
 
   test('比对：只看今天起、两边都有的日子；取不到的先不比；自己刚交的申请不算', () {

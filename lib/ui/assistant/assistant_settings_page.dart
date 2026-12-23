@@ -8,11 +8,8 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
-import '../../plugins/builtin/one_chat/one_chat_plugin.dart';
 import '../../plugins/points.dart';
-import '../../plugins/switches.dart';
 import '../../plugins/ui.dart';
-import '../../state/proactive.dart';
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/mail.dart';
@@ -21,6 +18,7 @@ import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
+import 'ally/ally_page.dart';
 import 'external_tools_page.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'remi_mail_page.dart';
@@ -74,6 +72,7 @@ class _Groups extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const AllyEntry(),
         SettingsGroup(
           label: l10n.assistantSettingsConversation,
           children: [
@@ -159,48 +158,7 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
-        const _BetaGroup(),
       ],
-    );
-  }
-}
-
-/// 还在试用的新做法，关了就回到原来的样子。
-class _BetaGroup extends ConsumerWidget {
-  const _BetaGroup();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = L10n.of(context);
-    return ListenableBuilder(
-      listenable: PluginSwitches.changes,
-      builder: (context, _) {
-        final on = PluginSwitches.isOn(OneChatPlugin.pluginId, byDefault: false);
-        final proactive = ref.watch(proactiveProvider);
-        return SettingsGroup(
-          label: l10n.betaGroup,
-          footer: on ? l10n.proactiveNote : l10n.oneChatNote,
-          children: [
-            SettingsSwitchTile(
-              title: l10n.oneChatTitle,
-              value: on,
-              onChanged: (on) => PluginSwitches.set(OneChatPlugin.pluginId, on),
-            ),
-            if (on) ...[
-              SettingsSwitchTile(
-                title: l10n.proactiveBriefing,
-                value: proactive.briefing,
-                onChanged: (on) => ref.read(proactiveProvider.notifier).setBriefing(on),
-              ),
-              SettingsSwitchTile(
-                title: l10n.proactiveChanges,
-                value: proactive.changes,
-                onChanged: (on) => ref.read(proactiveProvider.notifier).setChanges(on),
-              ),
-            ],
-          ],
-        );
-      },
     );
   }
 }
