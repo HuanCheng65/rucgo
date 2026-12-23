@@ -160,6 +160,7 @@ class PersonalTodo {
     TodoDue? Function()? due,
     DateTime? Function()? doneAt,
     String? note,
+    TodoOrigin? Function()? origin,
     List<AgendaLink>? about,
     TodoSeries? series,
     String? Function()? seriesTitle,
@@ -170,7 +171,7 @@ class PersonalTodo {
         due: due == null ? this.due : due(),
         doneAt: doneAt == null ? this.doneAt : doneAt(),
         note: note ?? this.note,
-        origin: origin,
+        origin: origin == null ? this.origin : origin(),
         open: open,
         about: about ?? this.about,
         by: by,
@@ -251,16 +252,18 @@ class AddTodo extends AgendaChange {
   final bool again;
 }
 
-/// 改一件待办。没给的不改；[due] 包一层，才分得清「不改」与「去掉截止」。
+/// 改一件待办。没给的不改；[due]、[origin] 包一层，才分得清「不改」与「去掉」。
 ///
 /// 重复的必须写明 [scope]，只有 one 与 following：做完的不改。截止只能改眼下这一件。
 class UpdateTodo extends AgendaChange {
-  const UpdateTodo(this.id, {this.title, this.due, this.note, this.scope});
+  const UpdateTodo(this.id, {this.title, this.due, this.note, this.about, this.origin, this.scope});
 
   final String id;
   final String? title;
   final TodoDue? Function()? due;
   final String? note;
+  final List<AgendaLink>? about;
+  final TodoOrigin? Function()? origin;
   final EditScope? scope;
 }
 
@@ -819,7 +822,8 @@ class _Edit {
     final todo = _openTodo(id);
     final series = todo.series;
     if (series == null) {
-      todos[todo.id] = todo.copyWith(title: change.title, due: change.due, note: change.note);
+      todos[todo.id] = todo.copyWith(
+          title: change.title, due: change.due, note: change.note, about: change.about, origin: change.origin);
       return;
     }
     final scope = change.scope ?? _fail(AgendaProblem.scopeNeeded, id);
@@ -832,6 +836,8 @@ class _Edit {
               ? () => todo.seriesTitle ?? todo.title
               : () => null,
       note: change.note,
+      about: change.about,
+      origin: change.origin,
       series: switch (change.due) {
         null => null,
         // 跟着日程走的截止由日程定。

@@ -30,10 +30,10 @@ class TodoSheet extends ConsumerStatefulWidget {
     final settled = await showRucSheet<bool>(context: context, builder: (_) => TodoSheet._(todo: todo, title: title));
     // 关上就存，不另设「保存」。清空了算没改。点了删除、完成、跳过的，改名已经一起做了。
     final text = title.text.trim();
-    if (settled == true || text.isEmpty || text == todo.title) return;
+    if (settled == true || text.isEmpty) return;
     // 换过重复规则的编号跟着变。
     final now = _latest(container.read(agendaBookProvider).value, todo);
-    if (now != null) {
+    if (now != null && now.title != text) {
       await container.read(agendaChangeProvider)([UpdateTodo(now.id, title: text, scope: _renaming(now))]);
     }
   }
@@ -100,7 +100,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
       context,
       ref,
       [
-        if (text.isNotEmpty && text != widget.todo.title)
+        if (text.isNotEmpty && text != _todo.title)
           UpdateTodo(_todo.id, title: text, scope: TodoSheet._renaming(_todo)),
         change,
       ],
@@ -117,6 +117,11 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
     // 截止与规则改过、课调走了，这里跟着变。换规则以后编号可能不同，按本机存的认。
     final book = ref.watch(agendaBookProvider).value;
     final latest = TodoSheet._latest(book, _todo) ?? _todo;
+    // 开着的时候整理好了：名字没动过就跟着换。
+    ref.listen(agendaBookProvider, (_, next) {
+      final title = TodoSheet._latest(next.value, _todo)?.title;
+      if (title != null && title != _todo.title && widget.title.text.trim() == _todo.title) widget.title.text = title;
+    });
     _todo = ref.watch(agendaTodosProvider).open.where((x) => x.id == latest.id).firstOrNull ?? latest;
     final stored = book?.todoOf(_todo.id);
     final repeat = _todo.repeats ? stored?.series?.repeat : null;

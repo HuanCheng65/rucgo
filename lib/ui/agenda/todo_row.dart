@@ -9,6 +9,7 @@ import '../../agenda/book.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
@@ -16,6 +17,7 @@ import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
 import 'agenda_format.dart';
 import 'todo_sheet.dart';
+import 'todo_tidy.dart';
 
 /// 一件待办：左边勾选圈，右边内容与截止。
 ///
@@ -100,6 +102,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
         ? todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull?.title
         : null;
     final go = todo.done ? null : openText(l10n, todo.open);
+    final tidying = !todo.done && ref.watch(todoTidyingProvider.select((ids) => ids.contains(todo.id)));
     void open() => todo.can.contains(AgendaCan.edit)
         ? unawaited(TodoSheet.open(context, todo))
         : unawaited(openAgendaItem(context, todo));
@@ -143,7 +146,20 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                           .style
                           .merge(t.rowTitle)
                           .copyWith(color: on ? c.textSecondary : c.textPrimary),
-                      child: Text(todo.title),
+                      // 整理好的换上来时淡入。
+                      child: RucSwitcher(
+                        alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+                        child: tidying
+                            ? RucShimmerText(
+                                todo.title,
+                                key: const ValueKey('tidying'),
+                                style: t.rowTitle,
+                                base: c.textSecondary,
+                                highlight: c.textPrimary,
+                                maxLines: null,
+                              )
+                            : Text(todo.title, key: ValueKey(todo.title)),
+                      ),
                     ),
                     if (course != null || due != null || rule != null) ...[
                       const SizedBox(height: 2),

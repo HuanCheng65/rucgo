@@ -59,4 +59,13 @@ void main() {
       expect(read(text), isNull, reason: text);
     }
   });
+
+  test('像不像好几件事', () {
+    for (final s in ['1. 交报告\n2. 填表', '交报告，还有周五还书', '另外把名单填了']) {
+      expect(looksLikeSeveral(s), isTrue, reason: s);
+    }
+    for (final s in ['买牛奶\n', '看看还有没有票', '周五晚上10点前把数据库那个实验报告交了']) {
+      expect(looksLikeSeveral(s), isFalse, reason: s);
+    }
+  });
 }
