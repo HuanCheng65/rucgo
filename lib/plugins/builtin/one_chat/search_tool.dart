@@ -18,9 +18,8 @@ class DatedConversationSearchTool extends AgentTool {
   String get name => 'conversation_search';
 
   @override
-  String get description => '查以前和这位用户的对话（用户的原话与你的回答），可按关键词、按日期，或两者一起。'
-      '用户提到以前说过、办过的事，而 <earlier> 与 <memory> 里没有时用。'
-      '问「上周三聊了什么」这类只有日期的，只给 from 与 to。';
+  String get description => '查以前和用户的对话，可按关键词、按日期，或两者一起。'
+      '用户提到以前说过、办过的事，而 <earlier> 与 <memory> 里没有时使用。只问某天聊过什么时，只给 from 和 to。';
 
   @override
   Map<String, Object?> get parameters => {

@@ -27,10 +27,12 @@ import 'package:rucgo/agent/followups.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/opening.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/plugins/builtin/memory_plugin.dart' show memoryBlock;
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
@@ -269,6 +271,7 @@ class _Scene {
   final chats = MemoryChatStore();
   final history = <ChatMessage>[ChatMessage.system(systemPrompt(memory: true))];
   final events = <String>[];
+  final _told = ToldOpening();
   late final now = _time(c['now'] as String);
   var _calls = 0;
 
@@ -296,12 +299,14 @@ class _Scene {
   }
 
   Future<String> _said(DateTime at, String text) async {
+    // 与主对话一样：资料只在第一条写全，之后只写变化。
+    final told = _told.next([contextBlock(level: StudyLevel.graduate), memoryBlock(await memory.all())]);
     final message = userMessage(
       now: at,
-      level: StudyLevel.graduate,
+      opening: told.opening,
+      updates: told.updates,
       events: [...events],
       text: text,
-      memory: memoryIndex(await memory.all()) ?? '',
     );
     events.clear();
     return message;
@@ -668,7 +673,7 @@ void main() {
         'to': args['to'] ?? '16:00',
         'purpose': '学习讨论',
       });
-      expect(result['booked'], true, reason: '${c['id']}：$result');
+      expect(result['status'], 'done', reason: '${c['id']}：$result');
       final out = _Outcome(scene, 1);
       expect(out._called({...want, 'args': args}), isTrue, reason: '${c['id']}：${scene.booked}');
     }
