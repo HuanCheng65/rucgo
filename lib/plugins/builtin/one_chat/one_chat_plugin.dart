@@ -1,20 +1,26 @@
 /// 新版 Remi（Beta）：界面上只有一段一直延续的对话。
 ///
 /// 存着的仍是一段一段的，格式与原来一样，停用后回到原来的用法。隔久了、太长了由
-/// [conversationSplit] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上最近几天说过的话
-/// （[pickEarlier]），核对授权看的是同一份（[agentEarlierWords]）。加的这段只在发出时有，不写进
+/// [conversationSplit] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上没办完的事
+/// （[Handoff]）与最近几天说过的话（[pickEarlier]），核对授权看的是同一份（[agentEarlierWords]）。加的这段只在发出时有，不写进
 /// 对话记录。
 library;
 
 import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../agent/agent_run.dart';
 import '../../../agent/chat.dart';
-import '../../../agent/context_budget.dart' show estimateMessages;
+import '../../../agent/agent_session.dart' show AgentSession;
+import '../../../agent/chat_store.dart' show ChatStore, chatHistory;
+import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
+import '../../../agent/llm_client.dart' show LlmConfig;
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
+import '../../../agent/tools/ask_user.dart' show AskUserTool;
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
@@ -26,28 +32,44 @@ import '../../kernel.dart';
 import '../../points.dart';
 import '../../ui.dart';
 import 'earlier.dart';
+import 'handoff.dart';
+import 'leave_watch.dart';
 import 'search_tool.dart';
 
 const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
+- <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 ''';
 
-/// 隔多久另起一段。
+/// 隔多久另起一段：查到过的余额、空位这时多半已经变了。
 const _gap = Duration(hours: 4);
 
-/// 原文超过这么多 token，歇过 [_pause] 再问时另起一段：正说着的事不打断。
-const _long = 20000;
+/// 原文长了，歇过这么久再问时另起一段：正说着的事不打断。
 const _pause = Duration(minutes: 30);
 
 /// 有没办完的卡片（申请、邮件草稿、待确认的操作）时，这么久以内不另起一段：另起以后就按不了了。
 const _hold = Duration(hours: 24);
 
+/// 离上次写交接单至少隔这么久再写。
+const _handoffGap = Duration(minutes: 10);
+
+/// 多长算太长：[rest] 是歇过一会儿再问时另起的线，[force] 是一直在聊也另起的线。
+///
+/// 缓存热的时候不动前缀：另起一段要按未命中的价重发开头、再写一份交接单，之后每次请求省下的是
+/// 命中价，太短时省不回来。DeepSeek 命中只收未命中的五十分之一，10 万 token 时约 9 次请求回本；
+/// 别家多是十分之一，6 万时约 5 次。窗口小的模型在压缩（窗口的七成）之前就另起。
+({int rest, int force}) splitLines({required bool cheapHits, required int window}) => (
+      rest: math.min(cheapHits ? 100000 : 60000, window * 35 ~/ 100),
+      force: math.min(200000, window ~/ 2),
+    );
+
 /// 该不该另起一段。[open] 是那段最后一问还有没办完的卡片。
-bool shouldSplit(SplitInput input, {required bool open}) {
+bool shouldSplit(SplitInput input, {required bool open, required ({int rest, int force}) lines}) {
   final idle = input.now.difference(input.last);
   if (open && idle < _hold) return false;
   if (idle >= _gap) return true;
-  return idle >= _pause && estimateMessages(input.history, withReasoning: false) > _long;
+  final length = estimateMessages(input.history, withReasoning: false);
+  return length > lines.force || (idle >= _pause && length > lines.rest);
 }
 
 class OneChatPlugin extends Plugin {
@@ -74,7 +96,7 @@ class OneChatPlugin extends Plugin {
   @override
   void setup(PluginScope scope) {
     scope
-      ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled()))
+      ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])
       ..after(
         agentPromptSession,
@@ -92,16 +114,37 @@ class OneChatPlugin extends Plugin {
         AppPages.remi,
         (context, props, original) => props.task != null
             ? original
-            : AssistantPage(
-                nav: TodayNav(openCard: props.openCard, openTimetable: props.openTimetable),
-                active: props.active,
-                listenRequests: props.listenRequests,
-                continuous: true,
+            : LeaveWatch(
+                onLeave: () => unawaited(handOff()),
+                onAnswered: () {
+                  // 快到不得不另起的长度了：先写好，免得另起时没有。
+                  if (_length() > _lines().force * 3 ~/ 4) unawaited(handOff());
+                },
+                child: AssistantPage(
+                  nav: TodayNav(openCard: props.openCard, openTimetable: props.openTimetable),
+                  active: props.active,
+                  listenRequests: props.listenRequests,
+                  continuous: true,
+                ),
               ),
       );
   }
 
   bool _unsettled() => hasOpenCards(_ref.read(assistantChatProvider).turns);
+
+  /// 模型的窗口，问过一次才知道准的。
+  int? _window;
+
+  LlmConfig? get _llm => _ref.read(assistantConfigProvider).value?.llm;
+
+  int get _windowNow => _window ?? presetWindow(_llm?.model ?? '') ?? defaultContextWindow;
+
+  ({int rest, int force}) _lines() => splitLines(
+        cheapHits: Uri.tryParse(_llm?.baseUrl ?? '')?.host == 'api.deepseek.com',
+        window: _windowNow,
+      );
+
+  int _length() => estimateMessages(_ref.read(assistantChatProvider).history, withReasoning: false);
 
   Stream<ChatDelta> _withEarlier(ModelRequest request, Stream<ChatDelta> Function(ModelRequest) next) async* {
     final conversation = _ref.read(assistantChatProvider.notifier).conversation;
@@ -110,8 +153,12 @@ class OneChatPlugin extends Plugin {
       yield* next(request);
       return;
     }
+    if (request.messages.firstOrNull case final system? when system.role == ChatRole.system) {
+      _sent = (conversation: conversation, system: system, tools: request.tools);
+    }
+    _window = await request.run.window?.call() ?? _window;
     final text = (await _of(conversation)).text;
-    yield* next(text.isEmpty ? request : request.copyWith(messages: withEarlier(request.messages, text)));
+    yield* next(request.copyWith(messages: withEarlier(request.messages, text)));
   }
 
   Future<EarlierWords> _of(String conversation) {
@@ -120,25 +167,124 @@ class OneChatPlugin extends Plugin {
       _deletions = deletions;
       _earlier.clear();
     }
-    return _earlier[conversation] ??= _pick(conversation);
+    return _earlier[conversation] ??= _pick(
+      conversation,
+      before: _ref.read(assistantChatProvider.notifier).events.firstOrNull?.at ?? _now(),
+      catchUp: true,
+    );
   }
 
-  Future<EarlierWords> _pick(String conversation) async {
-    final conversations = _ref.read(conversationsProvider);
-    final before = _ref.read(assistantChatProvider.notifier).events.firstOrNull?.at ?? _ref.read(assistantClockProvider)();
+  DateTime _now() => _ref.read(assistantClockProvider)();
+
+  ChatStore get _store => _ref.read(chatStoreProvider);
+
+  /// [conversation] 开头带什么：[before] 以前写好的交接单，与最近几天说过的话。之后才写好的不算，
+  /// 重新打开时带的才与当时一样。[catchUp] 为真时，前一段还没写交接单就补一份，给以后的段用。
+  Future<EarlierWords> _pick(String conversation, {required DateTime before, bool catchUp = false}) async {
     final oldest = DateTime(before.year, before.month, before.day - (earlierDays - 1));
-    return pickEarlier(
-      <String, List<TaskLogEntry>>{
-        for (final c in await conversations.all())
-          if (c.id != conversation && !c.updated.isBefore(oldest)) c.id: await conversations.log(c.id),
-      },
-      before: before,
+    final all = [for (final c in await _store.all()) if (c.id != conversation) c];
+    final logs = <String, List<TaskLogEntry>>{
+      for (final c in all)
+        if (!c.updated.isBefore(oldest)) c.id: await _store.log(c.id),
+    };
+    if (catchUp) {
+      final last = all.where((c) => c.updated.isBefore(before)).firstOrNull;
+      if (last != null && logs.containsKey(last.id)) unawaited(_write(last.id));
+    }
+    final words = pickEarlier(logs, before: before);
+    final handoff = await _handoff([for (final c in all) c.id], logs, before: before);
+    if (handoff == null) return words;
+    return EarlierWords(
+      text: [handoff.block, words.text].where((t) => t.isNotEmpty).join('\n'),
+      questions: words.questions,
+      chats: {...handoff.sources, ...words.chats},
     );
+  }
+
+  /// [before] 以前最后写好、还能用的一份。抄过用户删掉的对话的不能用；因为过了保存期限才没有的不算删掉。
+  Future<Handoff?> _handoff(List<String> ids, Map<String, List<TaskLogEntry>> logs, {required DateTime before}) async {
+    final days = _ref.read(chatHistorySettingsProvider).keep.days;
+    final expired = days == null ? null : _now().subtract(Duration(days: days));
+    bool usable(Handoff h) =>
+        !h.at.isAfter(before) &&
+        h.sources.entries.every((s) => ids.contains(s.key) || (expired != null && s.value.isBefore(expired)));
+    for (final id in ids) {
+      final found = Handoff.of(logs[id] ?? await _store.log(id), pluginId).where(usable).lastOrNull;
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  /// 开着的那段最近一次发出时的系统提示与工具：写交接单时照样发，才命中缓存。
+  ({String conversation, ChatMessage system, List<ToolSpec> tools})? _sent;
+
+  final _writing = <String>{};
+  final _triedAt = <String, DateTime>{};
+
+  /// 用户离开了：趁缓存还热，把开着的那段的交接单写好。
+  Future<void> handOff() async {
+    final chat = _ref.read(assistantChatProvider.notifier);
+    if (chat.conversation case final id? when chat.saving) await _write(id);
+  }
+
+  Future<void> _write(String id) async {
+    final now = _now();
+    if (_writing.contains(id)) return;
+    if (_triedAt[id] case final at? when now.difference(at) < _handoffGap) return;
+    _writing.add(id);
+    try {
+      final log = await _store.log(id);
+      final last = log.where((e) => e is ChatTurnEntry || e is TaskDoneEntry).lastOrNull?.at;
+      final written = Handoff.of(log, pluginId).lastOrNull?.at;
+      if (last == null || (written != null && !written.isBefore(last))) return;
+      final state = _ref.read(assistantChatProvider);
+      final open = _ref.read(assistantChatProvider.notifier).conversation == id;
+      if (open && (state.busy || AgentSession.pendingAsk(state.history, AskUserTool.toolName) != null)) return;
+      final config = await _ref.read(assistantConfigProvider.future);
+      if (!config.llm.complete) return;
+      _triedAt[id] = now;
+
+      final earlier = open ? await _of(id) : await _pick(id, before: log.first.at);
+      final text = await writeHandoff(
+        _ref.read(chatModelFactoryProvider)(config.llm),
+        messages: switch (_sent) {
+          (:final conversation, :final system, tools: _) when open && conversation == id =>
+            withEarlier([system, ..._closed(state.history)], earlier.text),
+          _ => null,
+        },
+        tools: _sent?.tools ?? const [],
+        log: () => chatHistory(log),
+        earlier: earlier.text,
+        window: _windowNow,
+      );
+      if (text == null) throw const FormatException('交接单里没有一行合格式');
+      // 写的时候删掉了：不要把它又建出来。
+      if ((await _store.log(id)).isEmpty) return;
+      await _store.append(
+        id,
+        Handoff(at: now, text: text, sources: {...earlier.chats, id: last}).entry(pluginId),
+      );
+    } on Object catch (error, stack) {
+      // 不打扰用户：最近几天的原话照样带着，下次离开或另起时再写。
+      developer.log('交接单没写成', name: 'one_chat', error: error, stackTrace: stack);
+    } finally {
+      _writing.remove(id);
+    }
   }
 }
 
-/// 把 [earlier] 加在历史里第一条用户消息的最前面，别的消息不动。
+/// 停在一次没有结果的工具调用上（被停下的）时，去掉那次调用，否则请求不成立。
+List<ChatMessage> _closed(List<ChatMessage> history) => switch (history.lastOrNull) {
+      ChatMessage(role: ChatRole.assistant, toolCalls: [_, ...], :final content, :final reasoning) => [
+          ...history.take(history.length - 1),
+          ChatMessage.assistant(content, reasoning: reasoning),
+        ],
+      _ => history,
+    };
+
+/// 把 [earlier] 加在历史里第一条用户消息的最前面，别的消息不动；没有可加的原样返回。
 List<ChatMessage> withEarlier(List<ChatMessage> messages, String earlier) {
+  if (earlier.isEmpty) return messages;
   final first = messages.indexWhere((m) => m.role == ChatRole.user && !m.attached);
   if (first < 0) return messages;
   return [...messages]..[first] = ChatMessage.user('$earlier\n\n${messages[first].content}');

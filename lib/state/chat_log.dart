@@ -237,6 +237,9 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
   return events;
 }
 
+/// 最后一件事的时刻。插件自己记的不算：对话没有往前走。
+DateTime? lastMoved(List<ChatEvent> events) => events.where((e) => e is! PluginRecorded).lastOrNull?.at;
+
 /// 记录里插件记的那些事。
 List<PluginRecorded> pluginEvents(List<TaskLogEntry> log) => [
       for (final e in log)

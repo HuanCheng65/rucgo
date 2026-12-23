@@ -16,7 +16,7 @@ import '../agent/tools/format.dart' show two;
 import '../plugins/kernel.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
-import 'chat_log.dart' show MessagePosted;
+import 'chat_log.dart' show MessagePosted, lastMoved;
 import 'plugins.dart';
 
 /// 要往一段对话里接新的一条时，那段现在的样子。
@@ -159,7 +159,7 @@ class Conversations {
       conversationSplit,
       SplitInput(
         now: now,
-        last: events?.lastOrNull?.at ?? log.lastOrNull?.at ?? now,
+        last: (open ? lastMoved(events!) : log.where((e) => e is! PluginEntry).lastOrNull?.at) ?? now,
         history: history,
         posting: true,
       ),

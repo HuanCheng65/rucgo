@@ -13,13 +13,14 @@ import '../../../state/conversations.dart' show EarlierQuestion;
 const earlierDays = 3;
 
 /// 至多带多长，太长时留最近的。
-const earlierTokens = 4000;
+const earlierTokens = 10000;
 
-const _questionChars = 300;
-const _answerChars = 400;
+/// 用户的话不截短，只挡整篇贴进来的。
+const _questionChars = 4000;
+const _answerChars = 800;
 
 class EarlierWords {
-  const EarlierWords({required this.text, required this.questions});
+  const EarlierWords({required this.text, required this.questions, this.chats = const {}});
 
   static const none = EarlierWords(text: '', questions: []);
 
@@ -28,23 +29,27 @@ class EarlierWords {
 
   /// [text] 里带了用户的哪几问，核对授权时看的是同一份。
   final List<EarlierQuestion> questions;
+
+  /// [text] 里的话出自哪几段，与各段里最后一句的时刻。
+  final Map<String, DateTime> chats;
 }
 
 /// 从 [logs]（编号与记录）里挑 [before] 以前说过的话。
 EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTime before}) {
   final from = DateTime(before.year, before.month, before.day - (earlierDays - 1));
-  final said = <({DateTime at, String text, EarlierQuestion? question})>[];
+  final said = <({DateTime at, String chat, String text, EarlierQuestion? question})>[];
   for (final MapEntry(key: id, value: log) in logs.entries) {
     var question = 0;
     for (final e in log) {
       switch (e) {
         case TaskDoneEntry(:final at, :final intent) when _within(at, from, before):
-          said.add((at: at, text: '已办理 ${hm(at)}：${_line(intent, _questionChars)}', question: null));
+          said.add((at: at, chat: id, text: '已办理 ${hm(at)}：${_line(intent, _questionChars)}', question: null));
         case ChatTurnEntry():
           final at = question++;
           if (!_within(e.at, from, before)) continue;
           said.add((
             at: e.at,
+            chat: id,
             text: [
               '用户 ${hm(e.at)}：${_line(e.question, _questionChars)}',
               if (_line(hideComponentTags(e.answer), _answerChars) case final answer when answer.isNotEmpty) '你：$answer',
@@ -52,7 +57,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             question: (conversation: id, question: at),
           ));
         case PostedEntry(:final at, :final text) when _within(at, from, before):
-          said.add((at: at, text: '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}', question: null));
+          said.add((at: at, chat: id, text: '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}', question: null));
         case _:
           break;
       }
@@ -60,7 +65,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
   }
   if (said.isEmpty) return EarlierWords.none;
   said.sort((a, b) => b.at.compareTo(a.at));
-  final kept = <({DateTime at, String text, EarlierQuestion? question})>[];
+  final kept = <({DateTime at, String chat, String text, EarlierQuestion? question})>[];
   var tokens = 0;
   for (final s in said) {
     tokens += estimateTokens(s.text);
@@ -75,7 +80,11 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
     out.writeln(s.text);
   }
   out.write('</earlier>');
-  return EarlierWords(text: '$out', questions: [for (final s in kept.reversed) ?s.question]);
+  return EarlierWords(
+    text: '$out',
+    questions: [for (final s in kept.reversed) ?s.question],
+    chats: {for (final s in kept.reversed) s.chat: s.at},
+  );
 }
 
 bool _within(DateTime at, DateTime from, DateTime before) => !at.isBefore(from) && at.isBefore(before);

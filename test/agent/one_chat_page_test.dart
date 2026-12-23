@@ -20,6 +20,7 @@ import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/plugins/builtin/one_chat/handoff.dart';
 import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/switches.dart';
@@ -319,6 +320,24 @@ void main() {
     await tester.tap(find.text('新版 Remi'));
     await settle(tester);
     expect(kernel.isInstalled(OneChatPlugin.pluginId), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('离开 App：写一份交接单存进这段的记录', (tester) async {
+    // 每次请求都从剧本的第一轮答起。
+    await show(tester, [
+      [const TextDelta('- 2026-12-23 没办完：周五讨论还没定地点'), done],
+    ]);
+    await ask(tester, '周五讨论，帮我记着找地方');
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    await settle(tester);
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(s);
+    }
+    final log = await store.log((await store.all()).single.id);
+    expect(Handoff.of(log, OneChatPlugin.pluginId).single.text, '- 2026-12-23 没办完：周五讨论还没定地点');
     expect(tester.takeException(), isNull);
   });
 

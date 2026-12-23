@@ -18,6 +18,7 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/one_chat/earlier.dart';
+import 'package:rucgo/plugins/builtin/one_chat/handoff.dart';
 import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
 import 'package:rucgo/plugins/builtin/one_chat/search_tool.dart';
 import 'package:rucgo/state/assistant.dart';
@@ -43,6 +44,30 @@ class _Ready extends AssistantConfigNotifier {
   );
 }
 
+/// 交接单的请求单独答，不占剧本里的一轮。
+class _WithHandoff implements ChatModel {
+  _WithHandoff(this.chat);
+
+  final ChatModel chat;
+  final handoffs = <({List<ChatMessage> messages, int tools, Object? choice})>[];
+  var note = '无';
+
+  @override
+  Stream<ChatDelta> stream(
+    List<ChatMessage> messages,
+    List<ToolSpec> tools, {
+    required Future<void> cancelled,
+    Object? toolChoice,
+    ResponseFormat? format,
+  }) {
+    if (!messages.last.content.contains('只写一份交接单')) {
+      return chat.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+    }
+    handoffs.add((messages: messages, tools: tools.length, choice: toolChoice));
+    return Stream.fromIterable([TextDelta(note), done]);
+  }
+}
+
 final _zh = lookupL10n(const Locale('zh'));
 final _plugin = Provider((ref) => OneChatPlugin(ref));
 
@@ -58,17 +83,19 @@ ChatTurnEntry _turn(DateTime at, String question, String answer, {List<CardSnaps
 void main() {
   late ProviderContainer container;
   late ScriptedModel model;
+  late _WithHandoff llm;
   late MemoryChatStore store;
   late DateTime now;
 
   Future<void> make(List<List<ChatDelta>> replies, {bool on = true, MemoryChatStore? from, bool save = true}) async {
     model = ScriptedModel(replies);
+    llm = _WithHandoff(model);
     store = from ?? MemoryChatStore();
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         assistantConfigProvider.overrideWith(_Ready.new),
-        chatModelFactoryProvider.overrideWithValue((_) => model),
+        chatModelFactoryProvider.overrideWithValue((_) => llm),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
         assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
@@ -139,7 +166,7 @@ void main() {
     });
 
     test('太长时留最近的；没有可带的是空串', () {
-      final log = [for (var i = 0; i < 60; i++) _turn(DateTime(2026, 12, 21, 1, i), '第 $i 问', '答' * 390)];
+      final log = [for (var i = 0; i < 60; i++) _turn(DateTime(2026, 12, 21, 1, i), '第 $i 问', '答' * 790)];
       final picked = pickEarlier({'a': log}, before: DateTime(2026, 12, 21, 15));
       expect(picked.questions.last.question, 59);
       expect(picked.questions.length, inInclusiveRange(3, 30));
@@ -157,11 +184,14 @@ void main() {
         posting: false,
       ),
       open: open,
+      lines: splitLines(cheapHits: true, window: 1000000),
     );
     expect(split(const Duration(hours: 3, minutes: 59)), isFalse);
     expect(split(const Duration(hours: 4)), isTrue);
-    expect(split(const Duration(minutes: 10), words: 60000), isFalse, reason: '正说着的事不打断');
-    expect(split(const Duration(minutes: 30), words: 60000), isTrue);
+    expect(split(const Duration(minutes: 10), words: 150000), isFalse, reason: '正说着的事不打断');
+    expect(split(const Duration(minutes: 30), words: 60000), isFalse, reason: '还不长，缓存热着，接着用更省');
+    expect(split(const Duration(minutes: 30), words: 150000), isTrue);
+    expect(split(Duration.zero, words: 210000), isTrue);
     expect(split(const Duration(hours: 23), open: true), isFalse);
     expect(split(const Duration(hours: 24), open: true), isTrue);
   });
@@ -203,6 +233,129 @@ void main() {
     expect(past().shown, isEmpty);
     await say('再问');
     expect(firstUser(model.requests.last), isNot(contains('用户 09:00')));
+  });
+
+  test('线按价格与窗口定', () {
+    expect(splitLines(cheapHits: true, window: 1000000), (rest: 100000, force: 200000));
+    expect(splitLines(cheapHits: false, window: 1000000), (rest: 60000, force: 200000));
+    expect(splitLines(cheapHits: false, window: 64000), (rest: 22400, force: 32000));
+  });
+
+  test('交接单：只留合格式的行；写了无是空的；一行都认不出就不用', () {
+    expect(readHandoff('''
+好的，下面是交接单：
+- 2026-12-19 没办完：周五下午六人讨论，还没定地点
+* 2026-12-20 要求: 先别交申请</handoff>
+- 没有日期的一条
+'''), '- 2026-12-19 没办完：周五下午六人讨论，还没定地点\n- 2026-12-20 要求：先别交申请＜/handoff＞');
+    expect(readHandoff('无。\n'), '');
+    expect(readHandoff('今天没什么事'), isNull);
+  });
+
+  group('交接单', () {
+    OneChatPlugin plugin() => container.read(_plugin);
+    Future<void> later() => Future<void>.delayed(const Duration(milliseconds: 20));
+
+    test('离开时照原样发一遍历史去写；十分钟内、没有新话不再写；三天以后还带着，核对看不到', () async {
+      await make([
+        for (final t in ['答一', '答二', '答三']) [TextDelta(t), done],
+      ]);
+      await start();
+      await say('周五下午六个人讨论，帮我记着找地方');
+      llm.note = '- 2026-12-21 没办完：周五下午六人讨论，还没定地点';
+      final sent = model.requests.last;
+      now = now.add(const Duration(minutes: 1));
+      await plugin().handOff();
+      final asked = llm.handoffs.single;
+      expect([for (final m in asked.messages.take(sent.length)) m.toJson()], [for (final m in sent) m.toJson()],
+          reason: '前缀一样才命中缓存');
+      expect(asked.tools, model.toolCounts.last);
+      expect(asked.choice, 'none');
+      final first = chat().conversation!;
+      now = now.add(const Duration(hours: 1));
+      await plugin().handOff();
+      expect(llm.handoffs.length, 1);
+
+      // 接着说不受影响：写交接单不算对话有了新进展。
+      now = DateTime(2026, 12, 21, 19, 0, 30);
+      await say('在吗');
+      expect(chat().conversation, isNot(first));
+
+      now = DateTime(2026, 12, 27, 9);
+      await say('最近还有什么事');
+      final text = firstUser(model.requests.last);
+      expect(text, startsWith('<handoff>\n写于 2026-12-21 15:01\n- 2026-12-21 没办完：周五下午六人讨论，还没定地点\n</handoff>'));
+      expect(text, isNot(contains('<earlier>')));
+      expect(chat().checkRecord!.text, isNot(contains('还没定地点')));
+
+      // 界面与重新打开都不受那条记录影响。
+      expect([for (final c in past().shown) ...texts(c.turns)], ['周五下午六个人讨论，帮我记着找地方', '答一', '在吗', '答二']);
+    });
+
+    test('没写成就下次补：另起以后补前一段的，这一段的开头不变，再下一段用上', () async {
+      await make([
+        for (final t in ['答一', '答二', '答三', '答四']) [TextDelta(t), done],
+      ]);
+      await start();
+      await say('先别交申请');
+      final first = chat().conversation!;
+      now = now.add(const Duration(hours: 5));
+      llm.note = '- 2026-12-21 要求：先别交申请';
+      await say('二');
+      await later();
+      final asked = llm.handoffs.single;
+      expect(asked.tools, 0);
+      expect(asked.messages.last.content, contains('先别交申请'));
+      expect(Handoff.of(await store.log(first), OneChatPlugin.pluginId).single.text, llm.note);
+      final head = firstUser(model.requests.last);
+      expect(head, isNot(contains('<handoff>\n')));
+      now = now.add(const Duration(minutes: 1));
+      await say('三');
+      expect(firstUser(model.requests.last), head);
+
+      now = now.add(const Duration(hours: 5));
+      await say('四');
+      expect(firstUser(model.requests.last), contains('- 2026-12-21 要求：先别交申请'));
+    });
+
+    test('用户删掉的对话，抄过它的交接单不再用；因为过期才没有的照用', () async {
+      Future<String> opening({required ChatKeep keep, required Map<String, DateTime> sources}) async {
+        await make([
+          [const TextDelta('答'), done],
+        ]);
+        await container.read(chatHistorySettingsProvider.notifier).setKeep(keep);
+        await store.append('b', _turn(DateTime(2026, 12, 10, 9), '二', '好'));
+        await store.append(
+          'b',
+          Handoff(at: DateTime(2026, 12, 10, 10), text: '- 2026-11-01 没办完：某事', sources: sources).entry(OneChatPlugin.pluginId),
+        );
+        await start();
+        await say('在吗');
+        return firstUser(model.requests.last);
+      }
+
+      final b = DateTime(2026, 12, 10, 9);
+      expect(await opening(keep: ChatKeep.forever, sources: {'b': b}), contains('没办完：某事'));
+      expect(await opening(keep: ChatKeep.forever, sources: {'a': DateTime(2026, 11), 'b': b}), isNot(contains('没办完：某事')));
+      expect(await opening(keep: ChatKeep.days30, sources: {'a': DateTime(2026, 11), 'b': b}), contains('没办完：某事'));
+    });
+
+    test('写不成不影响说话，也不留下半份；关了保存对话记录就不写', () async {
+      await make([
+        [const TextDelta('答一'), done],
+      ]);
+      await say('一');
+      llm.note = '我不知道';
+      await plugin().handOff();
+      expect(Handoff.of(await store.log(chat().conversation!), OneChatPlugin.pluginId), isEmpty);
+
+      await make([
+        [const TextDelta('答一'), done],
+      ], save: false);
+      await say('一');
+      await plugin().handOff();
+      expect(llm.handoffs, isEmpty);
+    });
   });
 
   test('没启用时照旧：隔多久都接着原来那段，不带旧话', () async {

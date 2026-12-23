@@ -495,7 +495,7 @@ class AssistantChat extends Notifier<ChatState> {
             conversationSplit,
             SplitInput(
               now: _now(),
-              last: _log.events.lastOrNull?.at ?? _now(),
+              last: lastMoved(_log.events) ?? _now(),
               history: state.history,
               posting: false,
             ),
