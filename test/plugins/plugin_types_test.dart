@@ -5,6 +5,16 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/material.dart' show Brightness, Icons;
+import 'package:rucgo/plugins/reminder_services.dart';
+import 'package:rucgo/plugins/calendar_services.dart';
+import 'package:rucgo/plugins/now_services.dart';
+import 'package:rucgo/plugins/theme_services.dart';
+import 'package:rucgo/reminders/reminder_plan.dart';
+import 'package:rucgo/calendar/calendar_plan.dart';
+import 'package:rucgo/state/today_settings.dart';
+import 'package:rucgo/ui/today/now_sources.dart';
+import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/plugins/hook_trial.dart' show actionSamples;
 import 'package:rucgo/plugins/agenda_services.dart';
@@ -135,6 +145,26 @@ void main() {
               id: 'personal:2', title: '组会', source: 'personal', kind: EventKind.other, start: day, end: DateTime(2025, 9, 9, 1))),
         ],
       ),
+      reminderList.name: _plain<ReminderBatch, List<Reminder>>(reminderListJs, (kind: ReminderKind.exams, items: const <Reminder>[]), [
+        Reminder(id: 1, kind: ReminderKind.exams, at: day, title: '考试', body: '教一', target: const OpenExams()),
+      ]),
+      calendarEventList.name: _plain<CalendarBatch, List<PlannedEvent>>(calendarEventListJs, (scope: CalendarScope.courses, events: const <PlannedEvent>[]), [
+        PlannedEvent(key: 'a', title: '课', location: null, notes: '', start: day.toUtc(), end: day.toUtc()),
+      ]),
+      appColors.name: _plain<Brightness, AppColors>(appColorsJs, Brightness.dark, baseColors(Brightness.dark)),
+      todayNow.name: (
+        todayNowJs.encodeArgs((day: day, items: const [])),
+        [
+          for (final kind in NowKind.values)
+            {
+              'id': 'a',
+              ...todayNowJs.encodeItem(NowItem(
+                key: 'a', kind: kind, icon: Icons.abc, label: '一', title: '二', at: day,
+                open: (_, _) async {}, refresh: TileRefresh(const []),
+              )),
+            },
+        ],
+      ),
     };
     expect(encoded.keys.toSet(), miniAppHookServices);
     for (final s in openServices) {
@@ -148,6 +178,9 @@ void main() {
 /// 服务的类型各不相同，按它自己的来。
 (Object?, Object?) _record(dynamic codec, Object? args, Object value) =>
     (codec.encodeArgs(codec.method.request(args, value)), codec.encodeResult(value));
+
+(Object?, Object?) _plain<A, R>(JsCodec<A, R> codec, A args, R result) =>
+    (codec.encodeArgs(args), codec.encodeResult(result));
 
 (Object?, Object?) _coded<A, T>(JsCodec<DataRequest<A, T>, T> codec, A args, T value) {
   final json = codec.encodeResult(value);

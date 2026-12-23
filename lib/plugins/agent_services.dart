@@ -18,7 +18,11 @@ import '../agent/skills.dart';
 import '../state/agent_log.dart' show ViewsPlugin;
 import 'builtin/tool_plugins.dart';
 import 'js_plugin.dart';
+import 'calendar_services.dart' show calendarServiceTypes;
 import 'kernel.dart';
+import 'now_services.dart' show nowServiceTypes;
+import 'theme_services.dart' show themeServiceTypes;
+import 'reminder_services.dart' show reminderServiceTypes;
 
 /// 一段有名字的提示，插件按名字定位、插在前后。
 class PromptSection {
@@ -422,7 +426,10 @@ const _sections = {
   'list': {'ref': 'PromptSection'},
 };
 
-const openServices = [
+/// 开放给应用的全部服务。
+final openServices = <ServiceType>[..._coreServices, ...reminderServiceTypes, ...calendarServiceTypes, ...nowServiceTypes, ...themeServiceTypes];
+
+const _coreServices = [
   ServiceType(
     'agent.prompt.session@1',
     describe: 'Remi 每个会话的系统提示与工具（工具只给名字，可以删、排序，不能加）。',

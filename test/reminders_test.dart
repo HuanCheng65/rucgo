@@ -520,6 +520,7 @@ void main() {
       observers: [ReminderObserver(scheduler, classesChanged: (_) async {})],
       retry: (_, _) => null,
       overrides: [
+        reminderSchedulerProvider.overrideWithValue(scheduler),
         preferencesProvider.overrideWithValue(prefs),
         bookingRepositoryProvider.overrideWithValue(_Booking({
           campusSite: [_reservation('a', DateTime(2026, 12, 1), 10)],

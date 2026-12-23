@@ -3,13 +3,20 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../capabilities/campus/mail.dart' show mailKeyProvider;
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
+import '../../mail/mail_client.dart' show MailSummary;
 import '../../mail/mailbox.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
+import '../../state/mail.dart';
 import '../format.dart';
 
 /// 头像的底色：按地址固定，同一个人在哪里都是同一个颜色。都够深，上面放白字。
@@ -78,6 +85,24 @@ class MailAvatar extends StatelessWidget {
   }
 }
 
+/// 收件箱里的一封交给迷你应用的样子：[builder] 收到 null 时照原样画（别的文件夹里的、密钥还没读出来）。
+class SharedMail extends ConsumerWidget {
+  const SharedMail({super.key, required this.mail, required this.builder});
+
+  final MailSummary mail;
+  final Widget Function(MailProps? props) builder;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (mail.folder.toUpperCase() != MailFolder.inbox.path || !PluginSlot.anyUsed(context, const [mailItem, mailDetail])) {
+      return builder(null);
+    }
+    final key = ref.watch(mailKeyProvider).value;
+    final account = ref.watch(mailAccountsProvider).value?.where((a) => a.id == mail.account).firstOrNull;
+    return builder(key == null || account == null ? null : (mail: mail, address: account.address, key: key));
+  }
+}
+
 /// 列表里的一段往来。
 ///
 /// 点头像或长按开始多选；左滑删除，右滑标已读未读。
@@ -118,11 +143,34 @@ class MailTile extends StatelessWidget {
   final MailEcho? echo;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => SharedMail(
+    mail: thread.latest,
+    builder: (props) => switch (props) {
+      // 正在多选时，应用加的按钮会抢点按。
+      final props? when !selecting => PluginWrap.item(
+        point: mailItem,
+        data: props,
+        onOpen: onTap,
+        rowInset: Gap.l + 40 + Gap.m,
+        builder: (context, item) => _build(context, item),
+      ),
+      _ => _build(context, null),
+    },
+  );
+
+  Widget _build(BuildContext context, PluginItem<MailProps>? item) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final mail = thread.latest;
+    final subject = mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject;
+    final subjectStyle = t.body.copyWith(color: c.textPrimary, fontWeight: thread.unread && !outgoing ? t.button.fontWeight : null);
+    final title = Text(
+      item?.text('title', subject) ?? subject,
+      style: item?.title(subjectStyle) ?? subjectStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     final unread = thread.unread && !outgoing;
     final other = outgoing ? mail.to.firstOrNull : mail.from;
     final strong = t.button.fontWeight;
@@ -195,12 +243,7 @@ class MailTile extends StatelessWidget {
                             ],
                           ),
                           const SizedBox(height: 1),
-                          Text(
-                            mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject,
-                            style: t.body.copyWith(color: c.textPrimary, fontWeight: unread ? strong : null),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          item?.withAfterTitle(title) ?? title,
                           if (detail.isNotEmpty || thread.hasFiles) ...[
                             const SizedBox(height: 1),
                             Row(
@@ -215,6 +258,7 @@ class MailTile extends StatelessWidget {
                               ],
                             ),
                           ],
+                          ?item?.belowInfo(),
                         ],
                       ),
                     ),

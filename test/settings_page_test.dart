@@ -45,7 +45,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/settings/account_page.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
-import 'package:rucgo/ui/settings/settings_search.dart';
+import 'package:rucgo/ui/settings/settings_entries.dart';
 import 'package:rucgo/ui/settings/settings_widgets.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 

@@ -537,6 +537,11 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
         )));
     await _show(tester, const TimetablePage(), kernel: kernel);
     final badge = find.textContaining('缺 2 ');
+    // 电脑忙时第一次画可能超过每段的时限，先画原来的；画界面那份重新起好后会补上。
+    for (var i = 0; i < 50 && badge.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+    }
     expect(badge, findsWidgets);
     await _shot(tester, 'week-plugin');
     final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;

@@ -1969,6 +1969,7 @@
   "suggestSeminar": "seminars",
   "suggestPointsShort": "{points} points short in {kind}",
   "settingsToday": "Today",
+  "settingsProvidedBy": "Provided by {app}",
   "settingsMiniApps": "Mini apps",
   "settingsMiniAppsCount": "{count}",
   "settingsMiniAppsFailed": "{count} turned off after errors",

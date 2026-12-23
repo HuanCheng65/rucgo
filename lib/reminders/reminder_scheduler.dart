@@ -22,6 +22,15 @@ import 'notification_port.dart';
 import 'reminder_plan.dart';
 import 'reminder_settings.dart';
 
+/// 提醒里归插件管的（lib/plugins/reminder_services.dart）。
+abstract interface class ReminderPlugins {
+  /// App 还发不发这一类；被应用整类代替了就不发。
+  bool sends(ReminderKind kind);
+
+  /// 发之前让插件改一遍。
+  Future<List<Reminder>> revise(ReminderKind kind, List<Reminder> items);
+}
+
 class ReminderScheduler {
   ReminderScheduler({
     required this.port,
@@ -37,6 +46,17 @@ class ReminderScheduler {
   final Locale? Function() locale;
 
   final DateTime Function() _clock;
+
+  /// 排程器在界面之外，内核随界面重建：每次用之前由那边放上新的。没有就照原样发。
+  ReminderPlugins? plugins;
+
+  bool _on(ReminderKind kind) => settings.isOn(kind) && (plugins?.sends(kind) ?? true);
+
+  Future<List<Reminder>> _revise(ReminderKind kind, List<Reminder> items) async =>
+      await plugins?.revise(kind, items) ?? items;
+
+  /// 插件变了：按时刻的全部重排。
+  Future<void> pluginsChanged() => _replanTimed();
 
   /// 各类最近一次取到的数据。改了开关或提前量，按它重排，不必等下次取数。
   final _latest = <ReminderKind, List<Reminder> Function(L10n, Duration, DateTime)>{};
@@ -65,10 +85,19 @@ class ReminderScheduler {
   }
 
   /// 现在就该发的：此刻在上课（且开着「上课期间不通知」）就排到下课，否则立即弹出。
-  Future<void> _deliver(Reminder r, L10n l10n) {
-    final now = _clock();
-    final end = settings.quietInClass ? classEndAt(_classes, now) : null;
-    return end == null ? port.show(r, l10n) : port.schedule(r.movedTo(end), l10n);
+  Future<void> _deliver(Reminder reminder, L10n l10n) async {
+    for (final r in await _revise(reminder.kind, [reminder])) {
+      final now = _clock();
+      final end = settings.quietInClass ? classEndAt(_classes, now) : null;
+      if (end != null) {
+        await port.schedule(r.movedTo(end), l10n);
+      } else if (r.at.isAfter(now.add(const Duration(minutes: 1)))) {
+        // 插件改到了以后再发。
+        await port.schedule(r, l10n);
+      } else {
+        await port.show(r, l10n);
+      }
+    }
   }
 
   /// 通知用的语言，自动任务的通知也用它。
@@ -94,7 +123,7 @@ class ReminderScheduler {
 
   Future<void> _replan(ReminderKind kind) => _serial(kind, () async {
         final plan = _latest[kind];
-        final on = settings.isOn(kind);
+        final on = _on(kind);
         if (on && plan == null) return;
         final pending = await port.pendingIds();
         final owned = [for (final id in pending) if (kind.owns(id)) id];
@@ -106,8 +135,11 @@ class ReminderScheduler {
           return;
         }
         final l10n = _l10n;
+        final now = _clock();
+        final wanted = await _revise(kind, plan!(l10n, settings.lead(kind), now));
         final planned = [
-          for (final r in plan!(l10n, settings.lead(kind), _clock())) _quiet(r, r.at),
+          for (final r in wanted)
+            if (r.at.isAfter(now)) _quiet(r, r.at),
         ];
         final sig = _signature(planned);
         final plannedIds = {for (final r in planned) r.id};
@@ -135,7 +167,7 @@ class ReminderScheduler {
         .where((e) => e.categoryId == scheduleClassCategory && !e.allDay && e.from.isAfter(now))
         .map((e) => (at: e.from, course: courseNames[e.title] ?? e.title))
         .fold<({DateTime at, String course})?>(null, (a, b) => a == null || b.at.isBefore(a.at) ? b : a);
-    if (!settings.permissionAsked && ReminderKind.values.any(settings.isOn)) {
+    if (!settings.permissionAsked && ReminderKind.values.any(_on)) {
       permissionPromptDue.value = true;
     }
     // 课变了，别的几类推到哪节下课也跟着变：按时刻的全部重排。
@@ -207,7 +239,7 @@ class ReminderScheduler {
           Reminder Function(L10n, DateTime) reminder) =>
       _serial(kind, () async {
         final step = thresholdStep(
-          enabled: settings.isOn(kind),
+          enabled: _on(kind),
           alerted: settings.alerted(kind),
           value: value,
           threshold: below,
@@ -230,7 +262,7 @@ class ReminderScheduler {
   Future<bool> notifyGrades(List<String> courses) =>
       _serial(ReminderKind.grades, () async {
         if (courses.isEmpty) throw ArgumentError('没有新成绩，不该来发通知');
-        if (!settings.isOn(ReminderKind.grades)) return true;
+        if (!_on(ReminderKind.grades)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await _deliver(gradesReminder(l10n, courses: courses, now: _clock()), l10n);
@@ -241,7 +273,7 @@ class ReminderScheduler {
   Future<bool> notifyApplications(List<({String name, String status})> results) =>
       _serial(ReminderKind.applications, () async {
         if (results.isEmpty) throw ArgumentError('没有有结果的申请，不该来发通知');
-        if (!settings.isOn(ReminderKind.applications)) return true;
+        if (!_on(ReminderKind.applications)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await _deliver(applicationsReminder(l10n, results: results, now: _clock()), l10n);
@@ -251,7 +283,7 @@ class ReminderScheduler {
   /// 报修有了结果：发一条，规矩同 [notifyApplications]。
   Future<bool> notifyRepairs(List<RepairTicket> tickets) => _serial(ReminderKind.applications, () async {
         if (tickets.isEmpty) throw ArgumentError('没有有结果的报修，不该来发通知');
-        if (!settings.isOn(ReminderKind.applications)) return true;
+        if (!_on(ReminderKind.applications)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await _deliver(repairsReminder(l10n, tickets: tickets, now: _clock()), l10n);
@@ -268,7 +300,7 @@ class ReminderScheduler {
 
   Future<bool> _notify(ReminderKind kind, List<Object?> news, Reminder Function(L10n l10n, DateTime now) reminder) =>
       _serial(kind, () async {
-        if (news.isEmpty || !settings.isOn(kind)) return true;
+        if (news.isEmpty || !_on(kind)) return true;
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await _deliver(reminder(l10n, _clock()), l10n);

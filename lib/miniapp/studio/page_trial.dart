@@ -110,7 +110,7 @@ class PageTrial {
     final kernel = Kernel();
     final failures = <String>[];
     kernel.onFailure = (id, e) => failures.add('$e');
-    for (final p in [BuiltinEntriesPlugin(), SchoolDataPlugin(), SchoolActionsPlugin(), BuiltinAgendaPlugin()]) {
+    for (final p in [...entryPlugins(), SchoolDataPlugin(), SchoolActionsPlugin(), BuiltinAgendaPlugin()]) {
       await kernel.install(p);
     }
     final host = JsHost();

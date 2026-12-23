@@ -25,10 +25,13 @@ import 'kernel.dart';
 
 /// 一个能被插件包住的界面组件。[toJson] 把数据编给 JS 插件看。
 class WrapPoint<D> {
-  const WrapPoint(this.name, {required this.toJson, this.describe = '', this.type});
+  const WrapPoint(this.name, {required this.toJson, this.describe = '', this.type, this.forApp});
 
   final String name;
   final Object? Function(D data) toJson;
+
+  /// 每个应用各不相同的字段（邮件的编号按应用加了密），接在 [toJson] 后面；null 是这一条不给这个应用看。
+  final Map<String, Object?>? Function(D data, String app)? forApp;
 
   /// 给写应用看的一句话（生成进 SDK 的 WrapPoints，见 plugin_types.dart）。
   final String describe;
@@ -47,6 +50,7 @@ class ItemPoint<D> extends WrapPoint<D> {
     required super.toJson,
     super.describe,
     super.type,
+    super.forApp,
     this.edits = const [],
     this.corner = false,
   });
@@ -173,7 +177,7 @@ class PluginItem<D> {
 /// 详情（名字以 `.detail@1` 结尾）只能往里加：要加的写在 `<Original>…</Original>` 里面，画在 [place] 那一处，原来的内容
 /// 不动。别的空位没有原来的内容，直接交回要放的东西。交回 null 就什么都不放。
 class SlotPoint<D> extends WrapPoint<D> {
-  const SlotPoint(super.name, {required super.toJson, super.describe, super.type, this.place = SlotPlace.bare});
+  const SlotPoint(super.name, {required super.toJson, super.describe, super.type, super.forApp, this.place = SlotPlace.bare});
 
   final SlotPlace place;
 
@@ -209,6 +213,12 @@ class PluginSlot<D> extends StatelessWidget {
   /// 有没有应用往 [point] 里放东西：空着也要占地方的页面用，没有时不留。
   static bool used(BuildContext context, SlotPoint<Object?> point) =>
       context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel.wrappers(point.name).isNotEmpty ?? false;
+
+  /// [points] 里有没有哪一处被应用改了。
+  static bool anyUsed(BuildContext context, List<WrapPoint<Object?>> points) {
+    final kernel = context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel;
+    return kernel != null && points.any((p) => kernel.wrappers(p.name).isNotEmpty);
+  }
 
   @override
   Widget build(BuildContext context) => PluginWrap(point: point, data: data, slotPadding: padding, child: const SizedBox.shrink());
@@ -454,6 +464,11 @@ class PluginWrap<D> extends StatelessWidget {
     _Inner inner,
   ) {
     final (plugin, wrapper) = entry;
+    if (point.forApp case final forApp? when plugin.trust == Trust.user) {
+      final own = forApp(data, plugin.id);
+      if (own == null) return null;
+      json = {...json! as Map, ...own};
+    }
     try {
       switch (wrapper) {
         case final WidgetWrapper<D> f:

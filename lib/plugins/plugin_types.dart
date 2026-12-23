@@ -18,6 +18,10 @@ import 'data_services.dart';
 import 'details.dart';
 import 'points.dart';
 import 'record_services.dart';
+import 'calendar_services.dart' show calendarEventShape;
+import 'theme_services.dart' show appColorsShape;
+import 'now_services.dart' show givenNowCardShape, nowCardShape;
+import 'reminder_services.dart' show reminderItemShape;
 import 'replaceable.dart';
 import 'ui.dart';
 
@@ -60,7 +64,13 @@ final pluginNamedTypes = <String, (String, Object?)>{
   'CommunityBooking': ('成长空间的一条预约，同 spaces.mine。', communityBookingShape),
   'ApplicationItem': ('办事大厅的一条申请，同 hall.applications。', applicationItemShape),
   'RepairItem': ('一单报修，同 repair.list。', repairItemShape),
+  'MailItem': ('收件箱里的一封邮件，同 mail.list 列出的。', mailItemShape),
   'VisitorItem': ('一条访客预约，不含访客电话。', visitorItemShape),
+  'CalendarEvent': ('写进系统日历的一条。', calendarEventShape),
+  'AppColors': ('全 App 的颜色。', appColorsShape),
+  'NowCard': ('「此刻」里的一张卡。', nowCardShape),
+  'GivenNowCard': ('应用放进「此刻」的一张卡。', givenNowCardShape),
+  'ReminderItem': ('要发的一条提醒。', reminderItemShape),
   'SpaceAction': ('约的或取消的是哪一处空间、哪几段时间。', spaceActionShape),
 };
 
@@ -193,7 +203,7 @@ String pluginTypings() {
   b
     ..writeln('}')
     ..writeln()
-    ..writeln('/** replace 能整个代替的自带功能。代替 remi.tools.* 的用 action（always: true）给 Remi 自己的做法，代替 remi.skills.* 的用 skill 写自己的一份。 */')
+    ..writeln('/** replace 能整个代替的自带功能。代替 remi.tools.* 的用 action（always: true）给 Remi 自己的做法，代替 remi.skills.* 的用 skill 写自己的一份。services.*（图标）、today.tiles.*（磁贴）、tabs.*（底栏）是位置，换上的是应用自己的图标、tile() 与首页，不用另写。 */')
     ..writeln('export interface Replaceable {');
   for (final p in replaceablePlugins.values) {
     b

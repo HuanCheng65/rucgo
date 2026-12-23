@@ -43,6 +43,7 @@ class MiniAppManifest {
     this.project,
     this.version,
     this.changesApp = false,
+    this.replaces = const {},
     this.api = 1,
     this.purposes = const {},
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
@@ -79,6 +80,9 @@ class MiniAppManifest {
 
   /// 这个应用改动 App（见 [manifestChangesApp]）。
   final bool changesApp;
+
+  /// 整个代替哪几项自带的（`replace()`）。占着服务页图标、磁贴位置的，第一帧就要换好，来不及读清单，所以记在名册里。
+  final Set<String> replaces;
 
   /// 照哪一版接口写的（app.json 的 api），见 capabilities/permissions.dart 的 [miniAppApi]。
   final int api;

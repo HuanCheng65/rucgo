@@ -21,6 +21,10 @@ import '../events/event_log.dart';
 import '../net/http_client.dart';
 import '../reminders/reminder_plan.dart' show HomeworkNotice;
 import '../reminders/reminder_scheduler.dart';
+import '../plugins/builtin/item_plugin.dart';
+import '../plugins/kernel.dart';
+import '../state/plugins.dart' show pluginKernelProvider;
+import '../state/reminders.dart' show reminderPluginsProvider;
 import '../state/academic.dart';
 import '../state/agenda.dart';
 import '../state/app_agenda.dart';
@@ -101,6 +105,79 @@ void warmUp(ProviderContainer c) {
       .ignore();
 }
 
+/// 后台取一遍里的一步。
+class RefreshStep {
+  const RefreshStep(this.id, {required this.batch, required this.run, this.applies});
+
+  final String id;
+
+  /// 第几批。同一批的互不依赖，一起取；每批之前问一次要不要让给前台。
+  final int batch;
+  final Future<void> Function(ProviderContainer c) run;
+
+  /// 这个身份、这一处（前台、后台）要不要做。没有就都做。
+  final bool Function(ProviderContainer c, StudyLevel? level)? applies;
+}
+
+String _stepId(RefreshStep step) => step.id;
+
+/// 后台每次要做的几步，一步一个插件，编号是 `background.` 加上名字。应用的定时是 every()，不在这里。
+const refreshSteps = ListMethod<void, RefreshStep>(
+  'background.refresh@1',
+  id: _stepId,
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
+List<Plugin> refreshPlugins() => itemPlugins('background.', refreshSteps, builtinRefreshSteps);
+
+Future<void> _allowClosed(Future<Object?> Function() fn) async {
+  try {
+    await fn();
+  } on SystemClosed {
+    // 校园卡每日维护时段暂停办理：不算异常，跳过这一项继续取其余系统。
+  }
+}
+
+final builtinRefreshSteps = [
+  // 日程：上课提醒与课程小组件。
+  RefreshStep('schedule', batch: 1, run: (c) => _fresh(c, scheduleOutlookProvider)),
+  // 余额、电量：阈值提醒与校园卡小组件。
+  RefreshStep('card', batch: 2, run: (c) => _allowClosed(() => _fresh(c, cardAccountProvider))),
+  RefreshStep('power', batch: 2, run: (c) => _allowClosed(() => _fresh(c, dormPowerProvider))),
+  // 有应用或自动任务等着新流水、新通知时，多取这两样（比出事件见 EventObserver）。
+  RefreshStep('events', batch: 2, run: (c) => _allowClosed(() => _eventSources(c))),
+  // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
+  RefreshStep('grades', batch: 3, applies: (_, level) => level == StudyLevel.graduate, run: _grades),
+  // 办事大厅的申请：状态变了就告诉一声。
+  RefreshStep('applications', batch: 3, run: _applications),
+  RefreshStep('bookings', batch: 3, run: (c) async {
+    try {
+      await _fresh(c, myReservationsProvider);
+    } on AccessDenied {
+      // 校友身份进不了预约系统，也就没有预约要提醒、要显示。
+    }
+  }),
+  // 考试安排：考试提醒。只在前台取（教务凭据在 WebView 本地存储里）。
+  RefreshStep(
+    'exams',
+    batch: 4,
+    applies: (c, level) => level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView,
+    run: (c) async {
+      try {
+        await _fresh(c, examsProvider);
+      } on SessionExpired catch (e) {
+        if (e.system != undergraduateSystem) rethrow;
+      }
+    },
+  ),
+  // 报修：办结、退回时告诉一声。
+  const RefreshStep('repairs', batch: 4, run: _repairs),
+  // 自动任务：各自的检查、办理与通知。
+  const RefreshStep('tasks', batch: 5, run: runTaskBatch),
+  // 插件登记的到点要做的事（简报、后台检查）。
+  const RefreshStep('triggers', batch: 6, run: runTriggerBatch),
+];
+
 /// 取一遍。会话失效、要二次验证、连不上这三种是预料之中的，各自收在这里、返回结果；
 /// 别的错照原样抛出，由调用方记下。
 ///
@@ -114,6 +191,7 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
 }
 
 Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yieldTo}) async {
+  c.read(reminderPluginsProvider);
   final scheduler = c.read(reminderSchedulerProvider);
   // 本机的日程与待办不联网，先排：提醒只排到一个月后，要跟着日子往后续。
   if (c.read(storedAgendaProvider.exists)) {
@@ -143,64 +221,16 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
       }
     }
 
-    Future<void> allowClosed(Future<void> Function() fn) async {
-      try {
-        await fn();
-      } on SystemClosed {
-        // 校园卡每日维护时段暂停办理：不算异常，跳过这一项继续取其余系统。
-      }
-    }
-
-    final batches = <List<Future<void> Function()>>[
-      [
-        // 日程：上课提醒与课程小组件。
-        () => _fresh(c, scheduleOutlookProvider),
-      ],
-      [
-        // 余额、电量：阈值提醒与校园卡小组件。
-        () => allowClosed(() => _fresh(c, cardAccountProvider)),
-        () => allowClosed(() => _fresh(c, dormPowerProvider)),
-        // 有应用或自动任务等着新流水、新通知时，多取这两样（比出事件见 EventObserver）。
-        () => allowClosed(() => _eventSources(c)),
-      ],
-      [
-        // 新成绩。本科成绩的凭据在 WebView 的本地存储里，后台取不到，只有研究生的。
-        if (level == StudyLevel.graduate) () => _grades(c),
-        // 办事大厅的申请：状态变了就告诉一声。
-        () => _applications(c),
-        // 预约：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
-        () async {
-          try {
-            await _fresh(c, myReservationsProvider);
-          } on AccessDenied {
-            // 这个身份用不了预约，也就没有预约要提醒、要显示。
-          }
-        },
-      ],
-      [
-        // 考试安排：考试提醒。只在前台取（教务凭据在 WebView 本地存储里）。
-        if (level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView)
-          () async {
-            try {
-              await _fresh(c, examsProvider);
-            } on SessionExpired catch (e) {
-              if (e.system != undergraduateSystem) rethrow;
-            }
-          },
-        // 报修：办结、退回时告诉一声。
-        () => _repairs(c),
-      ],
-      [
-        // 自动任务：各自的检查、办理与通知。
-        () => runTaskBatch(c),
-      ],
-      [
-        // 插件登记的到点要做的事（简报、后台检查）。
-        () => runTriggerBatch(c),
-      ],
+    final steps = [
+      for (final step in c.read(pluginKernelProvider).get(refreshSteps, null))
+        if (step.applies?.call(c, level) ?? true) step,
+    ];
+    // 登记的先后不保证按批排好。
+    final batches = [
+      for (final n in {for (final s in steps) s.batch}.toList()..sort())
+        [for (final s in steps) if (s.batch == n) () => s.run(c)],
     ];
     for (final batch in batches) {
-      if (batch.isEmpty) continue;
       if (yieldTo?.call() ?? false) return RefreshOutcome.yielded;
       await runBatch(batch);
     }

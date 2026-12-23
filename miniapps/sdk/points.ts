@@ -495,6 +495,26 @@ export interface RepairItem {
   created: string;
 }
 
+/** 收件箱里的一封邮件，同 mail.list 列出的。 */
+export interface MailItem {
+  /** 邮件编号，只给这个应用用 */
+  id: string;
+  /** 收信的邮箱地址 */
+  mailbox: string;
+  from: {
+    name: string;
+    address: string;
+  };
+  title: string;
+  at: string;
+  unread: boolean;
+  starred: boolean;
+  /** 有附件 */
+  files: boolean;
+  /** 能退订的订阅邮件 */
+  subscription: boolean;
+}
+
 /** 一条访客预约，不含访客电话。 */
 export interface VisitorItem {
   id: string;
@@ -509,6 +529,71 @@ export interface VisitorItem {
   status: string;
   campus: string;
   gates: string;
+}
+
+/** 写进系统日历的一条。 */
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  place?: string;
+  /** 日程的备注 */
+  notes: string;
+  /** 开始，北京时间 */
+  start: string;
+  /** 结束，北京时间 */
+  end: string;
+  allDay: boolean;
+}
+
+/** 全 App 的颜色。 */
+export interface AppColors {
+  /** 强调色，#RRGGBB。余额卡、角标等照它推 */
+  brand: string;
+  /** 页面底色，#RRGGBB */
+  background: string;
+  /** 卡片底色，#RRGGBB */
+  surface: string;
+}
+
+/** 「此刻」里的一张卡。 */
+export interface NowCard {
+  id: string;
+  kind: "classes" | "reservations" | "exams" | "evaluation" | "applications" | "money" | "visitors" | "repairs" | "app";
+  /** 是什么，两到四个字，如「上课」「取快递」 */
+  label: string;
+  /** 主要内容，如「网络与通信 · 立德807」；只有课、预约、考试、评教带着，写了就换掉原来的 */
+  title?: string;
+  /** 紧急：整张反色，排在最前 */
+  urgent: boolean;
+  /** 什么时候的事，YYYY-MM-DDTHH:mm:ss */
+  at?: string;
+}
+
+/** 应用放进「此刻」的一张卡。 */
+export interface GivenNowCard {
+  /** 应用自己的编号，同一件事每次给同一个 */
+  id: string;
+  /** 是什么，两到四个字，如「上课」「取快递」 */
+  label: string;
+  /** 主要内容，如「网络与通信 · 立德807」 */
+  title: string;
+  /** 紧急：整张反色，排在最前。只给马上要做的事 */
+  urgent?: boolean;
+  /** 什么时候的事，YYYY-MM-DDTHH:mm。写了就显示还有多久，并按它排先后 */
+  at?: string;
+  /** 从什么时候起出现，YYYY-MM-DDTHH:mm；不写就一直在 */
+  from?: string;
+  /** 到什么时候不再出现，YYYY-MM-DDTHH:mm；不写就一直在 */
+  until?: string;
+}
+
+/** 要发的一条提醒。 */
+export interface ReminderItem {
+  id: string;
+  /** 什么时候发 */
+  at: string;
+  title: string;
+  body: string;
 }
 
 /** 约的或取消的是哪一处空间、哪几段时间。 */
@@ -582,6 +667,8 @@ export interface WrapPoints {
   'repair.ticket@1': RepairItem;
   /** 访客预约里的一条。 */
   'visitor.booking@1': VisitorItem;
+  /** 邮箱里的一封，只有收件箱里的。一段往来只列最新的一封，数据就是那封的；id 能交给 mail.read、mail.move 等。 */
+  'mail.item@1': MailItem;
   /** 课程详情：点日程页的一节课、课程清单里的一门课打开的。 */
   'agenda.lesson.detail@1': CourseDetail;
   /** 日程详情（考试、预约、自己添加的日程；课的见 agenda.lesson.detail@1）。 */
@@ -606,6 +693,8 @@ export interface WrapPoints {
   'repair.ticket.detail@1': RepairItem;
   /** 访客预约详情。 */
   'visitor.booking.detail@1': VisitorItem;
+  /** 收件箱里一封邮件的正文页。加的固定在底部、回复那一排上面，不跟着正文滚，放一两行或一个按钮。正文用 mail.read。 */
+  'mail.item.detail@1': MailItem;
   /** 今天页。 */
   'page.today@1': null;
   /** 服务页。 */
@@ -705,6 +794,7 @@ export interface Places {
   'hall.application@1': 'AfterTitle' | 'BelowInfo';
   'repair.ticket@1': 'AfterTitle' | 'BelowInfo';
   'visitor.booking@1': 'AfterTitle' | 'BelowInfo';
+  'mail.item@1': 'AfterTitle' | 'BelowInfo';
 }
 
 /** <Original /> 上能改的字段，只改这一处显示的；没列的组件只能整个变淡。 */
@@ -722,6 +812,7 @@ export interface Edits {
   'hall.application@1': 'name' | 'status';
   'repair.ticket@1': never;
   'visitor.booking@1': 'name' | 'purpose';
+  'mail.item@1': 'title';
 }
 
 /** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */
@@ -846,6 +937,24 @@ export interface Services {
     /** YYYY-MM-DD，含当天 */
     to: string;
   }, AgendaEvent[]];
+  /** App 要发的一类提醒，发之前过一遍。能去掉、换时刻、改标题和正文，不能加新的。classes 上课、reservations 预约、activities 活动、exams 考试、events 自己添加的日程、todos 待办是排好的一串，改了数据会重新来一遍；balance 余额、power 电量、grades 新成绩、applications 申请、homework 作业、courseware 课件是正要发的一条。要整类换成自己的，用 replace('reminders.…')。 */
+  'reminders.list@1': [{
+    kind: "classes" | "reservations" | "activities" | "balance" | "power" | "grades" | "applications" | "exams" | "events" | "todos" | "homework" | "courseware";
+  }, ReminderItem[]];
+  /** 要写进手机系统日历的一类日程，写之前过一遍：courses 课，exams 考试，personal 自己添加的和应用列的。能去掉、换时间、改标题、地点和备注，不能加新的；要加新的用 provide('agenda.events@1')。只影响系统日历里的样子。 */
+  'calendar.events@1': [{
+    scope: "courses" | "exams" | "personal";
+  }, CalendarEvent[]];
+  /** 今天页最上面「此刻」里的几张卡：到点要做的事。只放有始有终、现在就该知道的，不放常驻的信息。自带的几类在今天页放了对应磁贴时不出现。先后由 App 排：紧急的在前，其余按时间。点开应用加的卡就打开应用。 */
+  'today.now@1': [{
+    /** 今天，YYYY-MM-DD */
+    day: string;
+  }, NowCard[]];
+  /** 全 App 的颜色，深浅两套各来一次。字的颜色不能改，换上的底色上字要读得清：正文不低于 7:1，次要文字与强调色不低于 4.5:1。照 dark 分开写，不要两套用同一组颜色。 */
+  'app.colors@1': [{
+    /** 是深色主题 */
+    dark: boolean;
+  }, AppColors];
 }
 
 /** 能用 provide 往里加自己几项的列表：名字对 [参数, 一项]。 */
@@ -858,6 +967,10 @@ export interface Lists {
     /** YYYY-MM-DD，含当天 */
     to: string;
   }, GivenEvent];
+  'today.now@1': [{
+    /** 今天，YYYY-MM-DD */
+    day: string;
+  }, GivenNowCard];
 }
 
 /** 会改学校系统的操作：名字对 [办什么, 办完的结果]。只能看，改了不起作用。 */
@@ -934,82 +1047,248 @@ export interface Actions {
   }, null];
 }
 
-/** replace 能整个代替的自带功能。 */
+/** replace 能整个代替的自带功能。代替 remi.tools.* 的用 action（always: true）给 Remi 自己的做法，代替 remi.skills.* 的用 skill 写自己的一份。services.*（图标）、today.tiles.*（磁贴）、tabs.*（底栏）是位置，换上的是应用自己的图标、tile() 与首页，不用另写。 */
 export interface Replaceable {
   /** Remi 的记忆：记住、查、删记忆的工具，对话开头的 <memory>，Remi 设置里「记忆」一组。代替它的应用用 action（always: true）给 Remi 工具，用 after('agent.prompt.opening@1') 放对话开头的内容，用 after('agent.prompt.session@1') 写怎么用。原来记下的内容留着，停用应用就回来。 */
   'remi.memory': true;
-  /** 查某几天的课、日程、考试、预约与待办。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查某几天的课、日程、考试、预约与待办。 */
   'remi.tools.day_overview': true;
-  /** 添加、修改、完成、删除日程与待办。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：添加、修改、完成、删除日程与待办。 */
   'remi.tools.agenda_change': true;
-  /** 查成绩与绩点。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查成绩与绩点。 */
   'remi.tools.grades_search': true;
-  /** 搜学校各网站的通知、规章、办事指南。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：搜学校各网站的通知、规章、办事指南。 */
   'remi.tools.campus_search': true;
-  /** 读学校网页与附件的正文，campus_search 查到的靠它读。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：读学校网页与附件的正文，campus_search 查到的靠它读。 */
   'remi.tools.campus_read': true;
-  /** 查校园卡余额、流水与宿舍电量。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查校园卡余额、流水与宿舍电量。 */
   'remi.tools.card_overview': true;
-  /** 查校内外的地点与店铺。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查校内外的地点与店铺。 */
   'remi.tools.place_search': true;
-  /** 查两地之间的路线与用时。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查两地之间的路线与用时。 */
   'remi.tools.route_plan': true;
-  /** 查天气。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查天气。 */
   'remi.tools.weather': true;
-  /** 查研讨室、教室等空间哪些时段空着，space_book 预约时要用它查到的编号。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查研讨室、教室等空间哪些时段空着，space_book 预约时要用它查到的编号。 */
   'remi.tools.space_search': true;
-  /** 查办事大厅的事项，hall_fill 填表时要用它查到的编号。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查办事大厅的事项，hall_fill 填表时要用它查到的编号。 */
   'remi.tools.hall_search': true;
-  /** 查已提交的申请与报修的进度。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查已提交的申请与报修的进度。 */
   'remi.tools.hall_status': true;
-  /** 取消空间预约、活动报名与访客预约。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：取消空间预约、活动报名与访客预约。 */
   'remi.tools.booking_cancel': true;
-  /** 建定时或有新记录时运行的自动任务。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：建定时或有新记录时运行的自动任务。 */
   'remi.tools.task_create': true;
-  /** 取消自动任务。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：取消自动任务。 */
   'remi.tools.task_cancel': true;
-  /** 开始制作迷你应用。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：开始制作迷你应用。 */
   'remi.tools.build_app': true;
-  /** 搜邮箱里的邮件。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：搜邮箱里的邮件。 */
   'remi.tools.mail_search': true;
-  /** 读一封邮件的正文。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：读一封邮件的正文。 */
   'remi.tools.mail_read': true;
-  /** 起草邮件，由用户发送。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：起草邮件，由用户发送。 */
   'remi.tools.mail_draft': true;
-  /** 预约空间。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：预约空间。 */
   'remi.tools.space_book': true;
-  /** 填办事大厅的申请表与报修单。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：填办事大厅的申请表与报修单。 */
   'remi.tools.hall_fill': true;
-  /** 提交填好的申请。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：提交填好的申请。 */
   'remi.tools.hall_submit': true;
-  /** 报名校园活动。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：报名校园活动。 */
   'remi.tools.activity_join': true;
-  /** 查培养方案的学分进度。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查培养方案的学分进度。 */
   'remi.tools.degree_progress': true;
-  /** 查缴费、奖助学金与津贴发放。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查缴费、奖助学金与津贴发放。 */
   'remi.tools.finance_overview': true;
-  /** 查食堂与体育场馆此刻的人数。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查食堂与体育场馆此刻的人数。 */
   'remi.tools.crowd_now': true;
-  /** 查空闲教室。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查空闲教室。 */
   'remi.tools.classroom_free': true;
-  /** 查全校开课。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查全校开课。 */
   'remi.tools.course_search': true;
-  /** 查近期活动、已报名的活动与素拓积分。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：查近期活动、已报名的活动与素拓积分。 */
   'remi.tools.activity_search': true;
-  /** 保存用户的常用地点。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：保存用户的常用地点。 */
   'remi.tools.place_save': true;
-  /** 预约访客入校。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：预约访客入校。 */
   'remi.tools.visitor_book': true;
-  /** 校园卡挂失与解挂。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：校园卡挂失与解挂。 */
   'remi.tools.card_loss': true;
-  /** 填期末评教。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：填期末评教。 */
   'remi.tools.evaluation_fill': true;
-  /** 提交期末评教。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  /** Remi 的工具：提交期末评教。 */
   'remi.tools.evaluation_submit': true;
-  /** 预约访客入校的做法说明。代替它的应用用 skill 写自己的一份。 */
+  /** Remi 的做法说明：预约访客入校。 */
   'remi.skills.visitor-entry': true;
-  /** 期末评教的做法说明。代替它的应用用 skill 写自己的一份。 */
+  /** Remi 的做法说明：期末评教。 */
   'remi.skills.course-evaluation': true;
-  /** 筛选新记录的做法说明。代替它的应用用 skill 写自己的一份。 */
+  /** Remi 的做法说明：筛选新记录。 */
   'remi.skills.task-events': true;
+  /** 服务页的图标「日程」。 */
+  'services.timetable': true;
+  /** 服务页的图标「待办」。 */
+  'services.todos': true;
+  /** 服务页的图标「交材料」。 */
+  'services.handin': true;
+  /** 服务页的图标「OBE」。 */
+  'services.obe': true;
+  /** 服务页的图标「成绩」。 */
+  'services.grades': true;
+  /** 服务页的图标「考试安排」。 */
+  'services.exams': true;
+  /** 服务页的图标「评教」。 */
+  'services.evaluation': true;
+  /** 服务页的图标「课程查询」。 */
+  'services.courseSearch': true;
+  /** 服务页的图标「空闲教室」。 */
+  'services.freeRooms': true;
+  /** 服务页的图标「学分进度」。 */
+  'services.creditProgress': true;
+  /** 服务页的图标「我的课程」。 */
+  'services.myCourses': true;
+  /** 服务页的图标「校园卡」。 */
+  'services.card': true;
+  /** 服务页的图标「电费」。 */
+  'services.power': true;
+  /** 服务页的图标「缴网费」。 */
+  'services.netFee': true;
+  /** 服务页的图标「用水码」。 */
+  'services.waterCode': true;
+  /** 服务页的图标「报修」。 */
+  'services.repair': true;
+  /** 服务页的图标「食堂热度」。 */
+  'services.canteen': true;
+  /** 服务页的图标「预约空间」。 */
+  'services.booking': true;
+  /** 服务页的图标「成长空间」。 */
+  'services.communitySpace': true;
+  /** 服务页的图标「体育场馆」。 */
+  'services.sports': true;
+  /** 服务页的图标「我的预约」。 */
+  'services.reservations': true;
+  /** 服务页的图标「邮箱」。 */
+  'services.mail': true;
+  /** 服务页的图标「通知公告」。 */
+  'services.notices': true;
+  /** 服务页的图标「资讯订阅」。 */
+  'services.news': true;
+  /** 服务页的图标「活动」。 */
+  'services.activities': true;
+  /** 服务页的图标「办事大厅」。 */
+  'services.hall': true;
+  /** 服务页的图标「我的申请」。 */
+  'services.applications': true;
+  /** 服务页的图标「访客预约」。 */
+  'services.visitor': true;
+  /** 服务页的图标「缴费」。 */
+  'services.fees': true;
+  /** 服务页的图标「收入」。 */
+  'services.income': true;
+  /** 今天页的磁贴「建议」，最大 4×2。 */
+  'today.tiles.suggestions': true;
+  /** 今天页的磁贴「今天的日程」，最大 4×4。 */
+  'today.tiles.schedule': true;
+  /** 今天页的磁贴「周次」，最大 4×4。 */
+  'today.tiles.week': true;
+  /** 今天页的磁贴「新成绩」，最大 4×3。 */
+  'today.tiles.newGrades': true;
+  /** 今天页的磁贴「本周课表」，最大 4×4。 */
+  'today.tiles.weekClasses': true;
+  /** 今天页的磁贴「最近消费」，最大 4×4。 */
+  'today.tiles.spending': true;
+  /** 今天页的磁贴「我的预约」，最大 4×3。 */
+  'today.tiles.reservations': true;
+  /** 今天页的磁贴「一卡通」，最大 4×2。 */
+  'today.tiles.balance': true;
+  /** 今天页的磁贴「电费」，最大 4×2。 */
+  'today.tiles.power': true;
+  /** 今天页的磁贴「通知公告」，最大 4×4。 */
+  'today.tiles.notices': true;
+  /** 今天页的磁贴「待办」，最大 4×3。 */
+  'today.tiles.todos': true;
+  /** 今天页的磁贴「考试安排」，最大 4×3。 */
+  'today.tiles.exams': true;
+  /** 今天页的磁贴「评教」，最大 4×3。 */
+  'today.tiles.evaluation': true;
+  /** 今天页的磁贴「空闲教室」，最大 4×2。 */
+  'today.tiles.freeRooms': true;
+  /** 今天页的磁贴「体育场馆」，最大 4×2。 */
+  'today.tiles.sports': true;
+  /** 今天页的磁贴「我的申请」，最大 4×3。 */
+  'today.tiles.applications': true;
+  /** 今天页的磁贴「成绩」，最大 2×2。 */
+  'today.tiles.grades': true;
+  /** 今天页的磁贴「办事大厅」，最大 2×2。 */
+  'today.tiles.hall': true;
+  /** 今天页的磁贴「预约空间」，最大 2×2。 */
+  'today.tiles.booking': true;
+  /** 今天页的磁贴「用水码」，最大 2×2。 */
+  'today.tiles.waterCode': true;
+  /** 今天页的磁贴「报修」，最大 2×2。 */
+  'today.tiles.repair': true;
+  /** 底栏的一格「日程」。 */
+  'tabs.timetable': true;
+  /** 底栏的一格「校园卡」。 */
+  'tabs.card': true;
+  /** 底栏的一格「资讯订阅」。 */
+  'tabs.news': true;
+  /** 日程页里的考试。代替以后用 provide('agenda.events@1') 自己列。 */
+  'agenda.sources.exams': true;
+  /** 日程页里的预约。代替以后用 provide('agenda.events@1') 自己列。 */
+  'agenda.sources.bookings': true;
+  /** 待办里的评教。代替以后用 provide('agenda.todos@1') 自己列。 */
+  'agenda.sources.evaluation': true;
+  /** 待办里的欠费。代替以后用 provide('agenda.todos@1') 自己列。 */
+  'agenda.sources.fees': true;
+  /** 待办里的报修。代替以后用 provide('agenda.todos@1') 自己列。 */
+  'agenda.sources.repair': true;
+  /** 待办里要交的材料。代替以后用 provide('agenda.todos@1') 自己列。 */
+  'agenda.sources.handin': true;
+  /** 待办里 UniCourse+ 的作业。代替以后用 provide('agenda.todos@1') 自己列。 */
+  'agenda.sources.obe': true;
+  /** 写进系统日历的课。代替以后不再写，要写的用 provide('agenda.events@1') 列。 */
+  'calendar.courses': true;
+  /** 写进系统日历的考试。代替以后不再写，要写的用 provide('agenda.events@1') 列。 */
+  'calendar.exams': true;
+  /** 今天页「此刻」里的下一节课。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.classes': true;
+  /** 今天页「此刻」里的今天的预约。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.reservations': true;
+  /** 今天页「此刻」里的考试。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.exams': true;
+  /** 今天页「此刻」里的评教。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.evaluation': true;
+  /** 今天页「此刻」里的申请结果。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.applications': true;
+  /** 今天页「此刻」里的余额与电量不足。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.money': true;
+  /** 今天页「此刻」里的访客。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.visitors': true;
+  /** 今天页「此刻」里的报修进度。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.repairs': true;
+  /** 上课提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.classes': true;
+  /** 预约提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.reservations': true;
+  /** 活动提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.activities': true;
+  /** 余额提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.balance': true;
+  /** 电量提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.power': true;
+  /** 新成绩提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.grades': true;
+  /** 申请提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.applications': true;
+  /** 考试提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.exams': true;
+  /** 日程提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.events': true;
+  /** 待办提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.todos': true;
+  /** 新作业提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.homework': true;
+  /** 新课件提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.courseware': true;
 }

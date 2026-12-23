@@ -97,13 +97,13 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
   ];
   final replaced = [...?(declared['replaces'] as List<Object?>?)?.whereType<String>()];
-  final data = [...of('data.'), ...of('agenda.', (k) => k != 'provide')];
+  final data = [...of('data.'), ...of('reminders.'), ...of('calendar.'), ...of('agenda.', (k) => k != 'provide')];
   final listed = of('agenda.', (k) => k == 'provide');
   final before = of('action.', (k) => k != 'after');
   final after = of('action.', (k) => k == 'after');
   final remi = of('agent.');
   final other = [
-    for (final h in hooks) if (!const ['data.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
+    for (final h in hooks) if (!const ['data.', 'reminders.', 'calendar.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
   ];
   return [
     if (replaced.isNotEmpty) (Icons.swap_horiz, '代替：${{for (final r in replaced) replaceablePlugins[r]?.name ?? r}.join('、')}'),
@@ -153,6 +153,10 @@ const changeNames = {
   'grades.course@1': '成绩',
   'exams.exam@1': '考试安排',
   'agenda.event@1': '日程',
+  'reminders.list@1': '提醒',
+  'app.colors@1': '全 App 的颜色',
+  'today.now@1': '今天页的「此刻」',
+  'calendar.events@1': '系统日历',
   'agenda.todo@1': '待办',
   'notices.item@1': '学校通知',
   'activities.item@1': '活动',
@@ -161,6 +165,8 @@ const changeNames = {
   'hall.application@1': '我的申请',
   'repair.ticket@1': '报修',
   'visitor.booking@1': '访客预约',
+  'mail.item@1': '邮件',
+  'mail.item.detail@1': '邮件',
   'agenda.lesson.detail@1': '课程详情',
   'agenda.event.detail@1': '日程详情',
   'agenda.todo.detail@1': '待办详情',

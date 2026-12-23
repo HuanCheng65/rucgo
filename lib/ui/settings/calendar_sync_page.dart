@@ -11,6 +11,8 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/dependencies.dart';
+import '../../plugins/calendar_services.dart' show calendarPluginPrefix;
+import 'plugin_settings.dart';
 import 'settings_widgets.dart';
 
 /// 日历同步：总开关、同步哪几类、上次同步的结果。
@@ -79,7 +81,7 @@ class _CalendarSyncPageState extends ConsumerState<CalendarSyncPage> {
                       (CalendarScope.exams, l10n.calendarScopeExams),
                       (CalendarScope.personal, l10n.calendarScopePersonal),
                     ])
-                      SettingsSwitchTile(
+                      providedByApp(context, ref, '$calendarPluginPrefix${scope.name}', title) ?? SettingsSwitchTile(
                         title: title,
                         value: sync.scopes.contains(scope),
                         onChanged: (on) => notifier.setScope(scope, on),

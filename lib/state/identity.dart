@@ -4,44 +4,18 @@ import 'dart:async';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../agent/authorization.dart' show AuthLog;
-import '../agent/chat_store.dart' show ChatStore;
-import '../agent/hall_history.dart';
-import '../agent/tasks/task_store.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
-import '../calendar/calendar_sync.dart';
 import '../net/http_client.dart';
-import '../reminders/reminder_scheduler.dart';
-import '../systems/downloads.dart';
-import '../systems/finance/finance_repository.dart';
-import '../systems/graduate/graduate_repository.dart';
 import '../systems/local_data.dart';
 import '../systems/portal/identity.dart';
 import '../systems/portal/portal_repository.dart';
 import '../systems/smartcard/smartcard_repository.dart';
-import '../systems/undergraduate/undergraduate_repository.dart';
-import '../widgets/widget_snapshot.dart';
-import 'agenda_book.dart' show AgendaStore, agendaStoreProvider;
-import 'handin.dart' show HandinStore, handinStoreProvider;
-import 'obe.dart' show forgetObeAccounts;
-import 'obe_book.dart' show ObeStore, obeStoreProvider;
-import 'assistant_config.dart' show SecretStore, secretStoreProvider;
-import 'mail.dart' show forgetMail;
-import 'mail_tidy.dart' show forgetAppMailProvider;
-import 'mailbox.dart' show MailStore, mailStoreProvider;
-import '../capabilities/general/files.dart' show PluginStorage;
-import 'plugins.dart' show pluginStorageProvider;
-import 'chat_history.dart' show chatStoreProvider;
-import 'authorization.dart' show authLogProvider, forgetAuthorization;
-import 'hall_history.dart';
-import 'tasks.dart' show taskStoreProvider;
 import 'dependencies.dart';
-import 'snapshots.dart';
-import 'usage_log.dart';
+import 'local_wipe.dart';
+import 'plugins.dart' show pluginKernelProvider;
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
 /// [PortalRepository.account]；仍 watch 登录代次，是为了第一次取的时候没登录、
@@ -83,26 +57,8 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     store: ref.watch(sessionStoreProvider),
     sessions: ref.watch(sessionManagerProvider),
     portal: ref.watch(portalRepositoryProvider),
-    graduate: ref.watch(graduateRepositoryProvider),
-    undergraduate: ref.watch(undergraduateRepositoryProvider),
     smartcard: ref.watch(smartcardRepositoryProvider),
-    downloads: ref.watch(downloadsProvider),
-    finance: ref.watch(financeRepositoryProvider),
-    reminders: ref.watch(reminderSchedulerProvider),
-    pluginFiles: ref.watch(pluginStorageProvider),
-    conversations: ref.watch(chatStoreProvider),
-    authLog: ref.watch(authLogProvider),
-    tasks: ref.watch(taskStoreProvider),
-    hallHistory: ref.watch(hallHistoryProvider),
-    calendar: ref.watch(calendarEngineProvider),
-    preferences: ref.watch(preferencesProvider),
-    snapshots: ref.watch(snapshotStoreProvider),
-    agenda: ref.watch(agendaStoreProvider),
-    handins: ref.watch(handinStoreProvider),
-    obe: ref.watch(obeStoreProvider),
-    mails: ref.watch(mailStoreProvider),
-    forgetAppMail: ref.watch(forgetAppMailProvider),
-    secrets: ref.watch(secretStoreProvider),
+    wipe: (at) => wipeLocal(ref.container, ref.read(pluginKernelProvider), at),
   ),
   name: 'identitySwitch',
 );
@@ -119,75 +75,17 @@ class IdentitySwitch {
     required this.store,
     required this.sessions,
     required this.portal,
-    required this.graduate,
-    required this.undergraduate,
     required this.smartcard,
-    required this.downloads,
-    required this.finance,
-    required this.reminders,
-    required this.pluginFiles,
-    required this.conversations,
-    required this.authLog,
-    required this.tasks,
-    required this.hallHistory,
-    required this.calendar,
-    required this.preferences,
-    required this.snapshots,
-    required this.agenda,
-    required this.handins,
-    required this.obe,
-    required this.mails,
-    required this.forgetAppMail,
-    required this.secrets,
+    required this.wipe,
   });
 
   final SessionStore store;
   final SessionManager sessions;
   final PortalRepository portal;
-  final GraduateRepository graduate;
-  final UndergraduateRepository undergraduate;
   final SmartcardRepository smartcard;
-  final Downloads downloads;
-  final FinanceRepository finance;
-  final ReminderScheduler reminders;
-  final CalendarSync calendar;
 
-  /// 本机的使用记录（见 [UsageLog]）存在这里。是这个人的习惯：退出、换身份都清掉。
-  final SharedPreferencesWithCache preferences;
-
-  /// 数据源落盘的快照（余额、成绩……）：是这个人的，退出、换身份都清掉。没有注入时是
-  /// null（测试里）。
-  final SnapshotStore? snapshots;
-
-  /// 自己添加的日程与待办：是这个人的，退出时删掉；换身份（同一个人的另一个学号）不删。
-  final AgendaStore agenda;
-  final HandinStore handins;
-  final ObeStore obe;
-
-  /// OBE 的学号与密码在这里，退出时删掉；按身份分开存，换身份不删。
-  final SecretStore secrets;
-
-  /// 接进来的邮箱（授权码与草稿在 [secrets] 里）与存下的邮件：是这个人的，退出时删掉。
-  final MailStore mails;
-
-  /// 删掉迷你应用整理邮件的记录、给它们的新邮件。
-  final Future<void> Function() forgetAppMail;
-
-  /// App 自带的插件记下的（如记忆）与对话记录。是这个人的，退出时删掉；换身份（同一个人的
-  /// 另一个学号）不删。
-  final PluginStorage pluginFiles;
-  final ChatStore conversations;
-
-  /// 助手的授权记录（始终允许的规则、确认过的声明、提交过的事项）与判断日志：是这个
-  /// 人的同意，退出时删掉；与记忆一样，换身份不删。办理方式与核对模型是偏好，留着。
-  final AuthLog authLog;
-
-  /// 自动任务：会以这个学号替人预约、报名，退出、换身份都清掉，不能在另一个学号下
-  /// 接着办。
-  final TaskStore tasks;
-
-  /// 交上去的申请表（各栏与同行的人）：是这个学号填过的，退出、换身份都清掉。
-  final HallHistory hallHistory;
+  /// 清掉存在本机的，各样东西各自登记在 local_wipe.dart。
+  final Future<void> Function(WipeAt at) wipe;
 
   /// 换成 [identity]。
   ///
@@ -213,40 +111,12 @@ class IdentitySwitch {
   Future<void> signOut() async {
     await sessions.clear();
     smartcard.forgetLanding();
-    await clearCaches();
-    await portal.forgetAccount();
-    await reminders.forgetIdentity();
-    await calendar.removeCalendar();
-    await WidgetSnapshot.clear();
-    await pluginFiles.clearFiles();
-    await conversations.clear();
-    await agenda.clear();
-    await handins.clear();
-    await obe.clear();
-    await forgetObeAccounts(secrets);
-    await forgetMail(secrets, mails, preferences);
-    await forgetAppMail();
-    await forgetAuthorization(preferences);
-    await authLog.clear();
-    await tasks.clear();
-    await hallHistory.clear();
-    await forgetUsage(preferences);
-    await snapshots?.clear();
+    await wipe(WipeAt.signOut);
   }
 
   /// 清掉能从学校系统再取回来的本机数据，即「存储空间」页列的那几类
   /// （[LocalDataKind]）。登录状态与身份记录不动。
-  Future<void> clearCaches() async {
-    await portal.forgetAvatars();
-    await smartcard.forgetPhotos();
-    await downloads.clear();
-    await graduate.clearCache();
-    await undergraduate.clearCache();
-    await portal.clearCache();
-    await smartcard.log.clear();
-    await finance.forget();
-    await snapshots?.clear();
-  }
+  Future<void> clearCaches() => wipe(WipeAt.cache);
 
   Future<void> _forgetOldIdentity() async {
     await store.forgetSites(
@@ -259,24 +129,7 @@ class IdentitySwitch {
     );
     await sessions.forgetCredentials();
     smartcard.forgetLanding();
-    // 上一个人的课、预约、活动的提醒不能在新身份下照响。
-    await reminders.forgetIdentity();
-    // 系统日历里不能还留着上一个人的课与考试。开关留着，新身份登录后照常写。
-    await calendar.removeCalendar();
-    // 桌面上不能还摆着上一个人的余额与课程。
-    await WidgetSnapshot.clear();
-    await smartcard.forgetPhotos();
-    await graduate.clearCache();
-    await undergraduate.clearCache();
-    await portal.clearCache();
-    await finance.forget();
-    // 打开过什么、常去哪个食堂，是上一个学号的；盘上的余额、成绩也是。
-    await forgetUsage(preferences);
-    // 自动任务按上一个学号的授权办事，换了学号不能接着办。
-    await tasks.clear();
-    // 交过的申请表里是上一个学号的信息与同行的人。
-    await hallHistory.clear();
-    await snapshots?.clear();
+    await wipe(WipeAt.switchIdentity);
   }
 
   /// 在不可见的 WebView 里打开 [url]，等它落回门户。

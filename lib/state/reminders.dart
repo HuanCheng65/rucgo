@@ -1,8 +1,11 @@
 /// 提醒页的状态：各类开关与提前量、系统通知权限。
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/reminder_services.dart';
 import '../reminders/reminder_plan.dart';
 import '../reminders/reminder_scheduler.dart';
 import '../reminders/reminder_thresholds.dart';
@@ -10,6 +13,7 @@ import '../systems/portal/identity.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'obe.dart' show obeAccountProvider;
+import 'plugins.dart' show pluginKernelProvider;
 import 'tasks.dart' show isTaskNoticeId;
 import 'today_tiles.dart';
 
@@ -55,6 +59,28 @@ final shownReminderKindsProvider = Provider<List<ReminderKind>>((ref) {
         kind,
   ];
 }, name: 'shownReminderKinds');
+
+/// 把插件接到排程器上：发哪几类、发之前改一遍。插件变了就重排。排程之前读一次。
+final reminderPluginsProvider = Provider<ReminderPlugins>((ref) {
+  final kernel = ref.watch(pluginKernelProvider);
+  final scheduler = ref.read(reminderSchedulerProvider);
+  final plugins = KernelReminders(kernel);
+  (int, int) now() => (kernel.revision(reminderKinds), kernel.revision(reminderList));
+  var seen = now();
+  void changed() {
+    if (now() == seen) return;
+    seen = now();
+    unawaited(Future.microtask(scheduler.pluginsChanged));
+  }
+
+  scheduler.plugins = plugins;
+  kernel.addChangeListener(changed);
+  ref.onDispose(() {
+    kernel.removeChangeListener(changed);
+    if (identical(scheduler.plugins, plugins)) scheduler.plugins = null;
+  });
+  return plugins;
+}, name: 'reminderPlugins');
 
 class ReminderChoicesNotifier extends Notifier<ReminderChoices> {
   ReminderScheduler get _scheduler => ref.read(reminderSchedulerProvider);

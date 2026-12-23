@@ -1,0 +1,11 @@
+{
+  "id": "myexams",
+  "name": "我的考试",
+  "icon": "edit_note",
+  "description": "自己记考试，代替 App 里的考试：图标、磁贴、日程、提醒、「此刻」都用这里的",
+  "api": 2,
+  "permissions": {
+    "notify": "考试前提醒"
+  },
+  "scopes": ["store", "tile"]
+}

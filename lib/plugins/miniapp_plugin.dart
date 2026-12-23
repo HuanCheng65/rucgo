@@ -146,8 +146,12 @@ class MiniAppPlugin extends Plugin {
   @override
   Trust get trust => Trust.user;
 
+  /// 图标、磁贴、底栏的格子不在这里：那几样由应用的入口占着（AppPlacePlugin）。
   @override
-  Set<String> get replaces => {...?(manifest['replaces'] as List<Object?>?)?.whereType<String>()};
+  Set<String> get replaces => {
+    for (final id in (manifest['replaces'] as List<Object?>? ?? const []).whereType<String>())
+      if (replaceablePlugins[id]?.place != true) id,
+  };
 
   /// 主对话和自动任务都进，同一件事两边做法一样；代替的是只在主对话里有的（记忆），就只进主对话。
   @override

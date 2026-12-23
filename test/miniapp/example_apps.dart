@@ -188,12 +188,26 @@ const hauntsApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 我的考试：自己记考试，把 App 里和考试有关的几处整个换成自己的。
+const myExamsApp = MiniAppManifest(
+  id: 'myexams',
+  name: '我的考试',
+  icon: Icons.edit_note,
+  scopes: {'store', 'tile', 'can:notify', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.notify: (use: '考试前提醒', background: null)},
+  bundlePath: 'test/fixtures/miniapps/myexams.js',
+  manifestPath: 'test/fixtures/miniapps/myexams.manifest.json',
+  changesApp: true,
+  replaces: {'services.exams', 'today.tiles.exams', 'agenda.sources.exams', 'today.now.exams', 'reminders.exams'},
+);
+
 /// 用户都允许了（包括在后台时）。测应用本身的用例用；测授权的自己设。
 Future<void> allowExamples() async {
   final dir = Directory.systemTemp.createTempSync('permissions');
   addTearDown(() => dir.deleteSync(recursive: true));
   AppPermissions.useRoot(dir);
-  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp, hauntsApp]) {
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp, hauntsApp, myExamsApp]) {
     for (final p in app.purposes.keys) {
       await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
     }

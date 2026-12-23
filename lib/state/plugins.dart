@@ -21,6 +21,7 @@ import '../agent/tools/mini_app_tools.dart' show alwaysTools;
 import '../plugins/action_services.dart';
 import '../plugins/agenda_services.dart';
 import '../plugins/agent_services.dart';
+import '../plugins/calendar_services.dart';
 import '../plugins/conversation_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
@@ -29,11 +30,19 @@ import '../plugins/hook_trial.dart' show AskedData;
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
 import '../plugins/points.dart';
+import '../plugins/reminder_services.dart';
 import '../plugins/switches.dart';
+import 'agenda.dart' show agendaSourcePlugins;
 import 'capabilities.dart';
+import '../background/refresh.dart' show refreshPlugins;
 import '../ui/entries.dart';
+import '../ui/today/now_sources.dart' show nowPlugins;
+import '../plugins/now_services.dart' show nowServiceCodecs;
+import '../plugins/theme_services.dart';
+import '../ui/settings/settings_entries.dart' show settingsPlugins;
 import 'chat_history.dart';
 import 'conversations.dart';
+import 'local_wipe.dart' show wipePlugins;
 
 /// 各服务最近一次的输入，制作迷你应用时试跑用。
 final askedDataProvider = Provider<AskedData>((ref) => AskedData(), name: 'askedData');
@@ -48,7 +57,9 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(KeepConversationPlugin()));
   unawaited(kernel.install(ConversationsPlugin(() => ref.read(chatStoreProvider))));
   unawaited(kernel.install(ref.read(memoryPluginProvider)));
-  unawaited(kernel.install(BuiltinEntriesPlugin()));
+  for (final p in [...entryPlugins(), ...reminderPlugins(), ...calendarPlugins(), ...agendaSourcePlugins(), ...refreshPlugins(), ...wipePlugins(), ...settingsPlugins(), ...nowPlugins(), AppColorsPlugin()]) {
+    unawaited(kernel.install(p));
+  }
   unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));
   unawaited(kernel.install(SchoolActionsPlugin()));
   unawaited(kernel.install(BuiltinAgendaPlugin(asked: ref.read(askedDataProvider))));
@@ -145,6 +156,10 @@ final miniAppHookCodecs = <String, JsHookCodec>{
   ...dataServiceCodecs,
   ...actionServiceCodecs,
   ...agendaServiceCodecs,
+  ...reminderServiceCodecs,
+  ...nowServiceCodecs,
+  ...themeServiceCodecs,
+  ...calendarServiceCodecs,
 };
 
 /// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。
@@ -152,18 +167,28 @@ class _AppEntries {
   _AppEntries(this.kernel);
 
   final Kernel kernel;
-  var _installed = const <(MiniAppManifest, {bool on})>[];
+  var _shown = const <(MiniAppManifest, {bool on})>[];
+  var _installed = const <Plugin>[];
 
   void sync() {
     final want = [for (final app in allMiniApps) (app, on: PluginSwitches.isOn(app.caller))];
-    if (listEquals(want, _installed)) return;
-    for (final (app, on: _) in _installed) {
-      unawaited(kernel.uninstall(AppEntryPlugin(app).id));
+    if (listEquals(want, _shown)) return;
+    _shown = want;
+    for (final p in _installed) {
+      unawaited(kernel.uninstall(p.id));
     }
-    for (final (app, :on) in want) {
-      unawaited(kernel.install(AppEntryPlugin(app, on: on)));
+    _installed = [
+      for (final (app, :on) in want) ...[
+        AppEntryPlugin(app, on: on),
+        // 代替了自带的图标、磁贴、底栏的一格：占它的位置。停用了的让回去。
+        if (on)
+          for (final target in app.replaces)
+            if (AppPlacePlugin.takes(target)) AppPlacePlugin(app, target),
+      ],
+    ];
+    for (final p in _installed) {
+      unawaited(kernel.install(p));
     }
-    _installed = want;
   }
 }
 
@@ -336,6 +361,17 @@ class _Generation extends Notifier<int> {
     return kernel.generation;
   }
 }
+
+/// 自带的哪一项（[Plugin.id]）现在由哪个应用代替着。
+final replacementsProvider = Provider<Map<String, MiniAppManifest>>((ref) {
+  ref.watch(pluginGenerationProvider);
+  return {
+    for (final p in ref.watch(pluginKernelProvider).inspect())
+      if (p.replacedBy case final by?)
+        // 占位置的那个插件编号里带着应用（place:app:x:…）。
+        p.plugin.id: ?miniAppByCaller(by.startsWith('place:') ? by.split(':').skip(1).take(2).join(':') : by),
+  };
+}, name: 'replacements');
 
 final memoryPluginProvider = Provider<MemoryPlugin>((ref) => MemoryPlugin());
 

@@ -271,6 +271,7 @@ void main() {
         observers: [ReminderObserver(scheduler, classesChanged: (_) async {})],
         retry: (_, _) => null,
         overrides: [
+          reminderSchedulerProvider.overrideWithValue(scheduler),
           examsProvider.overrideWith((ref) async => [
                 (_batch, [_exam('2026-12-03 08:30-10:30')]),
                 (_batch, [_exam('2026-12-04 14:00-16:00', course: '并行计算')]),

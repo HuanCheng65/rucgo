@@ -20,6 +20,16 @@ import 'js_list_codec.dart';
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_plugin.dart' show HookStopped;
+import '../calendar/calendar_plan.dart';
+import 'calendar_services.dart';
+import '../state/today_settings.dart' show NowKind;
+import '../ui/today/now_sources.dart';
+import '../ui/today/tiles/tile_specs.dart' show TileRefresh;
+import 'package:flutter/material.dart' show Brightness, Icons;
+import 'now_services.dart';
+import 'theme_services.dart';
+import 'reminder_services.dart';
+import '../reminders/reminder_plan.dart';
 import 'plugin_types.dart' show resolveShape;
 
 /// 把一份输入送进内核里的某个服务。
@@ -76,6 +86,10 @@ class HookTrial {
     agentPromptTurn.name: agentPromptTurnJs,
     ...dataServiceCodecs,
     ...agendaServiceCodecs,
+    ...reminderServiceCodecs,
+    ...nowServiceCodecs,
+    ...themeServiceCodecs,
+    ...calendarServiceCodecs,
   };
 
   /// 跑一处。[given] 是模型自己写的数据：before、provide 与办理类换掉参数，别的换掉要改的那份结果。
@@ -264,6 +278,65 @@ final _samples = <String, Future<HookCase> Function()>{
   agentPromptOpening.name: () async => (kernel) async {
     await kernel.install(_Prompt());
     await kernel.call(agentPromptOpening, _promptInput());
+  },
+  reminderList.name: () async => (kernel) async {
+    for (final p in reminderPlugins()) {
+      await kernel.install(p);
+    }
+    final now = DateTime.now();
+    final class_ = Reminder(
+      id: ReminderKind.classes.idBase,
+      kind: ReminderKind.classes,
+      at: DateTime(now.year, now.month, now.day + 1, 9, 50),
+      title: '10:00 并行计算',
+      body: '公教二 2101 · 10 分钟后上课',
+      target: const OpenTimetable(),
+    );
+    await kernel.call(reminderList, (kind: ReminderKind.classes, items: [class_]));
+  },
+  appColors.name: () async => (kernel) async {
+    await kernel.install(AppColorsPlugin());
+    // 深浅两套都要过。
+    for (final b in Brightness.values) {
+      await kernel.call(appColors, b);
+    }
+  },
+  todayNow.name: () async => (kernel) async {
+    for (final p in nowPlugins()) {
+      await kernel.install(p);
+    }
+    final now = DateTime.now();
+    final class_ = NowItem(
+      key: 'class:sample',
+      kind: NowKind.classes,
+      icon: Icons.schedule_rounded,
+      label: '上课',
+      title: '并行计算 · 公教二 2101',
+      at: now.add(const Duration(minutes: 40)),
+      open: (_, _) async {},
+      refresh: TileRefresh(const []),
+    );
+    // 列表是边读边算的：读一遍叫应用算，等它算完再读一遍。
+    final request = (day: DateTime(now.year, now.month, now.day), items: [class_]);
+    kernel.get(todayNow, request);
+    await todayNowJs.settled();
+    kernel.get(todayNow, request);
+  },
+  calendarEventList.name: () async => (kernel) async {
+    for (final p in calendarPlugins()) {
+      await kernel.install(p);
+    }
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day + 1);
+    final event = PlannedEvent(
+      key: '${CalendarScope.courses.prefix}sample',
+      title: '并行计算',
+      location: '公教二 2101',
+      notes: '第 3–4 节',
+      start: beijingTime(day, const Duration(hours: 10)),
+      end: beijingTime(day, const Duration(hours: 11, minutes: 30)),
+    );
+    await kernel.call(calendarEventList, (scope: CalendarScope.courses, events: [event]));
   },
   agentPromptSession.name: () async => (kernel) async {
     await kernel.install(_Prompt());

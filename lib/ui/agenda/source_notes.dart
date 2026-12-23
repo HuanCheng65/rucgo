@@ -8,10 +8,8 @@ import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
-import '../../state/academic.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
-import '../../state/booking.dart';
 import '../../systems/obe/obe.dart' show ObeSignInRequired;
 import '../async_view.dart';
 import '../courses/obe_pages.dart' show ObeSignInPage;
@@ -30,6 +28,7 @@ class AgendaSourceNotes extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final rows = <Widget>[];
+    final events = ref.watch(eventSourcesProvider);
     void row(String text, String label, VoidCallback onPressed) => rows.add(Row(
           children: [
             Expanded(child: Text(text, style: context.type.rowMeta)),
@@ -39,9 +38,10 @@ class AgendaSourceNotes extends ConsumerWidget {
     for (final s in sources) {
       if (s.status == SourceStatus.failed && !isOffline(s.error!)) {
         final (String text, VoidCallback retry)? note = switch (s.source) {
-          AgendaSource.exams => (l10n.agendaExamsFailed, () => ref.invalidate(examsProvider)),
-          AgendaSource.bookings => (l10n.agendaBookingsFailed, () => ref.invalidate(myReservationsProvider)),
           AgendaSource.personal => (l10n.agendaPersonalFailed, () => ref.invalidate(agendaBookProvider)),
+          final id when events.any((x) => x.id == id) => switch (events.firstWhere((x) => x.id == id)) {
+              final x => (x.failed(l10n), () => x.retry(ProviderScope.containerOf(context, listen: false))),
+            },
           _ => switch (ref.watch(todoSourcesProvider).where((x) => x.id == s.source).firstOrNull) {
               TodoSource(:final failed?, :final retry) => (
                   failed(l10n),

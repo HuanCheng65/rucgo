@@ -6,7 +6,10 @@ library;
 
 import '../agenda/agenda.dart';
 import '../capabilities/campus/common.dart' show local, ymd;
+import '../capabilities/campus/mail.dart' show MailIds, mailFields;
 import '../capabilities/campus/records.dart';
+import '../mail/mail_client.dart' show MailSummary;
+import '../miniapp/permissions.dart' show AppPermissions;
 import '../systems/booking/booking.dart' show Reservation;
 import '../systems/hall/hall.dart' show HallApplication;
 import '../systems/portal/notice.dart' show Notice, NoticeDetail;
@@ -161,9 +164,28 @@ const visitorItem = ItemPoint<VisitorBooking>(
   edits: ['name', 'purpose'],
 );
 
+/// 收件箱里的一封，和给应用编号用的密钥。
+typedef MailProps = ({MailSummary mail, String address, List<int> key});
+
+Object? _mail(MailProps p) => mailFields(p.mail, p.address);
+
+/// 用户没让这个应用用的邮箱，不给它看。
+Map<String, Object?>? _mailFor(MailProps p, String app) => AppPermissions.closedMailboxes(app).contains(p.mail.account)
+    ? null
+    : {'id': MailIds.sealed(p.key, app, account: p.mail.account, uid: p.mail.uid, messageId: p.mail.messageId)};
+
+const mailItem = ItemPoint<MailProps>(
+  'mail.item@1',
+  toJson: _mail,
+  forApp: _mailFor,
+  type: {'ref': 'MailItem'},
+  describe: '邮箱里的一封，只有收件箱里的。一段往来只列最新的一封，数据就是那封的；id 能交给 mail.read、mail.move 等。',
+  edits: ['title'],
+);
+
 const listItems = <WrapPoint<Object?>>[
   agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,
-  repairItem, visitorItem,
+  repairItem, visitorItem, mailItem,
 ];
 
 // 详情 ----------------------------------------------------------------
@@ -249,12 +271,43 @@ const visitorDetail = SlotPoint<VisitorBooking>(
   describe: '访客预约详情。',
 );
 
+const mailDetail = SlotPoint<MailProps>(
+  'mail.item.detail@1',
+  place: SlotPlace.page,
+  toJson: _mail,
+  forApp: _mailFor,
+  type: {'ref': 'MailItem'},
+  describe: '收件箱里一封邮件的正文页。加的固定在底部、回复那一排上面，不跟着正文滚，放一两行或一个按钮。正文用 mail.read。',
+);
+
 const detailSlots = <SlotPoint<Object?>>[
   lessonDetail, eventDetail, todoDetail, gradeDetail, noticeDetail, activityDetail, applicationDetail, repairDetail,
-  visitorDetail,
+  visitorDetail, mailDetail,
 ];
 
 // 形状与样例 ------------------------------------------------------------------
+
+const _person = {'name': 'string', 'address': 'string'};
+
+const mailItemShape = {
+  'id': {'string': '邮件编号，只给这个应用用'},
+  'mailbox': {'string': '收信的邮箱地址'},
+  'from': _person,
+  'title': 'string',
+  'at': 'string',
+  'unread': 'boolean',
+  'starred': 'boolean',
+  'files': {'boolean': '有附件'},
+  'subscription': {'boolean': '能退订的订阅邮件'},
+};
+
+const _mails = [
+  {
+    'id': 'sample', 'mailbox': 'me@example.com', 'from': {'name': '教务处', 'address': 'jwc@example.com'},
+    'title': '关于期末考试安排的通知', 'at': '2026-01-05T09:00:00', 'unread': true, 'starred': false, 'files': true,
+    'subscription': false,
+  },
+];
 
 const _at = {'string': 'YYYY-MM-DDTHH:mm:ss 本地时间'};
 
@@ -407,4 +460,6 @@ const detailSamples = <String, List<Object?>>{
   'hall.application.detail@1': _applications,
   'repair.ticket.detail@1': _repairs,
   'visitor.booking.detail@1': _visitors,
+  'mail.item@1': _mails,
+  'mail.item.detail@1': _mails,
 };

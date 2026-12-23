@@ -214,7 +214,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
       body: Stack(children: [
         RucMenuFocus(child: RucPage(
         title: l10n.todosTitle,
-        onRefresh: () => refreshTodoSources(ref),
+        onRefresh: () => refreshTodoSources(ref.container),
         bottomBar: IgnorePointer(
           ignoring: book.hasError,
           child: Padding(
