@@ -18,11 +18,12 @@ import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
 import '../miniapp/hosts.dart';
 import '../miniapp/wrap_taps.dart';
 import '../agent/tool.dart' show AgentTool;
-import 'agent_services.dart' show ToolOrder, agentTools;
+import 'agent_services.dart' show ToolOrder, agentSkills, agentTools;
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_page.dart';
 import 'points.dart' show isPagePoint;
+import 'replaceable.dart';
 
 /// 界面线程这份在应用代码前面先跑的一段：标成只画、存储读快照、别的能力都挂着不回。
 String _surfaceShim(Map<String, Object?> snapshot) =>
@@ -148,7 +149,17 @@ class MiniAppPlugin extends Plugin {
   @override
   Set<String> get replaces => {...?(manifest['replaces'] as List<Object?>?)?.whereType<String>()};
 
+  /// 主对话和自动任务都进，同一件事两边做法一样；代替的是只在主对话里有的（记忆），就只进主对话。
+  @override
+  Set<String> get conversations =>
+      replaces.any((id) => replaceablePlugins[id]?.chat ?? false) ? const {'chat'} : const {'chat', 'task'};
+
   List<String> get wraps => [...?(manifest['wraps'] as List<Object?>?)?.whereType<String>()];
+
+  /// 在 Remi 回答里画的卡片，各是一处包装点，名字只在这个应用里不重。
+  late final cards = {...remiCardsOf(manifest).values};
+
+  late final skills = skillsOf(manifest);
 
   /// index 是它在应用代码里的次序，按它叫应用。
   List<({int index, String kind, String name})> get hooks => [
@@ -159,9 +170,9 @@ class MiniAppPlugin extends Plugin {
   /// 编译时从代码里收出来的，内核只放行这些。
   @override
   Grants get grants => Grants(
-    provide: {for (final h in hooks) if (h.kind == 'provide') h.name, if (tools.isNotEmpty) agentTools.name},
+    provide: {for (final h in hooks) if (h.kind == 'provide') h.name, if (tools.isNotEmpty) agentTools.name, if (skills.isNotEmpty) agentSkills.name},
     intercept: {for (final h in hooks) if (h.kind != 'provide') h.name},
-    wrap: {...wraps},
+    wrap: {...wraps, ...cards},
     replace: replaces,
   );
 
@@ -185,6 +196,7 @@ class MiniAppPlugin extends Plugin {
   Future<void> setup(PluginScope scope) async {
     _kernel = scope.kernel;
     if (tools.isNotEmpty) scope.contribute(agentTools, (_) => tools, order: ToolOrder.apps);
+    if (skills.isNotEmpty) scope.contribute(agentSkills, (_) => skills, order: ToolOrder.apps);
     final kept = <(Service, void Function())>[];
     for (final h in hooks) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));
@@ -252,7 +264,7 @@ class MiniAppPlugin extends Plugin {
     for (final w in this.wraps) {
       if (open != null && isPagePoint(w)) scope.wrap(w, MiniAppPage(app: app, point: w, open: open));
     }
-    final wraps = [for (final w in this.wraps) if (!isPagePoint(w)) w];
+    final wraps = [for (final w in this.wraps) if (!isPagePoint(w)) w, ...cards];
     if (wraps.isEmpty) return;
     final (runtime, bundle) = await code();
     final data = await snapshot();

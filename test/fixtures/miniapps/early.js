@@ -37,7 +37,8 @@ var __app = (() => {
     tile: false,
     wraps: [],
     hooks: [],
-    replaces: []
+    replaces: [],
+    skills: []
   };
   var surface = g.__surface === true;
   function state(initial, site) {
@@ -619,6 +620,8 @@ var __app = (() => {
       console.warn(`磁贴没交上：${e?.message ?? e}`);
     });
   }
+  var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function exported() {
     const out = {};
     for (const [k, v] of Object.entries(g.__app ?? {})) {
@@ -687,8 +690,6 @@ var __app = (() => {
   Original.AfterTitle = part("AfterTitle");
   Original.BelowInfo = part("BelowInfo");
   Original.TopRight = part("TopRight");
-  var wraps = /* @__PURE__ */ new Map();
-  var twice = /* @__PURE__ */ new Set();
   function wrap(point, fn) {
     const again = wraps.has(point);
     wraps.set(point, fn);
@@ -734,6 +735,7 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (point.startsWith("remi.card:") && !samples[point]) continue;
       if (twice.has(point)) {
         out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
         continue;

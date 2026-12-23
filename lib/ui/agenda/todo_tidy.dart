@@ -69,7 +69,7 @@ class TodoTidying extends Notifier<Set<String>> {
         onError: (Object _) => const <String>[]);
     // 写在待办里的就是待办，不改成别的种类。
     final found = await recognize(
-      ref.read(chatModelFactoryProvider)(config.llm),
+      ref.read(singleModelProvider)(config.llm),
       kinds: [const TodoIntake().spec],
       text: text,
       courses: courses,

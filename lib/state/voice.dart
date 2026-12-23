@@ -34,14 +34,6 @@ enum VoiceService {
       };
 }
 
-/// 各家默认的识别模型。DeepSeek 的识别接口没有模型可选。
-String defaultSpeechModel(LlmProvider provider) => switch (provider) {
-      LlmProvider.openai => 'gpt-transcribe',
-      LlmProvider.deepseek => '',
-      LlmProvider.qwen => 'qwen3-asr-flash',
-      LlmProvider.custom => '',
-    };
-
 abstract final class VoiceKeys {
   static const service = 'assistant.voice.service';
   static const baseUrl = 'assistant.voice.baseUrl';
@@ -61,12 +53,12 @@ class VoiceConfig {
   final String baseUrl;
   final String apiKey;
 
-  /// 识别模型。为空是那一家默认的（见 [defaultSpeechModel]）：与对话相同时随对话的
+  /// 识别模型。为空是那一家默认的（[LlmProvider.speechModel]）：与对话相同时随对话的
   /// 服务商变，所以不在读设置时就定下来。
   final String? model;
 
   /// 实际用的识别模型。[chat] 是对话的服务商，与对话相同时按它取默认的。
-  String modelFor(LlmProvider chat) => model ?? defaultSpeechModel(service.llm ?? chat);
+  String modelFor(LlmProvider chat) => model ?? (service.llm ?? chat).speechModel;
 
   /// 实际发给哪里。
   SpeechConfig resolve(AssistantConfig chat) => service == VoiceService.same

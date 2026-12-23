@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/skills.dart';
 import '../capabilities/permissions.dart';
 import '../design/components.dart';
 import '../design/page.dart';
@@ -97,11 +98,28 @@ bool hasAlwaysActions(Map<String, Object?> manifest) => switch (manifest['export
   _ => false,
 };
 
-/// 清单里有改动 App 的：wrap、after / before / provide、replace，或给 Remi 的常驻动作。装进插件内核的是
+/// 清单里在 Remi 回答中画的卡片（view、action 的 card）：接口名对包装点。
+Map<String, String> remiCardsOf(Map<String, Object?> manifest) => switch (manifest['exports']) {
+  final Map<Object?, Object?> exports => {
+    for (final MapEntry(:key, :value) in exports.entries)
+      if (value case {'card': final String point}) '$key': point,
+  },
+  _ => const {},
+};
+
+/// 清单里给 Remi 的做法说明（`skill()`）。
+List<Skill> skillsOf(Map<String, Object?> manifest) => [
+  for (final s in manifest['skills'] as List<Object?>? ?? const [])
+    if (s case {'name': final String name, 'description': final String description, 'body': final String body})
+      Skill(name: name, description: description, body: body),
+];
+
+/// 清单里有改动 App 的：wrap、after / before / provide、replace，或给 Remi 的常驻动作、卡片、做法说明。装进插件内核的是
 /// 这些应用（lib/plugins/miniapp_plugin.dart）。
 bool manifestChangesApp(Map<String, Object?> manifest) =>
-    [for (final key in const ['wraps', 'hooks', 'replaces']) ...?(manifest[key] as List<Object?>?)?.nonNulls].isNotEmpty ||
-    hasAlwaysActions(manifest);
+    [for (final key in const ['wraps', 'hooks', 'replaces', 'skills']) ...?(manifest[key] as List<Object?>?)?.nonNulls].isNotEmpty ||
+    hasAlwaysActions(manifest) ||
+    remiCardsOf(manifest).isNotEmpty;
 
 /// 内置的迷你应用：没有（2026-12-12 Echo 定，应用都由用户自己做）。取快递、研讨间两个示例在
 /// miniapps/examples/，只给测试用。名单留着，以后要内置时往这里加。

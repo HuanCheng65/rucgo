@@ -78,7 +78,7 @@ class MemoryPlugin extends Plugin with ChangeNotifier {
           ? parts
           : parts
                 .insertAfter('input_head', const PromptSection('memory_input', memoryInputSection))
-                .insertAfter('workspace', const PromptSection('memory_use', memoryUseSection)),
+                .insertAfter('skills', const PromptSection('memory_use', memoryUseSection)),
     );
     late final tools = memoryTools(store, (query) => scope.kernel.call(conversationSearch, query));
     scope.contribute(agentTools, (_) => _on ? tools : const [], order: ToolOrder.memory);

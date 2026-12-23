@@ -117,7 +117,7 @@ Future<_FixedConfig> _show(
       // 重读、把设置页整页换掉。
       if (realVoice) ...[
         preferencesProvider.overrideWithValue(MemoryPrefs({
-          AssistantKeys.provider: config.provider.name,
+          AssistantKeys.provider: config.provider.id,
           AssistantKeys.baseUrl: config.llm.baseUrl,
           AssistantKeys.model: config.llm.model,
         })),

@@ -23,7 +23,7 @@ OpeningBlock _memory(Map<String, String> texts) =>
 
 ToolBox _box(World world) => ToolBox(
       assistantTools(memory: false, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       context: contextWith(world.data),
       authorization: testAuthSession(contextWith(world.data).auth),
       codeRuntime: () => File('assets/miniapp/runtime.js').readAsString(),
@@ -91,7 +91,7 @@ void main() {
     test('系统提示的目录里每个都有，工具列表里一个都没有', () {
       final system = systemPrompt(memory: false);
       final listed = {for (final s in _box(World()).specs) s.name};
-      for (final t in deferredTools()) {
+      for (final t in deferredTools) {
         expect(system, contains(t.name));
         expect(listed, isNot(contains(t.name)));
       }

@@ -87,7 +87,8 @@ var __app = (() => {
     tile: false,
     wraps: [],
     hooks: [],
-    replaces: []
+    replaces: [],
+    skills: []
   };
   var surface = g.__surface === true;
   function state(initial, site) {
@@ -695,12 +696,22 @@ var __app = (() => {
       console.warn(`磁贴没交上：${e?.message ?? e}`);
     });
   }
+  var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function view(get, options) {
-    return { kind: "view", get, ...options };
+    return { kind: "view", get, ...options, card: cardOf(options.card) };
+  }
+  var cards = 0;
+  function cardOf(card) {
+    if (!card) return void 0;
+    const point = `remi.card:${cards++}`;
+    wraps.set(point, (value) => card(value));
+    if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
+    return point;
   }
   function action(options, run2) {
     const fn = async (input) => run2(options.input.parse(input, "参数"));
-    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run: run2, ...options });
+    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run: run2, ...options, card: cardOf(options.card) });
   }
   function exported() {
     const out = {};
@@ -770,8 +781,6 @@ var __app = (() => {
   Original.AfterTitle = part("AfterTitle");
   Original.BelowInfo = part("BelowInfo");
   Original.TopRight = part("TopRight");
-  var wraps = /* @__PURE__ */ new Map();
-  var twice = /* @__PURE__ */ new Set();
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
     if (!fn) return null;
@@ -809,6 +818,7 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (point.startsWith("remi.card:") && !samples[point]) continue;
       if (twice.has(point)) {
         out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
         continue;

@@ -148,7 +148,7 @@ class MailTasksNotifier extends AsyncNotifier<MailTasks> {
           (all) => {for (final c in all.values) c.course}.toList(),
           onError: (Object _) => const <String>[],
         );
-    final model = ref.read(chatModelFactoryProvider)(config.llm);
+    final model = ref.read(singleModelProvider)(config.llm);
     final queue = fresh.take(batch).toList();
     Object? failed;
     Future<void> worker() async {

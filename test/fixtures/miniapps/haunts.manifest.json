@@ -1,0 +1,72 @@
+{
+  "id": "haunts",
+  "name": "常去的地方",
+  "icon": "place",
+  "description": "常去的地方和备注，Remi 也用这一份",
+  "api": 2,
+  "scopes": [
+    "store"
+  ],
+  "uses": [],
+  "tile": false,
+  "replaces": [
+    "remi.tools.place_save"
+  ],
+  "skills": [
+    {
+      "name": "meet-up",
+      "description": "约人见面、选碰头的地方。用户问在哪见、去哪自习合适时使用。",
+      "body": "# 选碰头的地方\n\n1. 读用户常去的地方（places），先从里面选，备注里写了不合适的跳过。\n2. 都不合适时再用 place_search 查附近的。\n3. 说明选它的理由，只给一处，不列清单。"
+    }
+  ],
+  "exports": {
+    "places": {
+      "kind": "view",
+      "describe": "用户常去的地方，带备注",
+      "type": {
+        "list": {
+          "name": {
+            "string": "怎么叫它，如「自习的地方」"
+          },
+          "where": {
+            "string": "在哪，写到楼和房间"
+          },
+          "note": {
+            "string": "备注"
+          }
+        }
+      },
+      "card": "remi.card:1"
+    },
+    "save": {
+      "kind": "action",
+      "describe": "保存用户常去的地方。用户说某处是他的宿舍、实验室或常去的地方时使用；名字相同的会改写。",
+      "input": {
+        "name": {
+          "string": "怎么叫它，如「自习的地方」"
+        },
+        "where": {
+          "string": "在哪，写到楼和房间"
+        },
+        "note": {
+          "string": "备注"
+        }
+      },
+      "output": {
+        "name": {
+          "string": "怎么叫它，如「自习的地方」"
+        },
+        "where": {
+          "string": "在哪，写到楼和房间"
+        },
+        "note": {
+          "string": "备注"
+        }
+      },
+      "consequence": "local",
+      "always": true,
+      "card": "remi.card:0",
+      "replies": true
+    }
+  }
+}

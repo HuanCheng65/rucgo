@@ -45,7 +45,6 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   for (final p in agentPlugins()) {
     unawaited(kernel.install(p));
   }
-  unawaited(kernel.install(ref.read(basePromptPluginProvider)));
   unawaited(kernel.install(KeepConversationPlugin()));
   unawaited(kernel.install(ConversationsPlugin(() => ref.read(chatStoreProvider))));
   unawaited(kernel.install(ref.read(memoryPluginProvider)));
@@ -102,6 +101,12 @@ final _appsOf = Expando<_MiniAppPlugins>();
 
 /// 等 [kernel] 里正在装的迷你应用装完。取学校数据前等一下，免得先显示一遍没改过的。
 Future<void> pluginsSettled(Kernel kernel) => _appsOf[kernel]?.settled() ?? Future.value();
+
+/// 先把改 [service] 的应用起好。后台用到才起应用，有时限短的服务（系统提示）等不及冷启动。
+Future<void> warmHooks(Kernel kernel, Service service) async {
+  await pluginsSettled(kernel);
+  await _appsOf[kernel]?.warm(service.name);
+}
 
 /// 一个服务的插件（提供、拦截）每变一次加一。用它的结果的地方 watch 它重算，别的服务变了
 /// 不受牵连。
@@ -170,6 +175,9 @@ class _MiniAppPlugins {
 
   /// 装进内核的：应用编号 → 装的是哪一版（代码文件 + 版本号）。
   final _installed = <String, String>{};
+
+  /// 装着的各应用改了哪些服务。
+  final _hooks = <String, (MiniAppManifest, Set<String>)>{};
   Future<void>? _running;
   var _again = false;
   var _denied = '';
@@ -230,6 +238,14 @@ class _MiniAppPlugins {
     }
   }
 
+  Future<void> warm(String service) => Future.wait([
+    for (final (app, names) in _hooks.values)
+      if (names.contains(service))
+        MiniAppHosts.start(app, ref.read(capabilityRegistryProvider))
+            .timeout(const Duration(seconds: 5))
+            .then((_) {}, onError: (Object _) {}),
+  ]);
+
   Future<void> _sync() async {
     _denied = _allDenied();
     final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
@@ -245,6 +261,7 @@ class _MiniAppPlugins {
       final app = want[id]?.$1;
       if (app == null || _installed[id] != _versionOf(app)) {
         _installed.remove(id);
+        _hooks.remove(id);
         MiniAppHosts.stop(id);
         await kernel.uninstall('app:$id');
       }
@@ -256,7 +273,8 @@ class _MiniAppPlugins {
         await kernel.install(plugin(app, manifest));
         // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
         // 接管了整页的也是：点开就要看见。
-        final hooks = (manifest['hooks'] as List<Object?>? ?? const []).nonNulls;
+        final hooks = (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>();
+        _hooks[app.id] = (app, {for (final h in hooks) h['name']! as String});
         final pages = (manifest['wraps'] as List<Object?>? ?? const []).whereType<String>().any(isPagePoint);
         if ((hooks.isNotEmpty || pages) && ref.read(warmHooksProvider)) {
           unawaited(MiniAppHosts.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
@@ -318,8 +336,6 @@ class _Generation extends Notifier<int> {
     return kernel.generation;
   }
 }
-
-final basePromptPluginProvider = Provider<BasePromptPlugin>((ref) => BasePromptPlugin());
 
 final memoryPluginProvider = Provider<MemoryPlugin>((ref) => MemoryPlugin());
 

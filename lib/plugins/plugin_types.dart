@@ -193,9 +193,9 @@ String pluginTypings() {
   b
     ..writeln('}')
     ..writeln()
-    ..writeln('/** replace 能整个代替的自带功能。 */')
+    ..writeln('/** replace 能整个代替的自带功能。代替 remi.tools.* 的用 action（always: true）给 Remi 自己的做法，代替 remi.skills.* 的用 skill 写自己的一份。 */')
     ..writeln('export interface Replaceable {');
-  for (final p in openPlugins) {
+  for (final p in replaceablePlugins.values) {
     b
       ..writeln('  /** ${p.describe} */')
       ..writeln("  '${p.id}': true;");

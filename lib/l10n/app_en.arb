@@ -2126,6 +2126,7 @@
   "assistantCardVisitor": "Visitor booking",
   "assistantCardCampusCard": "Campus card",
   "assistantCardEvaluation": "Course evaluation",
+  "assistantCardAppMissing": "This app was turned off or removed, so its card can't be shown",
   "assistantCardActivities": "Activities",
   "assistantAlwaysAllowJoin": "Always allow registering for {subject} activities",
   "authRuleJoin": "Register for {subject} activities",

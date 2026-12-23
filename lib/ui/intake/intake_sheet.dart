@@ -192,7 +192,7 @@ class _IntakeSheetState extends ConsumerState<IntakeSheet> {
         if (mounted) setState(() => _blocked = blocked);
         return;
       }
-      _model = ref.read(chatModelFactoryProvider)(config.llm);
+      _model = ref.read(singleModelProvider)(config.llm);
       final entries = await _ask(_model!);
       if (!mounted) return;
       for (final e in entries) {

@@ -176,12 +176,24 @@ const notebookApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 常去的地方：代替 Remi 保存常用地点的那件工具，给 Remi 一份做法说明，在回答里显示自己的卡片。
+const hauntsApp = MiniAppManifest(
+  id: 'haunts',
+  name: '常去的地方',
+  icon: Icons.place,
+  scopes: {'store', 'api:2'},
+  api: 2,
+  bundlePath: 'test/fixtures/miniapps/haunts.js',
+  manifestPath: 'test/fixtures/miniapps/haunts.manifest.json',
+  changesApp: true,
+);
+
 /// 用户都允许了（包括在后台时）。测应用本身的用例用；测授权的自己设。
 Future<void> allowExamples() async {
   final dir = Directory.systemTemp.createTempSync('permissions');
   addTearDown(() => dir.deleteSync(recursive: true));
   AppPermissions.useRoot(dir);
-  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp]) {
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp, hauntsApp]) {
     for (final p in app.purposes.keys) {
       await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
     }

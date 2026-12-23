@@ -186,7 +186,7 @@ class ThinkingPage extends ConsumerWidget {
                   selected: e == llm.thinking,
                   onTap: () => ref.read(assistantConfigProvider.notifier).save(AssistantConfig(
                         provider: config.provider,
-                        llm: LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: llm.model, thinking: e),
+                        llm: LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: llm.model, thinking: e, provider: llm.provider),
                       )),
                 ),
             ],
@@ -198,17 +198,11 @@ class ThinkingPage extends ConsumerWidget {
 }
 
 /// 服务商在界面上的名字。
-String llmProviderName(L10n l10n, LlmProvider p) => switch (p) {
-      LlmProvider.openai => l10n.assistantProviderOpenai,
-      LlmProvider.deepseek => l10n.assistantProviderDeepseek,
-      LlmProvider.qwen => l10n.assistantProviderQwen,
-      LlmProvider.custom => l10n.assistantProviderCustom,
-    };
 
 /// 识别服务在界面上的名字。
 String voiceServiceName(L10n l10n, VoiceService v) => switch (v.llm) {
       null => l10n.voiceServiceSame,
-      final p => llmProviderName(l10n, p),
+      final p => p.label(l10n),
     };
 
 /// 思考强度在界面上的名字。
@@ -221,7 +215,7 @@ String thinkingName(L10n l10n, ThinkingEffort e) => switch (e) {
 
 /// 「服务商 · 模型」，没填模型时只写服务商。设置首页与总览页的「模型」一行用。
 String assistantModelSummary(L10n l10n, AssistantConfig config) => [
-      llmProviderName(l10n, config.provider),
+      config.provider.label(l10n),
       if (config.llm.model.trim().isNotEmpty) config.llm.model.trim(),
     ].join(' · ');
 

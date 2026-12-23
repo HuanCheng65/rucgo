@@ -14,7 +14,6 @@ import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
-import '../../agent/llm_client.dart' show LlmConfig;
 import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/loop_plugins.dart' show loopKernel;
@@ -788,7 +787,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       store: ProviderAuthStore(ref),
       scene: CheckScene.builder,
       connect: (model) => ref.read(checkModelFactoryProvider)(
-        model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+        model == null ? llm : llm.withModel(model),
       ),
       defaultModel: () => llm.model.trim(),
       now: ref.read(assistantClockProvider),

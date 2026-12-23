@@ -84,6 +84,20 @@ mixin _AppExport on AgentTool {
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => AppTopic(app.name, what, action: writes);
+
+  /// 应用为这份数据写了卡片（`card`）：编号对数据，和写在回答里的默认写法。
+  ({Map<String, ViewItem> items, Map<String, Object?> data}) card(Object? value, ToolContext context) {
+    final point = declared['card'];
+    if (point is! String || value == null) return (items: const {}, data: const {});
+    // 同一份数据再查到时编号不变。
+    final id = context.refs.name('app', '${app.id}:$export:card:${jsonEncode(value)}');
+    return (
+      items: {id: PluginCardItem(plugin: 'app:${app.id}', point: point, title: app.name, data: value)},
+      data: {'view': viewLine(ViewLayout.group, [id])},
+    );
+  }
+
+  String get _viewReturn => declared['card'] == null ? '' : ', view?: string';
 }
 
 /// 读应用公开的一份数据。
@@ -108,14 +122,16 @@ class AppViewTool extends AgentTool with _AppExport {
   @override
   String? get returns => switch (declared['type']) {
         null => null,
-        final type => '{value: ${schemaToTs(type)} | null /* 应用还没交过时为 null */}',
+        final type => '{value: ${schemaToTs(type)} | null /* 应用还没交过时为 null */$_viewReturn}',
       };
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final views = await source.views(app.id);
-    return ToolOutput(data: {
+    final card = this.card(views[export], context);
+    return ToolOutput(items: card.items, data: {
       'value': views[export],
+      ...card.data,
       if (!views.containsKey(export)) 'note': '应用「${app.name}」还没有交过这份数据（可能还没打开过）。',
     });
   }
@@ -160,7 +176,7 @@ class AppActionTool extends WriteTool with _AppExport {
   }
 
   @override
-  String get returns => '{$actionReturns, error?: string${declared['output'] == null ? '' : ', result?: ${schemaToTs(declared['output'])}'}}';
+  String get returns => '{$actionReturns, error?: string${declared['output'] == null ? '' : ', result?: ${schemaToTs(declared['output'])}'}$_viewReturn}';
 
   @override
   Consequence get consequence => _write ? Consequence.irreversible : Consequence.reversible;
@@ -175,9 +191,11 @@ class AppActionTool extends WriteTool with _AppExport {
     // 待确认卡片上按「执行」时没做成就抛出，由卡片说明；直接办的写进结果，交给模型。
     Future<ToolOutput> attempt() async {
       final (:known, :result) = await source.run(app.id, export, input);
-      return ToolOutput(data: {
+      final card = this.card(result, context);
+      return ToolOutput(items: card.items, data: {
         'status': 'done',
         'result': ?result,
+        ...card.data,
         if (!known) 'note': '已交给应用「${app.name}」，是否完成以应用中的显示为准。',
       });
     }

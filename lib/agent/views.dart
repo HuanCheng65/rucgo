@@ -149,6 +149,7 @@ sealed class ViewItem {
           progress: EvaluationProgress.values.byName(s('progress')),
           score: o('score'),
         ),
+      'plugin' => PluginCardItem(plugin: s('plugin'), point: s('point'), title: s('title'), data: j['data']),
       _ => null,
     };
   }
@@ -379,6 +380,25 @@ class NoticeItem extends ViewItem {
 
   @override
   Map<String, Object?> toJson() => {'type': 'notice', ...notice.toRecord()};
+}
+
+/// 插件画的一张卡片：[data] 交给插件 [plugin] 在包装点 [point] 上登记的画法。迷你应用在 view、action 里写
+/// `card`，自带插件用 wrapWidget 登记（见 `ui/assistant/view_components.dart`）。
+class PluginCardItem extends ViewItem {
+  const PluginCardItem({required this.plugin, required this.point, required this.title, required this.data});
+
+  /// `Plugin.id`。
+  final String plugin;
+  final String point;
+
+  /// 回答没有给标题时用。
+  final String title;
+
+  /// JSON 里能写的值。
+  final Object? data;
+
+  @override
+  Map<String, Object?> toJson() => {'type': 'plugin', 'plugin': plugin, 'point': point, 'title': title, 'data': data};
 }
 
 /// 学校网站上的一页（全站搜索的一条结果），点了在内置浏览器里打开。

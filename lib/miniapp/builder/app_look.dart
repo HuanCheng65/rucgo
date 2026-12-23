@@ -8,7 +8,7 @@ import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
 import '../../plugins/points.dart' show isPagePoint;
 import '../../plugins/replaceable.dart';
-import '../apps.dart' show hasAlwaysActions;
+import '../apps.dart' show hasAlwaysActions, remiCardsOf, skillsOf;
 import '../../capabilities/permissions.dart' show AppPermission;
 import '../permissions.dart' show changeReadOf, everyText;
 import '../render.dart' show miniIcon;
@@ -115,6 +115,9 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     if (after.isNotEmpty) (Icons.task_alt, '办理后获取结果：${said(after)}'),
     if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
     if (hasAlwaysActions(declared)) (Icons.build_outlined, '给 Remi 的常驻工具：${_always(declared).join('、')}'),
+    if (remiCardsOf(declared).isNotEmpty) (Icons.view_agenda_outlined, '在 Remi 的回答中显示卡片'),
+    if (skillsOf(declared) case final skills when skills.isNotEmpty)
+      (Icons.menu_book_outlined, '给 Remi 的做法说明：${skills.map((s) => s.description.split('。').first).join('、')}'),
     if (other.isNotEmpty) (Icons.extension_outlined, said(other)),
   ];
 }

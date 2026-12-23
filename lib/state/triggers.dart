@@ -13,10 +13,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../agent/agent_loop.dart';
 import '../agent/agent_run.dart';
 import '../agent/agent_session.dart';
+import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
 import '../agent/authorization.dart' show Consequence;
 import '../agent/citations.dart';
-import '../agent/prompt.dart' show commonTools, deferredTools;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../l10n/l10n.dart';
@@ -121,8 +121,38 @@ bool _readOnly(AgentTool t) =>
 /// 单独起一段 Remi 会话，见 [TriggerFire.ask]。
 Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n) async {
   final directory = await c.read(siteDirectoryProvider.future);
-  // 只从 App 自带的里面挑：外接的、用户应用的、要工作目录的都不在里面。
-  final known = {for (final t in [...commonTools(directory), ...deferredTools()]) t.name: t};
+  final clock = c.read(assistantClockProvider);
+  late final ChatRecorder recorder;
+  late final AgentConversation conversation;
+  recorder = ChatRecorder(
+    now: clock,
+    onAdded: (event) => unawaited(conversation.kernel.emit(agentLogAdded, event)),
+  );
+  conversation = AgentConversation.open(
+    c.read(pluginKernelProvider),
+    ProfilesPlugin.background,
+    maxRounds: ask.maxRounds,
+    extra: [ConversationLogPlugin(AgentLog(log: () => recorder.log, add: recorder.add, now: clock))],
+  );
+  try {
+    return await _ask(c, ask, l10n, directory, conversation, recorder);
+  } finally {
+    conversation.close();
+  }
+}
+
+Future<String> _ask(
+  ProviderContainer c,
+  BackgroundAsk ask,
+  L10n l10n,
+  SiteDirectory directory,
+  AgentConversation conversation,
+  ChatRecorder recorder,
+) async {
+  final kernel = conversation.kernel;
+  // 从这种对话的名单里挑（被代替的、停用的不在里面）；外接的、用户应用的、要工作目录的都不在。
+  final list = ToolsInput(directory);
+  final known = {for (final t in [...kernel.get(agentTools, list), ...kernel.get(agentDeferredTools, list)]) t.name: t};
   final tools = [
     for (final name in ask.tools)
       switch (known[name]) {
@@ -140,22 +170,10 @@ Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n
   if (!await budget.available(now)) throw const BackgroundBudgetSpent();
   await budget.spend(now);
 
-  late final ChatRecorder recorder;
-  late final AgentConversation conversation;
-  recorder = ChatRecorder(
-    now: clock,
-    onAdded: (event) => unawaited(conversation.kernel.emit(agentLogAdded, event)),
-  );
-  conversation = AgentConversation.open(
-    c.read(pluginKernelProvider),
-    ProfilesPlugin.background,
-    maxRounds: ask.maxRounds,
-    extra: [ConversationLogPlugin(AgentLog(log: () => recorder.log, add: recorder.add, now: clock))],
-  );
   final images = c.read(imageInputStoreProvider).support(llm);
   final box = ToolBox(
     tools,
-    kernel: conversation.kernel,
+    kernel: kernel,
     context: ToolContext(
       data: c.read(assistantDataProvider)(l10n.campusMain),
       refs: RefTable(),
@@ -170,25 +188,21 @@ Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n
   recorder
     ..prompt(system, box.specs)
     ..add(QuestionPosted(now, ChatMessage.user(ask.opening)));
-  try {
-    await for (final event in AgentSession().run(
-      conversation: conversation,
-      model: c.read(chatModelFactoryProvider)(llm),
-      system: system,
-      tools: box,
-      history: recorder.log.of(historyView),
-      cancelled: Completer<void>().future,
-      withReasoning: llm.echoesReasoning,
-      images: images,
-    )) {
-      // 登录过期了：到此为止，不让它把「请重新登录」写成结果。
-      if (event case StepFinished(:final run)) {
-        if (run.error case final SessionExpired expired) throw expired;
-      }
-      recorder.apply(event, retryable: box.retryable);
+  await for (final event in AgentSession().run(
+    conversation: conversation,
+    model: c.read(chatModelFactoryProvider)(llm),
+    system: system,
+    tools: box,
+    history: recorder.log.of(historyView),
+    cancelled: Completer<void>().future,
+    withReasoning: llm.echoesReasoning,
+    images: images,
+  )) {
+    // 登录过期了：到此为止，不让它把「请重新登录」写成结果。
+    if (event case StepFinished(:final run)) {
+      if (run.error case final SessionExpired expired) throw expired;
     }
-  } finally {
-    conversation.close();
+    recorder.apply(event, retryable: box.retryable);
   }
   // 查到一半说的话不要，只要最后写的那段。
   final last = recorder.log.of(historyView).lastWhere((m) => m.role == ChatRole.assistant);

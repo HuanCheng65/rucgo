@@ -204,7 +204,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         name = null;
       }
       final result = await reviseMail(
-        ref.read(chatModelFactoryProvider)(config.llm),
+        ref.read(singleModelProvider)(config.llm),
         body: body,
         instruction: text,
         now: ref.read(assistantClockProvider)(),

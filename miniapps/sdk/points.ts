@@ -938,4 +938,78 @@ export interface Actions {
 export interface Replaceable {
   /** Remi 的记忆：记住、查、删记忆的工具，对话开头的 <memory>，Remi 设置里「记忆」一组。代替它的应用用 action（always: true）给 Remi 工具，用 after('agent.prompt.opening@1') 放对话开头的内容，用 after('agent.prompt.session@1') 写怎么用。原来记下的内容留着，停用应用就回来。 */
   'remi.memory': true;
+  /** 查某几天的课、日程、考试、预约与待办。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.day_overview': true;
+  /** 添加、修改、完成、删除日程与待办。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.agenda_change': true;
+  /** 查成绩与绩点。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.grades_search': true;
+  /** 搜学校各网站的通知、规章、办事指南。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.campus_search': true;
+  /** 读学校网页与附件的正文，campus_search 查到的靠它读。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.campus_read': true;
+  /** 查校园卡余额、流水与宿舍电量。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.card_overview': true;
+  /** 查校内外的地点与店铺。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.place_search': true;
+  /** 查两地之间的路线与用时。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.route_plan': true;
+  /** 查天气。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.weather': true;
+  /** 查研讨室、教室等空间哪些时段空着，space_book 预约时要用它查到的编号。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.space_search': true;
+  /** 查办事大厅的事项，hall_fill 填表时要用它查到的编号。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.hall_search': true;
+  /** 查已提交的申请与报修的进度。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.hall_status': true;
+  /** 取消空间预约、活动报名与访客预约。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.booking_cancel': true;
+  /** 建定时或有新记录时运行的自动任务。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.task_create': true;
+  /** 取消自动任务。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.task_cancel': true;
+  /** 开始制作迷你应用。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.build_app': true;
+  /** 搜邮箱里的邮件。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.mail_search': true;
+  /** 读一封邮件的正文。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.mail_read': true;
+  /** 起草邮件，由用户发送。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.mail_draft': true;
+  /** 预约空间。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.space_book': true;
+  /** 填办事大厅的申请表与报修单。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.hall_fill': true;
+  /** 提交填好的申请。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.hall_submit': true;
+  /** 报名校园活动。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.activity_join': true;
+  /** 查培养方案的学分进度。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.degree_progress': true;
+  /** 查缴费、奖助学金与津贴发放。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.finance_overview': true;
+  /** 查食堂与体育场馆此刻的人数。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.crowd_now': true;
+  /** 查空闲教室。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.classroom_free': true;
+  /** 查全校开课。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.course_search': true;
+  /** 查近期活动、已报名的活动与素拓积分。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.activity_search': true;
+  /** 保存用户的常用地点。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.place_save': true;
+  /** 预约访客入校。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.visitor_book': true;
+  /** 校园卡挂失与解挂。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.card_loss': true;
+  /** 填期末评教。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.evaluation_fill': true;
+  /** 提交期末评教。代替它的应用用 action（always: true）给 Remi 自己的做法。 */
+  'remi.tools.evaluation_submit': true;
+  /** 预约访客入校的做法说明。代替它的应用用 skill 写自己的一份。 */
+  'remi.skills.visitor-entry': true;
+  /** 期末评教的做法说明。代替它的应用用 skill 写自己的一份。 */
+  'remi.skills.course-evaluation': true;
+  /** 筛选新记录的做法说明。代替它的应用用 skill 写自己的一份。 */
+  'remi.skills.task-events': true;
 }

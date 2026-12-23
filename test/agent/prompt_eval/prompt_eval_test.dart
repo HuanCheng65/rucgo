@@ -71,7 +71,7 @@ class _Outcome {
 
 ToolBox _box(ToolContext context, [MemoryStore? memory]) => ToolBox(
       assistantTools(memory: true, store: memory, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       context: context,
       authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,

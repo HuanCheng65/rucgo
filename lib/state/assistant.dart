@@ -746,7 +746,7 @@ class AssistantChat extends Notifier<ChatState> {
             connect: (model) {
               final llm = _llm!;
               return ref.read(checkModelFactoryProvider)(
-                model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+                model == null ? llm : llm.withModel(model),
               );
             },
             defaultModel: () => _llm!.model.trim(),
@@ -770,7 +770,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
     final events = _log.of(pendingNotesView);
     final directory = await ref.read(siteDirectoryProvider.future);
-    // 系统提示、工具、这一问要加的段，由插件内核组（任务对话照旧用 [taskPrompt]）。
+    // 系统提示、工具、这一问要加的段，由插件内核组。
     // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
     final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
     final about = contextBlock(
@@ -782,14 +782,12 @@ class AssistantChat extends Notifier<ChatState> {
       services: task == null ? _serviceNames() : const [],
     );
     final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null, about: about);
-    final PromptParts? parts = task == null
-        ? await _promptCache.session(
-            kernel,
-            input,
-            // 插件说自己的设置变了（开关「使用记忆」）当场见效，不等下一段对话。
-            basis: kernel.announced(agentTools) + kernel.announced(agentPromptSession),
-          )
-        : null;
+    final prompt = await _promptCache.session(
+      kernel,
+      task == null ? input : taskPromptInput(directory, now),
+      // 插件说自己的设置变了（开关「使用记忆」）当场见效，不等下一段对话。
+      basis: kernel.announced(agentTools) + kernel.announced(agentPromptSession) + kernel.announced(agentSkills),
+    );
     final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
     // 对话开头的资料只写一次，之后只说变化（见 agent/opening.dart）。
     Future<List<OpeningBlock>> resources([CallTrace? trace]) => kernel.call(agentPromptOpening, input, trace: trace);
@@ -837,17 +835,11 @@ class AssistantChat extends Notifier<ChatState> {
     final external = task == null ? await _externalTools() : const <AgentTool>[];
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
-    final (:system, :tools, :deferred) = task == null
-        ? (
-            system: ChatMessage.system(parts!.systemText),
-            tools: parts.tools,
-            deferred: kernel.get(agentDeferredTools, ToolsInput(directory)),
-          )
-        : taskPrompt(kernel, directory);
+    final system = prompt.system;
     final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
-      tools,
-      deferred: [...deferred, ...external],
+      prompt.tools,
+      deferred: [...prompt.deferred, ...external],
       apps: miniAppSource(() => ref.read(capabilityRegistryProvider)),
       authorization: authSession,
       codeRuntime: loadCodeRuntime,
@@ -872,7 +864,7 @@ class AssistantChat extends Notifier<ChatState> {
         locator: newLocator(ref, data, now),
         amapClient: ref.read(amapClientFactoryProvider),
         builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
-        workspace: _workspaceNow(),
+        workspace: _workspaceNow()..skills = prompt.skills,
       ),
     );
     _recorder.prompt(system, box.specs);

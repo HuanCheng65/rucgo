@@ -76,6 +76,7 @@ const declarations: {
   wraps: string[];
   hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
   replaces: string[];
+  skills: { name: string; description: string; body: string }[];
 } = (g.__rucgoDeclarations = {
   sms: [],
   mail: [],
@@ -84,6 +85,7 @@ const declarations: {
   wraps: [],
   hooks: [],
   replaces: [],
+  skills: [],
 });
 
 /** 这一份只负责画 wrap（App 界面线程里那份，见 wrap()）：不办能力、不写数据。 */
@@ -809,7 +811,7 @@ export const location = {
   coordinates: (): Promise<{ lng: number; lat: number; accuracy: number }> => call('location.coordinates@1'),
 };
 
-/** 成长空间的一间房。 */
+/** 用户与 Remi 的一段对话。 */
 export interface Conversation {
   id: string;
   title: string;
@@ -846,6 +848,7 @@ export const conversations = {
     exchanges(call('remi.conversations.search@1', { query, ...options })),
 };
 
+/** 成长空间的一间房。 */
 export interface Room {
   id: number;
   name: string;
@@ -2266,6 +2269,10 @@ function reconcileTile() {
   });
 }
 
+/** 改 App 的各处怎么画，见 wrap()。 */
+const wraps = new Map<string, (props: any, original: any) => Drawn>();
+const twice = new Set<string>();
+
 // ---------------------------------------------------------------- 对外接口
 
 /**
@@ -2279,8 +2286,31 @@ export interface View<T> {
   readonly type: Schema<T>;
   readonly get: () => T;
 }
-export function view<T>(get: () => T, options: { describe: string; type: Schema<T> }): View<T> {
-  return { kind: 'view', get, ...options };
+export function view<T>(get: () => T, options: { describe: string; type: Schema<T>; card?: Card<T> }): View<T> {
+  return { kind: 'view', get, ...options, card: cardOf(options.card) } as View<T>;
+}
+
+/**
+ * 在 Remi 的回答里把数据画成一张卡片：写在 view、action 的 card 里，参数是 view 的值、动作的返回值（时间是 ISO 文字）。
+ * Remi 用到时决定要不要放、放在哪。卡片的外框和标题由 App 画，这里交回里面的内容：Row、Text、Badge、Button 这些。
+ * 规矩同 wrap：只读数据、算界面，按钮照常写。重开旧对话时照当时的数据再画一遍；应用删了，只剩标题。
+ *
+ *   export const waiting = view(() => parcels.filter((p) => !p.picked), {
+ *     describe: '待取的快递',
+ *     type: s.list({ code: s.string('取件码'), place: s.string() }),
+ *     card: (list) => <>{list.map((p) => <Row title={p.code} value={p.place} />)}</>,
+ *   });
+ */
+export type Card<T> = (value: T) => Drawn;
+
+// 每张卡片是一处只归这个应用的包装点，编号写进清单的 exports。
+let cards = 0;
+function cardOf(card?: Card<any>): string | undefined {
+  if (!card) return undefined;
+  const point = `remi.card:${cards++}`;
+  wraps.set(point, (value) => card(value));
+  if (surface) g.__reg('wrap', point, (props: unknown) => renderWrap(point, props, []) ?? null);
+  return point;
 }
 
 /**
@@ -2310,7 +2340,7 @@ export interface Action<I, R = void> {
   (input: I): Promise<R>;
 }
 export function action<I, R = void>(
-  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write'; always?: boolean },
+  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write'; always?: boolean; card?: Card<R> },
   run: (input: I) => R | Promise<R>,
 ): Action<I, R>;
 export function action<I>(
@@ -2320,7 +2350,7 @@ export function action<I>(
 export function action(options: any, run: (input: any) => unknown): any {
   // 在自己应用里直接调就是调函数本身。
   const fn = async (input: unknown) => run(options.input.parse(input, '参数'));
-  return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options });
+  return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options, card: cardOf(options.card) });
 }
 
 /** 应用导出的 view / action（打包时挂在 globalThis.__app 上）。 */
@@ -2462,9 +2492,6 @@ export type OriginalOf<K extends keyof WrapPoints> = {
 
 type Drawn = JSX.Element | null | undefined | false;
 
-const wraps = new Map<string, (props: any, original: any) => Drawn>();
-const twice = new Set<string>();
-
 /**
  * 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子。用到的数据（参数和 stored）一变就重画。
  * 交回什么就显示什么，没写 Original 原来的内容就没有了；每一处只写一个 wrap。
@@ -2564,6 +2591,8 @@ g.__tryWraps = (json: string) => {
   for (const point of wraps.keys()) {
     // 整页由宿主真的画一遍来查。
     if (point.startsWith('page.')) continue;
+    // 卡片的样例由宿主按 output、type 的形状给。
+    if (point.startsWith('remi.card:') && !samples[point]) continue;
     if (twice.has(point)) {
       out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
       continue;
@@ -2656,6 +2685,21 @@ export function before(name: string, fn: (args: any) => unknown): void {
  */
 export function replace(id: keyof Replaceable): void {
   declarations.replaces.push(id);
+}
+
+/**
+ * 给 Remi 一份做法说明：某类事该按什么步骤做、要注意什么。Remi 平时只看得到 name 和 description，遇到相符的事才
+ * 读 body，所以 description 写清什么时候用，body 用 Markdown 写步骤，可以提到这个应用的动作。
+ * name 用小写字母、数字、连字符。要改 App 自带的那份，先 replace('remi.skills.…')，再写自己的。
+ *
+ *   skill({
+ *     name: 'group-meeting',
+ *     description: '安排组会。用户说约组会、改组会时间时使用。',
+ *     body: `1. 先用 freeSlots 查大家都有空的时间。\n2. …`,
+ *   });
+ */
+export function skill(options: { name: string; description: string; body: string }): void {
+  declarations.skills.push({ name: options.name, description: options.description, body: options.body });
 }
 
 class Stop extends Error {

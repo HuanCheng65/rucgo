@@ -21,24 +21,21 @@ void main() {
 
   final input = PromptInput(directory: directory, now: now, features: features);
   Future<({String systemText, List<AgentTool> tools, List<OpeningBlock> opening})> build(Kernel k) async {
-    final conversation = k.fork();
-    await conversation.install(ConversationToolsPlugin.chat());
-    final s = await sessionPrompt(conversation, input);
-    await conversation.close();
+    final conversation = AgentConversation.open(k, ProfilesPlugin.chat);
+    final s = await sessionPrompt(conversation.kernel, input);
+    conversation.close();
     return (
-      systemText: PromptParts(system: s.system, tools: s.tools, turn: const []).systemText,
+      systemText: s.parts.systemText,
       tools: s.tools,
       opening: await k.call(agentPromptOpening, input),
     );
   }
 
   test('装上记忆插件和停用它，提示与原来两份逐字节相同', () async {
-    final k = Kernel();
+    final k = builtinAgentKernel();
     final store = MemoryStore(k.dataOf('remi.memory').files);
     await store.save(text: '约研讨间常和 2023000001 一起', now: now);
     await k.install(ConversationsPlugin(MemoryChatStore.new));
-    await k.install(CommonToolsPlugin());
-    await k.install(BasePromptPlugin());
     final plugin = MemoryPlugin();
 
     final off = await build(k);
@@ -65,12 +62,18 @@ void main() {
     expect((await build(k)).systemText, systemPrompt(memory: false, features: features));
   });
 
-  test('任务对话的工具名单与原来相同', () {
-    final task = taskPrompt(AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task).kernel, directory);
+  test('任务对话的工具名单与原来相同，提示里不写它没有的工具', () async {
+    final task = await sessionPrompt(
+      AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task).kernel,
+      taskPromptInput(directory, now),
+    );
+    final all = systemPrompt(memory: false).split('\n');
+    final text = task.system.content;
+    expect([for (final l in all) if (!text.contains(l)) l].single, contains('build_app'));
     expect(
       task.tools.map((t) => t.name),
       assistantTools(memory: false, directory: directory, task: true).map((t) => t.name),
     );
-    expect(task.deferred.map((t) => t.name), deferredTools().map((t) => t.name));
+    expect(task.deferred.map((t) => t.name), deferredTools.map((t) => t.name));
   });
 }

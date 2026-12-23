@@ -21,7 +21,6 @@ import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
-import '../agent/prompt.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
@@ -51,7 +50,7 @@ import 'places.dart';
 import 'dependencies.dart';
 import 'portal.dart';
 import 'plugged.dart';
-import 'plugins.dart' show pluginKernelProvider;
+import 'plugins.dart' show pluginKernelProvider, warmHooks;
 
 /// 存在设置里的几项。
 abstract final class TaskKeys {
@@ -237,21 +236,9 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 AgentConversation openTask(Kernel app, AgentLog log, {List<Plugin> extra = const []}) =>
     AgentConversation.open(app, ProfilesPlugin.task, extra: [ConversationLogPlugin(log), ...extra]);
 
-/// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
-/// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。
-///
-/// [kernel] 是任务对话的（[openTask]）。
-({ChatMessage system, List<AgentTool> tools, List<AgentTool> deferred}) taskPrompt(
-  Kernel kernel,
-  SiteDirectory directory,
-) {
-  final input = ToolsInput(directory);
-  return (
-    system: ChatMessage.system(systemPrompt(memory: false)),
-    tools: kernel.get(agentTools, input),
-    deferred: kernel.get(agentDeferredTools, input),
-  );
-}
+/// 任务对话的系统提示与工具（[sessionPrompt]）按这份输入组：后台与前台一字不差，同一段对话的前缀
+/// 缓存才命中。所以只带两边都一样的，服务页的功能不写。
+PromptInput taskPromptInput(SiteDirectory directory, DateTime now) => PromptInput(directory: directory, now: now);
 
 /// 任务对话的授权关：核对记录由任务的原话、用户在任务对话里说的话、最近办成的几步重建
 /// （见 [taskCheckRecord]）；办成一步立刻记进任务记录。
@@ -267,7 +254,7 @@ AuthSession taskAuthSession({
 }) => AuthSession(
   store: store,
   connect: (model) =>
-      checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
+      checkModel(model == null ? llm : llm.withModel(model)),
   defaultModel: () => llm.model.trim(),
   record: taskCheckRecord(task, log),
   now: now,
@@ -311,7 +298,9 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   );
   conversation = openTask(app, AgentLog(log: () => recorder.log, add: recorder.add, now: clock));
   final kernel = conversation.kernel;
-  final (:system, :tools, :deferred) = taskPrompt(kernel, directory);
+  await warmHooks(app, agentPromptSession);
+  final prompt = await sessionPrompt(kernel, taskPromptInput(directory, now));
+  final system = prompt.system;
   for (final e in [...pluginEvents(log), HistoryReplaced(now, taskHistory(log))]) {
     recorder.log.add(e);
   }
@@ -338,10 +327,10 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
   );
   final images = c.read(imageInputStoreProvider).support(llm);
   // 任务自己的 /work：后台每一遍与任务对话共用，这一遍跑完就关。
-  final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts);
+  final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts, skills: prompt.skills);
   final box = ToolBox(
-    tools,
-    deferred: deferred,
+    prompt.tools,
+    deferred: prompt.deferred,
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
     authorization: authSession,
     codeRuntime: loadCodeRuntime,

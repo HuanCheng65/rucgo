@@ -16,6 +16,7 @@ import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/ui.dart';
 import '../mail/mail_draft_card.dart';
 import '../mail/mail_page.dart';
 import '../booking/room_timeline.dart' show clockText;
@@ -83,6 +84,7 @@ class ViewComponent extends StatelessWidget {
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
         final RouteItem route => RouteView(item: route),
+        final PluginCardItem card => PluginCardView(item: card, title: part.items.length == 1 ? part.title : null),
         final WeatherItem weather => WeatherView(item: weather, today: DateUtils.dateOnly(DateTime.now())),
         BookedItem(:final booking) when part.layout != ViewLayout.timeline && part.items.length == 1 =>
           SpaceBookedView(SpaceBookedCard(booking)),
@@ -142,6 +144,28 @@ class ViewComponent extends StatelessWidget {
         ApplicationItem() || MatterItem() || FillingItem() => l10n.assistantCardApplication,
         _ => '',
       };
+}
+
+/// 插件画的卡片：外框和标题是 App 的，里面由插件画。插件停用、删了，或画不出来时只剩标题和一句说明。
+class PluginCardView extends StatelessWidget {
+  const PluginCardView({super.key, required this.item, this.title});
+
+  final PluginCardItem item;
+  final String? title;
+
+  @override
+  Widget build(BuildContext context) => RucCard(
+        title: title ?? item.title,
+        child: PluginWrap<Object?>(
+          point: SlotPoint(item.point, toJson: (data) => data, place: SlotPlace.card),
+          only: item.plugin,
+          data: item.data,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+            child: Text(L10n.of(context).assistantCardAppMissing, style: context.type.rowMeta),
+          ),
+        ),
+      );
 }
 
 String _span(DateTime from, DateTime to) => '${clockText(Duration(hours: from.hour, minutes: from.minute))}–'
@@ -233,6 +257,7 @@ class ItemRow extends ConsumerWidget {
       ApplicationItem(:final application) =>
         _Row(title: application.name, meta: join([application.statusText, application.node])),
       // 单独成卡，见 [ViewComponent._ownCard]；不会排到这里。
+      PluginCardItem() ||
       FillingItem() ||
       CancelItem() ||
       PendingBookingItem() ||

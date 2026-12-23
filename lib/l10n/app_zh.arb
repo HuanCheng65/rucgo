@@ -2676,6 +2676,7 @@
   "assistantCardVisitor": "访客预约",
   "assistantCardCampusCard": "校园卡",
   "assistantCardEvaluation": "评教",
+  "assistantCardAppMissing": "应用已停用或删除，无法显示",
   "assistantCardActivities": "活动",
   "assistantAlwaysAllowJoin": "始终允许报名{subject}类活动",
   "@assistantAlwaysAllowJoin": {"placeholders": {"subject": {"type": "String"}}},

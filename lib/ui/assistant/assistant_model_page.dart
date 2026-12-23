@@ -24,7 +24,7 @@ import '../../voice/speech_client.dart';
 import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
-import 'assistant_settings_page.dart' show llmProviderName, voiceServiceName;
+import 'assistant_settings_page.dart' show voiceServiceName;
 import 'assistant_voice_page.dart';
 import 'voice_widgets.dart' show voiceFailure;
 
@@ -166,7 +166,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
   AssistantConfig get _config => AssistantConfig(
         provider: _provider,
         llm: LlmConfig(
-            baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking),
+            baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking, provider: _provider.id),
       );
 
   @override
@@ -452,8 +452,8 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
               spacing: Gap.s,
               runSpacing: Gap.s,
               children: [
-                for (final p in LlmProvider.values)
-                  RucChip(label: llmProviderName(l10n, p), selected: p == _provider, onPressed: () => _pickProvider(p)),
+                for (final p in ref.watch(llmProvidersProvider))
+                  RucChip(label: p.label(l10n), selected: p == _provider, onPressed: () => _pickProvider(p)),
               ],
             ),
           ),

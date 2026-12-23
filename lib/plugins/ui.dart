@@ -349,6 +349,7 @@ class PluginWrap<D> extends StatelessWidget {
     this.controller,
     this.rowInset,
     this.slotPadding = EdgeInsets.zero,
+    this.only,
   }) : builder = null,
        onOpen = null;
 
@@ -362,6 +363,7 @@ class PluginWrap<D> extends StatelessWidget {
     this.onOpen,
   }) : child = null,
        controller = null,
+       only = null,
        slotPadding = EdgeInsets.zero;
 
   final WrapPoint<D> point;
@@ -371,6 +373,9 @@ class PluginWrap<D> extends StatelessWidget {
   final VoidCallback? onOpen;
   final ScrollController? controller;
   final EdgeInsets slotPadding;
+
+  /// 只让这个插件（[Plugin.id]）画。
+  final String? only;
 
   /// 包的是列表里的一行时，行里的字从左边多远开始：应用加在它上面、下面的小块照这个对齐。
   final double? rowInset;
@@ -390,7 +395,10 @@ class PluginWrap<D> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kernel = context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel;
-    final wrappers = kernel?.wrappers(point.name) ?? const [];
+    final wrappers = [
+      for (final w in kernel?.wrappers(point.name) ?? const <(Plugin, Object)>[])
+        if (only == null || w.$1.id == only) w,
+    ];
     if (kernel == null || wrappers.isEmpty) return _original();
     final json = this.json;
     if (point case final SlotPoint<D> slot) {

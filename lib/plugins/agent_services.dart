@@ -8,13 +8,15 @@ library;
 
 import '../agent/agent_run.dart';
 import '../agent/campus/directory.dart';
+import '../agent/chat.dart' show ChatMessage;
+import '../agent/llm_provider.dart';
 import '../agent/loop_plugins.dart';
 import '../agent/opening.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
-import '../agent/tools/mail.dart' show mailTools;
-import '../agent/tools/workspace_tools.dart' show workspaceTools;
+import '../agent/skills.dart';
 import '../state/agent_log.dart' show ViewsPlugin;
+import 'builtin/tool_plugins.dart';
 import 'js_plugin.dart';
 import 'kernel.dart';
 
@@ -34,6 +36,8 @@ class PromptInput {
     this.features = const {},
     this.mail = false,
     this.tools = const [],
+    this.deferred = const [],
+    this.skills = const [],
     this.about,
   });
 
@@ -49,6 +53,12 @@ class PromptInput {
 
   /// 这段对话的工具名单，由 [agentTools] 合成（见 [sessionPrompt]）。
   final List<AgentTool> tools;
+
+  /// 不进工具列表的那些（[agentDeferredTools]）。
+  final List<AgentTool> deferred;
+
+  /// 这段对话的 skill（[agentSkills]），系统提示里列索引。
+  final List<Skill> skills;
 }
 
 /// 工具名单要用的输入。
@@ -75,6 +85,21 @@ const agentTools = ListMethod<ToolsInput, AgentTool>(
 
 /// 不进工具列表的长尾工具：模型用 find_tools 查到说明，在 run_code 里调。
 const agentDeferredTools = ListMethod<ToolsInput, AgentTool>('agent.tools.deferred@1', id: _toolName);
+
+String _skillName(Skill skill) => skill.name;
+
+String _providerId(LlmProvider provider) => provider.id;
+
+/// 模型服务商。接口格式不同的，在 [LlmProvider.connect] 里给自己的客户端。
+const agentProviders = ListMethod<void, LlmProvider>('agent.providers@1', id: _providerId);
+
+/// skill：某类任务的做法说明。索引写进系统提示，全文在工作区的 /skills 下（见 `agent/skills.dart`）。
+/// 约定同 [agentTools]。
+const agentSkills = ListMethod<void, Skill>(
+  'agent.skills@1',
+  id: _skillName,
+  policy: ServicePolicy(provide: Trust.user, userIntercept: InterceptMode.none),
+);
 
 /// 几组工具在 [agentTools] 里的先后。
 abstract final class ToolOrder {
@@ -130,26 +155,46 @@ const agentPromptTurn = Method<PromptInput, List<PromptSection>>(
   policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
 );
 
-/// 合成工具名单，再组系统提示。[kernel] 是这段对话的（[Kernel.fork]）。
-Future<PromptParts> sessionPrompt(Kernel kernel, PromptInput input) => kernel.call(
-  agentPromptSession,
-  PromptInput(
-    directory: input.directory,
-    now: input.now,
-    features: input.features,
-    mail: input.mail,
-    tools: kernel.get(agentTools, ToolsInput(input.directory, mail: input.mail)),
-  ),
-);
+/// 合成工具名单与 skill，再组系统提示。[kernel] 是这段对话的（[Kernel.fork]）。
+Future<SessionPrompt> sessionPrompt(Kernel kernel, PromptInput input) async {
+  final list = ToolsInput(input.directory, mail: input.mail);
+  final deferred = kernel.get(agentDeferredTools, list);
+  final skills = kernel.get(agentSkills, null);
+  final parts = await kernel.call(
+    agentPromptSession,
+    PromptInput(
+      directory: input.directory,
+      now: input.now,
+      features: input.features,
+      mail: input.mail,
+      tools: kernel.get(agentTools, list),
+      deferred: deferred,
+      skills: skills,
+    ),
+  );
+  return SessionPrompt(parts, deferred: deferred, skills: skills);
+}
+
+/// 一段对话开头定下来的：系统提示、工具列表，以及不在列表里的工具与 skill。
+class SessionPrompt {
+  const SessionPrompt(this.parts, {required this.deferred, required this.skills});
+
+  final PromptParts parts;
+  final List<AgentTool> deferred;
+  final List<Skill> skills;
+
+  List<AgentTool> get tools => parts.tools;
+  ChatMessage get system => ChatMessage.system(parts.systemText);
+}
 
 /// 一段对话的 [sessionPrompt] 只算一次：对话中途装、撤插件不改动它，前缀缓存不断，从下一段
 /// 对话起生效。换了输入，或 [PromptCache.session] 的 basis 变了才重算。
 class PromptCache {
   (Kernel, Object, Map<String, String>, bool, Object?)? _key;
-  PromptParts? _parts;
+  SessionPrompt? _parts;
 
   /// [basis] 变了的当场重算（用户刚改了插件的设置），按 `==` 比。
-  Future<PromptParts> session(Kernel kernel, PromptInput input, {Object? basis}) async {
+  Future<SessionPrompt> session(Kernel kernel, PromptInput input, {Object? basis}) async {
     if ((_key, _parts) case ((final k, final directory, final features, final mail, final b), final parts?)
         when identical(k, kernel) &&
             identical(directory, input.directory) &&
@@ -165,53 +210,6 @@ class PromptCache {
 
   static bool _sameMap(Map<String, String> a, Map<String, String> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
-}
-
-/// 内置的工具：哪种对话都有的，加上长尾的。
-class CommonToolsPlugin extends Plugin {
-  @override
-  String get id => 'remi.tools';
-
-  @override
-  Trust get trust => Trust.builtin;
-
-  @override
-  void setup(PluginScope scope) {
-    scope
-      ..contribute(agentTools, (input) => commonTools(input.directory), order: ToolOrder.common)
-      ..contribute(agentTools, (_) => workspaceTools, order: ToolOrder.workspace)
-      ..contribute(agentDeferredTools, (_) => deferredTools());
-  }
-}
-
-/// 只在某种对话里有的工具，装进那段对话的内核（[Kernel.fork]）。
-class ConversationToolsPlugin extends Plugin {
-  ConversationToolsPlugin.chat() : id = 'remi.tools.chat', _tools = chatOnlyTools;
-
-  ConversationToolsPlugin.task() : id = 'remi.tools.task', _tools = taskOnlyTools;
-
-  @override
-  final String id;
-  final List<AgentTool> _tools;
-
-  @override
-  Trust get trust => Trust.builtin;
-
-  @override
-  void setup(PluginScope scope) => scope.contribute(agentTools, (_) => _tools, order: ToolOrder.conversation);
-}
-
-/// 邮箱的工具：接了邮箱才有。只装进主对话，后台不读邮件。
-class MailToolsPlugin extends Plugin {
-  @override
-  String get id => 'remi.tools.mail';
-
-  @override
-  Trust get trust => Trust.builtin;
-
-  @override
-  void setup(PluginScope scope) =>
-      scope.contribute(agentTools, (input) => input.mail ? mailTools : const [], order: ToolOrder.mail);
 }
 
 /// App 自带的几种 Agent。
@@ -233,8 +231,8 @@ class ProfilesPlugin extends Plugin {
   void setup(PluginScope scope) => scope.contribute(
     agentProfiles,
     (_) => [
-      AgentProfile(id: chat, plugins: () => [ConversationToolsPlugin.chat(), MailToolsPlugin()]),
-      AgentProfile(id: task, plugins: () => [ConversationToolsPlugin.task()]),
+      AgentProfile(id: chat, plugins: () => const []),
+      AgentProfile(id: task, plugins: () => const []),
       AgentProfile(id: background, plugins: () => const []),
       // 工具、提示与压缩后补回的现状跟着项目走，由制作会话自己带（见 `BuildSession`）。
       AgentProfile(
@@ -249,8 +247,27 @@ class ProfilesPlugin extends Plugin {
   );
 }
 
+/// 一家模型服务商。
+class ProviderPlugin extends Plugin {
+  ProviderPlugin(this.provider, {required this.order});
+
+  final LlmProvider provider;
+  final int order;
+
+  @override
+  String get id => 'remi.providers.${provider.id}';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) => scope.contribute(agentProviders, (_) => [provider], order: order);
+}
+
 /// 每个内核都要装的那些：对话循环、几种 Agent、工具名单、视图。
-List<Plugin> agentPlugins() => [...agentLoopPlugins(), ProfilesPlugin(), CommonToolsPlugin(), ViewsPlugin()];
+List<Plugin> agentPlugins() => [...agentLoopPlugins(), ProfilesPlugin(), BasePromptPlugin(), ...toolPlugins(), ViewsPlugin(),
+  for (final (i, p) in builtinProviders.indexed) ProviderPlugin(p, order: i),
+];
 
 /// 只装了 [agentPlugins] 的内核：没有全 App 的内核时（单独跑一段制作、测试）用。
 Kernel builtinAgentKernel() => loopKernel(agentPlugins());
@@ -268,7 +285,14 @@ class BasePromptPlugin extends Plugin {
     scope.provide(
       agentPromptSession,
       (input) => PromptParts(
-        system: [for (final s in systemSections(features: input.features)) PromptSection(s.id, s.text)],
+        system: [
+          for (final s in systemSections(
+            features: input.features,
+            tools: {for (final t in [...input.tools, ...input.deferred]) t.name},
+            skills: input.skills,
+          ))
+            PromptSection(s.id, s.text),
+        ],
         tools: input.tools,
       ),
     );

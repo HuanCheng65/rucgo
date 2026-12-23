@@ -7,11 +7,13 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../../capabilities/general/schema.dart' show schemaSample;
 import '../../plugins/hook_trial.dart' show hookSpots;
 import '../../plugins/points.dart';
 import '../../plugins/replaceable.dart';
 import '../../plugins/ui.dart' show ItemPlace, ItemPoint, SlotPoint, WrapPoint, miniNodeFromJson, originalChanges, originalLooks;
 import '../../workspace/workspace.dart';
+import '../apps.dart' show remiCardsOf, skillsOf;
 import '../browser/web_devtool.dart';
 import '../builder/app_look.dart' show changeNames;
 import '../engine.dart';
@@ -226,17 +228,25 @@ class MiniStudio {
     for (final id in {...?(d['replaces'] as List<Object?>?)?.whereType<String>()}) {
       if (!replaceablePlugins.containsKey(id)) problems.add('没有能代替的 $id，有：${replaceablePlugins.keys.join('、')}');
     }
+    for (final s in skillsOf({'skills': d['skills']})) {
+      if (!RegExp(r'^[a-z][a-z0-9-]{0,39}$').hasMatch(s.name)) problems.add('skill 不能叫 ${s.name}：用小写字母、数字、连字符，最长 40 个字');
+      if (s.description.trim().isEmpty || s.body.trim().isEmpty) problems.add('skill ${s.name} 要写 description 和 body');
+      if (s.description.length > 200) problems.add('skill ${s.name} 的 description 太长：每次提问都会带上，写在 200 字以内');
+      if (s.body.length > 12000) problems.add('skill ${s.name} 的 body 太长，最多 12000 字');
+    }
+    final cards = remiCardsOf(info);
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];
-    if (points.isEmpty) return '';
+    if (points.isEmpty && cards.isEmpty) return '';
     for (final p in points) {
       if (!miniAppWrapPoints.contains(p)) problems.add('没有 $p 这一处，能用的有：${miniAppWrapPoints.join('、')}');
     }
-    final tried = await host.tryWraps(wrapSamples).timeout(const Duration(seconds: 3), onTimeout: () => const {});
+    final tried = await host.tryWraps({...wrapSamples, ..._cardSamples(info, cards)}).timeout(const Duration(seconds: 3), onTimeout: () => const {});
     final b = StringBuffer();
     final open = {for (final p in openWrapPoints) p.name: p};
     for (final MapEntry(key: point, :value) in tried.entries) {
       final spot = open[point];
-      final call = 'wrap $point';
+      final card = [for (final c in cards.entries) if (c.value == point) c.key].firstOrNull;
+      final call = card == null ? 'wrap $point' : '$card 的 card';
       var replaced = false;
       for (final (i, r) in (value as List<Object?>).whereType<Map<String, Object?>>().indexed) {
         final props = jsonEncode(r['props']);
@@ -260,7 +270,7 @@ class MiniStudio {
           final line = '$call：$p';
           if (!problems.contains(line)) problems.add(line);
         }
-        if (spot is! SlotPoint && !_hasOriginal(node)) replaced = true;
+        if (card == null && spot is! SlotPoint && !_hasOriginal(node)) replaced = true;
         if (i == 0) b.writeln('$call（样例 $props）：\n${miniOutline(node)}');
       }
       if (replaced) {
@@ -291,6 +301,15 @@ class MiniStudio {
     }
     return b.toString();
   }
+
+  /// 每张卡片照接口声明的形状造一份样例。
+  static Map<String, List<Object?>> _cardSamples(Map<String, Object?> info, Map<String, String> cards) => {
+    for (final MapEntry(:key, :value) in cards.entries)
+      value: [
+        if ((info['exports'] as Map<String, Object?>?)?[key] case final Map<String, Object?> e)
+          schemaSample(e['kind'] == 'view' ? e['type'] : e['output']),
+      ],
+  };
 
   /// 改 App 的一处写得对不对：加的东西放在 Original 里有的位置、只放得下小东西；Original 上只能改开放的字段；详情
   /// 只能往里加。
@@ -421,6 +440,7 @@ class MiniStudio {
       lines.add('改 App 的服务：${h.whereType<Map<String, Object?>>().map((x) => '${x['kind']} ${x['name']}').join('、')}');
     }
     if (d['replaces'] case final List<Object?> r when r.isNotEmpty) lines.add('代替 App 自带的：${r.toSet().join('、')}');
+    if (skillsOf({'skills': d['skills']}) case final s when s.isNotEmpty) lines.add('给 Remi 的 skill：${s.map((x) => x.name).join('、')}');
     final ex = info['exports'] as Map<String, Object?>? ?? const {};
     if (ex.isNotEmpty) lines.add('对外接口：${ex.entries.map((e) => '${e.key}（${(e.value as Map?)?['kind']}）').join('、')}');
     if (lines.isEmpty) return;

@@ -32,6 +32,7 @@ import 'places/campus_places.dart';
 import 'places/location.dart';
 import 'repair_filling.dart';
 import 'results.dart';
+import 'skills.dart';
 import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
 import 'tools/ask_user.dart';
@@ -761,7 +762,7 @@ class ToolBox implements ToolHost {
       final found = findTools([
         for (final t in [...deferred, ..._apps])
           if (!listed.contains(t.name)) t.spec,
-      ], query is String ? query : null);
+      ], query is String ? query : null, skills: context.workspace?.skills ?? builtinSkills);
       return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
     }
     if (_find(call.name) == null && call.name.startsWith('app_')) await _loadApps();
