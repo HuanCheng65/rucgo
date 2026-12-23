@@ -1,5 +1,10 @@
 // ignore_for_file: depend_on_referenced_packages
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview_platform_interface/flutter_inappwebview_platform_interface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,17 +12,26 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/portal.dart';
+import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/ui/notices/notice_detail_page.dart';
 
-/// 没有网页内核的替身：记下每次创建用的设置，高度由测试报。
-class _Web extends InAppWebViewPlatform {
-  final made = <InAppWebViewSettings>[];
-  late Function report;
-  late VoidCallback loaded;
+/// 给了 NOTICE_SHOTS（一个文件夹）就把网页存成 notice*.html；里面已经有浏览器截好的
+/// web-*.png 时，拼上顶栏存成整页的图。
+final _shots = Platform.environment['NOTICE_SHOTS'];
+final _boundary = GlobalKey();
 
-  /// 网页自己滚到哪里，屏幕像素。
-  final scrolled = ValueNotifier<int>(0);
+/// 没有网页内核的替身：记下创建用的设置、网页的内容与执行过的脚本，滚动由测试来。
+class _Web extends InAppWebViewPlatform {
+  _Web({this.picture});
+
+  final ui.Image? picture;
+  late InAppWebViewSettings settings;
+  late String page;
+  late Function open;
+  late VoidCallback loaded;
+  late void Function(double y) scroll;
+  final scripts = <String>[];
 
   @override
   PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(PlatformInAppWebViewWidgetCreationParams params) =>
@@ -54,15 +68,22 @@ class _BodyState extends State<_Body> {
   @override
   void initState() {
     super.initState();
-    widget.web.made.add(widget.params.initialSettings!);
-    final controller = _Controller(widget.web);
-    final outer = widget.params.controllerFromPlatform?.call(controller) ?? controller;
-    widget.params.onWebViewCreated?.call(outer);
-    widget.web.loaded = () => widget.params.onLoadStop?.call(outer, null);
+    final _Body(:web, :params) = widget;
+    web
+      ..settings = params.initialSettings!
+      ..page = params.initialData!.data;
+    final controller = _Controller(web);
+    final outer = params.controllerFromPlatform?.call(controller) ?? controller;
+    params.onWebViewCreated?.call(outer);
+    web
+      ..loaded = (() => params.onLoadStop?.call(outer, null))
+      ..scroll = (y) => params.onScrollChanged?.call(outer, 0, (y * MediaQuery.devicePixelRatioOf(context)).round());
   }
 
   @override
-  Widget build(BuildContext context) => const SizedBox.expand(key: ValueKey('web'));
+  Widget build(BuildContext context) => widget.web.picture == null
+      ? const SizedBox.expand()
+      : RawImage(image: widget.web.picture, fit: BoxFit.fill);
 }
 
 class _Controller extends Fake with MockPlatformInterfaceMixin implements PlatformInAppWebViewController {
@@ -71,106 +92,135 @@ class _Controller extends Fake with MockPlatformInterfaceMixin implements Platfo
   final _Web web;
 
   @override
-  void addJavaScriptHandler({required String handlerName, required Function callback}) => web.report = callback;
+  void addJavaScriptHandler({required String handlerName, required Function callback}) => web.open = callback;
 
   @override
-  Future<void> scrollTo({required int x, required int y, bool animated = false}) async => web.scrolled.value = y;
+  Future<dynamic> evaluateJavascript({required String source, ContentWorld? contentWorld}) async =>
+      web.scripts.add(source);
 }
 
-Future<_Web> _open(WidgetTester tester, {int files = 0}) async {
-  final web = _Web();
+NoticeDetail _sample() => parseNoticeDetail(asJsonObject(File('test/fixtures/notice_detail.json').readAsStringSync()));
+
+NoticeDetail _notice(String html, {List<String> files = const [], List<String> categories = const ['公告']}) => NoticeDetail(
+      id: 1,
+      articleId: 1,
+      title: '示例通知',
+      org: '示例部门',
+      publishedAt: DateTime(2026, 12, 20),
+      categories: categories,
+      visitCount: 3,
+      contentHtml: html,
+      attachments: [for (final name in files) NoticeAttachment(name: name, url: Uri.parse('https://example.com/x'))],
+    );
+
+Future<_Web> _open(WidgetTester tester, NoticeDetail notice, {Brightness brightness = Brightness.light, ui.Image? picture}) async {
+  tester.view
+    ..physicalSize = const Size(780, 1688)
+    ..devicePixelRatio = 2
+    ..padding = const FakeViewPadding(top: 80, bottom: 40);
+  addTearDown(tester.view.reset);
+  final web = _Web(picture: picture);
   InAppWebViewPlatform.instance = web;
-  await tester.pumpWidget(ProviderScope(
-    overrides: [
-      noticeDetailProvider(1).overrideWith((ref) async => NoticeDetail(
-            id: 1,
-            articleId: 1,
-            title: '示例通知',
-            org: '示例部门',
-            publishedAt: DateTime(2026, 12, 20),
-            categories: const ['公告'],
-            visitCount: 3,
-            contentHtml: '<p>正文</p>',
-            attachments: [
-              for (var i = 1; i <= files; i++) NoticeAttachment(name: '附件 $i.pdf', url: Uri.parse('https://example.com/$i')),
-            ],
-          )),
-    ],
-    child: MaterialApp(
-      theme: rucTheme(Brightness.light),
-      locale: const Locale('zh'),
-      localizationsDelegates: L10n.localizationsDelegates,
-      supportedLocales: L10n.supportedLocales,
-      home: const NoticeDetailPage(id: 1, title: '示例通知'),
+  await tester.pumpWidget(RepaintBoundary(
+    key: _boundary,
+    child: ProviderScope(
+      overrides: [noticeDetailProvider(1).overrideWith((ref) async => notice)],
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: rucTheme(brightness),
+        locale: const Locale('zh'),
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        home: NoticeDetailPage(id: 1, title: notice.title),
+      ),
     ),
   ));
+  await tester.pump();
+  await tester.pump(const Duration(seconds: 1));
+  web.loaded();
   await tester.pump();
   await tester.pump(const Duration(seconds: 1));
   return web;
 }
 
-final _web = find.byKey(const ValueKey('web'), skipOffstage: false);
-
-Future<void> _report(WidgetTester tester, _Web web, double height) async {
-  web.report([height]);
-  await tester.pump(const Duration(milliseconds: 150));
-  await tester.pump();
-}
-
 void main() {
-  testWidgets('正文用纹理合成，高度停下来才改', (tester) async {
-    final web = await _open(tester);
-    expect(web.made.single.useHybridComposition, isFalse);
-    web.report([500]);
-    await tester.pump(const Duration(milliseconds: 60));
-    web.report([550]);
-    await tester.pump(const Duration(milliseconds: 60));
-    expect(tester.getSize(_web).height, 480);
-    await tester.pump(const Duration(milliseconds: 100));
+  testWidgets('整页一个网页，自己滚；上下让出顶栏与手势条', (tester) async {
+    final web = await _open(tester, _notice('<p>正文</p>', files: ['附件 1.pdf']));
+    expect(web.settings.useHybridComposition, isFalse);
+    expect(web.settings.disableVerticalScroll, isNot(true));
+    expect(find.byType(CustomScrollView), findsNothing);
+    expect(web.page, contains('--top: 92.0px; --bottom: 48.0px'));
+    expect(web.page, contains('示例部门  12月20日'));
+
+    tester.view.padding = const FakeViewPadding(top: 100, bottom: 40);
     await tester.pump();
-    expect(tester.getSize(_web).height, 550);
+    expect(web.scripts.single, contains('--top: 102.0px'));
   });
 
-  testWidgets('长文只画一屏：滚动的每一帧，网页的位置与它自己滚的合起来都对得上', (tester) async {
-    final web = await _open(tester, files: 2);
-    const long = 20000.0;
-    await _report(tester, web, long);
-    final screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-    expect(tester.getSize(_web).height, screen);
-
-    final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-    double inner() => web.scrolled.value / tester.view.devicePixelRatio;
-    final start = tester.getTopLeft(_web).dy;
-    void check() => expect(tester.getTopLeft(_web).dy - inner(), closeTo(start - position.pixels, 0.5));
-
-    var fixed = 0;
-    for (final speed in [-6000.0, 4000.0]) {
-      await tester.fling(find.byType(Scrollable).first, Offset(0, speed.sign * 200), speed.abs());
-      for (var i = 0; i < 120; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        check();
-        if (inner() > 0) {
-          fixed++;
-          expect(tester.getTopLeft(_web).dy, closeTo(0, 0.5));
-        }
-      }
+  testWidgets('往下滚顶栏让开，停在半截时补完，往回滚又出来', (tester) async {
+    final web = await _open(tester, _notice('<p>正文</p>'));
+    double title() => tester.getTopLeft(find.text('示例通知')).dy;
+    final top = title();
+    web.scroll(30);
+    await tester.pump();
+    expect(title(), closeTo(top - 30, 0.5));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(seconds: 1));
+    expect(title(), closeTo(top, 0.5), reason: '离顶端不到一个顶栏高，退回来');
+    for (var y = 60.0; y <= 600; y += 60) {
+      web.scroll(y);
+      await tester.pump(const Duration(milliseconds: 16));
     }
-    expect(fixed, greaterThan(60));
-
-    // 末尾跟着列表走，附件接在正文后面。
-    position.jumpTo(position.maxScrollExtent);
+    expect(title(), closeTo(top - 52, 0.5));
+    web.scroll(540);
     await tester.pump();
-    await tester.pump();
-    check();
-    expect(inner(), long - screen);
-    expect(tester.getBottomLeft(_web).dy, lessThan(tester.getTopLeft(find.text('附件 1.pdf')).dy));
-
-    // 重新加载的网页回到了开头，补滚一次。
-    web.scrolled.value = 0;
-    web.loaded();
-    await tester.pump();
-    await tester.pump();
-    expect(inner(), long - screen);
-    expect(web.made, hasLength(1));
+    expect(title(), closeTo(top, 0.5));
+    await tester.pump(const Duration(seconds: 1));
   });
+
+  testWidgets('名字里的符号照原样显示，正文没闭合的标签不影响附件，点附件只认自己的编号', (tester) async {
+    final web = await _open(tester, _notice('<div><b>没有闭合<table><tr><td>一', files: ['<img src=x>&.pdf'], categories: ['<公告>']));
+    expect(web.page, contains('&lt;公告&gt;'));
+    expect(web.page, contains('&lt;img src=x&gt;&amp;.pdf'));
+    expect(web.page, contains('</td></tr></tbody></table></b></div></main>'));
+    web.open([9]);
+    await tester.pump();
+    expect(web.scripts, isEmpty);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('存图 ${brightness.name}', (tester) async {
+      final suffix = brightness == Brightness.dark ? '-dark' : '';
+      await tester.runAsync(() async {
+        Future<ByteData> file(String path) async => ByteData.sublistView(await File(path).readAsBytes());
+        for (final (family, path) in [
+          ('Roboto', Platform.environment['MAIL_SHOTS_FONT']!),
+          ('MaterialIcons', '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+        ]) {
+          await (FontLoader(family)..addFont(file(path))).load();
+        }
+      });
+      for (final part in ['top', 'middle', 'end']) {
+        final png = File('$_shots/web-$part$suffix.png');
+        final picture = !png.existsSync()
+            ? null
+            : await tester.runAsync(() async => (await (await ui.instantiateImageCodec(png.readAsBytesSync())).getNextFrame()).image);
+        final web = await _open(tester, _sample(), brightness: brightness, picture: picture);
+        File('$_shots/notice$suffix.html').writeAsStringSync(web.page);
+        if (picture == null) continue;
+        if (part != 'top') {
+          web.scroll(500);
+          web.scroll(400);
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await tester.runAsync(() async {
+          final image = await (_boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 2);
+          final data = await image.toByteData(format: ui.ImageByteFormat.png);
+          await File('$_shots/page-$part$suffix.png').writeAsBytes(data!.buffer.asUint8List());
+        });
+        await tester.pumpWidget(const SizedBox());
+      }
+    }, skip: _shots == null);
+  }
 }

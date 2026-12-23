@@ -52,11 +52,13 @@ class RucPage extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.children,
     this.slivers,
+    this.scroller,
     this.bottomBar,
     this.mode,
     this.barChild,
-  }) : assert((children == null) != (slivers == null),
-            'children 与 slivers 只能给一个');
+  })  : assert((children != null ? 1 : 0) + (slivers != null ? 1 : 0) + (scroller != null ? 1 : 0) == 1,
+            'children、slivers、scroller 只能给一个'),
+        assert(scroller == null || !large, '自己滚的内容没有大标题');
 
   final String title;
   final bool large;
@@ -91,6 +93,10 @@ class RucPage extends StatefulWidget {
 
   final List<Widget>? children;
   final List<Widget>? slivers;
+
+  /// 自己滚的一整块，代替列表，如公告正文的网页。铺满整屏，给顶栏与手势条的留白由它自己留；
+  /// 滚动时发 [ScrollUpdateNotification] 与 [ScrollEndNotification]，顶栏才跟着让开。
+  final Widget? scroller;
 
   /// 固定在底部、不跟着滚的一块，如提交按钮。手势条的留白归它，列表里不再留。
   final Widget? bottomBar;
@@ -240,7 +246,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     // 顶栏、吸顶行与它们背后的模糊都不在列表里，而是叠在列表上面：模糊要盖住从屏
     // 幕顶端到吸顶区下缘的一整片，一层就够，分在两个吸顶块里各糊各的，接缝处必然
     // 断开。列表里只给它们留出同样高的空位。
-    Widget scroll = CustomScrollView(
+    Widget scroll = widget.scroller ?? CustomScrollView(
       controller: widget.controller,
       keyboardDismissBehavior: widget.keyboardDismissBehavior,
       physics: widget.onRefresh == null

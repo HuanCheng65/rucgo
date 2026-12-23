@@ -11,12 +11,13 @@ Future<void> scrollWebTo(BuildContext context, InAppWebViewController? controlle
   await controller?.scrollTo(x: 0, y: pixels);
 }
 
-/// 列表里一段很长的网页（邮件、公告正文），跟着外面的列表一起滚，画面只画一屏高。
+/// 列表里一段很长的网页（邮件正文），跟着外面的列表一起滚，画面只画一屏高。
 ///
 /// 网页用纹理合成，内容多高就画多高的话，长文的画面超过显卡的上限，也太占内存。这里占住
 /// [height] 那么高的位置，里面的网页最多一屏高：它的上沿滚过屏幕顶端以后，网页停在屏幕上不动，
 /// 改由 [onScroll] 让它自己滚到对应的地方；滚到末尾再跟着列表走。停住的时候网页占满整屏，所以
-/// 它比列表晚到一帧也看不出接缝。
+/// 它比列表晚到一帧也看不出接缝。滑得快时首尾交接的地方会轻微跳一下，整页就是一篇网页的（公告）
+/// 不用它，让网页自己滚。
 class TallWeb extends StatefulWidget {
   const TallWeb({super.key, required this.height, required this.loads, required this.onScroll, required this.child});
 
