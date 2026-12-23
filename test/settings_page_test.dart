@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -30,6 +33,15 @@ import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/auth.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/voice.dart';
+import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/mailbox.dart';
+import 'package:rucgo/ui/assistant/assistant_model_page.dart';
+import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
+import 'package:rucgo/ui/assistant/remi_mail_page.dart';
+import 'package:rucgo/ui/mail/mail_prefs_page.dart';
+import 'package:rucgo/ui/settings/location_page.dart';
+import 'package:rucgo/ui/settings/reminders_page.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/settings/account_page.dart';
@@ -39,6 +51,7 @@ import 'package:rucgo/ui/settings/settings_widgets.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 
 import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
+import 'mail/fake_mail.dart' show rucMail;
 import 'support/auth.dart';
 import 'support/calendar.dart';
 import 'support/reminders.dart';
@@ -105,11 +118,57 @@ class _Chat extends AssistantConfigNotifier {
   Future<void> save(AssistantConfig config) async => state = AsyncData(config);
 }
 
+class _Mailboxes extends MailAccountsNotifier {
+  _Mailboxes(this.accounts);
+  final List<MailAccount> accounts;
+
+  @override
+  Future<List<MailAccount>> build() async => accounts;
+
+  @override
+  Future<void> change(String id, MailAccount Function(MailAccount account) edit) async =>
+      state = AsyncData([for (final a in state.requireValue) a.id == id ? edit(a) : a]);
+}
+
+/// 给了 SETTINGS_SHOTS（一个文件夹）就把各页存成图。
+final _shots = Platform.environment['SETTINGS_SHOTS'];
+final _boundary = GlobalKey();
+
+Future<void> _loadFonts() async {
+  if (_shots == null) return;
+  Future<ByteData> file(String path) async => ByteData.sublistView(await File(path).readAsBytes());
+  final root = Platform.environment['FLUTTER_ROOT']!;
+  for (final (family, path) in [
+    ('Roboto', Platform.environment['MAIL_SHOTS_FONT']!),
+    ('MaterialIcons', '$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+    ('Manrope', 'assets/fonts/Manrope.ttf'),
+  ]) {
+    await (FontLoader(family)..addFont(file(path))).load();
+  }
+}
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  final box = _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  await tester.runAsync(() async {
+    final image = await box.toImage(pixelRatio: 1.5);
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    await File('$_shots/$name.png').writeAsBytes(data!.buffer.asUint8List());
+  });
+}
+
 void main() {
+  setUpAll(_loadFonts);
 
   late _Snapshots snapshots;
 
-  Future<ProviderContainer> show(WidgetTester tester, {bool developer = false, bool allowed = true}) async {
+  Future<ProviderContainer> show(WidgetTester tester, {
+    bool developer = false,
+    bool allowed = true,
+    List<MailAccount> mailboxes = const [],
+    Widget home = const SettingsPage(),
+    Brightness? brightness,
+  }) async {
     snapshots = _Snapshots();
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
@@ -132,6 +191,8 @@ void main() {
         checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
         modelListProvider.overrideWithValue((_) async => throw const LlmError('offline')),
         settingsProvider.overrideWith(MemorySettings.new),
+        mailAccountsProvider.overrideWith(() => _Mailboxes(mailboxes)),
+        mailWatchSchedulerProvider.overrideWithValue((_, _) async {}),
         fixedUpdate(),
         localDataUsageProvider.overrideWithValue(_FixedUsage()),
         snapshotStoreProvider.overrideWithValue(snapshots),
@@ -152,20 +213,21 @@ void main() {
       child: Consumer(
         builder: (context, ref, _) {
           final settings = ref.watch(settingsProvider);
-          return MaterialApp(
+          return RepaintBoundary(key: _boundary, child: MaterialApp(
+            debugShowCheckedModeBanner: false,
             localizationsDelegates: L10n.localizationsDelegates,
             supportedLocales: L10n.supportedLocales,
             locale: settings.locale ?? const Locale('zh'),
-            themeMode: settings.theme,
+            themeMode: brightness == Brightness.dark ? ThemeMode.dark : settings.theme,
             theme: rucTheme(Brightness.light),
             darkTheme: rucTheme(Brightness.dark),
-            home: const SettingsPage(),
-          );
+            home: home,
+          ));
         },
       ),
     ));
     await tester.pumpAndSettle();
-    return ProviderScope.containerOf(tester.element(find.byType(SettingsPage)));
+    return ProviderScope.containerOf(tester.element(find.byWidget(home)));
   }
 
   testWidgets('首页：搜索框、账号卡、四组类别，右侧给出当前取值', (tester) async {
@@ -174,7 +236,7 @@ void main() {
     expect(find.text('搜索'), findsOneWidget);
     expect(find.text('某某'), findsOneWidget);
     expect(find.text('学生 · 信息学院'), findsOneWidget);
-    for (final title in ['通知', '日历同步', '桌面小组件', '今天', 'Remi', '校园卡', '外观', '语言', '存储空间', '关于 RUCGo']) {
+    for (final title in ['通知', '日历同步', '桌面小组件', '今天', '校园卡', '邮箱', '位置与地图', 'Remi', '迷你应用', '模型', '外观', '语言', '存储空间', '关于 RUCGo']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
     // 退出登录、调试、安全与隐私都不在首页了。
@@ -217,6 +279,8 @@ void main() {
 
   testWidgets('外观三档单选，选深色立即变深', (tester) async {
     final container = await show(tester);
+    await tester.ensureVisible(find.text('外观'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('外观'));
     await tester.pumpAndSettle();
 
@@ -275,31 +339,82 @@ void main() {
       expect(find.text('通知'), findsOneWidget);
     });
 
-    testWidgets('索引里的每一项都能跳到所在的页并找到那一行', (tester) async {
-      final container = await show(tester, developer: true);
-      // 有效期、日历的同步内容只在开着时显示，也一并核对。
-      await container.read(settingsProvider.notifier).setGuarded(AuthScope.cardFace, true);
-      await tester.pumpAndSettle();
-      final context = tester.element(find.byType(SettingsPage));
-      final entries = settingsIndex(L10n.of(context), container.read);
-      expect(entries.length, greaterThan(60));
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
-      for (final e in entries) {
-        if (e.page == null) continue;
-        e.go(context);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        final where = '${e.path.join(' › ')} › ${e.title}';
-        expect(find.byType(SettingsSpotlight), findsOneWidget, reason: where);
-        expect(
-          find.descendant(of: find.byType(SettingsSpotlight), matching: find.textContaining(e.title)),
-          findsWidgets,
-          reason: where,
-        );
-        navigator.pop();
+    for (final mailboxes in const [<MailAccount>[], [rucMail]]) {
+      testWidgets('索引里的每一项都能跳到所在的页并找到那一行${mailboxes.isEmpty ? '' : '：添加了邮箱'}', (tester) async {
+        final container = await show(tester, developer: true, mailboxes: mailboxes);
+        // 有效期、日历的同步内容只在开着时显示，也一并核对。
+        await container.read(settingsProvider.notifier).setGuarded(AuthScope.cardFace, true);
         await tester.pumpAndSettle();
-      }
+        final context = tester.element(find.byType(SettingsPage));
+        final entries = settingsIndex(L10n.of(context), container.read);
+        expect(entries.length, greaterThan(60));
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        for (final e in entries) {
+          if (e.page == null) continue;
+          e.go(context);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          final where = '${e.path.join(' › ')} › ${e.title}';
+          expect(find.byType(SettingsSpotlight), findsOneWidget, reason: where);
+          expect(
+            find.descendant(of: find.byType(SettingsSpotlight), matching: find.textContaining(e.title)),
+            findsWidgets,
+            reason: where,
+          );
+          navigator.pop();
+          await tester.pumpAndSettle();
+        }
+      });
+    }
+  });
+
+  group('添加了邮箱', () {
+    const mailboxes = [
+      rucMail,
+      MailAccount(id: 'qq', kind: MailKind.qq, address: 'zhangyu@qq.com', code: 'x', imapHost: 'imap', smtpHost: 'smtp'),
+    ];
+
+    testWidgets('Remi › 邮件：关掉一个邮箱，下面的范围收起，Remi 一行只写剩下的', (tester) async {
+      final container = await show(tester, mailboxes: mailboxes, home: const RemiMailPage());
+      final rows = find.byType(SettingsTile).evaluate().length;
+      await tester.tap(find.byType(Switch).last);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsTile).evaluate().length, lessThan(rows));
+      final after = container.read(mailAccountsProvider).requireValue;
+      expect([for (final a in after) a.remi], [true, false]);
+      expect(MailAccount.fromJson(after.last.toJson()).remi, isFalse);
     });
+
+    testWidgets('通知页按邮箱开关新邮件通知', (tester) async {
+      final container = await show(tester, mailboxes: mailboxes, home: const RemindersPage());
+      final row = find.widgetWithText(SettingsSwitchTile, 'QQ 邮箱');
+      await tester.scrollUntilVisible(row, 200, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(find.descendant(of: row, matching: find.byType(Switch)));
+      await tester.pumpAndSettle();
+      expect(container.read(mailPrefsProvider).notifies(mailboxes.last), isTrue);
+    });
+
+    for (final (name, page) in <(String, Widget)>[
+      ('home', const SettingsPage()),
+      ('mail', const MailPrefsPage()),
+      ('remi', const AssistantSettingsPage()),
+      ('remi-mail', const RemiMailPage()),
+      ('model', const ModelSettingsPage()),
+      ('location', const LocationPage()),
+      ('reminders', const RemindersPage()),
+    ]) {
+      for (final brightness in Brightness.values) {
+        testWidgets('截图 $name ${brightness.name}', skip: _shots == null, (tester) async {
+          await show(tester, mailboxes: mailboxes, home: page, brightness: brightness);
+          await _shot(tester, '$name-${brightness.name}');
+          await tester.drag(find.byType(Scrollable).first, const Offset(0, -1200));
+          await tester.pumpAndSettle();
+          await _shot(tester, '$name-${brightness.name}-2');
+        });
+      }
+    }
   });
 
   testWidgets('选了 English，界面立即换成英文', (tester) async {

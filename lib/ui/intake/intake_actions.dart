@@ -11,7 +11,7 @@ import '../../agenda/agenda.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../l10n/l10n.dart';
-import '../assistant/assistant_settings_page.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../failure.dart';
 import 'intake_sheet.dart';
 
@@ -28,7 +28,7 @@ Future<int> intake(BuildContext context, IntakeSource source, {AgendaLink? cours
     context,
     source,
     course: course,
-    onSettings: () => AssistantSettingsPage.open(context),
+    onSettings: () => ModelSettingsPage.open(context),
   );
   if (result.count == 0) return 0;
   messenger.showRucSnackBar(

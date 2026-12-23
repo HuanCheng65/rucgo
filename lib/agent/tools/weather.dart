@@ -51,7 +51,7 @@ class WeatherTool extends AgentTool {
     final key = await source.amapKey();
     if (key == null || key.isEmpty) {
       return ToolOutput(data: {
-        'note': '用户还没填高德 Key，查不了天气。告诉用户可以到「设置 › Remi › 外部工具 › 高德地图」填一个高德开放平台的 Web 服务 Key。',
+        'note': '用户还没填高德 Key，查不了天气。告诉用户可以到「设置 › 位置与地图 › 高德地图」填一个高德开放平台的 Web 服务 Key。',
       });
     }
     final amap = context.amap(key);
@@ -118,7 +118,7 @@ class WeatherTool extends AgentTool {
     } on AmapError catch (error) {
       return ToolOutput(data: {
         'missing': [
-          {'what': '高德天气', 'reason': '${error.reason}。请用户到「设置 › Remi › 外部工具 › 高德地图」检查 Key。'},
+          {'what': '高德天气', 'reason': '${error.reason}。请用户到「设置 › 位置与地图 › 高德地图」检查 Key。'},
         ],
       });
     }

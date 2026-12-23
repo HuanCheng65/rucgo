@@ -7,25 +7,27 @@ import '../../design/menu.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_account.dart';
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
+import '../../state/mail.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
 import 'external_tools_page.dart';
-import 'assistant_model_page.dart';
-import 'assistant_voice_page.dart';
+import 'assistant_model_page.dart' show ModelSettingsPage;
+import 'remi_mail_page.dart';
 import 'tasks_page.dart';
 import 'remi.dart';
 
-/// Remi 的设置总览：对话（模型、思考）、语音输入、记忆、外部工具、授权，各自一行进下一级。
+/// Remi 的设置总览：思考、记忆、对话记录、可查看的内容、外部工具、授权。
 ///
-/// 设置首页的「Remi」一行与对话页右上角、语音输入的提示都进这一页。这一页只读设置、
-/// 只改开关；改连接、改语音的页面各管各的字段，存的时候只写自己那几项。
+/// 设置首页的「Remi」一行与对话页右上角进这一页。模型与语音识别服务别处也用，在设置首页的
+/// 「模型」（[ModelSettingsPage]）。
 class AssistantSettingsPage extends ConsumerWidget {
   const AssistantSettingsPage({super.key});
 
@@ -36,7 +38,6 @@ class AssistantSettingsPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final config = ref.watch(assistantConfigProvider);
-    final voice = ref.watch(voiceConfigProvider);
     return Scaffold(
       body: RucPage(
         title: l10n.assistantName,
@@ -46,9 +47,8 @@ class AssistantSettingsPage extends ConsumerWidget {
             padding: EdgeInsets.only(top: Gap.xs, bottom: Gap.xs),
             child: Center(child: Remi(size: 64)),
           ),
-          switch ((config, voice)) {
-            (AsyncData(:final value), AsyncData(value: final voice)) => _Groups(config: value, voice: voice),
-            (AsyncData(), _) => RucAsync(value: voice, onRetry: () => ref.invalidate(voiceConfigProvider), data: (_) => const SizedBox()),
+          switch (config) {
+            AsyncData(:final value) => _Groups(config: value),
             _ => RucAsync(value: config, onRetry: () => ref.invalidate(assistantConfigProvider), data: (_) => const SizedBox()),
           },
         ],
@@ -58,16 +58,16 @@ class AssistantSettingsPage extends ConsumerWidget {
 }
 
 class _Groups extends ConsumerWidget {
-  const _Groups({required this.config, required this.voice});
+  const _Groups({required this.config});
 
   final AssistantConfig config;
-  final VoiceConfig voice;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     final chats = ref.watch(chatHistorySettingsProvider);
+    final mailboxes = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -75,24 +75,9 @@ class _Groups extends ConsumerWidget {
           label: l10n.assistantSettingsConversation,
           children: [
             SettingsTile(
-              title: l10n.assistantSettingsModel,
-              value: assistantModelSummary(l10n, config),
-              onTap: () => push(AssistantModelPage(initial: config)),
-            ),
-            SettingsTile(
               title: l10n.assistantSettingsThinking,
               value: thinkingName(l10n, config.llm.thinking),
               onTap: () => push(const ThinkingPage()),
-            ),
-          ],
-        ),
-        SettingsGroup(
-          label: l10n.voiceSettingsGroup,
-          children: [
-            SettingsTile(
-              title: l10n.voiceSettingsService,
-              value: voiceServiceName(l10n, voice.service),
-              onTap: () => push(AssistantVoicePage(initial: voice)),
             ),
           ],
         ),
@@ -129,7 +114,18 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
-        // 接在 Remi 外面的服务（高德地图、用户自己加的 MCP 服务）单独一页。
+        if (mailboxes.isNotEmpty)
+          SettingsGroup(
+            label: l10n.remiCanSee,
+            children: [
+              SettingsTile(
+                title: l10n.remiMail,
+                value: remiMailValue(l10n, mailboxes),
+                onTap: () => push(const RemiMailPage()),
+              ),
+            ],
+          ),
+        // 用户自己加的 MCP 服务单独一页。
         SettingsGroup(
           children: [
             SettingsTile(

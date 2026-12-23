@@ -25,7 +25,7 @@ import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
-import 'package:rucgo/ui/assistant/external_tools_page.dart';
+import 'package:rucgo/ui/mail/mail_prefs_page.dart';
 import 'package:rucgo/ui/mail/mail_connect_page.dart';
 import 'package:rucgo/ui/mail/mail_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -278,8 +278,8 @@ void main() {
     });
 
     testWidgets('设置里的邮箱$dark', (tester) async {
-      await _show(tester, const ExternalToolsPage(), brightness: brightness);
-      expect(find.text('人大邮箱'), findsOneWidget);
+      await _show(tester, const MailPrefsPage(), brightness: brightness);
+      expect(find.text('zhangyu@ruc.edu.cn'), findsOneWidget);
       await _shot(tester, 'tools$dark');
       await tester.tap(find.text('添加邮箱'));
       await _settle(tester);
@@ -288,8 +288,8 @@ void main() {
       await _show(tester, const MailConnectPage(kind: MailKind.ruc), brightness: brightness);
       await _shot(tester, 'connect$dark');
       await tester.pumpWidget(const SizedBox());
-      await _show(tester, const ExternalToolsPage(), brightness: brightness);
-      await tester.tap(find.text('人大邮箱'));
+      await _show(tester, const MailPrefsPage(), brightness: brightness);
+      await tester.tap(find.text('zhangyu@ruc.edu.cn'));
       await _settle(tester);
       await _shot(tester, 'account$dark');
       await tester.pumpWidget(const SizedBox());

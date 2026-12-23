@@ -73,7 +73,7 @@ mixin _External on AgentTool {
     try {
       result = await caller(server, info.name, args.raw.cast<String, Object?>());
     } on McpFailure catch (error) {
-      throw ToolUnavailable('外部服务「${server.name}」${error.message}。请用户到「设置 › Remi」检查这个服务。');
+      throw ToolUnavailable('外部服务「${server.name}」${error.message}。请用户到「设置 › Remi › 外部工具」检查这个服务。');
     }
     return externalOutput(server, result, context);
   }

@@ -594,7 +594,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await _settle(tester);
     await _shot(tester, 'box-menu');
-    await tester.tap(find.text('邮件设置'));
+    await tester.tap(find.text('邮箱设置'));
     await _settle(tester);
     await _shot(tester, 'prefs');
     await _end(tester);

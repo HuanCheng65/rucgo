@@ -10,12 +10,16 @@ import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
 import '../../state/mail.dart';
 import '../../state/mailbox.dart';
+import '../assistant/remi_mail_page.dart';
+import '../settings/reminders_page.dart';
 import '../settings/settings_widgets.dart';
 import 'mail_labels.dart';
 import 'mail_settings.dart';
 import 'mail_task_cards.dart' show setMailTasks;
 
-/// 邮件设置。
+/// 设置 › 邮箱，也从邮箱页右上角的菜单进来：接进来的邮箱、默认发件邮箱、签名、列表。
+///
+/// 新邮件通知在设置 › 通知，Remi 能查看哪些在 Remi 的设置里，这一页只给去处。
 class MailPrefsPage extends ConsumerStatefulWidget {
   const MailPrefsPage({super.key});
 
@@ -27,7 +31,13 @@ class MailPrefsPage extends ConsumerStatefulWidget {
 }
 
 class _MailPrefsPageState extends ConsumerState<MailPrefsPage> {
-  late final _signature = TextEditingController(text: ref.read(mailPrefsProvider).signature);
+  late final TextEditingController _signature;
+
+  @override
+  void initState() {
+    super.initState();
+    _signature = TextEditingController(text: ref.read(mailPrefsProvider).signature);
+  }
 
   @override
   void dispose() {
@@ -42,15 +52,16 @@ class _MailPrefsPageState extends ConsumerState<MailPrefsPage> {
     final prefs = ref.watch(mailPrefsProvider);
     final change = ref.read(mailPrefsProvider.notifier).change;
     final sender = accounts.where((a) => a.id == defaultSender(accounts, prefs)).firstOrNull;
+    void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
     return Scaffold(
       body: RucPage(
-        title: l10n.mailPrefs,
+        title: l10n.mailGroup,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
-          SettingsGroup(
-            first: true,
-            children: [
-              if (accounts.length > 1 && sender != null)
+          const MailSettingsGroup(first: true),
+          if (accounts.isNotEmpty) ...[
+            if (accounts.length > 1 && sender != null)
+              SettingsGroup(children: [
                 RucMenu(
                   semanticLabel: l10n.mailDefaultSender,
                   groups: [
@@ -70,79 +81,76 @@ class _MailPrefsPageState extends ConsumerState<MailPrefsPage> {
                     onTap: toggle,
                   ),
                 ),
-              SettingsTile(
-                title: l10n.mailManage,
-                value: l10n.mailAccounts(accounts.length),
-                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AccountsPage())),
-              ),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.mailNotify,
-            children: [
-              for (final a in accounts)
-                SettingsSwitchTile(
-                  title: mailAccountName(l10n, a),
-                  value: prefs.notifies(a),
-                  onChanged: (on) {
-                    change((p) => p.copyWith(notify: {...p.notify, a.id: on}));
-                    unawaited(ref.read(mailWatchSchedulerProvider)(ref.read(mailPrefsProvider), accounts));
-                  },
-                ),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.mailSignature,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                child: TextField(
-                  controller: _signature,
-                  minLines: 2,
-                  maxLines: 6,
-                  style: context.type.rowTitle,
-                  onChanged: (text) => change((p) => p.copyWith(signature: text)),
-                  decoration: InputDecoration.collapsed(
-                    hintText: l10n.mailSignatureHint,
-                    hintStyle: context.type.rowTitle.copyWith(color: context.colors.textTertiary),
+              ]),
+            SettingsGroup(
+              label: l10n.mailSignature,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                  child: TextField(
+                    controller: _signature,
+                    minLines: 2,
+                    maxLines: 6,
+                    style: context.type.rowTitle,
+                    onChanged: (text) => change((p) => p.copyWith(signature: text)),
+                    decoration: InputDecoration.collapsed(
+                      hintText: l10n.mailSignatureHint,
+                      hintStyle: context.type.rowTitle.copyWith(color: context.colors.textTertiary),
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.mailList,
-            children: [
-              SettingsSwitchTile(
-                title: l10n.mailListTasks,
-                value: prefs.todo ?? false,
-                onChanged: (on) => unawaited(setMailTasks(context, ref, on)),
-              ),
-              SettingsSwitchTile(
-                title: l10n.mailFold,
-                value: prefs.fold,
-                onChanged: (on) => change((p) => p.copyWith(fold: on)),
-              ),
-              SettingsSwitchTile(
-                title: l10n.mailShowWaiting,
-                value: prefs.waiting,
-                onChanged: (on) => change((p) => p.copyWith(waiting: on)),
-              ),
-            ],
-          ),
+              ],
+            ),
+            SettingsGroup(
+              label: l10n.mailList,
+              children: [
+                SettingsSwitchTile(
+                  title: l10n.mailListTasks,
+                  value: prefs.todo ?? false,
+                  onChanged: (on) => unawaited(setMailTasks(context, ref, on)),
+                ),
+                SettingsSwitchTile(
+                  title: l10n.mailFold,
+                  value: prefs.fold,
+                  onChanged: (on) => change((p) => p.copyWith(fold: on)),
+                ),
+                SettingsSwitchTile(
+                  title: l10n.mailShowWaiting,
+                  value: prefs.waiting,
+                  onChanged: (on) => change((p) => p.copyWith(waiting: on)),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              children: [
+                SettingsTile(
+                  title: l10n.mailNotify,
+                  value: switch ([for (final a in accounts) if (prefs.notifies(a)) mailAccountName(l10n, a)]) {
+                    [] => l10n.reminderNoneOn,
+                    final names => names.join('、'),
+                  },
+                  // 开关和别的通知放在一起，这里只给取值与去处。
+                  onTap: () => push(SettingsFocus(
+                    target: mailAccountName(l10n, accounts.first),
+                    child: const RemindersPage(),
+                  )),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              label: l10n.mailViewers,
+              children: [
+                SettingsTile(
+                  title: l10n.assistantName,
+                  value: remiMailValue(l10n, accounts),
+                  onTap: () => push(const RemiMailPage()),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: Gap.xl),
         ],
       ),
     );
   }
-}
-
-/// 接进来的邮箱，与外部工具页里那一组相同。
-class _AccountsPage extends StatelessWidget {
-  const _AccountsPage();
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        body: RucPage(title: L10n.of(context).mailManage, children: const [MailSettingsGroup()]),
-      );
 }

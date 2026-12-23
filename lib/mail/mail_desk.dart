@@ -33,6 +33,9 @@ class MailDesk {
 
   List<MailAccount> get accounts => _accounts();
 
+  /// Remi 能查看的邮箱。
+  List<MailAccount> get readable => [for (final a in accounts) if (a.remi) a];
+
   /// 按编号找邮箱。已经移除的为空。
   MailAccount? account(String id) => accounts.where((a) => a.id == id).firstOrNull;
 
@@ -66,7 +69,7 @@ class MailDesk {
     final failed = <MailAccount, MailFailure>{};
     final found = <String, MailSummary>{};
     await Future.wait([
-      for (final a in accounts)
+      for (final a in readable)
         if (mailbox == null || a.id == mailbox)
           () async {
             final earliest = a.range.since(now());
@@ -100,7 +103,7 @@ class MailDesk {
     final a = account(mail.account);
     if (a == null) throw const MailRefused('这个邮箱已经移除');
     final earliest = a.range.since(now());
-    if (!a.folders.any((f) => f.path == mail.folder) || a.blocks(mail.from) || (earliest != null && mail.date.isBefore(earliest))) {
+    if (!a.remi || !a.folders.any((f) => f.path == mail.folder) || a.blocks(mail.from) || (earliest != null && mail.date.isBefore(earliest))) {
       throw const MailRefused('用户设置了不查看这封邮件');
     }
     return _with(a, () => client.read(a, mail));

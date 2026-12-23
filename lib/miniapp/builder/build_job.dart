@@ -750,7 +750,7 @@ String buildErrorText(Object error) => error is StateError ? error.message : '$e
 final buildJobsProvider = Provider<BuildJobs>((ref) {
   final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
     final config = await ref.read(assistantConfigProvider.future);
-    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › Remi」里填写模型服务的 API Key');
+    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › 模型」里填写模型服务的 API Key');
     return AppBuilder.open(
       kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,

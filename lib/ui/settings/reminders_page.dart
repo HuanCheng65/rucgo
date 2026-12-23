@@ -7,7 +7,15 @@ import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../capabilities/permissions.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_account.dart';
+import '../../miniapp/manage/manage_parts.dart' show pushManage;
+import '../../miniapp/manage/permission_pages.dart';
+import '../../miniapp/user_apps.dart';
+import '../../state/mail.dart';
+import '../../state/mailbox.dart';
+import '../mail/mail_labels.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
@@ -39,6 +47,9 @@ class RemindersPage extends ConsumerWidget {
     // 还在查时当作允许：查完没允许再显示那一段，免得一进来先闪一下。
     final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
 
+    final mailboxes = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
+    final mailPrefs = ref.watch(mailPrefsProvider);
+
     Future<void> toggle(ReminderKind kind, bool on) async {
       final scheduler = ref.read(reminderSchedulerProvider);
       if (on && !scheduler.settings.permissionAsked) {
@@ -62,6 +73,18 @@ class RemindersPage extends ConsumerWidget {
       }
       await notifier.setTasksOn(on);
       if (on) await planTaskNoticeBatch(container);
+    }
+
+    Future<void> toggleMail(MailAccount account, bool on) async {
+      final schedule = ref.read(mailWatchSchedulerProvider);
+      final scheduler = ref.read(reminderSchedulerProvider);
+      ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(notify: {...p.notify, account.id: on}));
+      await schedule(ref.read(mailPrefsProvider), mailboxes);
+      if (on && !scheduler.settings.permissionAsked) {
+        await scheduler.settings.setPermissionAsked();
+        if (!await scheduler.port.enabled()) await scheduler.port.request();
+        ref.invalidate(notificationsAllowedProvider);
+      }
     }
 
     Future<void> toggleQuiet(bool on) async {
@@ -155,6 +178,18 @@ class RemindersPage extends ConsumerWidget {
                       switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
                 ],
               ),
+              if (mailboxes.isNotEmpty)
+                SettingsGroup(
+                  label: l10n.reminderMail,
+                  children: [
+                    for (final a in mailboxes)
+                      SettingsSwitchTile(
+                        title: mailAccountName(l10n, a),
+                        value: mailPrefs.notifies(a),
+                        onChanged: (on) => toggleMail(a, on),
+                      ),
+                  ],
+                ),
               SettingsGroup(
                 children: [
                   if (graduate)
@@ -174,6 +209,11 @@ class RemindersPage extends ConsumerWidget {
                     value: choices.tasksOn,
                     onChanged: toggleTasks,
                   ),
+                  if (allMiniApps.isNotEmpty)
+                    SettingsTile(
+                      title: l10n.settingsMiniApps,
+                      onTap: () => pushManage(context, const PermissionAppsPage(permission: AppPermission.notify)),
+                    ),
                 ],
               ),
             ],

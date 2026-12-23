@@ -109,6 +109,7 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
         folders: existing?.folders ?? const [MailFolder.inbox],
         range: existing?.range ?? MailRange.quarter,
         blocked: existing?.blocked ?? const [],
+        remi: existing?.remi ?? true,
       );
       await ref.read(mailClientProvider).check(fresh);
       await notifier.put(fresh);

@@ -13,7 +13,7 @@ import '../../l10n/l10n.dart';
 import '../../state/assistant_config.dart';
 import '../../state/mail_tasks.dart';
 import '../../state/mailbox.dart';
-import '../assistant/assistant_settings_page.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import 'mail_page.dart';
 import 'mail_task_kinds.dart';
 import 'mail_tile.dart';
@@ -347,7 +347,7 @@ class MailTaskAsk extends ConsumerWidget {
 /// 开关「列出待处理的邮件」。没有配好模型就带去配置，不开。
 Future<void> setMailTasks(BuildContext context, WidgetRef ref, bool on) async {
   if (on && !(ref.read(assistantConfigProvider).value?.llm.complete ?? false)) {
-    unawaited(AssistantSettingsPage.open(context));
+    unawaited(ModelSettingsPage.open(context));
     return;
   }
   ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(todo: on));

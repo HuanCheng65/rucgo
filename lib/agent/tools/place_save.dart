@@ -90,6 +90,6 @@ class PlaceSaveTool extends AgentTool {
       throw ToolArgumentError('找不到「$text」。写具体一点的地名，或先用 place_search 找到再给 pl_ 编号。');
     }
     throw ToolArgumentError('校内地点表里没有「$text」，校外的地方要用高德搜，用户还没填高德 Key。'
-        '告诉用户可以到「设置 › Remi › 外部工具 › 高德地图」填 Key，或到「设置 › 位置 › 常用地点」自己添加。');
+        '告诉用户可以到「设置 › 位置与地图 › 高德地图」填 Key，或到「设置 › 位置与地图 › 常用地点」自己添加。');
   }
 }

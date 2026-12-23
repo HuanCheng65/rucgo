@@ -19,7 +19,7 @@ import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
-import '../assistant/assistant_settings_page.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../assistant/composer.dart';
 import '../assistant/fade_in_text.dart';
 import '../assistant/voice_widgets.dart';
@@ -156,7 +156,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
         _voice.dismissHint();
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }

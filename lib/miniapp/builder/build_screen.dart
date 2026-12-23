@@ -26,7 +26,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/assistant_config.dart';
-import '../../ui/assistant/assistant_settings_page.dart';
+import '../../ui/assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../app_view.dart';
 import '../apps.dart';
 import '../browser/web_host.dart' show webPanelViewType;
@@ -174,7 +174,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final config = await ref.read(assistantConfigProvider.future);
     if (ref.read(imageInputStoreProvider).of(config.llm) == ImageInput.unsupported) {
-      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › Remi › 模型」里更换');
+      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › 模型」里更换');
       return;
     }
     final room = _maxPictures - _pictures.length;
@@ -358,7 +358,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
         child: RucMessage(
           text: l10n.assistantNotConfigured,
           actionLabel: l10n.assistantConfigure,
-          onAction: () => AssistantSettingsPage.open(context),
+          onAction: () => ModelSettingsPage.open(context),
         ),
       );
     }

@@ -42,6 +42,7 @@ import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
+import 'package:rucgo/ui/assistant/assistant_model_page.dart';
 import 'package:rucgo/ui/assistant/assistant_settings_page.dart';
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -430,9 +431,7 @@ void main() {
     final model = ScriptedModel([
       [calls([('t', 'ping', {})])],
     ]);
-    final notifier = await _show(tester, const AssistantSettingsPage(), model: model);
-    expect(find.text('DeepSeek · deepseek-flash'), findsOneWidget);
-    await _open(tester, '模型');
+    final notifier = await _show(tester, const ModelSettingsPage(), model: model);
     expect(find.text('兼容 OpenAI 接口的服务均可使用。API Key 仅保存在本机，对话内容会发送至该服务。'), findsOneWidget);
     // 对话的服务商在前，语音输入的那一排在后。
     await tester.tap(find.text('通义千问').first);
@@ -457,13 +456,10 @@ void main() {
 
   testWidgets('设置页：打开时拉模型清单，填的模型不在清单里就当作没选', (tester) async {
     final asked = <String>[];
-    await _show(tester, const AssistantSettingsPage(), models: (config) async {
+    await _show(tester, const ModelSettingsPage(), models: (config) async {
       asked.add(config.baseUrl);
       return ['deepseek-v4-pro'];
     });
-    // 总览页不拉清单，进了模型页才拉。
-    expect(asked, isEmpty);
-    await _open(tester, '模型');
     await tester.pump(const Duration(milliseconds: 300));
     expect(asked, ['https://api.deepseek.com']);
     expect(find.text('请选择模型'), findsOneWidget);
@@ -476,16 +472,14 @@ void main() {
   });
 
   testWidgets('设置页：拉到的清单里有填的模型就照常显示；拉不到也照常显示', (tester) async {
-    await _show(tester, const AssistantSettingsPage(), models: (_) async => ['deepseek-flash', 'deepseek-v4-pro']);
-    await _open(tester, '模型');
+    await _show(tester, const ModelSettingsPage(), models: (_) async => ['deepseek-flash', 'deepseek-v4-pro']);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('deepseek-flash'), findsOneWidget);
     expect(find.text('请选择模型'), findsNothing);
   });
 
   testWidgets('设置页：模型只能经 Responses 接口调工具时明确说明', (tester) async {
-    await _show(tester, const AssistantSettingsPage(), model: _NeedsResponses());
-    await _open(tester, '模型');
+    await _show(tester, const ModelSettingsPage(), model: _NeedsResponses());
     await tester.tap(find.text('测试连接'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -496,8 +490,7 @@ void main() {
     final model = ScriptedModel([
       [calls([('t', 'ping', {})])],
     ])..rejectsImages = true;
-    await _show(tester, const AssistantSettingsPage(), model: model);
-    await _open(tester, '模型');
+    await _show(tester, const ModelSettingsPage(), model: model);
     expect(find.text('未检测'), findsOneWidget);
     await tester.tap(find.text('测试连接'));
     await tester.pump();
@@ -517,8 +510,7 @@ void main() {
     final model = ScriptedModel([
       [const TextDelta('你好'), done],
     ]);
-    await _show(tester, const AssistantSettingsPage(), model: model);
-    await _open(tester, '模型');
+    await _show(tester, const ModelSettingsPage(), model: model);
     await tester.tap(find.text('测试连接'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -898,8 +890,8 @@ void main() {
     });
 
     testWidgets('设置页：默认与对话相同，写明用哪一家；DeepSeek 没有模型行；单独选 OpenAI 填地址与模型', (tester) async {
-      await _show(tester, const AssistantSettingsPage());
-      // 总览页上写当前用的服务。
+      await _show(tester, const ModelSettingsPage());
+      // 模型页上写当前用的服务。
       expect(find.text('与对话相同'), findsOneWidget);
       await _open(tester, '识别服务');
       expect(find.text('DeepSeek 的接口与 API Key'), findsOneWidget);
@@ -915,10 +907,9 @@ void main() {
       final model = ScriptedModel([
         [calls([('t', 'ping', {})])],
       ]);
-      await _show(tester, const AssistantSettingsPage(), model: model, realVoice: true,
+      await _show(tester, const ModelSettingsPage(), model: model, realVoice: true,
           transcribe: (config, wav, cancel) async => '明天有什么课');
       expect(find.text('与对话相同'), findsOneWidget);
-      await _open(tester, '模型');
       await tester.tap(find.text('测试连接'));
       await tester.pump();
       await frames(tester, 400);
@@ -927,14 +918,13 @@ void main() {
       // 换对话的服务商（立即存），语音那边与对话相同时默认模型跟着换。
       await tester.tap(find.text('OpenAI').first);
       await frames(tester, 400);
-      tester.state<NavigatorState>(find.byType(Navigator)).pop();
-      await frames(tester, 600);
-      expect(find.text('OpenAI · gpt-5.4-mini'), findsOneWidget);
+      expect(find.text('gpt-5.4-mini'), findsOneWidget);
       await _open(tester, '识别服务');
       expect(find.text('OpenAI 的接口与 API Key'), findsOneWidget);
       expect(find.text('gpt-transcribe'), findsOneWidget);
-      // 离开这一页时存设置：要在 ProviderScope 还在的时候离开。
-      tester.state<NavigatorState>(find.byType(Navigator)).pushReplacement(MaterialPageRoute<void>(builder: (_) => const SizedBox()));
+      // 离开这两页时存设置：要在 ProviderScope 还在的时候离开。
+      tester.state<NavigatorState>(find.byType(Navigator)).pushAndRemoveUntil(
+          MaterialPageRoute<void>(builder: (_) => const SizedBox()), (_) => false);
       await frames(tester, 600);
     });
 
@@ -943,12 +933,11 @@ void main() {
         [calls([('t', 'ping', {})])],
       ]);
       Uint8List? clip;
-      await _show(tester, const AssistantSettingsPage(), model: model, transcribe: (config, wav, cancel) async {
+      await _show(tester, const ModelSettingsPage(), model: model, transcribe: (config, wav, cancel) async {
         clip = wav;
         expect(config.endpoint.toString(), 'https://api.deepseek.com/v1/tools/asr');
         return '明天有什么课';
       });
-      await _open(tester, '模型');
       await tester.tap(find.text('测试连接'));
       await tester.pump();
       await frames(tester, 400);

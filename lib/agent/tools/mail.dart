@@ -30,7 +30,7 @@ abstract class _MailTool extends AgentTool {
   Set<String> get sites => const {'mail'};
 
   MailDesk desk(ToolContext context) =>
-      context.mail ?? (throw const ToolUnavailable('用户没有添加邮箱。可以在 设置 › Remi › 外部工具 里添加'));
+      context.mail ?? (throw const ToolUnavailable('用户没有添加邮箱。可以在 设置 › 邮箱 里添加'));
 }
 
 String _when(DateTime d) => '${ymd(d)} ${weekdayName(d)} ${hm(d)}';
@@ -40,7 +40,7 @@ Map<String, Object?> _mailbox(MailDesk desk, String id) =>
     desk.accounts.length > 1 ? {'mailbox': desk.account(id)?.address} : const {};
 
 String _failure(MailAccount account, MailFailure failure) => switch (failure) {
-      MailAuthFailure() => '${account.address}：授权码已失效，要用户在 设置 › Remi › 外部工具 里更新',
+      MailAuthFailure() => '${account.address}：授权码已失效，要用户在 设置 › 邮箱 里更新',
       _ => '${account.address}：$failure',
     };
 
@@ -89,7 +89,7 @@ class MailSearchTool extends _MailTool {
     final until = args.date('until');
     final (:mails, :failed) = await desk.search(
       query: args.string('query') ?? '',
-      mailbox: _pickMailbox(desk, args.string('mailbox'))?.id,
+      mailbox: _readable(_pickMailbox(desk, args.string('mailbox')))?.id,
       since: args.date('since'),
       until: until == null ? null : DateTime(until.year, until.month, until.day + 1),
       unreadOnly: args.flag('unread'),
@@ -123,6 +123,11 @@ class MailSearchTool extends _MailTool {
     );
   }
 }
+
+/// 只能查用户让 Remi 查看的邮箱。
+MailAccount? _readable(MailAccount? account) => account == null || account.remi
+    ? account
+    : throw ToolUnavailable('用户没有允许查看 ${account.address}。可以在 设置 › Remi › 邮件 里打开');
 
 /// 用户指的是哪个邮箱，按地址认。
 MailAccount? _pickMailbox(MailDesk desk, String? address) {

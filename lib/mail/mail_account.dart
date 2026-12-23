@@ -150,6 +150,7 @@ class MailAccount {
     this.folders = const [MailFolder.inbox],
     this.range = MailRange.quarter,
     this.blocked = const [],
+    this.remi = true,
     this.expired = false,
   });
 
@@ -164,6 +165,7 @@ class MailAccount {
         folders: [for (final f in json['folders'] as List) MailFolder.fromJson(f as Map<String, dynamic>)],
         range: MailRange.values.byName(json['range'] as String),
         blocked: [for (final p in json['blocked'] as List) MailPerson.fromJson(p as Map<String, dynamic>)],
+        remi: json['remi'] as bool? ?? true,
         expired: json['expired'] as bool? ?? false,
       );
 
@@ -178,6 +180,9 @@ class MailAccount {
 
   /// 用户起的名称，没起为空：界面按 [kind] 给默认名。
   final String name;
+
+  /// Remi 能不能查看这个邮箱。下面三项是能查看时的范围。
+  final bool remi;
 
   /// Remi 能查看的文件夹。
   final List<MailFolder> folders;
@@ -197,6 +202,7 @@ class MailAccount {
     List<MailFolder>? folders,
     MailRange? range,
     List<MailPerson>? blocked,
+    bool? remi,
     bool? expired,
   }) =>
       MailAccount(
@@ -210,6 +216,7 @@ class MailAccount {
         folders: folders ?? this.folders,
         range: range ?? this.range,
         blocked: blocked ?? this.blocked,
+        remi: remi ?? this.remi,
         expired: expired ?? this.expired,
       );
 
@@ -224,6 +231,7 @@ class MailAccount {
         'folders': [for (final f in folders) f.toJson()],
         'range': range.name,
         'blocked': [for (final p in blocked) p.toJson()],
+        if (!remi) 'remi': false,
         if (expired) 'expired': true,
       };
 }

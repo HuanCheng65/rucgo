@@ -12,9 +12,11 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
 import '../../state/identity.dart';
+import '../../state/obe.dart';
 import '../../systems/portal/identity.dart';
 import '../app_restart.dart';
 import '../async_view.dart';
+import '../courses/obe_pages.dart' show openObeAccount;
 import '../failure.dart';
 import 'settings_widgets.dart';
 
@@ -249,6 +251,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                 state: ref.watch(campusSignedInProvider),
                 system: campusSystem,
               ),
+              // 只列登录过的：别的学院用不到。
+              if (ref.watch(obeAccountProvider).value case final obe?)
+                SettingsTile(
+                  title: l10n.obeName,
+                  value: obe.expired ? l10n.obeExpired : l10n.obeSignedIn,
+                  valueColor: obe.expired ? context.colors.warning : null,
+                  onTap: () => unawaited(openObeAccount(context, obe)),
+                ),
             ],
           ),
           Padding(

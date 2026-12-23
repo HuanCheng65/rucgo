@@ -40,7 +40,7 @@ import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
-import 'assistant/assistant_settings_page.dart';
+import 'assistant/assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant/voice_dock.dart';
 import 'assistant/voice_widgets.dart';
 import 'booking/my_reservations_page.dart';
@@ -382,7 +382,7 @@ class _AppShellState extends ConsumerState<AppShell>
       case VoicePermissionHint():
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }
@@ -417,7 +417,7 @@ class _AppShellState extends ConsumerState<AppShell>
           unawaited(MailPage.open(context, MailSummary.fromJson(jsonDecode(mail) as Map<String, dynamic>)));
         }
       case OpenModelSettings():
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():

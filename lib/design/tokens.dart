@@ -320,9 +320,13 @@ class SettingsHues {
     required this.about,
     required this.location,
     required this.miniApps,
+    required this.mail,
+    required this.model,
   });
 
   final Color miniApps;
+  final Color mail;
+  final Color model;
   final Color reminders;
   final Color calendar;
   final Color widgets;
@@ -349,6 +353,8 @@ class SettingsHues {
     about: Color(0xFF77706A),
     location: Color(0xFF2F6FDE),
     miniApps: Color(0xFF1F8A8A),
+    mail: Color(0xFFB4532A),
+    model: Color(0xFF6B4FB8),
   );
 
   static const dark = SettingsHues(
@@ -363,6 +369,8 @@ class SettingsHues {
     about: Color(0xFF7A746E),
     location: Color(0xFF4A82E6),
     miniApps: Color(0xFF2A9494),
+    mail: Color(0xFFBF6038),
+    model: Color(0xFF7D62C9),
   );
 }
 

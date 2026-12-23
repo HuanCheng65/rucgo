@@ -23,7 +23,7 @@ import '../../state/assistant_config.dart';
 import '../../state/mail.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
-import '../assistant/assistant_settings_page.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../assistant/composer.dart';
 import '../assistant/fade_in_text.dart';
 import '../assistant/remi.dart';
@@ -268,7 +268,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
         _voice.dismissHint();
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }

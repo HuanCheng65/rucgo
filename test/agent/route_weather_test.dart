@@ -188,7 +188,7 @@ void main() {
 
     test('没填高德 Key：说明去哪填', () async {
       final (_, data, _) = await run({'to': '公二'}, key: null);
-      expect(data['note'], contains('设置 › Remi › 外部工具 › 高德地图'));
+      expect(data['note'], contains('设置 › 位置与地图 › 高德地图'));
     });
   });
 

@@ -27,6 +27,8 @@ import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
 import '../mail/mail_account_page.dart';
 import '../mail/mail_labels.dart' show mailAccountName;
+import '../assistant/remi_mail_page.dart';
+import '../mail/mail_prefs_page.dart';
 import 'about_page.dart';
 import 'account_page.dart';
 import 'appearance_page.dart';
@@ -128,7 +130,23 @@ List<SettingsEntry> settingsIndex(
       if (graduate) l10n.reminderGrades,
       l10n.reminderApplications,
       l10n.reminderTasks,
+      for (final a in mailboxes) mailAccountName(l10n, a),
     ]),
+    ...page([l10n.mailGroup], MailPrefsPage.new, [
+      l10n.mailAdd,
+      if (mailboxes.isNotEmpty) ...[
+        if (mailboxes.length > 1) l10n.mailDefaultSender,
+        l10n.mailListTasks,
+        l10n.mailFold,
+        l10n.mailShowWaiting,
+      ],
+    ]),
+    for (final account in mailboxes)
+      ...page(
+        [l10n.mailGroup, mailAccountName(l10n, account)],
+        () => MailAccountPage(id: account.id),
+        [l10n.mailNameLabel, l10n.mailUpdateCode, l10n.mailRemove],
+      ),
     ...page([l10n.settingsMiniApps], MiniAppsPage.new, ['权限管理', '使用记录']),
     ...page(
       [l10n.calendarSettingsTitle],
@@ -171,41 +189,41 @@ List<SettingsEntry> settingsIndex(
     // Remi 的几页要等设置读出来才进得去。
     if (chat != null && voice != null) ...[
       ...page(remi, AssistantSettingsPage.new, [
-        l10n.assistantSettingsModel,
         l10n.assistantSettingsThinking,
-        l10n.voiceSettingsService,
         l10n.assistantMemoryUse,
         l10n.assistantMemoryListTitle,
         l10n.chatSettingsSave,
         l10n.chatSettingsKeep,
+        if (mailboxes.isNotEmpty) l10n.remiMail,
         l10n.externalToolsGroup,
         for (final p in authPages) p.title(l10n),
       ]),
       ...page(
         [...remi, l10n.externalToolsGroup],
         ExternalToolsPage.new,
-        [l10n.amapTitle, l10n.mailAdd, l10n.mcpAdd],
+        [l10n.mcpAdd],
       ),
-      for (final account in mailboxes)
+      if (mailboxes.isNotEmpty)
         ...page(
-          [...remi, l10n.externalToolsGroup, mailAccountName(l10n, account)],
-          () => MailAccountPage(id: account.id),
-          [l10n.mailNameLabel, l10n.mailFolders, l10n.mailRange, l10n.mailBlocked, l10n.mailUpdateCode, l10n.mailRemove],
+          [...remi, l10n.remiMail],
+          RemiMailPage.new,
+          [if (mailboxes.where((a) => a.remi).length == 1) ...[l10n.mailFolders, l10n.mailRange, l10n.mailBlocked]],
         ),
       ...page(
-        [...remi, l10n.externalToolsGroup, l10n.amapTitle],
+        [l10n.locationTitle, l10n.amapTitle],
         () => AmapSettingsPage(initial: amapKey),
         [l10n.amapKeyLabel, l10n.amapOpenConsole],
       ),
       ...page(
-        [...remi, l10n.assistantSettingsModel],
-        () => AssistantModelPage(initial: chat),
+        [l10n.assistantSettingsModel],
+        ModelSettingsPage.new,
         [
           l10n.assistantSettingsProvider,
           l10n.assistantSettingsBaseUrl,
           l10n.assistantSettingsApiKey,
           l10n.assistantSettingsModel,
           l10n.assistantSettingsImageInput,
+          l10n.voiceSettingsService,
         ],
       ),
       ...page(
@@ -214,7 +232,7 @@ List<SettingsEntry> settingsIndex(
         [for (final e in ThinkingEffort.values) thinkingName(l10n, e)],
       ),
       ...page(
-        [...remi, l10n.voiceSettingsGroup],
+        [l10n.assistantSettingsModel, l10n.voiceSettingsGroup],
         () => AssistantVoicePage(initial: voice),
         [
           for (final v in VoiceService.values) voiceServiceName(l10n, v),
@@ -249,6 +267,7 @@ List<SettingsEntry> settingsIndex(
       [
         l10n.locationPermission,
         l10n.savedPlaceAdd,
+        l10n.amapTitle,
         l10n.locationRank,
         l10n.locationWalkInNow,
       ],

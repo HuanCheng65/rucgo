@@ -614,7 +614,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 接了邮箱没有。安全存储读不出来时当没有接：别的都照常能问。
   Future<bool> _hasMail() async {
     try {
-      return (await ref.read(mailAccountsProvider.future)).isNotEmpty;
+      return (await ref.read(mailAccountsProvider.future)).any((a) => a.remi);
     } on Object {
       return false;
     }

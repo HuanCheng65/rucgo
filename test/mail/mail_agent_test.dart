@@ -38,6 +38,14 @@ void main() {
       await expectLater(desk.read(sampleMails.first.summary), throwsA(isA<MailRefused>()));
     });
 
+    test('不让 Remi 查看的邮箱：搜不到，也读不了；用户自己能打开', () async {
+      final desk = deskOf(FakeMailClient(), [rucMail.copyWith(remi: false)]);
+      expect((await desk.search()).mails, isEmpty);
+      final mail = (await deskOf(FakeMailClient(), const [rucMail]).search()).mails.first;
+      await expectLater(desk.read(mail), throwsA(isA<MailRefused>()));
+      expect((await desk.open(mail)).text, isNotEmpty);
+    });
+
     test('关键词按标题与发件人，找得少再在正文里找；只看未读', () async {
       final desk = deskOf(FakeMailClient(), [rucMail]);
       expect([for (final m in (await desk.search(query: '李老师 开题')).mails) m.uid], [2, 1]);

@@ -215,7 +215,8 @@ class _MailPageState extends ConsumerState<MailPage> {
     final account = accounts?.where((a) => a.id == mail.account).firstOrNull;
     final gone = accounts != null && account == null;
     final own = account != null && mail.from.same(account.address);
-    final blocked = account?.blocks(mail.from) ?? false;
+    // Remi 不能查看这个邮箱时，也不用再挑发件人。
+    final blocked = account != null && (!account.remi || account.blocks(mail.from));
     final starred = _here.any((m) => m.flagged);
     final folder = account == null ? null : ref.read(mailboxProvider).foldersOf(account.id).where((f) => f.path == mail.folder).firstOrNull;
     final latest = _messages[_mails.last.key] ?? _messages[mail.key];
