@@ -118,7 +118,7 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可阻止办理：${said(before)}'),
     if (after.isNotEmpty) (Icons.task_alt, '办理后获取结果：${said(after)}'),
     if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
-    if (hasAlwaysActions(declared)) (Icons.build_outlined, '给 Remi 的常驻工具：${_always(declared).join('、')}'),
+    if (hasAlwaysActions(declared)) (Icons.build_outlined, '给 Remi 的常驻工具：${alwaysActionLines(declared).join('、')}'),
     if (remiCardsOf(declared).isNotEmpty) (Icons.view_agenda_outlined, '在 Remi 的回答中显示卡片'),
     if (skillsOf(declared) case final skills when skills.isNotEmpty)
       (Icons.menu_book_outlined, '给 Remi 的做法说明：${skills.map((s) => s.description.split('。').first).join('、')}'),
@@ -126,8 +126,9 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
   ];
 }
 
-Iterable<String> _always(Map<String, Object?> manifest) => [
-  for (final e in (manifest['exports']! as Map<Object?, Object?>).values.whereType<Map<Object?, Object?>>())
+/// 给 Remi 的常驻工具，每个一句话。
+List<String> alwaysActionLines(Map<String, Object?> manifest) => [
+  for (final e in (manifest['exports'] as Map<Object?, Object?>? ?? const {}).values.whereType<Map<Object?, Object?>>())
     // 说明是写给 Remi 的，第一句是做什么。
     if (e['kind'] == 'action' && e['always'] == true) '${e['describe']}'.split('。').first,
 ];

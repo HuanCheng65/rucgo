@@ -1,119 +1,164 @@
-/// App 开放的每一处现在由谁提供、被哪些应用改着，照内核里真装着的算。
+/// 迷你应用改了 RUCGo 的哪些地方，按位置列。「应用的改动」与应用管理页用同一份说法。
 library;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../plugins/kernel.dart';
 import '../../plugins/points.dart' show isPagePoint;
 import '../../plugins/replaceable.dart';
-import '../../state/plugins.dart';
+import '../../plugins/switches.dart';
+import '../../state/plugins.dart' show replacementsProvider;
 import '../apps.dart';
-import '../builder/app_look.dart' show changeNames;
+import '../builder/app_look.dart' show alwaysActionLines, changeNames;
+import '../user_apps.dart' show allMiniApps;
+import 'manage_parts.dart' show miniAppManifestsProvider;
 
-/// 设置里「应用的改动」按这几类分。
+/// 改动在 App 的哪里，按这个顺序列。学业往后几类与服务页的分组一样。
 enum PlaceArea {
-  today('今天页', Icons.wb_sunny_outlined),
-  agenda('日程与待办', Icons.calendar_today_outlined),
-  services('服务页', Icons.grid_view_outlined),
-  tabs('底栏', Icons.tab_outlined),
-  remi('Remi', Icons.forum_outlined),
-  reminders('提醒与系统日历', Icons.notifications_outlined),
-  pages('页面与列表', Icons.web_asset_outlined),
-  data('学校数据', Icons.storage_outlined),
-  actions('办理', Icons.how_to_reg_outlined),
-  look('颜色', Icons.palette_outlined);
+  today('今天页'),
+  agenda('日程'),
+  services('服务页'),
+  tabs('底栏'),
+  reminders('提醒'),
+  calendar('系统日历'),
+  remi('Remi'),
+  study('学业'),
+  life('生活'),
+  spaces('场地'),
+  news('资讯'),
+  affairs('事务'),
+  finance('财务'),
+  look('外观'),
+  other('其他');
 
-  const PlaceArea(this.label, this.icon);
+  const PlaceArea(this.label);
 
   final String label;
-  final IconData icon;
 
-  /// 一处的名字（插件编号、服务、包装点）归哪一类。
-  static PlaceArea of(String name) => switch (name) {
-    _ when _has(name, ['today.', 'page.today']) => today,
-    _ when _has(name, ['agenda.', 'page.agenda', 'page.todos', 'data.schedule', 'data.timetable', 'data.calendar']) => agenda,
-    _ when _has(name, ['services.', 'page.services']) => services,
-    _ when _has(name, ['tabs.', 'shell.']) => tabs,
-    _ when _has(name, ['remi.', 'agent.', 'page.remi']) => remi,
-    _ when _has(name, ['reminders.', 'calendar.']) => reminders,
-    _ when name.startsWith('data.') => data,
-    _ when name.startsWith('action.') => actions,
-    _ when name.startsWith('app.') => look,
-    _ => pages,
+  static const _starts = {
+    today: ['today.', 'page.today@'],
+    agenda: ['agenda.', 'page.agenda@', 'page.todos@', 'data.schedule@', 'data.timetable@', 'data.calendar@'],
+    services: ['services.', 'page.services@'],
+    tabs: ['tabs.', 'shell.'],
+    reminders: ['reminders.'],
+    calendar: ['calendar.'],
+    remi: ['remi.', 'agent.', 'page.remi@'],
+    study: [
+      'courses.', 'grades.', 'exams.',
+      'page.myCourses@', 'page.handin@', 'page.homework@', 'page.grades@', 'page.exams@', 'page.evaluation@',
+      'page.courseSearch@', 'page.freeRooms@', 'page.creditProgress@',
+      'data.grades@', 'data.exams@', 'data.credits@', 'data.evaluations@', 'data.vacancies@', 'data.rooms.',
+      'action.evaluation.',
+    ],
+    life: [
+      'card.', 'repair.',
+      'page.card@', 'page.trades@', 'page.bill@', 'page.power@', 'page.repair@', 'page.canteen@',
+      'data.card.', 'data.repairs@', 'data.canteens@',
+      'action.card.', 'action.repair.',
+    ],
+    spaces: [
+      'bookings.', 'spaces.',
+      'page.booking@', 'page.sports@', 'page.reservations@', 'page.spaces.',
+      'data.bookings@', 'data.spaces@', 'data.venues@',
+      'action.space.',
+    ],
+    news: [
+      'mail.', 'notices.', 'activities.',
+      'page.mail@', 'page.notices@', 'page.news@', 'page.activities@',
+      'data.notices@', 'data.news@', 'data.activities',
+      'action.activity.',
+    ],
+    affairs: [
+      'hall.', 'visitor.',
+      'page.hall', 'page.applications@', 'page.visitor@',
+      'data.applications@', 'data.visitors@',
+      'action.hall.', 'action.visitor.',
+    ],
+    finance: ['page.fees@', 'page.income@', 'data.fees@'],
+    look: ['app.'],
   };
 
-  static bool _has(String name, List<String> starts) => starts.any(name.startsWith);
+  /// 一处（自带插件的编号、服务、包装点）在哪里。
+  static PlaceArea of(String id) => _starts.entries.where((e) => e.value.any(id.startsWith)).firstOrNull?.key ?? other;
 }
 
-/// 一个应用在一处做了什么。
-enum PlaceUse {
-  replaces('提供'),
-  page('接管整个页面'),
-  look('改动界面'),
-  content('改动内容'),
-  adds('加入内容'),
-  acts('检查办理或获取结果');
+/// 已经说了在哪里时的叫法。没列的照 [changeNames]。
+const _names = {
+  'agenda.lesson@1': '课程',
+  'today.now@1': '「此刻」',
+};
 
-  const PlaceUse(this.label);
+/// 一个应用改了哪些地方，每处一句话。[replaced] 给了就只说这些真代替着的。
+Map<PlaceArea, List<String>> changesByArea(Map<String, Object?> manifest, {bool Function(String id)? replaced}) {
+  final said = <PlaceArea, Map<String Function(String names), Set<String>>>{};
+  void say(String id, String Function(String names) line, [String? name]) =>
+      ((said[PlaceArea.of(id)] ??= {})[line] ??= {}).add(name ?? _names[id] ?? changeNames[id] ?? id);
 
-  final String label;
-
-  static PlaceUse of(String name, Registration by) => switch (by) {
-    Registration.wrap => isPagePoint(name) ? page : look,
-    _ when name.startsWith('action.') => acts,
-    Registration.provide => adds,
-    _ => content,
-  };
-}
-
-/// 开放的一处。同一类里叫法一样的（日程页的课与别的日程）是一处。
-class AppPlace {
-  AppPlace(this.area, this.name, this.label);
-
-  final PlaceArea area;
-  final String name;
-
-  /// 在自己那一类里的叫法，不再说是哪一类的。
-  final String label;
-
-  /// 哪些应用在这里做了什么，先生效的在前。空的是自带的原样。
-  final apps = <MiniAppManifest, Set<PlaceUse>>{};
-
-  bool get changed => apps.isNotEmpty;
-
-  /// 换成了哪个应用的，空是自带的。
-  MiniAppManifest? get provider => [for (final e in apps.entries) if (e.value.contains(PlaceUse.replaces)) e.key].lastOrNull;
-}
-
-/// 开放的全部地方。装删应用、开关、权限变了都会重算。
-final appPlacesProvider = Provider<List<AppPlace>>((ref) {
-  ref.watch(pluginGenerationProvider);
-  final places = <(PlaceArea, String), AppPlace>{};
-  AppPlace at(String id, String name, [String? label]) {
-    final area = PlaceArea.of(id);
-    return places.putIfAbsent((area, name), () => AppPlace(area, name, label ?? name));
+  for (final id in declaredReplaces(manifest)) {
+    if (replaced?.call(id) ?? true) say(id, _replaces, replaceablePlugins[id]?.label);
   }
-
-  void use(AppPlace place, MiniAppManifest app, PlaceUse use) => (place.apps[app] ??= {}).add(use);
-
-  final replaced = ref.watch(replacementsProvider);
-  for (final p in replaceablePlugins.values) {
-    final place = at(p.id, p.name, p.label);
-    if (replaced[p.id] case final app?) use(place, app, PlaceUse.replaces);
+  for (final id in (manifest['wraps'] as List<Object?>? ?? const []).whereType<String>()) {
+    say(id, isPagePoint(id) ? _page : _look);
   }
-  for (final MapEntry(key: id, value: name) in changeNames.entries) {
-    at(id, name);
-  }
-  for (final p in ref.watch(pluginKernelProvider).inspect()) {
-    if (p.state != PluginState.running) continue;
-    final app = miniAppByCaller(p.plugin.id);
-    if (app == null) continue;
-    for (final MapEntry(key: by, value: names) in p.registered.entries) {
-      for (final id in names) {
-        if (changeNames[id] case final name?) use(at(id, name), app, PlaceUse.of(id, by));
-      }
+  for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
+    if ((h['kind'], h['name']) case (final String kind, final String id)) {
+      say(id, switch (kind) {
+        _ when id.startsWith('action.') => kind == 'after' ? _result : _check,
+        'provide' => _adds,
+        _ when id.startsWith('data.') => _data,
+        _ => _changes,
+      });
     }
   }
-  return places.values.toList();
-}, name: 'appPlaces');
+  final remi = [
+    for (final line in alwaysActionLines(manifest)) '添加工具：$line',
+    if (remiCardsOf(manifest).isNotEmpty) '在回答中显示卡片',
+    for (final s in skillsOf(manifest)) '添加做法说明：${s.description.split('。').first}',
+  ];
+  return {
+    for (final area in PlaceArea.values)
+      if ([
+        for (final MapEntry(key: line, value: names) in (said[area] ?? const {}).entries) line(names.join('、')),
+        if (area == PlaceArea.remi) ...remi,
+      ] case final lines when lines.isNotEmpty)
+        area: lines,
+  };
+}
+
+String _replaces(String names) => '代替$names';
+String _page(String names) => '接管整个页面：$names';
+String _look(String names) => '改动$names的显示';
+String _data(String names) => '改动$names的数据';
+String _changes(String names) => '改动$names';
+String _adds(String names) => '在$names中加入内容';
+String _check(String names) => '办理前检查，可阻止：$names';
+String _result(String names) => '办理后获取结果：$names';
+
+Iterable<String> declaredReplaces(Map<String, Object?> manifest) =>
+    (manifest['replaces'] as List<Object?>? ?? const []).whereType<String>();
+
+/// 启用着的应用现在改了哪些地方：每个位置有哪些应用，各做了什么。清单还没读好时是空的。
+final appChangesProvider = Provider.autoDispose<Map<PlaceArea, Map<MiniAppManifest, List<String>>>>((ref) {
+  PluginSwitches.changes.addListener(ref.invalidateSelf);
+  ref.onDispose(() => PluginSwitches.changes.removeListener(ref.invalidateSelf));
+  final manifests = ref.watch(miniAppManifestsProvider).value ?? const {};
+  final on = [for (final app in allMiniApps) if (PluginSwitches.isOn(app.caller)) app];
+  // 几个应用代替同一项时只有一个算数，问内核是哪个。
+  final asked = <String, int>{};
+  for (final app in on) {
+    for (final id in declaredReplaces(manifests[app.caller] ?? const {}).toSet()) {
+      asked[id] = (asked[id] ?? 0) + 1;
+    }
+  }
+  final winners = asked.values.any((n) => n > 1) ? ref.watch(replacementsProvider) : const <String, MiniAppManifest>{};
+  final out = <PlaceArea, Map<MiniAppManifest, List<String>>>{};
+  for (final app in on) {
+    final changes = changesByArea(
+      manifests[app.caller] ?? const {},
+      replaced: (id) => asked[id] == 1 || (winners[id]?.id ?? app.id) == app.id,
+    );
+    for (final MapEntry(key: area, value: lines) in changes.entries) {
+      (out[area] ??= {})[app] = lines;
+    }
+  }
+  return {for (final area in PlaceArea.values) area: ?out[area]};
+}, name: 'appChanges');

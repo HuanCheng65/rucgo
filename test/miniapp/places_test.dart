@@ -1,6 +1,6 @@
 // LD_LIBRARY_PATH=packages/flutter_qjs_next/build-test flutter test test/miniapp/places_test.dart
 //
-// 设置 › 迷你应用 › 应用的改动：每一处由谁提供、被谁改着。给 MINIAPP_SHOTS 和 FLUTTER_ROOT 就出截图。
+// 设置 › 迷你应用 › 应用的改动：按位置列出哪些应用改了哪里。给 MINIAPP_SHOTS 和 FLUTTER_ROOT 就出截图。
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,10 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/miniapp/builder/app_look.dart' show changeNames;
 import 'package:rucgo/miniapp/hosts.dart';
+import 'package:rucgo/miniapp/manage/apps_page.dart';
 import 'package:rucgo/miniapp/manage/places.dart';
-import 'package:rucgo/miniapp/manage/places_page.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
-import 'package:rucgo/plugins/kernel.dart' show PluginState;
 import 'package:rucgo/plugins/replaceable.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -36,16 +35,39 @@ Future<void> _fonts() async {
 }
 
 void main() {
-  test('开放的每一处都归到一类，一处不漏', () {
-    for (final id in [...replaceablePlugins.keys, ...changeNames.keys]) {
-      // 归到「页面与列表」的只能是页面或列表项，别的说明漏了分类。
-      if (PlaceArea.of(id) == PlaceArea.pages) {
-        expect(changeNames.containsKey(id) && !id.startsWith('data.') && !id.startsWith('action.'), isTrue, reason: id);
-      }
-    }
+  test('开放的每一处都说得出在哪里', () {
+    expect([for (final id in [...replaceablePlugins.keys, ...changeNames.keys]) if (PlaceArea.of(id) == PlaceArea.other) id], isEmpty);
   });
 
-  testWidgets('看得到每一处由谁提供、被谁改着，停用后变回自带', (tester) async {
+  test('每个位置说清做了什么，同一种只说一句', () {
+    expect(
+      changesByArea({
+        'replaces': ['services.exams', 'today.tiles.exams', 'remi.memory', 'remi.tools.weather'],
+        'wraps': ['agenda.lesson@1', 'agenda.lesson.detail@1', 'page.grades@1'],
+        'hooks': [
+          {'kind': 'provide', 'name': 'today.now@1'},
+          {'kind': 'after', 'name': 'data.grades@1'},
+          {'kind': 'after', 'name': 'agent.prompt.turn@1'},
+          {'kind': 'before', 'name': 'action.space.book@1'},
+          {'kind': 'after', 'name': 'action.space.book@1'},
+        ],
+        'exports': {
+          'read': {'kind': 'action', 'describe': '读一篇主题文档的全文。先查目录。', 'always': true},
+        },
+      }).map((area, lines) => MapEntry(area.label, lines)),
+      {
+        '今天页': ['代替「考试安排」磁贴', '在「此刻」中加入内容'],
+        '日程': ['改动课程、课程详情的显示'],
+        '服务页': ['代替「考试安排」'],
+        'Remi': ['代替记忆、「查天气」工具', '改动提问时附带的内容', '添加工具：读一篇主题文档的全文'],
+        '学业': ['接管整个页面：成绩', '改动成绩的数据'],
+        '场地': ['办理前检查，可阻止：预约空间', '办理后获取结果：预约空间'],
+      },
+    );
+    expect(changesByArea(const {}), isEmpty);
+  });
+
+  testWidgets('按位置列出应用的改动，点到应用，停用后那几处不再列', (tester) async {
     late final Directory dir;
     await tester.runAsync(() async {
       if (_shots != null) await _fonts();
@@ -67,7 +89,7 @@ void main() {
         warmHooksProvider.overrideWithValue(false),
       ],
     );
-    c.listen(appPlacesProvider, (_, _) {});
+    c.listen(appChangesProvider, (_, _) {});
 
     Future<void> show(Widget page) => tester.pumpWidget(
       UncontrolledProviderScope(
@@ -112,41 +134,45 @@ void main() {
       await settle();
     }
 
-    await show(const AppPlacesPage());
+    await show(const MiniAppsPage());
     await settle();
-    // 三个应用都起好。
-    for (var i = 0; i < 20; i++) {
-      final apps = {for (final p in c.read(appPlacesProvider)) ...p.apps.keys};
-      if (apps.length == 3 && c.read(pluginKernelProvider).inspect().every((p) => p.state != PluginState.starting)) break;
-      await settle();
-    }
-    final places = c.read(appPlacesProvider);
-    AppPlace place(PlaceArea area, String name) =>
-        c.read(appPlacesProvider).singleWhere((p) => p.area == area && p.name == name);
-    expect(place(PlaceArea.services, '服务页的「考试安排」').provider, myExamsApp);
-    expect(place(PlaceArea.agenda, '日程').apps.keys, containsAll([earlyApp, absencesApp]));
-    expect(places.where((p) => !p.changed), isNotEmpty);
-    expect(find.text('由「我的考试」提供'), findsWidgets);
+    expect(find.text('改动：今天页、日程、服务页、提醒'), findsOneWidget);
+    await shot('apps');
+    await tap('应用的改动');
     await shot('all');
+    expect(find.text('代替「考试安排」'), findsOneWidget);
+    expect(find.text('改动课程、课程详情的显示'), findsNWidgets(2));
 
-    // 几个应用都改着的一处：先列出来。
-    await tap('日程');
-    await shot('place');
-    expect(find.text('提供者'), findsOneWidget);
-    expect(find.text('RUCGo 自带'), findsOneWidget);
-    expect(find.text('缺勤记录'), findsOneWidget);
-    await back();
-
-    await tap('服务页');
-    expect(find.text('自带'), findsOneWidget);
-    expect(find.text('由「我的考试」提供'), findsOneWidget);
-    await shot('area');
-    await back();
-
+    await tap('我的考试');
+    expect(find.text('对 RUCGo 的改动'), findsOneWidget);
+    await shot('app');
+    await Scrollable.ensureVisible(tester.element(find.text('服务页').last), alignment: 0.5);
+    await settle();
+    await shot('app-changes');
     await tester.runAsync(() => PluginSwitches.set(myExamsApp.caller, false));
     await settle();
-    expect(find.text('由「我的考试」提供'), findsNothing);
-    expect(place(PlaceArea.services, '服务页的「考试安排」').changed, isFalse);
+    // 停用了也看得到它会改什么。
+    expect(find.text('服务页'), findsOneWidget);
+    await back();
+    expect(find.text('我的考试'), findsNothing);
+    expect(find.text('早八'), findsWidgets);
+
+    for (final app in [earlyApp, absencesApp]) {
+      await tester.runAsync(() => PluginSwitches.set(app.caller, false));
+    }
+    await settle();
+    expect(find.text('没有应用改动 RUCGo'), findsOneWidget);
+    await shot('none');
+    await back();
+    expect(find.text('应用的改动'), findsNothing);
+    expect(find.text('我的考试'), findsOneWidget);
+    await tester.runAsync(() async {
+      for (final app in [earlyApp, absencesApp, myExamsApp]) {
+        await PluginSwitches.set(app.caller, true);
+      }
+    });
+    await settle();
+    expect(find.text('应用的改动'), findsOneWidget);
 
     // 开发者模式里全部插件都列得出来。
     await show(const PluginsPage());
@@ -160,7 +186,9 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() async {
       UserApps.installed = const [];
-      await PluginSwitches.forget(myExamsApp.caller);
+      for (final app in [earlyApp, absencesApp, myExamsApp]) {
+        await PluginSwitches.forget(app.caller);
+      }
       c.dispose();
       MiniAppHosts.stopAll();
       await pumpEventQueue();

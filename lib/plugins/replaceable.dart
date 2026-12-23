@@ -18,7 +18,7 @@ import 'reminder_services.dart' show reminderPluginPrefix;
 
 class ReplaceablePlugin {
   const ReplaceablePlugin(this.id, {required this.name, required this.describe, this.chat = false, this.place = false, String? label})
-    : label = label ?? name;
+    : label = label ?? '「$name」';
 
   /// [Plugin.id]。
   final String id;
@@ -26,7 +26,7 @@ class ReplaceablePlugin {
   /// 给用户看的叫法，接在「代替」后面。
   final String name;
 
-  /// 已经说了在哪一类里时的叫法：服务页一类里的「考试安排」。
+  /// 已经说了在 App 的哪里时的叫法，也接在「代替」后面：服务页里的「考试安排」。
   final String label;
 
   /// 给写应用的人看的：它做什么，代替以后要自己补上什么。
@@ -43,6 +43,7 @@ const openPlugins = [
   ReplaceablePlugin(
     'remi.memory',
     name: 'Remi 的记忆',
+    label: '记忆',
     chat: true,
     describe: 'Remi 的记忆：记住、查、删记忆的工具，对话开头的 <memory>，Remi 设置里「记忆」一组。'
         '代替它的应用用 action（always: true）给 Remi 工具，用 after('"'agent.prompt.opening@1'"') 放对话开头的内容，'
@@ -99,20 +100,20 @@ Iterable<ReplaceablePlugin> _places() sync* {
   final l10n = lookupL10n(const Locale('zh'));
   for (final f in builtinFeatures) {
     final name = f.label(l10n);
-    yield ReplaceablePlugin('$servicePluginPrefix${f.id}', name: '服务页的「$name」', label: name, describe: '服务页的图标「$name」。', place: true);
+    yield ReplaceablePlugin('$servicePluginPrefix${f.id}', name: '服务页的「$name」', label: '「$name」', describe: '服务页的图标「$name」。', place: true);
   }
   for (final t in builtinTiles.where(tileReplaceable)) {
     final name = t.label(l10n);
     yield ReplaceablePlugin(
       '$tilePluginPrefix${t.id}',
       name: '今天页的「$name」磁贴',
-      label: '$name磁贴',
+      label: '「$name」磁贴',
       describe: '今天页的磁贴「$name」，最大 ${t.max.$1}×${t.max.$2}。',
       place: true,
     );
   }
   for (final t in builtinShellTabs) {
-    yield ReplaceablePlugin('$tabPluginPrefix${t.id}', name: '底栏的「${t.label}」', label: t.label, describe: '底栏的一格「${t.label}」。', place: true);
+    yield ReplaceablePlugin('$tabPluginPrefix${t.id}', name: '底栏的「${t.label}」', label: '「${t.label}」', describe: '底栏的一格「${t.label}」。', place: true);
   }
 }
 
@@ -165,18 +166,19 @@ final replaceablePlugins = <String, ReplaceablePlugin>{
       ReplaceablePlugin(
         'remi.tools.$key',
         name: 'Remi 的「$name」工具',
-        label: '工具：$name',
+        label: '「$name」工具',
         describe: 'Remi 的工具：$describe。',
         chat: key == 'build_app' || key.startsWith('mail_'),
       ),
     for (final MapEntry(:key, :value) in _skills.entries)
-      ReplaceablePlugin('remi.skills.$key', name: 'Remi 的「$value」做法说明', label: '做法说明：$value', describe: 'Remi 的做法说明：$value。'),
+      ReplaceablePlugin('remi.skills.$key', name: 'Remi 的「$value」做法说明', label: '「$value」做法说明', describe: 'Remi 的做法说明：$value。'),
     ..._places(),
-    for (final MapEntry(:key, value: (name, describe)) in _sources.entries) ReplaceablePlugin(key, name: name, describe: describe),
+    for (final MapEntry(:key, value: (name, describe)) in _sources.entries) ReplaceablePlugin(key, name: name, label: name, describe: describe),
     for (final MapEntry(key: kind, value: name) in _now.entries)
       ReplaceablePlugin(
         '$nowSourcePrefix${kind.name}',
         name: '「此刻」里的$name',
+        label: '「此刻」里的$name',
         describe: "今天页「此刻」里的$name。代替以后用 provide('today.now@1') 说自己的。",
       ),
     for (final MapEntry(key: kind, value: name) in _reminders.entries)

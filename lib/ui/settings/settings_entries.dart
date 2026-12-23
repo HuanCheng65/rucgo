@@ -12,6 +12,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
 import '../../miniapp/manage/apps_page.dart';
+import '../../miniapp/manage/places.dart' show appChangesProvider;
 import '../../miniapp/user_apps.dart';
 import '../../plugins/builtin/item_plugin.dart';
 import '../../plugins/kernel.dart';
@@ -400,7 +401,11 @@ final builtinSettings = [
     },
     warns: (_) => _failedApps() > 0,
     open: _push(MiniAppsPage.new),
-    rows: (l10n, _) => _page([l10n.settingsMiniApps], MiniAppsPage.new, ['权限管理', '使用记录', '应用的改动']),
+    rows: (l10n, watch) => _page([l10n.settingsMiniApps], MiniAppsPage.new, [
+      '权限管理',
+      '使用记录',
+      if (watch(appChangesProvider).isNotEmpty) '应用的改动',
+    ]),
   ),
   SettingsCategory(
     id: 'model',

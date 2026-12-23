@@ -2,24 +2,25 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/tokens.dart';
 import '../../plugins/switches.dart';
 import '../../ui/settings/settings_widgets.dart';
 import '../apps.dart';
-import '../builder/app_look.dart';
 import '../user_apps.dart';
 import 'app_page.dart';
 import 'manage_parts.dart';
 import 'permission_pages.dart';
+import 'places.dart';
 import 'places_page.dart';
 
-class MiniAppsPage extends StatelessWidget {
+class MiniAppsPage extends ConsumerWidget {
   const MiniAppsPage({super.key});
 
   @override
-  Widget build(BuildContext context) => ManagePage(
+  Widget build(BuildContext context, WidgetRef ref) => ManagePage(
     title: '迷你应用',
     builder: (context, manifests) => [
       SettingsGroup(
@@ -35,11 +36,12 @@ class MiniAppsPage extends StatelessWidget {
             title: '使用记录',
             onTap: () => pushManage(context, const PermissionLogPage()),
           ),
-          PermissionRow(
-            icon: Icons.dashboard_customize_outlined,
-            title: '应用的改动',
-            onTap: () => pushManage(context, const AppPlacesPage()),
-          ),
+          if (ref.watch(appChangesProvider).isNotEmpty)
+            PermissionRow(
+              icon: Icons.dashboard_customize_outlined,
+              title: '应用的改动',
+              onTap: () => pushManage(context, const AppPlacesPage()),
+            ),
         ],
       ),
       if (allMiniApps.isEmpty)
@@ -62,11 +64,11 @@ class _AppRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final failed = PluginSwitches.failed(app.caller);
-    final places = changedPlaces(manifest);
+    final places = changesByArea(manifest).keys;
     return SettingsTile(
       leading: manageIcon(app, 40),
       title: app.name,
-      subtitle: places.isEmpty ? null : '改动：${places.join('、')}',
+      subtitle: places.isEmpty ? null : '改动：${places.map((p) => p.label).join('、')}',
       value: failed
           ? '出错停用'
           : PluginSwitches.isOn(app.caller)

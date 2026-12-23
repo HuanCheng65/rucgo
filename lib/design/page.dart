@@ -227,6 +227,16 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     return false;
   }
 
+  /// 内容变短、位置被推回来时没有滚动通知，标题与顶栏要跟着回来，不然大标题一直是隐的。
+  bool _onMetrics(ScrollMetricsNotification n) {
+    final y = n.metrics.pixels;
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical || y == _scrollY) return false;
+    _scrollY = y;
+    _syncScroll();
+    if ((widget.large ? y - _largeH : y) < barHeight) _bar.show();
+    return false;
+  }
+
   /// 停在大标题收到一半的地方时，就近吸到全展开或全收起。
   ///
   /// 不吸的话，页面会停在大标题半透明、小标题也半透明的样子：两个标题都在，又都
@@ -323,9 +333,12 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     Widget page = Stack(
       children: [
         RepaintBoundary(
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: scroll,
+          child: NotificationListener<ScrollMetricsNotification>(
+            onNotification: _onMetrics,
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScroll,
+              child: scroll,
+            ),
           ),
         ),
         Positioned.fill(
