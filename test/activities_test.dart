@@ -70,6 +70,7 @@ void main() {
       expect(a.location, '中国科学院附属玉泉小学');
       expect((a.type.level1, a.type.level2, a.type.level3), (95, 22, 24));
       expect((a.campus, a.awardsPoints), ('zgc', true));
+      expect(a.points, 5);
       expect((a.progress, a.registration), ('报名中', '进行中'));
       expect((a.capacity, a.registered), (60, 0));
       expect(a.poster?.host, 'xwzx.ruc.edu.cn');
@@ -79,6 +80,7 @@ void main() {
       final rows = _rows('xwzx_search');
       expect(ActivitySummary.fromJson(rows[1]).campus, isNull);
       final noSub = ActivitySummary.fromJson(rows.last);
+      expect(noSub.points, isNull);
       expect((noSub.type.level2, noSub.type.level3), (33, null));
     });
 

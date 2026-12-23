@@ -39,7 +39,7 @@ DateTime? _optionalTime(Object? value, String what) => switch (value) {
       _ => throw FormatException('$what 是 ${value.runtimeType}「$value」'),
     };
 
-/// 0 与空都是「没有」：子类、小类子类没填时服务端两种都给过。
+/// 0 与空都是「没有」：子类、小类子类、参与分没填时服务端两种都给过。
 int? _optionalInt(Object? value, String what) => switch (value) {
       null || '' => null,
       _ => switch (_int(value, what)) { 0 => null, final n => n },
@@ -59,6 +59,7 @@ class ActivitySummary {
     required this.type,
     required this.campus,
     required this.awardsPoints,
+    required this.points,
     required this.progress,
     required this.registration,
     required this.capacity,
@@ -80,6 +81,9 @@ class ActivitySummary {
 
   /// 参加能不能拿积分（`applyscore`）。
   final bool awardsPoints;
+
+  /// 参加一次得多少参与分（`partakescore`）；不给分的为 null。
+  final int? points;
 
   /// 活动进度的说法（`progressname`），如「报名中」「已结束」，原样显示。
   final String progress;
@@ -113,6 +117,7 @@ class ActivitySummary {
       type: ActivityType.fromJson(json, id),
       campus: switch (_text(json['xq'])) { '' => null, final code => code },
       awardsPoints: _int(json['applyscore'], '活动 $id 的 applyscore') == 1,
+      points: _optionalInt(json['partakescore'], '活动 $id 的参与分'),
       progress: need('progressname'),
       registration: need('registname'),
       capacity: _int(json['allowednum'], '活动 $id 的名额'),
@@ -138,6 +143,7 @@ class ActivityDetail {
     required this.registrationOpens,
     required this.registrationCloses,
     required this.teamOnly,
+    required this.points,
     required this.extras,
     required this.type,
   });
@@ -167,6 +173,9 @@ class ActivityDetail {
   /// 只许团队报名（`yxbmxs` 为 `2`；网页此时不显示个人报名按钮）。
   final bool teamOnly;
 
+  /// 参与分，同 [ActivitySummary.points]。
+  final int? points;
+
   /// 发起人建活动时按活动类别填的附加信息（`field`），如「主讲人姓名」「现场指导
   /// 老师」，网页详情页逐条显示为「名称：值」。与报名无关。没填值的不列。
   final List<({String label, String value})> extras;
@@ -190,6 +199,7 @@ class ActivityDetail {
       registrationOpens: _optionalTime(json['registbegintime'], '活动 $id 的报名开始时间'),
       registrationCloses: _optionalTime(json['registendtime'], '活动 $id 的报名截止时间'),
       teamOnly: _text(json['yxbmxs']) == '2',
+      points: _optionalInt(json['partakescore'], '活动 $id 的参与分'),
       extras: _extras(json['field'], id),
       type: ActivityType.fromJson(json, id),
     );

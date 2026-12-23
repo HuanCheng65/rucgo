@@ -47,7 +47,7 @@ final _lecture = ActivitySummary(
   poster: null,
   type: const ActivityType(95, 22, 108),
   campus: null,
-  awardsPoints: true,
+  awardsPoints: true, points: 5,
   progress: '报名中',
   registration: '进行中',
   capacity: 200,
@@ -68,7 +68,7 @@ ActivityDetail _detail({bool teamOnly = false}) => ActivityDetail(
       capacity: 200,
       registrationOpens: null,
       registrationCloses: null,
-      teamOnly: teamOnly,
+      teamOnly: teamOnly, points: 5,
       extras: const [],
       type: _lecture.type,
     );
@@ -111,7 +111,7 @@ void main() {
       final context = _context(_activities(calls: []));
       final upcoming = _json(await _call(context, const ActivitySearchTool(), {}));
       expect(upcoming['activities'], [
-        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'points': true},
+        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'points': 5},
       ]);
       expect(upcoming['view'], '<list refs="ac_1"/>');
       final scores = _json(await _call(context, const ActivitySearchTool(), {'scope': 'scores'}));
@@ -131,7 +131,7 @@ void main() {
             poster: null,
             type: _lecture.type,
             campus: null,
-            awardsPoints: false,
+            awardsPoints: false, points: null,
             progress: '报名中',
             registration: '进行中',
             capacity: 100,

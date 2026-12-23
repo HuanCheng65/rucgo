@@ -150,6 +150,9 @@ class ActivityFilter {
   /// 列表行里「报名进行中」的说法。
   static const openRegistration = '进行中';
 
+  /// 列表行里「名额已满」的说法。
+  static const fullRegistration = '已满员';
+
   ActivityFilter copyWith({
     ActivityKind? Function()? kind,
     String? Function()? campus,

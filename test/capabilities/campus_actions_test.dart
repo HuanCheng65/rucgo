@@ -194,7 +194,7 @@ class _Activities extends _Fake implements ActivitiesRepository {
         capacity: 100,
         registrationOpens: null,
         registrationCloses: null,
-        teamOnly: false,
+        teamOnly: false, points: 5,
         extras: const [],
         type: const ActivityType(1),
       );
