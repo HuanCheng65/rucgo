@@ -167,7 +167,7 @@ class HallApplicationPage extends ConsumerWidget {
                   RucGroupedItem(
                     first: i == 0,
                     last: i == log.length - 1,
-                    child: _LogRow(entry: entry, last: i == log.length - 1),
+                    child: _LogRow(entry: entry, first: i == 0, last: i == log.length - 1),
                   ),
               ],
             ),
@@ -180,9 +180,12 @@ class HallApplicationPage extends ConsumerWidget {
 
 /// 处理记录的一步：左边一条时间线，右边是环节与操作、经办人、意见、时间。
 class _LogRow extends StatelessWidget {
-  const _LogRow({required this.entry, required this.last});
+  const _LogRow({required this.entry, required this.first, required this.last});
 
   final HallLogEntry entry;
+
+  /// 首尾两步决定竖线的两端：第一步的圆点以上、最后一步的圆点以下不画。
+  final bool first;
   final bool last;
 
   @override
@@ -191,6 +194,10 @@ class _LogRow extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final who = [?entry.person, ?entry.department].join(' · ');
+    Widget segment(bool drawn) => SizedBox(
+          width: 1,
+          child: drawn ? ColoredBox(color: c.textTertiary.withValues(alpha: 0.4)) : null,
+        );
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -199,14 +206,14 @@ class _LogRow extends StatelessWidget {
             width: Gap.xl + Gap.s,
             child: Column(
               children: [
-                const SizedBox(height: Gap.m + 4),
+                // 圆点以上这一段也要画线，否则每两步之间都断开一截。
+                SizedBox(height: Gap.m + 4, child: segment(!first)),
                 Container(
                   width: 8,
                   height: 8,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: last ? c.textPrimary : c.textTertiary),
                 ),
-                if (!last)
-                  Expanded(child: Container(width: 1, color: c.textTertiary.withValues(alpha: 0.4))),
+                Expanded(child: segment(!last)),
               ],
             ),
           ),

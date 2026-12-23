@@ -139,6 +139,9 @@ void main() {
             (json) => Room.fromJson(json, _anyType()))
         .first;
     expect(find.text(room.name), findsOneWidget);
+    // 位置只在组名里写一次，行里写人数。
+    expect(find.text(room.address), findsOneWidget);
+    expect(find.text('${room.capacity} 人'), findsWidgets);
   });
 
   testWidgets('通知列表：第一页与筛选清单都画出来', (tester) async {
