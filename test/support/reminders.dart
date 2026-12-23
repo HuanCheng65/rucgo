@@ -79,6 +79,19 @@ class FakeNotifications implements NotificationPort {
   }) async =>
       tasks.add((task: taskId, body: body, at: at, undoable: undoable));
 
+  /// 新邮件的通知。
+  final mails = <({String title, String body, OpenMail target})>[];
+
+  @override
+  Future<void> showMail({
+    required int id,
+    required String title,
+    required String body,
+    required OpenMail target,
+    required L10n l10n,
+  }) async =>
+      mails.add((title: title, body: body, target: target));
+
   /// 「需要重新登录」这类，记标题与正文。
   final notices = <(String, String)>[];
 

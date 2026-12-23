@@ -90,4 +90,64 @@ void main() {
     expect(sent.single.to.single.name, '李老师');
     expect(sent.single.cc.single.address, 'w@example.edu.cn');
   }, skip: skip);
+
+  test('翻收件箱：正文开头、附件、订阅标记、往来，标记与移动', () async {
+    final before = await client.browse(_account, 'INBOX', limit: 100);
+    MailSummary of(MailSlice s, String subject) => s.mails.firstWhere((m) => m.subject == subject);
+    expect(of(before, '开题初稿提交提醒').preview, startsWith('各位同学： 请在 18:00 前 提交'));
+    expect(of(before, '开题报告要求与时间安排').preview, startsWith('各位同学： 正文 3000 字以上'));
+    expect(of(before, '开题报告要求与时间安排').hasFiles, isTrue);
+    expect(of(before, '开题初稿提交提醒').hasFiles, isFalse);
+    expect((await client.browse(_account, 'INBOX', limit: 1)).more, isTrue);
+
+    final folders = await client.folders(_account);
+    expect(folders.firstWhere((f) => f.name == 'Sent').role, MailRole.sent);
+    expect(folders.firstWhere((f) => f.name == 'Drafts').role, MailRole.drafts);
+    expect(folders.firstWhere((f) => f.name == 'Trash').role, MailRole.trash);
+
+    // 借草稿箱造两封：一封有版式、一封转走。
+    final id = '<draft-${DateTime.now().microsecondsSinceEpoch}@example.edu.cn>';
+    OutgoingMail draft(String text) => OutgoingMail(
+          from: const MailPerson('me@example.edu.cn', '张宇'),
+          to: const [MailPerson('li@example.edu.cn', '李老师')],
+          bcc: const [MailPerson('b@example.edu.cn')],
+          subject: '草稿 $id',
+          text: text,
+          messageId: id,
+        );
+    await client.keepDraft(_account, 'Drafts', id, draft('第一版'));
+    await client.keepDraft(_account, 'Drafts', id, draft('第二版'));
+    var kept = [for (final m in (await client.browse(_account, 'Drafts')).mails) if (m.messageId == id) m];
+    expect(kept.map((m) => m.preview), ['第二版']);
+    expect((await client.read(_account, kept.single)).bcc.single.address, 'b@example.edu.cn');
+
+    final uid = kept.single.uid;
+    await client.mark(_account, 'Drafts', [uid], seen: false, flagged: true);
+    kept = [for (final m in (await client.browse(_account, 'Drafts', flagged: true)).mails) if (m.uid == uid) m];
+    expect(kept.single.flagged, isTrue);
+    expect(kept.single.seen, isFalse);
+    expect([for (final m in (await client.browse(_account, 'Drafts', text: '第二版')).mails) m.uid], contains(uid));
+
+    await client.move(_account, 'Drafts', [uid], 'Trash');
+    expect([for (final m in (await client.browse(_account, 'Drafts')).mails) m.uid], isNot(contains(uid)));
+    final trashed = (await client.browse(_account, 'Trash')).mails.firstWhere((m) => m.messageId == id);
+    await client.erase(_account, 'Trash', [trashed.uid]);
+    expect([for (final m in (await client.browse(_account, 'Trash')).mails) m.messageId], isNot(contains(id)));
+
+    await client.keepDraft(_account, 'Drafts', id, draft('第三版'));
+    await client.keepDraft(_account, 'Drafts', id, null);
+    expect([for (final m in (await client.browse(_account, 'Drafts')).mails) m.messageId], isNot(contains(id)));
+  }, skip: skip);
+
+  test('订阅、往来与有版式的正文', () async {
+    final all = (await client.browse(_account, 'INBOX', limit: 100)).mails;
+    final weekly = all.firstWhere((m) => m.subject == '每周推荐');
+    expect(weekly.bulk, isTrue);
+    expect(weekly.references, ['<a@x>', '<b@x>']);
+    expect(weekly.preview, '本周推荐阅读');
+    final read = await client.read(_account, weekly);
+    expect(read.html, contains('src="data:image/png;base64,'));
+    expect(read.html, isNot(contains('cid:')));
+    expect(all.firstWhere((m) => m.subject == '编码').preview, '中文正文，用的是国标码');
+  }, skip: skip);
 }

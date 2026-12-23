@@ -29,6 +29,7 @@ const pageTargets = {
   'sports': '体育场馆',
   'reservations': '我的预约',
   'notices': '学校通知',
+  'mail': '邮件',
   'news': '新闻',
   'activities': '活动',
   'hall': '办事大厅',

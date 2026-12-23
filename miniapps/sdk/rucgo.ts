@@ -328,7 +328,7 @@ export type AppPage =
   | 'timetable' | 'todos' | 'grades' | 'exams' | 'evaluation' | 'courseSearch' | 'freeRooms' | 'creditProgress' | 'myCourses'
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
-  | 'notices' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
+  | 'notices' | 'mail' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
   | 'spaces.room' | 'spaces.application' | 'hall.apply';
 
 /**

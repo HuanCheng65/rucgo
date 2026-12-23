@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -16,11 +17,14 @@ import '../design/page.dart';
 import '../design/tokens.dart';
 import '../design/motion.dart';
 import '../l10n/l10n.dart';
+import '../mail/mail_client.dart' show MailSummary;
 import '../reminders/reminder_plan.dart';
 import 'agenda/todos_page.dart';
 import '../state/handin.dart' show handinBookProvider;
 import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
+import '../state/mail.dart' show mailAccountsProvider;
+import '../state/mailbox.dart';
 import '../state/mcp.dart';
 import '../state/smartcard.dart';
 import '../state/voice.dart';
@@ -45,6 +49,8 @@ import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
 import 'card/fee_sheets.dart';
 import 'hall/hall_applications_page.dart';
+import 'mail/mail_page.dart';
+import 'mail/mailbox_page.dart';
 import 'repair/repair_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
@@ -203,6 +209,8 @@ class _AppShellState extends ConsumerState<AppShell>
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
         onHide: () {
+          // 删除、移动等着撤销的几秒里切走，马上做掉：应用可能就此被收走。
+          if (ref.read(mailboxProvider.exists)) unawaited(ref.read(mailboxProvider.notifier).settle());
           if (_voice.listening) _voice.cancel();
           if (ref.read(mcpHubProvider.exists)) ref.read(mcpHubProvider).disconnectAll();
         });
@@ -212,6 +220,12 @@ class _AppShellState extends ConsumerState<AppShell>
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
     // 就弹面板。
+    // 邮箱增减时，后台查新邮件跟着登记或撤掉。
+    ref.listenManual(mailAccountsProvider, fireImmediately: true, (_, next) {
+      if (next.value case final accounts?) {
+        ref.read(mailWatchSchedulerProvider)(ref.read(mailPrefsProvider), accounts).ignore();
+      }
+    });
     ref.listenManual(updateProvider, (_, next) {
       // 上面压着别的页面或面板（正填着表、正在问通知权限）时不打断；明天再查到再说。
       if (next case UpdateAvailable(announce: true)
@@ -370,6 +384,11 @@ class _AppShellState extends ConsumerState<AppShell>
         _openAssistant();
       case OpenTodos():
         push(const TodosPage());
+      case OpenMail(:final mail):
+        push(const MailboxPage());
+        if (mail != null) {
+          unawaited(MailPage.open(context, MailSummary.fromJson(jsonDecode(mail) as Map<String, dynamic>)));
+        }
       case OpenModelSettings():
         AssistantSettingsPage.open(context);
       case OpenTimetable():
