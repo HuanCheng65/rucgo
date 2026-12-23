@@ -334,16 +334,16 @@
       "d": { "type": "DateTime", "format": "Md" }
     }
   },
-  "bookingRoomMeta": "可容 {capacity} 人 · {address}",
+  "bookingRoomMeta": "{address}，可容 {capacity} 人",
   "@bookingRoomMeta": {
     "placeholders": {
       "capacity": { "type": "int" },
       "address": { "type": "String" }
     }
   },
-  "bookingFreeFrom": "{time} 起可预约",
-  "@bookingFreeFrom": {
-    "placeholders": { "time": { "type": "String" } }
+  "bookingCapacity": "{n} 人",
+  "@bookingCapacity": {
+    "placeholders": { "n": { "type": "int" } }
   },
   "bookingFullyBooked": "当天已约满",
   "bookingFreeRanges": "可预约 {ranges}",
@@ -360,8 +360,6 @@
       "maxUsers": { "type": "int" }
     }
   },
-  "bookingLegendFree": "可预约",
-  "bookingLegendBusy": "不可预约",
   "actionCancel": "取消",
   "actionStoppedContinue": "继续办理",
   "actionStoppedBy": "「{app}」阻止了此操作：{reason}",
@@ -377,13 +375,6 @@
   "@bookingExtraMissing": { "placeholders": { "label": { "type": "String" } } },
   "bookingSelectSlot": "选择时段",
   "bookingPickHint": "点击时间轴选择起止时间",
-  "bookingSelected": "已选 {range}（{minutes} 分钟）",
-  "@bookingSelected": {
-    "placeholders": {
-      "range": { "type": "String" },
-      "minutes": { "type": "int" }
-    }
-  },
   "bookingClear": "清除",
   "bookingRangeBlocked": "所选区间包含不可预约的时段",
   "bookingTooShort": "单次不得少于 {min} 分钟",

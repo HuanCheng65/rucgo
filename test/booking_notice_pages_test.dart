@@ -14,6 +14,7 @@ import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/booking/booking_page.dart';
+import 'package:rucgo/ui/booking/room_timeline.dart';
 import 'package:rucgo/ui/notices/notice_list_page.dart';
 
 /// 预约页与通知列表用样本数据走一遍：数据一环接一环到齐、画得出来、不溢出。
@@ -139,6 +140,45 @@ void main() {
             (json) => Room.fromJson(json, _anyType()))
         .first;
     expect(find.text(room.name), findsOneWidget);
+    // 位置只在组名里写一次，行里写人数。
+    expect(find.text(room.address), findsOneWidget);
+    expect(find.text('${room.capacity} 人'), findsWidgets);
+  });
+
+  testWidgets('时间轴：时刻写在块里，点空着的格子才回调', (tester) async {
+    final tapped = <Duration>[];
+    Widget timeline(List<({Duration from, Duration to})> blocked) => Center(
+          child: SizedBox(
+            width: 280,
+            child: RoomTimeline(
+              day: DayAvailability(
+                date: DateTime(2026, 12, 24),
+                opensAt: const Duration(hours: 8),
+                closesAt: const Duration(hours: 22),
+                slice: const Duration(minutes: 30),
+                blocked: blocked,
+              ),
+              onTapSlice: tapped.add,
+            ),
+          ),
+        );
+    // 280 宽、14 小时：一小时 20。空着 8–9、10–12、14–20。
+    await _show(tester, timeline(const [
+      (from: Duration(hours: 9), to: Duration(hours: 10)),
+      (from: Duration(hours: 12), to: Duration(hours: 14)),
+      (from: Duration(hours: 20), to: Duration(hours: 22)),
+    ]));
+    // 测试字体每个字一样宽，十一个字的起止放不进 120，写开始；一小时的块不写。
+    expect(find.text('14:00'), findsOneWidget);
+    expect(find.text('08:00'), findsNothing);
+
+    final left = tester.getTopLeft(find.byType(RoomTimeline));
+    await tester.tapAt(left + const Offset(6.6 * 20, 10)); // 14:36
+    await tester.tapAt(left + const Offset(5 * 20, 10)); // 13:00，约不了
+    expect(tapped, [const Duration(hours: 14, minutes: 30)]);
+
+    await _show(tester, timeline(const [(from: Duration(hours: 8), to: Duration(hours: 22))]));
+    expect(find.text('当天已约满'), findsOneWidget);
   });
 
   testWidgets('通知列表：第一页与筛选清单都画出来', (tester) async {

@@ -137,16 +137,16 @@
       "d": { "type": "DateTime", "format": "Md" }
     }
   },
-  "bookingRoomMeta": "Up to {capacity} · {address}",
+  "bookingRoomMeta": "{address}, up to {capacity}",
   "@bookingRoomMeta": {
     "placeholders": {
       "capacity": { "type": "int" },
       "address": { "type": "String" }
     }
   },
-  "bookingFreeFrom": "Available from {time}",
-  "@bookingFreeFrom": {
-    "placeholders": { "time": { "type": "String" } }
+  "bookingCapacity": "Up to {n}",
+  "@bookingCapacity": {
+    "placeholders": { "n": { "type": "int" } }
   },
   "bookingFullyBooked": "Fully booked",
   "bookingFreeRanges": "Available {ranges}",
@@ -162,8 +162,6 @@
       "maxUsers": { "type": "int" }
     }
   },
-  "bookingLegendFree": "Available",
-  "bookingLegendBusy": "Unavailable",
   "actionCancel": "Cancel",
   "actionStoppedContinue": "Continue",
   "actionStoppedBy": "“{app}” stopped this action: {reason}",
@@ -175,13 +173,6 @@
   "bookingExtraMissing": "Enter {label}",
   "bookingSelectSlot": "Time",
   "bookingPickHint": "Tap the timeline to set the start and end",
-  "bookingSelected": "{range} ({minutes} min)",
-  "@bookingSelected": {
-    "placeholders": {
-      "range": { "type": "String" },
-      "minutes": { "type": "int" }
-    }
-  },
   "bookingClear": "Clear",
   "bookingRangeBlocked": "The selected span includes unavailable time",
   "bookingTooShort": "No shorter than {min} minutes",

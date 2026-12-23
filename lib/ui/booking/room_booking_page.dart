@@ -209,19 +209,16 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(l10n.bookingSelectSlot, style: t.heading),
-              const SizedBox(height: Gap.xs),
-              Text(l10n.bookingPickHint,
-                  style: t.rowMeta.copyWith(color: c.textSecondary)),
               const SizedBox(height: Gap.m),
               RoomTimeline(
                 day: room.availability,
-                height: 40,
+                height: 48,
                 selection: selection,
                 onTapSlice: _tap,
               ),
-              const SizedBox(height: Gap.xs),
+              const SizedBox(height: Gap.s),
               TimelineScale(day: room.availability),
-              const SizedBox(height: Gap.m),
+              const SizedBox(height: Gap.s),
               _selectionLine(context, selection, problem),
             ],
           ),
@@ -251,35 +248,29 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     final t = context.type;
     final c = context.colors;
 
+    // 三种状态等高，点第一下时下面的表单不跳动。约满时时间轴自己已经写明。
+    final Widget content;
     if (selection == null) {
-      final free = freeIntervals(widget.room.availability);
-      return Text(
-        free.isEmpty
-            ? l10n.bookingFullyBooked
-            : l10n.bookingFreeRanges(intervalsText(free)),
-        style: t.body.copyWith(
-          color: free.isEmpty ? c.textTertiary : c.textSecondary,
-        ),
-      );
+      final full = earliestFree(widget.room.availability) == null;
+      content = Text(full ? '' : l10n.bookingPickHint, style: t.body);
+    } else if (problem != null) {
+      content = Text(problem, style: t.body.copyWith(color: c.warning));
+    } else {
+      content = Text(intervalsText([selection]), style: t.figureM);
     }
 
-    return Row(
-      children: [
-        Expanded(
-          child: Text(
-            problem ??
-                l10n.bookingSelected(
-                  '${clockText(selection.from)}–${clockText(selection.to)}',
-                  (selection.to - selection.from).inMinutes,
-                ),
-            style: t.body.copyWith(color: problem == null ? c.brand : c.warning),
-          ),
-        ),
-        RucTextButton(
-          label: l10n.bookingClear,
-          onPressed: () => setState(() => _selection = null),
-        ),
-      ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Row(
+        children: [
+          Expanded(child: content),
+          if (selection != null)
+            RucTextButton(
+              label: l10n.bookingClear,
+              onPressed: () => setState(() => _selection = null),
+            ),
+        ],
+      ),
     );
   }
 
