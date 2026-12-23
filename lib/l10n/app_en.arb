@@ -934,7 +934,7 @@
   "activitiesKindsFailed": "Couldn't load categories",
   "activitiesCampus": "Campus",
   "activitiesCampusNote": "Events without a campus are always shown",
-  "activitiesOpenOnly": "Registration open only",
+  "activitiesSeatsLeftOnly": "Spots left only",
   "activitiesPointsOnly": "With points only",
   "activitiesIncludeEnded": "Include ended events",
   "activitiesNextOf": "Next · {date} · {count} in total",

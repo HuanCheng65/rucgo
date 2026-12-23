@@ -1235,7 +1235,7 @@
   "activitiesKindsFailed": "类别加载失败",
   "activitiesCampus": "校区",
   "activitiesCampusNote": "未注明校区的活动始终显示",
-  "activitiesOpenOnly": "只看报名中的",
+  "activitiesSeatsLeftOnly": "只看名额未满的",
   "activitiesPointsOnly": "只看有积分的",
   "activitiesIncludeEnded": "显示已结束的",
   "activitiesNextOf": "下一场 · {date} · 共 {count} 场",
