@@ -147,6 +147,28 @@ void main() {
     expect([for (final e in data.agenda.events.values.single.between(_now, DateTime(2026, 12, 31))) e.start.day], [15, 29]);
   });
 
+  test('换重复规则：不重复的改成每周，再改成不重复；待办也一样', () async {
+    await change([
+      {'action': 'add_event', 'title': '组会', 'date': '2026-12-01', 'start': '15:00'},
+      {'action': 'add_todo', 'title': '周报', 'due': '2026-12-06 20:00'},
+    ]);
+    List<int> days() =>
+        [for (final e in data.agenda.events.values.single.between(_now, DateTime(2026, 12, 31))) e.start.day];
+    await change([
+      {'action': 'update', 'id': 'ev_1', 'repeat': {'every': 'week', 'until': '2026-12-20'}},
+      {'action': 'update', 'id': 'td_1', 'repeat': {'every': 'week'}},
+    ]);
+    expect(days(), [1, 8, 15]);
+    expect(data.agenda.todos.values.single.series!.repeat, isA<ByCalendar>());
+    expect(data.agenda.todos.values.single.currentDue!.at, DateTime(2026, 12, 6, 20));
+    await expectLater(
+      change([
+        {'action': 'add_event', 'title': '值班', 'date': '2026-12-01', 'repeat': {'every': 'week', 'weekdays': [5], 'until': '2026-12-02'}},
+      ]),
+      throwsA(isA<ToolArgumentError>().having((e) => e.message, 'message', contains('一次也没有'))),
+    );
+  });
+
   test('有一项不成立，一项都不改，并说清是第几项', () async {
     await expectLater(
       change([

@@ -68,6 +68,16 @@ Set<DateTime> _holidays(Ref ref) {
   return readAdjustments(notes, from: monday, to: term.timetable.lastSunday(monday)).holidays;
 }
 
+/// 本机存着的那个学期从哪个星期一起、到哪天止，给重复规则的单双周与「学期末」用。
+typedef AgendaTerm = ({DateTime firstMonday, DateTime lastDay});
+
+/// 没有课表、或不知道第一周从哪天起时是 null。
+final agendaTermProvider = Provider.autoDispose<AgendaTerm?>((ref) {
+  final timetable = ref.watch(storedTermProvider).value?.timetable;
+  final monday = timetable?.firstMonday;
+  return timetable == null || monday == null ? null : (firstMonday: monday, lastDay: dateOf(timetable.lastSunday(monday)));
+}, name: 'agendaTerm');
+
 /// 一周的日程。
 class AgendaWeek {
   const AgendaWeek({required this.school, required this.others, required this.sources});

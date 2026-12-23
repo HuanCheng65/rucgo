@@ -10,12 +10,12 @@ EventSeries weekly({Repeat? repeat, DateTime? until, bool skipHolidays = false, 
     EventSeries(
       id: 'personal:club',
       until: until,
-      skipHolidays: skipHolidays,
       segments: [
         Segment(
           from: d(9, 9),
           repeat: repeat ?? WeeklyRepeat(start: d(9, 9), weekdays: const {3}),
           content: EventContent(title: '例会', place: '求是楼', clock: const Duration(hours: 19), length: length),
+          skipHolidays: skipHolidays,
         ),
       ],
     );
@@ -108,9 +108,27 @@ void main() {
   group('换规则', () {
     test('只从这次起；过去不动；去掉的改动说得出来', () {
       final s = weekly().withOne(d(9, 9), const Cancelled()).withOne(d(10, 14), Changed(day: d(10, 15)));
-      final (:series, :dropped) = s.reschedule(d(9, 23), WeeklyRepeat(start: d(9, 23), weekdays: const {4}));
+      final (:series, :dropped) = s.reschedule(d(9, 23), WeeklyRepeat(start: d(9, 23), weekdays: const {4}))!;
       expect(days(series.between(d(9, 7), d(10, 2))), [d(9, 16), d(9, 24), d(10, 1)]);
       expect(dropped, [d(10, 14)]);
+    });
+  });
+
+  group('从别的日子起算', () {
+    final days = [for (var i = 0; i < 40; i++) d(8, 20 + i)];
+    test('隔天、隔周的轮次不变，往前往后都一样', () {
+      final daily = DailyRepeat(start: d(9, 9), every: 3), weekly = WeeklyRepeat(start: d(9, 9), weekdays: const {1, 3}, every: 2);
+      for (final day in days) {
+        expect(daily.from(day).from(d(9, 9)).start, d(9, 9));
+        expect(daily.from(day).start.isBefore(day), isFalse);
+        expect(weekly.from(day).sameAs(weekly, d(9, 9)), isTrue, reason: '$day');
+        expect(weekly.from(day).start.isBefore(day), isFalse);
+      }
+    });
+    test('换到另一天：每周一天的跟着换，几天的不换', () {
+      expect(WeeklyRepeat(start: d(9, 9), weekdays: const {3}).movedTo(d(9, 11)).weekdays, {5});
+      expect(WeeklyRepeat(start: d(9, 9), weekdays: const {1, 3}).movedTo(d(9, 11)).weekdays, {1, 3});
+      expect(MonthlyRepeat(start: d(9, 9), day: 9).movedTo(d(9, 11)).day, 11);
     });
   });
 

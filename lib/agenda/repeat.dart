@@ -23,6 +23,28 @@ sealed class Repeat {
   const Repeat();
 
   bool hits(DateTime day);
+
+  /// 同一条规则，从 [day] 起算。隔几天、隔几周的轮次不变，[day] 比原来的起点早也一样。
+  Repeat from(DateTime day);
+
+  /// 选的日子换成 [day] 以后的规则：每周只有一天的换成那天，每月的换成那一日，其余不变。
+  Repeat movedTo(DateTime day) => from(day);
+
+  /// 从 [from]（含）起第一次是哪天。到 [until]、两年之内都没有就是 null。
+  DateTime? firstHit(DateTime from, {DateTime? until}) {
+    // 最稀的规则是每月一次，两年足够。
+    final last = until ?? addDays(from, 731);
+    for (var d = from; !d.isAfter(last); d = addDays(d, 1)) {
+      if (hits(d)) return d;
+    }
+    return null;
+  }
+
+  /// 从 [day] 起的一年里，哪些日子有是不是都一样。起点不同、轮次相同的算一样。
+  bool sameAs(Repeat other, DateTime day) {
+    final (a, b) = (from(day), other.from(day));
+    return Iterable<int>.generate(366).every((i) => a.hits(addDays(day, i)) == b.hits(addDays(day, i)));
+  }
 }
 
 /// 每 [every] 天，从 [start] 数起。
@@ -37,6 +59,9 @@ class DailyRepeat extends Repeat {
     final n = daysBetween(start, day);
     return n >= 0 && n % every == 0;
   }
+
+  @override
+  DailyRepeat from(DateTime day) => DailyRepeat(start: addDays(day, daysBetween(day, start) % every), every: every);
 }
 
 /// 每 [every] 周的 [weekdays]（1 是星期一）。隔周从 [start] 所在的那一周数起，所以中途改
@@ -53,6 +78,18 @@ class WeeklyRepeat extends Repeat {
       !day.isBefore(start) &&
       weekdays.contains(day.weekday) &&
       daysBetween(mondayOf(start), mondayOf(day)) ~/ 7 % every == 0;
+
+  @override
+  WeeklyRepeat from(DateTime day) {
+    final monday = mondayOf(day);
+    final weeks = daysBetween(monday, mondayOf(start)) ~/ 7 % every;
+    return WeeklyRepeat(start: weeks == 0 ? day : addDays(monday, 7 * weeks), weekdays: weekdays, every: every);
+  }
+
+  @override
+  WeeklyRepeat movedTo(DateTime day) => weekdays.length > 1
+      ? from(day)
+      : WeeklyRepeat(start: start, weekdays: {day.weekday}, every: every).from(day);
 }
 
 /// 学期里的第几周，如「第 3 到 16 周的单周」。单双周直接写成周次的集合。
@@ -71,6 +108,9 @@ class TermWeeksRepeat extends Repeat {
     final n = daysBetween(firstMonday, day);
     return n >= 0 && weekdays.contains(day.weekday) && weeks.contains(n ~/ 7 + 1);
   }
+
+  @override
+  TermWeeksRepeat from(DateTime day) => this;
 }
 
 /// 每月 [day] 日。没有这一天的月份放在月底。
@@ -85,6 +125,12 @@ class MonthlyRepeat extends Repeat {
     final last = DateTime(d.year, d.month + 1, 0).day;
     return !d.isBefore(start) && d.day == (day > last ? last : day);
   }
+
+  @override
+  MonthlyRepeat from(DateTime day) => MonthlyRepeat(start: day, day: this.day);
+
+  @override
+  MonthlyRepeat movedTo(DateTime day) => MonthlyRepeat(start: day, day: day.day);
 }
 
 /// 一次日程的内容。[clock] 是从零点起的时长；全天的为 null。
@@ -151,11 +197,14 @@ class Changed extends SeriesException {
 
 /// 从 [from] 起按 [repeat] 重复、内容是 [content] 的一段。
 class Segment {
-  const Segment({required this.from, required this.repeat, required this.content});
+  const Segment({required this.from, required this.repeat, required this.content, this.skipHolidays = false});
 
   final DateTime from;
   final Repeat repeat;
   final EventContent content;
+
+  /// 校历放假的日子跳过。
+  final bool skipHolidays;
 }
 
 /// 展开出来的一次。
@@ -184,7 +233,6 @@ class EventSeries {
     required List<Segment> segments,
     this.until,
     this.exceptions = const {},
-    this.skipHolidays = false,
   }) : segments = List.unmodifiable(segments) {
     if (segments.isEmpty) throw ArgumentError('重复日程至少要有一段');
     for (var i = 1; i < segments.length; i++) {
@@ -200,9 +248,6 @@ class EventSeries {
 
   /// 键是原定日期。
   final Map<DateTime, SeriesException> exceptions;
-
-  /// 校历放假的日子跳过。
-  final bool skipHolidays;
 
   String idOf(DateTime original) => '$id/${original.year}-${_two(original.month)}-${_two(original.day)}';
 
@@ -223,14 +268,15 @@ class EventSeries {
 
   Occurrence? _at(DateTime original, Set<DateTime> holidays) {
     if (!scheduled(original)) return null;
-    final base = _segmentAt(original)!.content;
+    final segment = _segmentAt(original)!;
+    final base = segment.content;
     switch (exceptions[original]) {
       case Cancelled():
         return null;
       case Changed(:final day, :final patch):
         return _build(original, day ?? original, base.patched(patch));
       case null:
-        if (skipHolidays && holidays.contains(original)) return null;
+        if (segment.skipHolidays && holidays.contains(original)) return null;
         return _build(original, original, base);
     }
   }
@@ -277,8 +323,16 @@ class EventSeries {
         segments: segments ?? this.segments,
         until: until ?? this.until,
         exceptions: exceptions ?? this.exceptions,
-        skipHolidays: skipHolidays,
       );
+
+  /// 原定 [original] 的那一次现在是什么样，不看放假。取消了的是 null。
+  Occurrence? occurrence(DateTime original) => _at(original, const {});
+
+  /// 管着 [original] 那一次的一段。
+  Segment segmentOf(DateTime original) {
+    _need(original);
+    return _segmentAt(original)!;
+  }
 
   void _need(DateTime original) {
     if (!scheduled(original)) throw ArgumentError('$id 在 $original 没有这一次');
@@ -305,14 +359,15 @@ class EventSeries {
       );
     }
     final from = scope == EditScope.all ? segments.first.from : original;
-    Segment patched(Segment s) => Segment(from: s.from, repeat: s.repeat, content: s.content.patched(patch));
+    Segment patched(Segment s) => Segment(
+        from: s.from, repeat: s.repeat, content: s.content.patched(patch), skipHolidays: s.skipHolidays);
     final at = _segmentAt(from)!;
     return _with(
       segments: [
         for (final s in segments)
           if (s.from.isBefore(from)) s,
         // 规则照旧（连同从哪一周数起），只是从这天起换内容。
-        Segment(from: from, repeat: at.repeat, content: at.content.patched(patch)),
+        Segment(from: from, repeat: at.repeat, content: at.content.patched(patch), skipHolidays: at.skipHolidays),
         for (final s in segments)
           if (s.from.isAfter(from)) patched(s),
       ],
@@ -323,26 +378,42 @@ class EventSeries {
     );
   }
 
-  /// 换重复规则，只从 [from] 起生效：过去的已经发生了，不重排。
+  /// 换重复规则。[scope] 为 following 时只从 [original] 那一次起生效，过去的不重排；为 all 时
+  /// 整个系列都照新的排。[day] 是这一次挪到了哪天。[skipHolidays] 不给就照旧。
   ///
-  /// 新规则里仍有的日子，单独改过的留着；没有了的去掉。[dropped] 是去掉了哪几次，界面在
-  /// 用户确认前告诉他。
-  ({EventSeries series, List<DateTime> dropped}) reschedule(DateTime from, Repeat repeat, {DateTime? until}) {
-    _need(from);
+  /// 新规则里仍有的日子，单独改过的留着；没有了的去掉，[dropped] 是去掉了哪几次。新规则
+  /// 到 [until] 一次也没有时返回 null。
+  ({EventSeries series, List<DateTime> dropped})? reschedule(DateTime original, Repeat repeat,
+      {DateTime? until, DateTime? day, bool? skipHolidays, EditScope scope = EditScope.following}) {
+    _need(original);
+    if (scope == EditScope.one) throw ArgumentError('一次没有重复规则');
+    final start = segments.first.from;
+    final moved = day ?? original;
+    var from = scope == EditScope.all ? start : original;
+    if (moved.isBefore(from)) from = moved;
+    final rule = repeat.from(scope == EditScope.all ? from : moved);
+    final first = rule.firstHit(from, until: until);
+    if (first == null) return null;
+    final old = _segmentAt(original)!;
     final next = EventSeries(
       id: id,
       segments: [
         for (final s in segments)
           if (s.from.isBefore(from)) s,
-        Segment(from: from, repeat: repeat, content: _segmentAt(from)!.content),
+        Segment(
+          // 前面没有别的段时从真有的那一天起，删到第一次才认得出是整个删掉。
+          from: from.isAfter(start) ? from : first,
+          repeat: rule,
+          content: old.content,
+          skipHolidays: skipHolidays ?? old.skipHolidays,
+        ),
       ],
       until: until,
-      skipHolidays: skipHolidays,
     );
     final kept = <DateTime, SeriesException>{};
     final dropped = <DateTime>[];
     for (final MapEntry(:key, :value) in exceptions.entries) {
-      if (key.isBefore(from) || next.scheduled(key)) {
+      if (next.scheduled(key)) {
         kept[key] = value;
       } else if (value is Changed) {
         dropped.add(key);
@@ -435,6 +506,7 @@ class TodoSeries {
     this.ended = false,
     this.number = 1,
     this.history = const [],
+    this.once,
   });
 
   final String id;
@@ -452,11 +524,11 @@ class TodoSeries {
   final int number;
   final List<Settled> history;
 
+  /// 眼下这一件单独改过几点前（改成只写哪天的，里面是 null），下一件仍照规则。没改过为 null。
+  final ({Duration? clock})? once;
+
   /// 眼下这一件的编号，结束了为 null。
   String? get openId => ended ? null : '$id/$number';
-
-  /// 往后最多找多久。最稀的规则是每月一次。
-  static const _horizon = 731;
 
   /// 跟着日程走的，按最新的 [starts] 重算截止：课调走了跟着变。已经过了的不再变。
   TodoSeries refreshed(DateTime now, Iterable<DateTime> starts) {
@@ -482,11 +554,8 @@ class TodoSeries {
         final from = clock != null && !today.add(clock).isAfter(now) ? addDays(today, 1) : today;
         var d = addDays(current, 1);
         if (d.isBefore(from)) d = from;
-        final last = until ?? addDays(d, _horizon);
-        while (!d.isAfter(last) && !repeat.hits(d)) {
-          d = addDays(d, 1);
-        }
-        return d.isAfter(last) ? next(null, current, ended: true) : next(d, current);
+        final hit = repeat.firstHit(d, until: until);
+        return hit == null ? next(null, current, ended: true) : next(hit, current);
       case AfterDone(:final days):
         return next(addDays(dateOf(now), days), now);
       case BeforeEach():
@@ -509,8 +578,13 @@ class TodoSeries {
     );
   }
 
-  /// 只把眼下这一件挪到 [due]，之后的从它往后算。
-  TodoSeries moved(DateTime? due) => _copy(due: due);
+  /// 只把眼下这一件挪到 [day] 的 [clock] 前，之后的从它往后算，几点前仍照规则。
+  TodoSeries moved(DateTime? day, {Duration? clock}) => TodoSeries(
+      id: id, repeat: repeat, after: after, due: day, ended: ended, number: number, history: history, once: (clock: clock));
+
+  /// 不再有下一件，只留做完过的。[id] 是另存成一份时的编号。
+  TodoSeries stopped({String? id}) => TodoSeries(
+      id: id ?? this.id, repeat: repeat, after: after, ended: true, number: number, history: history);
 
   static DateTime? _firstAfter(Iterable<DateTime> starts, DateTime after) {
     DateTime? first;
@@ -521,5 +595,5 @@ class TodoSeries {
   }
 
   TodoSeries _copy({required DateTime? due}) => TodoSeries(
-      id: id, repeat: repeat, after: after, due: due, ended: ended, number: number, history: history);
+      id: id, repeat: repeat, after: after, due: due, ended: ended, number: number, history: history, once: once);
 }

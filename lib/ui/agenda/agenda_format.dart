@@ -7,6 +7,7 @@ import '../../agenda/agenda.dart';
 import '../../agenda/repeat.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/agenda.dart' show AgendaTerm;
 import '../format.dart';
 
 String weekdayName(L10n l10n, int weekday) => switch (weekday) {
@@ -64,6 +65,57 @@ String? dueText(L10n l10n, TodoDue? due, DateTime now, {bool short = false}) {
   final text = at == null ? day : l10n.agendaDayTime(day, clockText(at));
   // 只有跟着课走的才叫「下次课前」。
   return !short && (due.anchor?.to.startsWith(courseId('')) ?? false) ? l10n.todoNextClassAt(text) : text;
+}
+
+/// 隔几周的写法：单周、双周，不知道学期从哪天起、或隔得更多时写「每 2 周」。每周都有是 null。
+String? weeksText(L10n l10n, WeeklyRepeat rule, AgendaTerm? term) => switch (rule.every) {
+      1 => null,
+      2 when term != null => isOddWeek(rule.start, term) ? l10n.repeatOddWeeks : l10n.repeatEvenWeeks,
+      final n => l10n.repeatEveryWeeks(n),
+    };
+
+bool isOddWeek(DateTime day, AgendaTerm term) => (daysBetween(term.firstMonday, mondayOf(day)) ~/ 7).isEven;
+
+/// 重复规则：「单周周三，到学期末」「每次课前」「完成 7 天后」，null 是「不重复」。
+String repeatText(L10n l10n, TodoRepeat? rule, {required AgendaTerm? term}) {
+  String on(Set<int> weekdays) =>
+      [for (final d in [...weekdays]..sort()) weekdayName(l10n, d)].join(l10n.listSeparator);
+  switch (rule) {
+    case null:
+      return l10n.repeatNone;
+    case BeforeEach(:final target):
+      return target.startsWith(courseId('')) ? l10n.repeatEachClass : l10n.repeatEachTime;
+    case AfterDone(:final days):
+      return l10n.repeatAfterDays(days);
+    case ByCalendar(:final repeat, :final until):
+      final text = switch (repeat) {
+        DailyRepeat(every: 1) => l10n.repeatDaily,
+        DailyRepeat(:final every) => l10n.repeatEveryDays(every),
+        WeeklyRepeat(:final weekdays, every: 1) =>
+          weekdays.length == 7 ? l10n.repeatDaily : l10n.repeatWeeklyOn(on(weekdays)),
+        WeeklyRepeat(:final weekdays) => l10n.repeatWeeksOn(weeksText(l10n, repeat, term)!, on(weekdays)),
+        TermWeeksRepeat(:final weekdays, :final weeks) =>
+          l10n.repeatWeeksOn(formatWeeks(l10n, ([...weeks]..sort()).join(',')), on(weekdays)),
+        MonthlyRepeat(:final day) => l10n.repeatMonthlyOn(day),
+      };
+      return switch (until) {
+        null => text,
+        _ when until == term?.lastDay => l10n.repeatUntilTermEnd(text),
+        _ => l10n.repeatUntil(text, formatDate(l10n, until, now: DateTime.now())),
+      };
+  }
+}
+
+/// 列表里重复待办的一行，截止与规则写在一起。[due] 是它的截止，没定为 null。
+({String? due, String? rule}) repeatingDueText(L10n l10n, TodoRepeat rule, TodoDue? due, DateTime now,
+    {required AgendaTerm? term}) {
+  final text = dueText(l10n, due, now, short: true);
+  final ruleText = repeatText(l10n, rule, term: term);
+  if (rule is! BeforeEach || text == null) return (due: text, rule: ruleText);
+  return (
+    due: rule.target.startsWith(courseId('')) ? l10n.repeatEachClassAt(text) : l10n.repeatEachTimeAt(text),
+    rule: null,
+  );
 }
 
 /// 今天截止的与过了期的用强调色。
