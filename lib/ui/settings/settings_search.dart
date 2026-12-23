@@ -30,6 +30,7 @@ import '../assistant/assistant_voice_page.dart';
 import '../mail/mail_account_page.dart';
 import '../mail/mail_labels.dart' show mailAccountName;
 import '../assistant/remi_mail_page.dart';
+import '../assistant/usage_page.dart';
 import '../mail/mail_prefs_page.dart';
 import 'about_page.dart';
 import 'account_page.dart';
@@ -234,6 +235,7 @@ List<SettingsEntry> settingsIndex(
         [l10n.assistantSettingsModel],
         ModelSettingsPage.new,
         [
+          l10n.usageTitle,
           l10n.assistantSettingsProvider,
           l10n.assistantSettingsBaseUrl,
           l10n.assistantSettingsApiKey,
@@ -242,6 +244,7 @@ List<SettingsEntry> settingsIndex(
           l10n.voiceSettingsService,
         ],
       ),
+      ...page([l10n.assistantSettingsModel, l10n.usageTitle], UsagePage.new, [l10n.usageCap]),
       ...page(
         [...remi, l10n.assistantSettingsThinking],
         ThinkingPage.new,

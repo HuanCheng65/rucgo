@@ -38,7 +38,10 @@ enum ReminderKind {
   courseware,
 
   /// Remi 主动发来的（每日简报、变化提醒）。
-  remi;
+  remi,
+
+  /// 每月用量提醒：模型这个月花的到了用户定的数。开关在用量页，不列在提醒页上。
+  usage;
 
   /// 按时刻提醒的那几类。考试等排在阈值类之后（只能往后加），所以逐个列出，不按序号
   /// 划界。
@@ -51,7 +54,7 @@ enum ReminderKind {
         ReminderKind.todos =>
           true,
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
-        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi => false,
+        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage => false,
       };
 
   /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
@@ -64,13 +67,14 @@ enum ReminderKind {
         ReminderKind.homework => 990000,
         ReminderKind.courseware => 995000,
         ReminderKind.remi => 901000,
+        ReminderKind.usage => 902000,
         _ => (index + 1) * 100000,
       };
 
   int get _idCount => switch (this) {
         ReminderKind.events || ReminderKind.todos => 40000,
         ReminderKind.homework || ReminderKind.courseware => 5000,
-        ReminderKind.remi => 1000,
+        ReminderKind.remi || ReminderKind.usage => 1000,
         _ => 100000,
       };
 
@@ -118,6 +122,7 @@ sealed class ReminderTarget {
         ['mail'] => const OpenMail(),
         ['mail', final String mail] => OpenMail(mail),
         ['modelSettings'] => const OpenModelSettings(),
+        ['usage'] => const OpenUsage(),
         ['miniapp', final String caller] => OpenMiniApp(caller),
         ['miniapp', final String caller, final String action] => OpenMiniApp(caller, action: action),
         _ => throw FormatException('认不出的通知去向：$payload'),
@@ -171,6 +176,14 @@ class OpenModelSettings extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['modelSettings'];
+}
+
+/// 模型用量。
+class OpenUsage extends ReminderTarget {
+  const OpenUsage();
+
+  @override
+  List<Object> get _parts => ['usage'];
 }
 
 /// 迷你应用发的通知：打开那个应用。[caller] 是能力层里的调用方编号，如 `app:parcels`。
@@ -643,6 +656,16 @@ Reminder balanceReminder(L10n l10n, {required int cents, required int below, req
       body: l10n.reminderBelow(yuanSign(below)),
       target: const OpenCard(),
       actions: [(label: l10n.topUpAction, target: const OpenTopUp())],
+    );
+
+/// 模型这个月花的到了 [cap] 元。[automatic] 是其中自动运行花的。
+Reminder usageReminder(L10n l10n, {required int cap, required double automatic, required DateTime now}) => Reminder(
+      id: ReminderKind.usage.idBase,
+      kind: ReminderKind.usage,
+      at: now,
+      title: l10n.reminderUsageTitle(cap),
+      body: l10n.reminderUsageBody(yuanSign((automatic * 100).round())),
+      target: const OpenUsage(),
     );
 
 /// 电量低：「电量 7.5 kWh」「低于 10 kWh」。

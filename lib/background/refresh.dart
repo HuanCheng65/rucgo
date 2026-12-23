@@ -28,6 +28,7 @@ import '../state/dependencies.dart';
 import '../state/grade_watch.dart';
 import '../state/graduate.dart';
 import '../state/hall.dart';
+import '../state/model_usage.dart' show remindOfUsage;
 import '../state/identity.dart';
 import '../state/obe.dart';
 import '../state/obe_book.dart';
@@ -86,6 +87,8 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
   // OBE 有自己的账号，学校那边要重新登录时照样查。
   final skip = outcome == RefreshOutcome.yielded || outcome == RefreshOutcome.offline || (yieldTo?.call() ?? false);
   if (!skip) await watchObe(c);
+  // 记账时当场看过一次；那时没有通知权限、后台进程先没了的在这里补。
+  await remindOfUsage(c);
   return outcome;
 }
 

@@ -266,6 +266,10 @@ class ReminderScheduler {
   Future<bool> notifyCourseware(List<({String course, String name})> files) =>
       _notify(ReminderKind.courseware, files, (l10n, now) => coursewareReminder(l10n, files: files, now: now));
 
+  /// 模型这个月花的到了用户定的数。返回值同 [notifyGrades]。
+  Future<bool> notifyUsage({required int cap, required double automatic}) => _notify(
+      ReminderKind.usage, [cap], (l10n, now) => usageReminder(l10n, cap: cap, automatic: automatic, now: now));
+
   Future<bool> _notify(ReminderKind kind, List<Object?> news, Reminder Function(L10n l10n, DateTime now) reminder) =>
       _serial(kind, () async {
         if (news.isEmpty || !settings.isOn(kind)) return true;

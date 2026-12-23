@@ -16,6 +16,7 @@ import '../agent/agent_session.dart';
 import '../agent/chat.dart';
 import '../agent/authorization.dart' show Consequence;
 import '../agent/citations.dart';
+import '../agent/model_usage.dart';
 import '../agent/prompt.dart' show commonTools, deferredTools;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
@@ -90,7 +91,7 @@ Future<void> _runTriggers(ProviderContainer c, Future<void> Function(DateTime at
       // 每天几点的记那一次的时刻，隔一阵的从做完这一次算起。
       final done = (at: t.time is DailyAt ? due : now, tries: 0);
       try {
-        await t.run(TriggerFire(due: due, now: now, ask: (ask) => askInBackground(c, ask, l10n())));
+        await t.run(TriggerFire(due: due, now: now, ask: (ask) => askInBackground(c, ask, l10n(), from: t.id)));
         handled[t.id] = done;
       } on SessionExpired {
         rethrow;
@@ -119,7 +120,8 @@ bool _readOnly(AgentTool t) =>
     t is! WriteTool && !t.writes && t.consequence == Consequence.read && t.name != AskUserTool.toolName;
 
 /// 单独起一段 Remi 会话，见 [TriggerFire.ask]。
-Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n) async {
+/// [from] 是哪件事要问的，记用量用。
+Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n, {String? from}) async {
   final directory = await c.read(siteDirectoryProvider.future);
   // 只从 App 自带的里面挑：外接的、用户应用的、要工作目录的都不在里面。
   final known = {for (final t in [...commonTools(directory), ...deferredTools()]) t.name: t};
@@ -132,7 +134,7 @@ Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n
       },
   ];
   final settings = await c.read(assistantConfigProvider.future);
-  final llm = settings.llm;
+  final llm = settings.llm.forUse(ModelUseKind.trigger, from);
   if (!llm.complete) throw StateError('助手的模型服务没有设置完整');
   final clock = c.read(assistantClockProvider);
   final now = clock();

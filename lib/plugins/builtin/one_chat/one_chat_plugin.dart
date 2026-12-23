@@ -18,6 +18,7 @@ import '../../../agent/agent_session.dart' show AgentSession;
 import '../../../agent/chat_store.dart' show ChatStore, chatHistory;
 import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
 import '../../../agent/llm_client.dart' show LlmConfig;
+import '../../../agent/model_usage.dart';
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
@@ -258,7 +259,7 @@ class OneChatPlugin extends Plugin {
 
       final earlier = open ? await _of(id) : await _pick(id, before: log.first.at);
       final text = await writeHandoff(
-        _ref.read(chatModelFactoryProvider)(config.llm),
+        _ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.chat, id)),
         messages: switch (_sent) {
           (:final conversation, :final system, tools: _) when open && conversation == id =>
             withEarlier([system, ..._closed(state.history)], earlier.text),

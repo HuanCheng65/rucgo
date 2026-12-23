@@ -14,6 +14,7 @@ import '../agent/llm_client.dart';
 import '../agent/memory.dart';
 import '../agent/tool.dart';
 import 'dependencies.dart';
+import 'model_usage.dart' show usageMeterProvider;
 
 /// 服务商的预设：选了就填好接口地址与常用模型。模型只是取不到服务端清单时的兜底，
 /// 设置页会去拉清单（见 `modelListProvider`）。
@@ -157,7 +158,8 @@ final _llmDioProvider = Provider<Dio>((ref) {
 final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
   (ref) {
     final dio = ref.watch(_llmDioProvider);
-    return (config) => LlmClient(config, dio: dio);
+    final meter = ref.watch(usageMeterProvider);
+    return (config) => LlmClient(config, dio: dio, meter: meter);
   },
   name: 'chatModelFactory',
 );
@@ -166,7 +168,8 @@ final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
 final checkModelFactoryProvider = Provider<CheckModel Function(LlmConfig)>(
   (ref) {
     final dio = ref.watch(_llmDioProvider);
-    return (config) => LlmClient(config, dio: dio);
+    final meter = ref.watch(usageMeterProvider);
+    return (config) => LlmClient(config, dio: dio, meter: meter);
   },
   name: 'checkModelFactory',
 );

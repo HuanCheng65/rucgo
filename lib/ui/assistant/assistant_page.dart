@@ -69,6 +69,9 @@ const _loadAhead = 800.0;
 /// 空页大 Remi 的边长。
 const _heroSize = 88.0;
 
+/// 切到底栏上的 Remi。外壳建起来时给，没有外壳时为空。
+void Function()? openRemiTab;
+
 /// 助手。
 ///
 /// 发出一问以后，这一问滚到顶栏下面停住，回答在它下面展开；回答长过可见区时才跟着往

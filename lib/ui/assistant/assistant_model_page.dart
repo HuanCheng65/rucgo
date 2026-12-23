@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agent/campus/images.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/model_usage.dart';
 import '../../agent/sse.dart';
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
@@ -27,6 +28,7 @@ import 'assistant_labels.dart';
 import 'assistant_settings_page.dart' show llmProviderName, voiceServiceName;
 import 'assistant_voice_page.dart';
 import 'voice_widgets.dart' show voiceFailure;
+import 'usage_page.dart';
 
 /// 设置 › 模型：等两份设置读出来再显示 [AssistantModelPage]。
 ///
@@ -269,7 +271,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     await _notifier.save(_config);
     // 语音识别与对话同时测，结果分两行。测的是语音输入此刻实际发往的服务。
     final voice = _testVoice(ref.read(voiceConfigProvider).requireValue.resolve(_config));
-    final model = ref.read(chatModelFactoryProvider)(config);
+    final model = ref.read(chatModelFactoryProvider)(config.forUse(ModelUseKind.test));
     final watch = Stopwatch()..start();
     _Test result;
     try {
@@ -440,10 +442,11 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
         ),
         padding: const EdgeInsets.only(bottom: Gap.xl),
         children: [
+          const SettingsGroup(first: true, children: [UsageTile()]),
           SettingsHighlight(
             searchKey: l10n.assistantSettingsProvider,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
               child: Text(l10n.assistantSettingsProvider, style: t.label),
             ),
           ),

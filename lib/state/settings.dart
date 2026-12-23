@@ -12,6 +12,7 @@ import 'activities.dart' show activityCampusKey;
 import 'assistant.dart' show AssistantKeys;
 import 'authorization.dart' show AuthKeys;
 import 'chat_history.dart' show ChatHistoryKeys;
+import 'model_usage.dart' show ModelUsageKeys;
 import 'proactive.dart' show ProactiveKeys;
 import 'dependencies.dart';
 import 'developer_mode.dart' show DeveloperKeys;
@@ -138,6 +139,7 @@ abstract final class SettingKeys {
     ...TaskKeys.all,
     triggersKey,
     ...ProactiveKeys.all,
+    ...ModelUsageKeys.all,
     visitorUsedKey,
     ...UsageKeys.all,
     ...TodaySettingsKeys.all,

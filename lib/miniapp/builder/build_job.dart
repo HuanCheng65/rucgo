@@ -14,7 +14,7 @@ import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
-import '../../agent/llm_client.dart' show LlmConfig;
+import '../../agent/model_usage.dart';
 import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/loop_plugins.dart' show loopKernel;
@@ -767,7 +767,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       assets: rootBundle,
       project: project,
       registry: ref.read(capabilityRegistryProvider),
-      model: ref.read(chatModelFactoryProvider)(config.llm),
+      model: ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.build, project.id)),
       appId: appId,
       apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
       sources: [for (final m in await UserApps.sourceMounts()) if (m.at != '/apps/$appId') m],
@@ -776,12 +776,12 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
   }, hookInput: (service) => realHookInput(ref.container, service), authorization: () async {
-    final llm = (await ref.read(assistantConfigProvider.future)).llm;
+    final llm = (await ref.read(assistantConfigProvider.future)).llm.forUse(ModelUseKind.build);
     return AuthSession(
       store: ProviderAuthStore(ref),
       scene: CheckScene.builder,
       connect: (model) => ref.read(checkModelFactoryProvider)(
-        model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+        model == null ? llm : llm.withModel(model),
       ),
       defaultModel: () => llm.model.trim(),
       now: ref.read(assistantClockProvider),

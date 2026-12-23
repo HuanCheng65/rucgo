@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/model_usage.dart';
 import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
@@ -654,7 +655,10 @@ class AssistantChat extends Notifier<ChatState> {
     // 下面几处要等，等的时候用户可能已经换了对话（[asking] 是问的时候的日志）：那时这一问
     // 不再往下做，免得记进新的那段。
     final settings = await ref.read(assistantConfigProvider.future);
-    final config = settings.llm;
+    final config = switch (task) {
+      final id? => settings.llm.forUse(ModelUseKind.task, id),
+      null => settings.llm.forUse(ModelUseKind.chat, _conversation),
+    };
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
     // 任务对话不读写「关于你」：后台与前台的系统提示、工具一字不差（见 [taskPrompt]）。
     final memoryOn = settings.memory && task == null;
@@ -727,7 +731,7 @@ class AssistantChat extends Notifier<ChatState> {
             connect: (model) {
               final llm = _llm!;
               return ref.read(checkModelFactoryProvider)(
-                model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model),
+                model == null ? llm : llm.withModel(model),
               );
             },
             defaultModel: () => _llm!.model.trim(),
