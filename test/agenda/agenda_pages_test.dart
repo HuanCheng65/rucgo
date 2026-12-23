@@ -591,7 +591,7 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
 
     await tester.tap(find.text('数据库系统').first);
     await tester.pumpAndSettle();
-    expect(see('0 次'), isTrue);
+    await run(() => see('0 次'), '课程详情里的一行');
     await _shot(tester, 'absences-detail');
     await tester.tap(find.text('缺勤'));
     await run(() => see('暂无缺勤记录'), '应用的页面压在课程详情上');

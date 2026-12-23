@@ -206,6 +206,42 @@ globalThis.__top = [base, word, page].join(' ');
     print('界面线程那份载入：${plugin.surface!.startupMicros! ~/ 1000} ms');
   });
 
+  test('界面线程那份一时超时作废：过一会儿重新起，这期间存的数据也跟上', () async {
+    await kernel.uninstall(earlyApp.caller);
+    final plugin = MiniAppPlugin(
+      app: earlyApp,
+      manifest: manifest,
+      code: () async => (runtime, bundle),
+      snapshot: () async => store,
+      host: jsHost,
+      points: miniAppWrapPoints,
+      codecs: miniAppHookCodecs,
+      send: (_) async {},
+    );
+    await kernel.install(plugin);
+    final surface = plugin.surface!;
+    expect(surface.run('while (true) {}'), isFalse);
+    expect(surface.slow, isTrue);
+    expect(wrapper('timetable.block@1').render(lesson), isNull, reason: '画原样');
+    CallerStores.changes.add((
+      earlyApp.caller,
+      {
+        'quiet': {
+          'names': ['数据库'],
+        },
+      },
+    ));
+    final generation = kernel.generation;
+    for (var i = 0; i < 100 && surface.slow; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(surface.slow, isFalse);
+    expect(kernel.generation, greaterThan(generation), reason: '包过的组件要重画');
+    expect(_find(wrapper('timetable.block@1').render(lesson), 'Badge'), isNotNull);
+    expect(_find(wrapper('timetable.block@1').render({...lesson, 'name': '数据库'}), 'Badge'), isNull);
+    await kernel.uninstall(earlyApp.caller);
+  });
+
   test('别的应用交回的结果不算数', () async {
     var id = 0;
     final c = MiniAppHookCalls.call('app:early', (i) => id = i, timeout: const Duration(milliseconds: 200));
