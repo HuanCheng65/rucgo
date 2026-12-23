@@ -78,6 +78,7 @@ abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
   static const services = PlainPage('page.services@1', describe: '服务页。');
   static const timetable = PlainPage('page.timetable@1', describe: '课表页。');
+  static const todos = PlainPage('page.todos@1', describe: '待办页。');
   static const grades = PlainPage('page.grades@1', describe: '成绩页。');
   static const exams = PlainPage('page.exams@1', describe: '考试安排页。');
   static const evaluation = PlainPage('page.evaluation@1', describe: '评教页。');
@@ -130,7 +131,7 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, timetable, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    today, services, timetable, todos, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
     reserveHall, reserveRoom, hallApply, remi,
   ];
 }

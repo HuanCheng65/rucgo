@@ -19,12 +19,14 @@ import '../agenda/repeat.dart';
 import '../agenda/school.dart';
 import '../calendar/calendar_plan.dart';
 import '../l10n/l10n.dart';
+import '../plugins/agenda_services.dart';
 import '../systems/portal/schedule.dart';
 import 'academic.dart';
 import 'agenda_book.dart';
 import 'booking.dart';
 import 'evaluation.dart';
 import 'handin.dart' show handinTodoSource;
+import 'plugins.dart' show pluginKernelProvider, pluginsSettled, serviceRevisionProvider;
 import 'portal.dart';
 import 'settings.dart';
 
@@ -86,7 +88,7 @@ class AgendaWeek {
   /// （见 [timetableDays]）。
   final List<AgendaEvent>? school;
 
-  /// 考试、预约与自己添加的。
+  /// 考试、预约、自己添加的与迷你应用列的。
   final List<AgendaEvent> others;
   final List<SourceState> sources;
 }
@@ -95,32 +97,86 @@ class AgendaWeek {
 final agendaWeekProvider = Provider.autoDispose.family<AgendaWeek, DateTime>((ref, monday) {
   final sunday = addDays(monday, 6);
   final days = ref.watch(scheduleWeekProvider(monday));
-  final booked = ref.watch(_bookedProvider);
-  final book = ref.watch(agendaBookProvider);
-  final holidays = _holidays(ref);
+  final others = ref.watch(agendaOthersProvider((from: monday, to: sunday)));
   return AgendaWeek(
     school: days.hasValue ? schoolEvents(days.requireValue, courseNames: _names(ref)) : null,
-    others: [
-      for (final e in booked.events)
-        if (e.start.isBefore(addDays(sunday, 1)) && e.end.isAfter(monday)) e,
-      for (final e in book.value?.events.values ?? const <PersonalEvent>[])
-        ...e.between(monday, sunday, holidays: holidays),
-    ],
-    sources: [
-      _stateOf(AgendaSource.courses, days),
-      ...booked.sources,
-      _stateOf(AgendaSource.personal, book),
-    ],
+    others: others.events,
+    sources: [_stateOf(AgendaSource.courses, days), ...others.sources],
   );
 }, name: 'agendaWeek');
 
-/// 自己添加的日程，从 [from] 到 [to]（含）。
-final agendaOwnEventsProvider =
-    FutureProvider.autoDispose.family<List<AgendaEvent>, ({DateTime from, DateTime to})>((ref, range) async {
+/// 课以外的日程：考试、预约、自己添加的，过一遍迷你应用。同一段日子只能有这一份输入：应用按
+/// 参数记着上一次的结果，两处给的不同就会互相叫对方重算。
+final agendaOthersProvider = Provider.autoDispose
+    .family<({List<AgendaEvent> events, List<SourceState> sources}), AgendaRange>((ref, range) {
+  final booked = ref.watch(_bookedProvider);
+  final book = ref.watch(agendaBookProvider);
   final holidays = _holidays(ref);
-  final book = await ref.watch(agendaBookProvider.future);
-  return [for (final e in book.events.values) ...e.between(range.from, range.to, holidays: holidays)];
-}, name: 'agendaOwnEvents');
+  bool within(AgendaEvent e) =>
+      e.start.isBefore(addDays(range.to, 1)) && (e.end.isAfter(range.from) || e.start == range.from);
+  ref.watch(serviceRevisionProvider(agendaEventList));
+  final events = ref.read(pluginKernelProvider).get(agendaEventList, (
+    range: range,
+    events: [
+      for (final e in booked.events)
+        if (within(e)) e,
+      for (final e in book.value?.events.values ?? const <PersonalEvent>[])
+        ...e.between(range.from, range.to, holidays: holidays),
+    ],
+  ));
+  return (
+    events: [for (final e in events) if (within(e)) e],
+    sources: [...booked.sources, _stateOf(AgendaSource.personal, book)],
+  );
+}, name: 'agendaOthers');
+
+/// 读一次 [agendaOthersProvider]：等本机的读出来、考试和预约取到（或取不到）、应用算完。
+/// 本机的读坏了就抛。
+Future<({List<AgendaEvent> events, List<SourceState> sources})> readAgendaOthers(
+    ProviderContainer container, AgendaRange range) async {
+  final provider = agendaOthersProvider(range);
+  final ready = Completer<void>();
+  final sub = container.listen(provider, fireImmediately: true, (_, now) {
+    if (!ready.isCompleted && now.sources.every((s) => s.status != SourceStatus.loading)) ready.complete();
+  });
+  try {
+    await ready.future;
+    if (sub.read().sources.firstWhere((s) => s.source == AgendaSource.personal).error case final error?) throw error;
+    await _appsDone(container, sub.read, agendaEventJs.settled);
+    return sub.read();
+  } finally {
+    sub.close();
+  }
+}
+
+/// 等应用装好、各算过一遍。它们的通知在微任务里到，每一步让一下。
+Future<void> _appsDone(ProviderContainer container, void Function() read, Future<void> Function() settled) async {
+  await pluginsSettled(container.read(pluginKernelProvider));
+  await Future<void>.delayed(Duration.zero);
+  read();
+  await settled();
+  await Future<void>.delayed(Duration.zero);
+}
+
+/// 读一次 [agendaTodosProvider]：等各来源都取到（或取不到）、应用算完。
+Future<AgendaTodos> readAgendaTodos(ProviderContainer container) async {
+  final ready = Completer<void>();
+  final sub = container.listen(agendaTodosProvider, fireImmediately: true, (_, todos) {
+    if (!ready.isCompleted && todos.sources.every((s) => s.status != SourceStatus.loading)) ready.complete();
+  });
+  try {
+    await ready.future;
+    // 有跟着课走的截止时，等课取来再读，读到的才是调课以后的。
+    if (sub.read().open.any((t) => t.due?.anchor != null)) {
+      await container.read(agendaAheadProvider.future).then<void>((_) {}, onError: (_) {});
+      sub.read();
+    }
+    await _appsDone(container, sub.read, agendaTodoJs.settled);
+    return sub.read();
+  } finally {
+    sub.close();
+  }
+}
 
 /// 从今天到学期末已知的日程，给「下次课前」这类跟着日程走的截止用。
 ///
@@ -324,12 +380,17 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   }
   final otherIds = {for (final t in others) t.id};
   final own = [for (final t in fresh.todos.values) ...t.items()];
+  ref.watch(serviceRevisionProvider(agendaTodoList));
   final open = [
-    for (final t in others)
-      if (!t.done && !stored.hidden.contains(t.id)) t,
-    for (final t in own)
-      // 别的来源里有同一件事时以那边为准。
-      if (!t.done && !otherIds.contains(t.origin?.sameAs)) t,
+    for (final t in ref.read(pluginKernelProvider).get(agendaTodoList, [
+      for (final t in others)
+        if (!t.done && !stored.hidden.contains(t.id)) t,
+      for (final t in own)
+        // 别的来源里有同一件事时以那边为准。
+        if (!t.done && !otherIds.contains(t.origin?.sameAs)) t,
+    ]))
+      // 应用列进来的也能隐藏。
+      if (!stored.hidden.contains(t.id)) t,
   ];
   // 截止相同的保持添加的次序。
   final order = {for (final (i, t) in open.indexed) t.id: i};

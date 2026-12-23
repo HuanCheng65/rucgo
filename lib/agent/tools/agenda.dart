@@ -1,6 +1,7 @@
 import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
 import '../../agenda/repeat.dart' hide daysBetween;
+import '../../miniapp/apps.dart' show miniAppByCaller;
 import '../../mail/mail_client.dart' show MailSummary;
 import '../../systems/portal/notice.dart';
 import '../actions.dart';
@@ -28,6 +29,9 @@ import 'format.dart';
       // 要交的材料：在待办页点「去提交」，发出后自动消失。
       if (todo.source == AgendaSource.handin)
         'to_submit': true
+      // 迷你应用列的：这里改不了，用户不想看到可以隐藏。
+      else if (AgendaSource.isApp(todo.source))
+        'from_app': _appName(todo.source)
       // 学校系统里的：办完自动消失，这里勾不掉。
       else if (todo.source != AgendaSource.personal)
         'from_school': true,
@@ -47,11 +51,13 @@ import 'format.dart';
       'title': e.title,
       'place': ?e.place,
       if (e.repeats) 'repeats': true,
-      'editable': true,
+      if (e.source == AgendaSource.personal) 'editable': true else 'from_app': _appName(e.source),
     },
     item: EventItem(title: e.title, place: e.place ?? '', from: e.start, to: e.end, allDay: e.allDay),
   );
 }
+
+String _appName(String caller) => miniAppByCaller(caller)?.name ?? caller;
 
 String _dueText(TodoDue due) {
   final at = due.at;
@@ -96,7 +102,7 @@ class AgendaChangeTool extends AgentTool {
       '取东西）；到点发生的是日程（组会、讲座、聚餐）。只存在本机，直接生效，卡片上能撤销，不用先问。'
       '用户说「记一下」「加个待办」「下周三交」，或贴来一段通知、群消息让你整理时用；几件事放在一次调用里。'
       '改、完成、删除要先有 td_ 或 ev_ 编号，用 day_overview 查（include 只给 todos 列出全部待办）。'
-      '学校系统里的待办（from_school）和要交的材料（to_submit，用户在待办页点「去提交」）办完自动消失，只能 hide；课、考试、预约不在这里改。'
+      '学校系统里的待办（from_school）和要交的材料（to_submit，用户在待办页点「去提交」）、迷你应用列的（from_app，在那个应用里办）办完自动消失，只能 hide；课、考试、预约不在这里改。'
       '用户要的是到点提醒、定时替他办，用 task_create。';
 
   @override

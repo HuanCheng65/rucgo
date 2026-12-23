@@ -458,7 +458,8 @@ var __app = (() => {
     grade: "academic.grades.events@1",
     booking: "space.bookings.events@1",
     application: "hall.applications.events@1",
-    repair: "repair.tickets.events@1"
+    repair: "repair.tickets.events@1",
+    todo: "agenda.todos.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -685,11 +686,25 @@ var __app = (() => {
   function runExport(id) {
     const nl = id.indexOf("\n");
     const name = id.slice("export:".length, nl < 0 ? void 0 : nl);
+    runAction(name, nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1))).then(
+      (v) => v !== void 0 && console.log(`动作 ${name} 返回 ${JSON.stringify(v)}`),
+      (e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`)
+    );
+  }
+  function answerCall(id) {
+    const nl = id.indexOf("\n");
+    const { call: callId, input } = JSON.parse(id.slice(nl + 1));
+    const done = (ok, value) => call("plugin.return@1", { call: callId, ok, value }).catch(() => {
+    });
+    runAction(id.slice("call:".length, nl), input ?? void 0).then(
+      (v) => done(true, toJson(v)),
+      (e) => done(false, String(e?.message ?? e))
+    );
+  }
+  async function runAction(name, input) {
     const a = exported()[name];
-    if (!a || a.kind !== "action") return false;
-    const input = nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1));
-    Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
-    return true;
+    if (!a || a.kind !== "action") throw new Error(`没有动作 ${name}`);
+    return a(input);
   }
   function Original(props = {}) {
     return g.__h("Original", props);
@@ -764,7 +779,7 @@ var __app = (() => {
   };
   function unchanged(i, args, result) {
     const { kind, name } = declarations.hooks[i];
-    return name.startsWith("action.") ? void 0 : kind === "after" ? result : args;
+    return name.startsWith("action.") ? void 0 : kind === "after" ? result : kind === "provide" ? [] : args;
   }
   function runHook(id) {
     const nl = id.indexOf("\n");
@@ -787,6 +802,10 @@ var __app = (() => {
     for (const a of pendingActions) {
       if (a.id.startsWith("export:")) {
         runExport(a.id);
+        continue;
+      }
+      if (a.id.startsWith("call:")) {
+        answerCall(a.id);
         continue;
       }
       if (a.id.startsWith("wrap:")) {

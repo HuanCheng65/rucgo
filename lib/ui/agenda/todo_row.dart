@@ -12,6 +12,7 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../miniapp/apps.dart' show miniAppByCaller;
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
@@ -120,6 +121,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
               switch (todo.source) {
                 AgendaSource.evaluation => Icons.rate_review_outlined,
                 AgendaSource.handin => Icons.description_outlined,
+                final app when AgendaSource.isApp(app) => miniAppByCaller(app)?.icon ?? Icons.extension_outlined,
                 _ => Icons.school_outlined,
               },
               size: 22,

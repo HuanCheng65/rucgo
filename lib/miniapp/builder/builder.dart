@@ -188,7 +188,8 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
 
 const _permissionDocs = {
   AppPermission.sms: '短信',
-  AppPermission.schedule: '课表、考试、日程',
+  AppPermission.schedule: '课表、考试、日程；往日程里添加',
+  AppPermission.todos: '待办；往待办里添加，用户勾选完成时收到通知',
   AppPermission.grades: '成绩、学分进度',
   AppPermission.card: '校园卡余额与状态、宿舍电量',
   AppPermission.payments: '校园卡流水与账单、缴费与发放',

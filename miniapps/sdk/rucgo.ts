@@ -72,7 +72,7 @@ const declarations: {
   tile: boolean;
   every?: number;
   wraps: string[];
-  hooks: { kind: 'after' | 'before'; name: string }[];
+  hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
 } = (g.__rucgoDeclarations = {
   sms: [],
   events: [],
@@ -316,7 +316,7 @@ export interface CapabilityError extends Error {
 
 /** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
 export type PermissionName =
-  | 'sms' | 'schedule' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
+  | 'sms' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
 
 export interface PermissionState {
   /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
@@ -831,6 +831,103 @@ export const calendar = {
   events: ({ from, days }: { from?: string; days?: number } = {}): Promise<CalendarEvent[]> =>
     call('calendar.events.list@1', { from, days }),
 };
+
+/** 一条日程。时间是本地时间，全天的只写日期、end 是最后一天。 */
+export interface AgendaItem {
+  id: string;
+  title: string;
+  /** courses、exams、bookings、calendar、portal，personal 是用户自己添加的，app:编号 是迷你应用的。 */
+  source: string;
+  kind: 'course' | 'exam' | 'booking' | 'activity' | 'visitor' | 'calendar' | 'other';
+  start: string;
+  end: string;
+  allDay: boolean;
+  place: string | null;
+  /** 占着这段时间；校历不占。 */
+  busy: boolean;
+  /** 这个应用添加的。 */
+  mine: boolean;
+}
+
+export interface EventDraft {
+  title: string;
+  /** Date，或 YYYY-MM-DDTHH:mm；全天的写 YYYY-MM-DD。 */
+  start: Date | string;
+  /** 不给按一小时算；全天的写最后一天（含）。 */
+  end?: Date | string;
+  allDay?: boolean;
+  place?: string;
+}
+
+/**
+ * RUCGo 的日程页：课、考试、预约、校历、用户自己添加的。要在 permissions 里写 schedule。
+ * 能添加，能改、能移除这个应用自己添加的。添加的就是用户的日程，用户可以改、可以删，会提醒，会进系统日历。
+ * 一直跟着应用数据变的一串（课外班的安排），用 provide('agenda.events@1', …)。
+ */
+export const agenda = {
+  /** 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 31）。failed 是没取到的来源，算空闲时间前先看它。 */
+  events: ({ from, days }: { from?: string; days?: number } = {}): Promise<{ events: AgendaItem[]; failed: string[] }> =>
+    call('agenda.events.list@1', { from, days }),
+  /** 返回新的一条的 id，要改、要移除就存下来。 */
+  add: (event: EventDraft): Promise<string> =>
+    call('agenda.events.add@1', { ...event, start: wall(event.start), end: wall(event.end) }).then((r) => r.id),
+  /** 没给的不改；改时间把 start 和 end 一起给。用户已经删掉的报 invalid。 */
+  update: (id: string, changes: Partial<EventDraft>): Promise<void> =>
+    call('agenda.events.update@1', { id, ...changes, start: wall(changes.start), end: wall(changes.end) }),
+  remove: (id: string): Promise<void> => call('agenda.events.remove@1', { id }),
+};
+
+/** 待办页里的一件。due 只有日期的是当天截止，没有截止为 null。 */
+export interface TodoItem {
+  id: string;
+  title: string;
+  /** personal 是用户自己添加的，handin 是要交的作业，evaluation 是评教，app:编号 是迷你应用的。 */
+  source: string;
+  due: string | null;
+  /** 关联的课、日程的名字。 */
+  about: string[];
+  repeats: boolean;
+  doneAt: string | null;
+  /** 这个应用添加的。 */
+  mine: boolean;
+  /** 只有这个应用添加的才有。 */
+  note: string | null;
+}
+
+export interface TodoDraft {
+  /** 做什么，简短的一句，不带时间。 */
+  title: string;
+  /** 截止：Date、YYYY-MM-DDTHH:mm，或只写日期 YYYY-MM-DD。 */
+  due?: Date | string | null;
+  note?: string;
+}
+
+/**
+ * RUCGo 的待办页，要交的作业也在里面。要在 permissions 里写 todos。
+ * 能添加，能改、能移除这个应用自己添加的。添加的就是用户的待办：用户自己勾选、修改、删除，截止前 RUCGo 会提醒，
+ * 应用不用再发通知。用户勾选了用 on('todo', …) 知道。
+ * 由应用的数据决定有没有、办完就该自己消失的（没取的快递），用 provide('agenda.todos@1', …)。
+ */
+export const todos = {
+  /** 默认只给没做完的，按截止排；done 为 true 时只给做完的。failed 是没取到的来源。 */
+  list: ({ done }: { done?: boolean } = {}): Promise<{ todos: TodoItem[]; failed: string[] }> =>
+    call('agenda.todos.list@1', { done }),
+  /** 返回新的一件的 id，要改、要移除就存下来。 */
+  add: (todo: TodoDraft): Promise<string> => call('agenda.todos.add@1', { ...todo, due: wall(todo.due) }).then((r) => r.id),
+  /** 没给的不改，due 给 null 是去掉截止。用户已经删掉的报 invalid。 */
+  update: (id: string, changes: Partial<TodoDraft>): Promise<void> =>
+    call('agenda.todos.update@1', { id, ...changes, ...('due' in changes ? { due: wall(changes.due) } : {}) }),
+  /** done 给 false 是恢复成没做完。 */
+  complete: (id: string, done = true): Promise<void> => call('agenda.todos.complete@1', { id, done }),
+  remove: (id: string): Promise<void> => call('agenda.todos.remove@1', { id }),
+};
+
+/** Date 换成本地时间的写法；文字原样。 */
+function wall<T extends Date | string | null | undefined>(at: T): string | T {
+  return at instanceof Date
+    ? `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`
+    : at;
+}
 
 export interface Exam {
   batch: string;
@@ -1572,7 +1669,20 @@ export interface RepairEvent extends StateEvent {
   status: 'processing' | 'done' | 'returned' | 'canceled';
 }
 
+/** 这个应用添加的待办被用户（或应用自己）勾选完成、恢复成没做完、移除。 */
+export interface TodoEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  /** todos.add 返回的那个 id。 */
+  todoId: string;
+  title: string;
+  status: 'done' | 'open' | 'removed';
+}
+
 export interface Events {
+  /** permissions 写 todos。 */
+  todo: TodoEvent;
   /** permissions 写 payments。 */
   'card.trade': CardTradeEvent;
   /** 要声明 notices:read。 */
@@ -1605,6 +1715,7 @@ const eventCapability: Record<string, string> = {
   booking: 'space.bookings.events@1',
   application: 'hall.applications.events@1',
   repair: 'repair.tickets.events@1',
+  todo: 'agenda.todos.events@1',
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
@@ -1621,6 +1732,7 @@ let eventsScanning = false;
  *   on('notice', { title: { contains: ['奖学金', '助学金'] } }, (n) => …)
  *   on('grade', null, (g) => …)                     // 出了新成绩（g.was 为 null）或成绩改了
  *   on('repair', { status: 'done' }, (r) => …)
+ *   on('todo', { status: 'done' }, (t) => …)        // 用户勾选了这个应用添加的待办
  *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
  *
  * handle 可以是 async 的：等它做完才算交过；出错只记日志，不再重交。
@@ -1961,28 +2073,44 @@ export function view<T>(get: () => T, options: { describe: string; type: Schema<
 }
 
 /**
- * 对外公开的动作。别的应用、Remi 调它时，App 把这个应用叫起来（不出界面）跑 run。
+ * 对外公开的动作。别的应用、Remi 调它时，App 把这个应用叫起来（不出界面）跑 run，等它做完，把返回值交回去。
+ * 有返回值的用 output 写明形状。做不成就抛错，写清原因：Remi 会照着告诉用户。要在 30 秒内做完。
  * consequence：local 只改本机（默认），write 改了别处的东西（调之前要用户确认）。
+ *
+ *   export const markPicked = action(
+ *     { describe: '将快递标为已取', input: s.object({ code: s.string('取件码') }), output: s.object({ left: s.number('还有几件待取') }) },
+ *     ({ code }) => {
+ *       const p = parcels.find((x) => x.code === code);
+ *       if (!p) throw new Error(`没有取件码为 ${code} 的快递`);
+ *       …
+ *     },
+ *   );
  */
-export interface Action<I> {
+export interface Action<I, R = void> {
   readonly kind: 'action';
   readonly describe: string;
   readonly input: Schema<I>;
+  readonly output?: Schema<R>;
   readonly consequence: 'local' | 'write';
-  readonly run: (input: I) => void | Promise<void>;
-  (input: I): Promise<void>;
+  readonly run: (input: I) => R | Promise<R>;
+  (input: I): Promise<R>;
 }
+export function action<I, R = void>(
+  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' },
+  run: (input: I) => R | Promise<R>,
+): Action<I, R>;
 export function action<I>(
   options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' },
   run: (input: I) => void | Promise<void>,
-): Action<I> {
+): Action<I>;
+export function action(options: any, run: (input: any) => unknown): any {
   // 在自己应用里直接调就是调函数本身。
-  const fn = (async (input: I) => run(options.input.parse(input, '参数'))) as Action<I>;
+  const fn = async (input: unknown) => run(options.input.parse(input, '参数'));
   return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options });
 }
 
 /** 应用导出的 view / action（打包时挂在 globalThis.__app 上）。 */
-function exported(): Record<string, View<unknown> | Action<unknown>> {
+function exported(): Record<string, View<unknown> | Action<unknown, unknown>> {
   const out: Record<string, any> = {};
   for (const [k, v] of Object.entries(g.__app ?? {})) {
     if (v && ((v as any).kind === 'view' || (v as any).kind === 'action')) out[k] = v;
@@ -2022,15 +2150,31 @@ function reconcileViews() {
   });
 }
 
-/** 别人调了这个应用的动作：编号是 `export:名字`，参数跟在第一个换行后面。 */
-function runExport(id: string): boolean {
+/** rucgo call 调了这个应用的动作：编号是 `export:名字`，参数跟在第一个换行后面。结果写在日志里。 */
+function runExport(id: string) {
   const nl = id.indexOf('\n');
   const name = id.slice('export:'.length, nl < 0 ? undefined : nl);
+  runAction(name, nl < 0 ? undefined : JSON.parse(id.slice(nl + 1))).then(
+    (v) => v !== undefined && console.log(`动作 ${name} 返回 ${JSON.stringify(v)}`),
+    (e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`),
+  );
+}
+
+/** 别人调了这个应用的动作，等着结果：编号是 `call:名字`，换行后是 {call, input}。 */
+function answerCall(id: string) {
+  const nl = id.indexOf('\n');
+  const { call: callId, input } = JSON.parse(id.slice(nl + 1));
+  const done = (ok: boolean, value: unknown) => call('plugin.return@1', { call: callId, ok, value }).catch(() => {});
+  runAction(id.slice('call:'.length, nl), input ?? undefined).then(
+    (v) => done(true, toJson(v)),
+    (e) => done(false, String((e as Error)?.message ?? e)),
+  );
+}
+
+async function runAction(name: string, input: unknown): Promise<unknown> {
   const a = exported()[name];
-  if (!a || a.kind !== 'action') return false;
-  const input = nl < 0 ? undefined : JSON.parse(id.slice(nl + 1));
-  Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
-  return true;
+  if (!a || a.kind !== 'action') throw new Error(`没有动作 ${name}`);
+  return (a as Action<unknown, unknown>)(input);
 }
 
 /**
@@ -2050,7 +2194,8 @@ export function remoteApp(id: string) {
       rt.onWake(load);
       return cell.proxy as T;
     },
-    action<I>(name: string): (input: I) => Promise<void> {
+    /** 做完才返回；那个应用做不成时拒绝，message 是它写的原因。 */
+    action<I, R = void>(name: string): (input: I) => Promise<R> {
       return (input: I) => call('app.action@1', { app: id, name, input });
     },
   };
@@ -2059,10 +2204,11 @@ export function remoteApp(id: string) {
 // ---------------------------------------------------------------- 改 App
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
-import type { WrapPoints, Services, Actions } from './points.ts';
+import type { WrapPoints, Services, Lists, Actions } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
-  TradeItem, DormData, GradeItem, SpaceAction, WrapPoints, Services, Actions,
+  TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction, WrapPoints, Services, Lists,
+  Actions,
 } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
@@ -2188,8 +2334,20 @@ export function after(name: string, fn: (result: any, args: any) => unknown): vo
   hooks.push((args, result) => fn(result, args));
 }
 
-/** App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数。 */
-export function before<K extends keyof Services>(
+/**
+ * 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里
+ * 消失。同一件事每次给同一个 id。用户看得到是哪个应用列的，点开就是这个应用；能隐藏，不能在列表里勾选或修改。
+ *
+ *   provide('agenda.todos@1', () => parcels.filter((p) => !p.taken).map((p) => ({ id: p.code, title: `取快递 ${p.code}` })))
+ *   provide('agenda.events@1', ({ from, to }) => lessons.filter((l) => l.start.slice(0, 10) <= to && l.end.slice(0, 10) >= from))
+ */
+export function provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void {
+  declarations.hooks.push({ kind: 'provide', name });
+  hooks.push((args) => fn(args));
+}
+
+/** App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数。列表（Lists 里的）只能用 provide 和 after。 */
+export function before<K extends Exclude<keyof Services, keyof Lists>>(
   name: K,
   fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>,
 ): void;
@@ -2226,10 +2384,10 @@ export function stop(reason: string, options: { canContinue?: boolean } = {}): n
 /** 第 i 个处理函数什么都没改时该交回的。办理类的 before 不拦就是空。 */
 function unchanged(i: number, args: unknown, result: unknown) {
   const { kind, name } = declarations.hooks[i];
-  return name.startsWith('action.') ? undefined : kind === 'after' ? result : args;
+  return name.startsWith('action.') ? undefined : kind === 'after' ? result : kind === 'provide' ? [] : args;
 }
 
-/** App 调了这个应用的 after/before：编号是 `hook:第几个`，换行后是 {call, args, result}。 */
+/** App 调了这个应用的 after/before/provide：编号是 `hook:第几个`，换行后是 {call, args, result}。 */
 function runHook(id: string) {
   const nl = id.indexOf('\n');
   const i = Number(id.slice('hook:'.length, nl));
@@ -2257,6 +2415,10 @@ function runActions() {
   for (const a of pendingActions) {
     if (a.id.startsWith('export:')) {
       runExport(a.id);
+      continue;
+    }
+    if (a.id.startsWith('call:')) {
+      answerCall(a.id);
       continue;
     }
     if (a.id.startsWith('wrap:')) {

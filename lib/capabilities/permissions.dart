@@ -15,6 +15,7 @@ const miniAppApi = 2;
 enum AppPermission {
   sms('sms'),
   schedule('schedule'),
+  todos('todos'),
   grades('grades'),
   card('card'),
   payments('payments'),
@@ -54,6 +55,9 @@ class PermissionNeed {
 
   static const everything = '*';
 
+  /// 日程、待办里的：添加，与修改自己添加的。
+  static const add = 'add';
+
   /// 存用户选择的键。
   String get key => target == null ? permission.id : '${permission.id}:$target';
 
@@ -71,6 +75,17 @@ const _reads = <String, (AppPermission, String)>{
   'academic.timetable.get': (AppPermission.schedule, 'timetable'),
   'academic.exams.list': (AppPermission.schedule, 'exams'),
   'calendar.events.list': (AppPermission.schedule, 'events'),
+  // 只加、只改自己的，与读取分开写明。
+  'agenda.events.list': (AppPermission.schedule, 'agenda'),
+  'agenda.events.add': (AppPermission.schedule, PermissionNeed.add),
+  'agenda.events.update': (AppPermission.schedule, PermissionNeed.add),
+  'agenda.events.remove': (AppPermission.schedule, PermissionNeed.add),
+  'agenda.todos.list': (AppPermission.todos, 'todos'),
+  'agenda.todos.add': (AppPermission.todos, PermissionNeed.add),
+  'agenda.todos.update': (AppPermission.todos, PermissionNeed.add),
+  'agenda.todos.complete': (AppPermission.todos, PermissionNeed.add),
+  'agenda.todos.remove': (AppPermission.todos, PermissionNeed.add),
+  'agenda.todos.events': (AppPermission.todos, PermissionNeed.add),
   'academic.grades.list': (AppPermission.grades, 'grades'),
   'academic.grades.events': (AppPermission.grades, 'grades'),
   'academic.program.progress': (AppPermission.grades, 'credits'),

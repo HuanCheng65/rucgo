@@ -223,19 +223,21 @@ class MiniAppForeground {
     return MiniAppForeground._(port);
   }
 
-  /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份，没开着就不出界面跑一遍。
-  static Future<void> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
-    if (MiniAppHosts.deliver(app.id, action)) return;
+  /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份（返回 true，它接着做），没开着就不出界面
+  /// 跑一遍（返回 false，已经跑完）。
+  static Future<bool> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
+    if (MiniAppHosts.deliver(app.id, action)) return true;
     // 上一遍还在跑：跑完再来一遍（新短信可能是在它读完收件箱之后到的）。
     final previous = runningInBackground[app.id];
     final run = () async {
       await previous;
-      if (MiniAppHosts.deliver(app.id, action)) return;
+      if (MiniAppHosts.deliver(app.id, action)) return true;
       await runMiniAppWithoutUi(app, registry(), action: action);
+      return false;
     }();
     runningInBackground[app.id] = run;
     try {
-      await run;
+      return await run;
     } finally {
       if (runningInBackground[app.id] == run) unawaited(runningInBackground.remove(app.id));
     }

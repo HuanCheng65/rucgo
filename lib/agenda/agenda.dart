@@ -27,6 +27,9 @@ abstract final class AgendaSource {
 
   /// 存在本机的，见 `book.dart`。
   static const personal = 'personal';
+
+  /// 迷你应用列进来的，来源是它的 `app:编号`。
+  static bool isApp(String source) => source.startsWith('app:');
 }
 
 /// 关联到什么。只写在一侧：日程下面有哪些待办是反查出来的，见 [todosAbout]。
@@ -68,6 +71,7 @@ sealed class AgendaItem {
     this.details = const [],
     this.can = const {},
     this.repeats = false,
+    this.change,
   });
 
   /// 稳定的编号：同一件事改了教室、时间、标题，编号不变；新的一轮用新编号。对使用方是
@@ -89,7 +93,13 @@ sealed class AgendaItem {
 
   /// 是重复的一件里的一次。
   final bool repeats;
+
+  /// 被迷你应用改过才有。存着的始终是改之前的，要编辑它时用那一份。
+  final AppChange? change;
 }
+
+/// 迷你应用 [app]（`app:编号`）改了一条日程或一件待办，[before] 是改之前的。
+typedef AppChange = ({String app, AgendaItem before});
 
 /// 日程是哪一种，决定样式。
 enum EventKind { course, exam, booking, activity, visitor, calendar, other }
@@ -109,6 +119,7 @@ class AgendaEvent extends AgendaItem {
     super.details,
     super.can,
     super.repeats,
+    super.change,
     this.allDay = false,
     this.place,
     this.series,
@@ -176,6 +187,7 @@ class AgendaTodo extends AgendaItem {
     super.details,
     super.can,
     super.repeats,
+    super.change,
     this.due,
     this.doneAt,
     this.note,
@@ -204,6 +216,7 @@ class AgendaTodo extends AgendaItem {
         details: details,
         can: can,
         repeats: repeats,
+        change: change,
         due: due,
         doneAt: doneAt,
         note: note,

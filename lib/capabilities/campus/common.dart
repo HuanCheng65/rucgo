@@ -39,6 +39,9 @@ class CampusData {
 
   Future<T> read<T>(ProviderListenable<T> provider) async => (await _container()).read(provider);
 
+  /// 一次要读好几处、边看边等的。
+  Future<T> withContainer<T>(Future<T> Function(ProviderContainer container) run) async => run(await _container());
+
   /// 让这些数据作废，下次用到时重取。
   Future<void> invalidate(List<ProviderOrFamily> stale) async {
     final container = await _container();

@@ -14,7 +14,7 @@ import '../browser/web_devtool.dart';
 import '../engine.dart';
 import 'devtool.dart';
 import '../../plugins/action_services.dart' show miniAppActionNames;
-import '../../plugins/agent_services.dart' show miniAppHookServices;
+import '../../plugins/agent_services.dart' show miniAppHookServices, miniAppListServices;
 import 'outline.dart';
 import 'sandbox.dart';
 import 'types.dart';
@@ -180,8 +180,14 @@ class MiniStudio {
   static Future<String> _tryWraps(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
     final d = info['declared'] as Map<String, Object?>? ?? const {};
     for (final h in (d['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
+      final list = miniAppListServices.contains(h['name']);
+      if (h['kind'] == 'provide' && !list) {
+        problems.add('${h['name']} 不能用 provide，能用的有：${miniAppListServices.join('、')}');
+      } else if (h['kind'] == 'before' && list) {
+        problems.add('${h['name']} 只能用 provide 和 after');
+      }
       if (!miniAppHookServices.contains(h['name']) && !miniAppActionNames.contains(h['name'])) {
-        problems.add('没有服务 ${h['name']}，after / before 能用的有：${[...miniAppHookServices, ...miniAppActionNames].join('、')}');
+        problems.add('没有服务 ${h['name']}，after / before / provide 能用的有：${[...miniAppHookServices, ...miniAppActionNames].join('、')}');
       }
     }
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];

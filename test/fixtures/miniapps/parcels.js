@@ -505,7 +505,8 @@ var __app = (() => {
     grade: "academic.grades.events@1",
     booking: "space.bookings.events@1",
     application: "hall.applications.events@1",
-    repair: "repair.tickets.events@1"
+    repair: "repair.tickets.events@1",
+    todo: "agenda.todos.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -710,7 +711,7 @@ var __app = (() => {
     return { kind: "view", get, ...options };
   }
   function action(options, run2) {
-    const fn = (async (input) => run2(options.input.parse(input, "参数")));
+    const fn = async (input) => run2(options.input.parse(input, "参数"));
     return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run: run2, ...options });
   }
   function exported() {
@@ -752,11 +753,25 @@ var __app = (() => {
   function runExport(id) {
     const nl = id.indexOf("\n");
     const name = id.slice("export:".length, nl < 0 ? void 0 : nl);
+    runAction(name, nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1))).then(
+      (v) => v !== void 0 && console.log(`动作 ${name} 返回 ${JSON.stringify(v)}`),
+      (e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`)
+    );
+  }
+  function answerCall(id) {
+    const nl = id.indexOf("\n");
+    const { call: callId, input } = JSON.parse(id.slice(nl + 1));
+    const done = (ok, value) => call("plugin.return@1", { call: callId, ok, value }).catch(() => {
+    });
+    runAction(id.slice("call:".length, nl), input ?? void 0).then(
+      (v) => done(true, toJson(v)),
+      (e) => done(false, String(e?.message ?? e))
+    );
+  }
+  async function runAction(name, input) {
     const a = exported()[name];
-    if (!a || a.kind !== "action") return false;
-    const input = nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1));
-    Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
-    return true;
+    if (!a || a.kind !== "action") throw new Error(`没有动作 ${name}`);
+    return a(input);
   }
   function Original(props = {}) {
     return g.__h("Original", props);
@@ -831,7 +846,7 @@ var __app = (() => {
   };
   function unchanged(i, args, result) {
     const { kind, name } = declarations.hooks[i];
-    return name.startsWith("action.") ? void 0 : kind === "after" ? result : args;
+    return name.startsWith("action.") ? void 0 : kind === "after" ? result : kind === "provide" ? [] : args;
   }
   function runHook(id) {
     const nl = id.indexOf("\n");
@@ -854,6 +869,10 @@ var __app = (() => {
     for (const a of pendingActions) {
       if (a.id.startsWith("export:")) {
         runExport(a.id);
+        continue;
+      }
+      if (a.id.startsWith("call:")) {
+        answerCall(a.id);
         continue;
       }
       if (a.id.startsWith("wrap:")) {
@@ -1129,18 +1148,19 @@ var __app = (() => {
       type: s.list({ code: s.string(), station: s.string().optional(), deadline: s.date().optional() })
     }
   );
-  var markPicked = action(
-    { describe: "将快递标为已取", input: s.string("取件码") },
-    (code) => parcels.filter((p) => p.status === "todo" && p.code === code).forEach(pick)
-  );
+  var markPicked = action({ describe: "将快递标为已取", input: s.string("取件码") }, (code) => {
+    const hit = parcels.filter((p) => p.status === "todo" && p.code === code);
+    if (!hit.length) throw new Error(`没有取件码为 ${code} 的待取快递`);
+    hit.forEach(pick);
+  });
   function Home() {
-    const ui = state({ tab: "todo", copied: null, hint: null }, "App.tsx:138:14");
+    const ui = state({ tab: "todo", copied: null, hint: null }, "App.tsx:140:14");
     const todo = pending();
     const [first, ...rest] = todo;
     const { status } = permission("sms");
     effect(() => {
       if (status === "granted") void permission("notify").request();
-    }, "App.tsx:143:3");
+    }, "App.tsx:145:3");
     const paste = __memo("App.tsx:0", [ui], (text) => {
       const r = parseSms(text);
       ui.hint = r?.kind === "arrived" ? null : "未识别到取件码";

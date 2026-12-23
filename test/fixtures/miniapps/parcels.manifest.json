@@ -48,7 +48,8 @@
       "input": {
         "string": "取件码"
       },
-      "consequence": "local"
+      "consequence": "local",
+      "replies": true
     },
     "waiting": {
       "kind": "view",

@@ -7,6 +7,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agenda/book.dart';
+import '../capabilities/campus/agenda.dart' show todoDrafts;
 import '../capabilities/campus/common.dart' show hm, ymd;
 import '../state/booking.dart';
 import '../state/grade_watch.dart';
@@ -75,7 +77,20 @@ final class EventObserver extends ProviderObserver {
 
   @override
   void didUpdateProvider(ProviderObserverContext context, Object? previousValue, Object? newValue) =>
-      _seen(context, newValue);
+      previousValue is AsyncData<AgendaBook> && newValue is AsyncData<AgendaBook>
+          ? _todos(context.container, previousValue.value, newValue.value)
+          : _seen(context, newValue);
+
+  /// 应用添加的待办，状态变了的。
+  void _todos(ProviderContainer container, AgendaBook old, AgendaBook now) {
+    final drafts = todoDrafts(old, now, DateTime.now());
+    if (drafts.isEmpty) return;
+    final done = Future.microtask(() async {
+      if (container.read(sampleDataProvider)) return;
+      if ((await log.add(EventKinds.todo, drafts, news: true)).isNotEmpty) await arrived(container, {EventKinds.todo});
+    });
+    track == null ? unawaited(done) : track!(done);
+  }
 
   void _seen(ProviderObserverContext context, Object? value) {
     if (value is! AsyncData) return;

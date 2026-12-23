@@ -396,7 +396,7 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenRemi():
         _openAssistant();
       case OpenTodos():
-        push(const TodosPage());
+        push(AppPages.todos(const TodosPage()));
       case OpenModelSettings():
         AssistantSettingsPage.open(context);
       case OpenTimetable():

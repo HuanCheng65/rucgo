@@ -128,9 +128,11 @@ export const waiting = view(
   },
 );
 
-export const markPicked = action({ describe: '将快递标为已取', input: s.string('取件码') }, (code) =>
-  parcels.filter((p) => p.status === 'todo' && p.code === code).forEach(pick),
-);
+export const markPicked = action({ describe: '将快递标为已取', input: s.string('取件码') }, (code) => {
+  const hit = parcels.filter((p) => p.status === 'todo' && p.code === code);
+  if (!hit.length) throw new Error(`没有取件码为 ${code} 的待取快递`);
+  hit.forEach(pick);
+});
 
 // ---------------------------------------------------------------- 页面
 

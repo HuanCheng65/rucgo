@@ -122,9 +122,10 @@ class _Actions implements AppActions {
       app == 'parcels' ? {'markPicked': (describe: '将快递标为已取', consequence: 'local')} : null;
 
   @override
-  Future<void> run(String app, String name, Object? input) {
+  Future<({bool known, Object? result})> run(String app, String name, Object? input) async {
     last = 'export:$name\n${jsonEncode(input)}';
-    return runner();
+    await runner();
+    return (known: false, result: null);
   }
 }
 

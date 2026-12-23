@@ -315,7 +315,7 @@ const _inspect = '''(function () {
   for (var name in app) {
     var v = app[name];
     if (v && v.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type && v.type.json };
-    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, consequence: v.consequence };
+    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, output: v.output && v.output.json || undefined, consequence: v.consequence, replies: true };
   }
   return JSON.stringify({ declared: declared, exports: exports });
 })()''';

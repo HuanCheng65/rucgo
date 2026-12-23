@@ -62,6 +62,9 @@ abstract final class EventKinds {
   static const application = 'application';
   static const repair = 'repair';
 
+  /// 迷你应用添加的待办被完成、恢复、移除。每个应用只读得到自己添加的那些。
+  static const todo = 'todo';
+
   static const all = {cardTrade, notice, grade, booking, application, repair};
 }
 
@@ -148,8 +151,9 @@ class EventLog {
     await tmp.rename(f.path);
   }
 
-  /// 记下 [drafts] 里没见过的，返回新事件。这一类头一回记时只当起点，返回空。
-  Future<List<AppEvent>> add(String kind, Iterable<EventDraft> drafts) => _serial(() async {
+  /// 记下 [drafts] 里没见过的，返回新事件。这一类头一回记时只当起点，返回空；[news] 是已经知道都是
+  /// 新发生的，头一回也算。
+  Future<List<AppEvent>> add(String kind, Iterable<EventDraft> drafts, {bool news = false}) => _serial(() async {
         final f = await _file('events', kind);
         final old = await _read(f);
         final now = _now();
@@ -167,7 +171,7 @@ class EventLog {
         for (final d in sorted) {
           if (keys.containsKey(d.key)) continue;
           keys[d.key] = now.millisecondsSinceEpoch;
-          if (old == null) continue;
+          if (old == null && !news) continue;
           fresh.add(AppEvent(id: next++, kind: kind, at: d.at, foundAt: now, data: d.data));
         }
         if (old != null && fresh.isEmpty && keys.length == (old['keys'] as Map).length) return const [];

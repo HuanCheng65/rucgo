@@ -46,7 +46,7 @@
 - 发通知前要先请求授权，见下面的权限。notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
-- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
+- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair' | 'todo', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了，用户勾选了应用添加的待办时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
 - 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。permissions 写 ai 和用途；第一次调用时 App 会问用户，不允许时 e.code 是 not_permitted。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
@@ -59,11 +59,13 @@
   - 模型（ai）在界面上用的不用请求，调用时会问；在 every、sms.on、on 里用的，也要先在界面上调 permission('ai').request()。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
+- 用户要做的事、有时间的安排交给 RUCGo 的待办页和日程页，不另做一套清单和提醒：用户明确要加的（「把这几项作业加进待办」）用 todos.add、agenda.add，之后归用户管，截止前 RUCGo 会提醒；跟着应用数据自己来去的用 provide。同一件事只选一种。读用户已有的安排用 todos.list、agenda.events。
+- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide：
   - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
+  - provide('agenda.todos@1', () => 要列的几件) 把应用自己的事列进 RUCGo 的待办页，provide('agenda.events@1', ({ from, to }) => …) 列进日程页。由数据决定有没有：没取的快递列着，取了就不再返回、自动消失。同一件事每次给同一个 id，点开就是这个应用。只用 stored 算；要联网的先由 every 或界面取好存下。改别处列的用 after。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
@@ -226,12 +228,13 @@ export default function Home() {
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
-- remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
-- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
+- before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -269,6 +272,17 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
+agenda：RUCGo 的日程页：课、考试、预约、校历、用户自己添加的
+- agenda.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<{ events: AgendaItem[]; failed: string[]; }>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 31）
+- agenda.add(event: EventDraft): Promise<string>  // 返回新的一条的 id，要改、要移除就存下来
+- agenda.update(id: string, changes: Partial<EventDraft>): Promise<void>  // 没给的不改
+- agenda.remove(id: string): Promise<void>
+todos：RUCGo 的待办页，要交的作业也在里面
+- todos.list({ done }?: { done?: boolean | undefined; }): Promise<{ todos: TodoItem[]; failed: string[]; }>  // 默认只给没做完的，按截止排
+- todos.add(todo: TodoDraft): Promise<string>  // 返回新的一件的 id，要改、要移除就存下来
+- todos.update(id: string, changes: Partial<TodoDraft>): Promise<void>  // 没给的不改，due 给 null 是去掉截止
+- todos.complete(id: string, done?: boolean): Promise<void>  // done 给 false 是恢复成没做完
+- todos.remove(id: string): Promise<void>
 academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
@@ -311,7 +325,7 @@ hall：办事大厅
 repair：报修：network 网络、card 校园卡、billing 网费
 - repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
 - repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
-- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
+- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'done' | 'processing' | 'returned' | 'canceled'; created: string; }[]>
 visitors：替访客预约入校
 - visitors.options(campus?: string | undefined): Promise<VisitorOptions>
 - visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位

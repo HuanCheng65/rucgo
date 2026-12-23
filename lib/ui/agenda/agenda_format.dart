@@ -7,6 +7,7 @@ import '../../agenda/agenda.dart';
 import '../../agenda/repeat.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../miniapp/apps.dart' show miniAppByCaller;
 import '../../state/agenda.dart' show AgendaTerm;
 import '../format.dart';
 
@@ -140,11 +141,15 @@ String? detailLabel(L10n l10n, String label) => switch (label) {
       _ => null,
     };
 
+/// 迷你应用的名字，已经删除的用它的编号。
+String appName(String caller) => miniAppByCaller(caller)?.name ?? caller.substring('app:'.length);
+
 /// 去往 [open]（功能登记处的编号）的按钮上写什么。
 String? openText(L10n l10n, String? open) => switch (open) {
       'exams' => l10n.agendaOpenExams,
       'reservations' => l10n.agendaOpenBookings,
       'evaluation' => l10n.agendaOpenEvaluation,
       'handin' => l10n.agendaOpenHandin,
+      final app? when AgendaSource.isApp(app) => l10n.agendaOpenApp,
       _ => null,
     };

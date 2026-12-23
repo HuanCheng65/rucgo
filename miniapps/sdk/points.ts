@@ -137,6 +137,62 @@ export interface GradeItem {
   teacher?: string;
 }
 
+/** 一件没做完的待办。 */
+export interface AgendaTodo {
+  id: string;
+  /** 做什么、什么事，简短的一句 */
+  title: string;
+  /** 从哪里来：personal 是用户自己添加的，handin 是要交的作业，evaluation、exams、bookings 是学校的，app:编号 是迷你应用的 */
+  source: string;
+  /** 截止：YYYY-MM-DD，有钟点的写 YYYY-MM-DDTHH:mm */
+  due?: string;
+  about: string[];
+  /** 是重复的一件里的一次 */
+  repeats: boolean;
+}
+
+/** 一条日程。 */
+export interface AgendaEvent {
+  id: string;
+  /** 做什么、什么事，简短的一句 */
+  title: string;
+  /** 从哪里来：personal 是用户自己添加的，handin 是要交的作业，evaluation、exams、bookings 是学校的，app:编号 是迷你应用的 */
+  source: string;
+  kind: "course" | "exam" | "booking" | "activity" | "visitor" | "calendar" | "other";
+  /** YYYY-MM-DDTHH:mm:ss 本地时间；全天的是 YYYY-MM-DD */
+  start: string;
+  /** 同 start；全天的是最后一天（含） */
+  end: string;
+  allDay: boolean;
+  /** 地点 */
+  place?: string;
+}
+
+/** 应用列进待办的一件事。 */
+export interface GivenTodo {
+  /** 应用自己的编号，同一件事每次给同一个 */
+  id: string;
+  /** 做什么、什么事，简短的一句 */
+  title: string;
+  /** 截止：YYYY-MM-DD，有钟点的写 YYYY-MM-DDTHH:mm */
+  due?: string;
+}
+
+/** 应用列进日程的一件事。 */
+export interface GivenEvent {
+  /** 应用自己的编号，同一件事每次给同一个 */
+  id: string;
+  /** 做什么、什么事，简短的一句 */
+  title: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间；全天的是 YYYY-MM-DD */
+  start: string;
+  /** 不写按一小时算；全天的写最后一天（含） */
+  end?: string;
+  allDay?: boolean;
+  /** 地点 */
+  place?: string;
+}
+
 /** 约的或取消的是哪一处空间、哪几段时间。 */
 export interface SpaceAction {
   kind: "room" | "community";
@@ -198,6 +254,8 @@ export interface WrapPoints {
   'page.services@1': null;
   /** 课表页。 */
   'page.timetable@1': null;
+  /** 待办页。 */
+  'page.todos@1': null;
   /** 成绩页。 */
   'page.grades@1': null;
   /** 考试安排页。 */
@@ -307,6 +365,28 @@ export interface Services {
   /** 全部成绩。 */
   'data.grades@1': [{
   }, GradeItem[]];
+  /** 没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒与桌面小组件照原来的。 */
+  'agenda.todos@1': [{
+  }, AgendaTodo[]];
+  /** 一段日子里课以外的日程：考试、预约、自己添加的。课在 data.timetable@1、data.schedule@1 里改。 */
+  'agenda.events@1': [{
+    /** YYYY-MM-DD */
+    from: string;
+    /** YYYY-MM-DD，含当天 */
+    to: string;
+  }, AgendaEvent[]];
+}
+
+/** 能用 provide 往里加自己几项的列表：名字对 [参数, 一项]。 */
+export interface Lists {
+  'agenda.todos@1': [{
+  }, GivenTodo];
+  'agenda.events@1': [{
+    /** YYYY-MM-DD */
+    from: string;
+    /** YYYY-MM-DD，含当天 */
+    to: string;
+  }, GivenEvent];
 }
 
 /** 会改学校系统的操作：名字对 [办什么, 办完的结果]。只能看，改了不起作用。 */

@@ -508,6 +508,7 @@ const eventReads = {
   'booking': AppPermission.records,
   'application': AppPermission.records,
   'repair': AppPermission.records,
+  'todo': AppPermission.todos,
 };
 
 /// 它会在什么时候在后台读这一项；不会为空。
@@ -569,6 +570,7 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
       ('booking', 'space.bookings.events'),
       ('application', 'hall.applications.events'),
       ('repair', 'repair.tickets.events'),
+      ('todo', 'agenda.todos.events'),
     ])
       if (code.contains(RegExp('\\bon\\(\\s*[\'"]${RegExp.escape(event)}[\'"]'))) name,
   };
@@ -586,6 +588,8 @@ const changeReads = <String, (AppPermission, String)>{
   'data.timetable@1': (AppPermission.schedule, 'timetable'),
   'data.schedule@1': (AppPermission.schedule, 'events'),
   'data.grades@1': (AppPermission.grades, 'grades'),
+  'agenda.events@1': (AppPermission.schedule, 'agenda'),
+  'agenda.todos@1': (AppPermission.todos, 'todos'),
   'data.card.account@1': (AppPermission.card, 'balance'),
   'data.card.dorm@1': (AppPermission.card, 'power'),
   'data.card.trades@1': (AppPermission.payments, 'trades'),
@@ -640,7 +644,9 @@ List<AppNeed> appNeeds(MiniAppManifest app, Map<String, Object?> manifest) {
   final changed = <AppPermission, Set<String>>{};
   for (final name in [
     ...(manifest['wraps'] as List<Object?>? ?? const []),
-    for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) h['name'],
+    // 只往里列自己的，拿不到别的内容。
+    for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>())
+      if (h['kind'] != 'provide') h['name'],
   ]) {
     if (changeReads[name] case (final p, final range)) (changed[p] ??= {}).add(range);
   }
@@ -680,6 +686,7 @@ bool undeclaredPermission(MiniAppManifest app, AppPermission p) =>
 String permissionName(PermissionNeed need) => switch (need.permission) {
   AppPermission.sms => '短信',
   AppPermission.schedule => '日程',
+  AppPermission.todos => '待办',
   AppPermission.grades => '成绩',
   AppPermission.card => '余额与电量',
   AppPermission.payments => '收支记录',
@@ -695,6 +702,7 @@ String permissionName(PermissionNeed need) => switch (need.permission) {
 IconData permissionIcon(AppPermission p) => switch (p) {
   AppPermission.sms => Icons.sms_outlined,
   AppPermission.schedule => Icons.calendar_today_outlined,
+  AppPermission.todos => Icons.task_alt,
   AppPermission.grades => Icons.school_outlined,
   AppPermission.card => Icons.credit_card,
   AppPermission.payments => Icons.receipt_long_outlined,
@@ -730,6 +738,8 @@ String permissionAction(PermissionNeed need) => switch (need.permission) {
   AppPermission.school => '以你的身份访问 ${permissionName(need)}',
   AppPermission.notify => '发送通知',
   AppPermission.ai => '使用你设置的模型',
+  _ when need.range.contains(PermissionNeed.add) =>
+    '${need.range.length > 1 ? '读取和添加' : '添加'}${permissionName(need)}',
   _ => '读取${permissionName(need)}',
 };
 
@@ -756,6 +766,8 @@ const rangeNames = {
   'timetable': '课表',
   'exams': '考试安排',
   'events': '课程、考试、会议与个人日程',
+  'agenda': '课程、考试、预约与自己添加的日程',
+  'todos': '未完成与已完成的待办',
   'grades': '成绩',
   'credits': '学分进度',
   'balance': '校园卡余额与状态',

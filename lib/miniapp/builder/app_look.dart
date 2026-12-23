@@ -75,6 +75,7 @@ const _eventTimes = {
   'booking': '预约状态变化时',
   'application': '办事大厅申请状态变化时',
   'repair': '报修状态变化时',
+  'todo': '添加的待办完成或移除时',
 };
 
 /// 「对 RUCGo 的改动」：按清单里的 wraps（包装点）与 hooks（服务）。
@@ -92,17 +93,19 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
   Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
     for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
   ];
-  final data = of('data.');
+  final data = [...of('data.'), ...of('agenda.', (k) => k != 'provide')];
+  final listed = of('agenda.', (k) => k == 'provide');
   final before = of('action.', (k) => k != 'after');
   final after = of('action.', (k) => k == 'after');
   final remi = of('agent.');
   final other = [
-    for (final h in hooks) if (!const ['data.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
+    for (final h in hooks) if (!const ['data.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
   ];
   return [
     if (pages.isNotEmpty) (Icons.web_asset_outlined, '改动整个页面：${said(pages)}'),
     if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
     if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
+    if (listed.isNotEmpty) (Icons.playlist_add, '列出这个应用的内容：${said(listed)}'),
     if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可阻止办理：${said(before)}'),
     if (after.isNotEmpty) (Icons.task_alt, '办理后获取结果：${said(after)}'),
     if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
@@ -138,6 +141,7 @@ const changeNames = {
   'page.today@1': '今天',
   'page.services@1': '服务',
   'page.timetable@1': '课表',
+  'page.todos@1': '待办',
   'page.grades@1': '成绩',
   'page.exams@1': '考试安排',
   'page.evaluation@1': '评教',
@@ -170,6 +174,8 @@ const changeNames = {
   'agent.prompt.turn@1': '提问时附带的内容',
   'data.timetable@1': '课表',
   'data.schedule@1': '日程',
+  'agenda.todos@1': '待办',
+  'agenda.events@1': '日程',
   'data.card.account@1': '校园卡余额与状态',
   'data.card.trades@1': '校园卡流水',
   'data.card.dorm@1': '宿舍电量',

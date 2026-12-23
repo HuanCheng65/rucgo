@@ -73,6 +73,20 @@ const rescheduleApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 借还登记：把自己的事列进待办、日程，往待办里添加并知道用户勾选了没有，公开有结果的动作。
+const loansApp = MiniAppManifest(
+  id: 'loans',
+  name: '借还登记',
+  icon: Icons.swap_horiz,
+  scopes: {'store', 'can:todos', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.todos: (use: '添加归还前要做的准备，查看是否已完成', background: '勾选待办时更新记录')},
+  bundlePath: 'test/fixtures/miniapps/loans.js',
+  manifestPath: 'test/fixtures/miniapps/loans.manifest.json',
+  events: {'todo'},
+  changesApp: true,
+);
+
 /// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
 const earlyApp = MiniAppManifest(
   id: 'early',
@@ -115,7 +129,7 @@ Future<void> allowExamples() async {
   final dir = Directory.systemTemp.createTempSync('permissions');
   addTearDown(() => dir.deleteSync(recursive: true));
   AppPermissions.useRoot(dir);
-  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp]) {
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp]) {
     for (final p in app.purposes.keys) {
       await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
     }

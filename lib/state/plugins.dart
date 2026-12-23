@@ -17,6 +17,7 @@ import '../miniapp/permissions.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/store.dart';
 import '../plugins/action_services.dart';
+import '../plugins/agenda_services.dart';
 import '../plugins/agent_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
@@ -43,6 +44,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(BuiltinEntriesPlugin()));
   unawaited(kernel.install(SchoolDataPlugin()));
   unawaited(kernel.install(SchoolActionsPlugin()));
+  unawaited(kernel.install(BuiltinAgendaPlugin()));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
   for (final changes in [UserApps.changes, PluginSwitches.changes]) {
@@ -139,6 +141,7 @@ final miniAppHookCodecs = <String, JsHookCodec>{
   agentPromptTurn.name: agentPromptTurnJs,
   ...dataServiceCodecs,
   ...actionServiceCodecs,
+  ...agendaServiceCodecs,
 };
 
 /// 每个迷你应用往入口列表里加自己的一份。先后照 [allMiniApps]，有一个变了就全部重装。

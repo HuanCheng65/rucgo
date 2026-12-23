@@ -52,7 +52,7 @@ export function appTypings(apps) {
       if (typeof e.describe === 'string' && e.describe.trim()) out.push(`  /** ${doc(e.describe.trim())}${note} */`);
       if (e.kind === 'view') out.push(`  export const ${name}: ${type(e.type, '  ')};`);
       else if (e.kind === 'action') {
-        out.push(`  export const ${name}: (input: ${e.input == null ? 'void' : type(e.input, '  ')}) => Promise<void>;`);
+        out.push(`  export const ${name}: (input: ${e.input == null ? 'void' : type(e.input, '  ')}) => Promise<${e.output == null ? 'void' : type(e.output, '  ')}>;`);
       }
     }
     out.push('}');

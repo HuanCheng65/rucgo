@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../agent/places/campus_places.dart' show CampusPlaces;
 import '../capabilities/campus/academic.dart';
 import '../capabilities/campus/activity_registration.dart';
+import '../capabilities/campus/agenda.dart';
 import '../capabilities/campus/bookings.dart';
 import '../capabilities/campus/card.dart';
 import '../capabilities/campus/card_loss.dart';
@@ -25,6 +26,7 @@ import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/hooks.dart';
 import '../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
+import '../plugins/switches.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
@@ -113,6 +115,7 @@ CapabilityRegistry appCapabilities({
       ),
     if (campus != null) ...[
       ...academicCapabilities(campus),
+      ...agendaCapabilities(campus, appEventLog),
       ...cardCapabilities(campus),
       ...lifeCapabilities(campus),
       ...bookingCapabilities(campus),
@@ -144,7 +147,8 @@ final miniAppExportStore = ExportStore(() async => Directory('${(await getApplic
 /// Remi 用的已装迷你应用：读公开的数据、叫应用跑公开的动作（见 agent/tools/mini_app_tools.dart）。
 MiniAppSource miniAppSource(CapabilityRegistry Function() registry) => MiniAppSource(
       apps: () async => [
-        for (final app in allMiniApps)
+        // 停用了的叫不起来，不列给它。
+        for (final app in allMiniApps.where((a) => PluginSwitches.isOn(a.caller)))
           if (await miniAppExports(app) case final exports when exports.isNotEmpty)
             (id: app.id, name: app.name, exports: exports),
       ],

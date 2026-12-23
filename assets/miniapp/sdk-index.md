@@ -24,12 +24,13 @@
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
-- remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
-- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
+- before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -67,6 +68,17 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
+agenda：RUCGo 的日程页：课、考试、预约、校历、用户自己添加的
+- agenda.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<{ events: AgendaItem[]; failed: string[]; }>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 31）
+- agenda.add(event: EventDraft): Promise<string>  // 返回新的一条的 id，要改、要移除就存下来
+- agenda.update(id: string, changes: Partial<EventDraft>): Promise<void>  // 没给的不改
+- agenda.remove(id: string): Promise<void>
+todos：RUCGo 的待办页，要交的作业也在里面
+- todos.list({ done }?: { done?: boolean | undefined; }): Promise<{ todos: TodoItem[]; failed: string[]; }>  // 默认只给没做完的，按截止排
+- todos.add(todo: TodoDraft): Promise<string>  // 返回新的一件的 id，要改、要移除就存下来
+- todos.update(id: string, changes: Partial<TodoDraft>): Promise<void>  // 没给的不改，due 给 null 是去掉截止
+- todos.complete(id: string, done?: boolean): Promise<void>  // done 给 false 是恢复成没做完
+- todos.remove(id: string): Promise<void>
 academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
@@ -109,7 +121,7 @@ hall：办事大厅
 repair：报修：network 网络、card 校园卡、billing 网费
 - repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
 - repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
-- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
+- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'done' | 'processing' | 'returned' | 'canceled'; created: string; }[]>
 visitors：替访客预约入校
 - visitors.options(campus?: string | undefined): Promise<VisitorOptions>
 - visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位

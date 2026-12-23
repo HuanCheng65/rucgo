@@ -70,6 +70,8 @@ class EventSheet extends ConsumerWidget {
         if (detailLabel(l10n, d.label) case final label?)
           // 调用方给了课程信息，班级在那里写。
           if (d.label != 'class' || more.isEmpty) (label, d.value),
+      if (AgendaSource.isApp(event.source)) (l10n.agendaFieldApp, appName(event.source)),
+      if (event.change case final change?) (l10n.agendaFieldChangedBy, appName(change.app)),
     ];
     return RucSheetFrame(
       title: event.title,
@@ -114,7 +116,7 @@ class EventSheet extends ConsumerWidget {
                     onPressed: () {
                       final navigator = Navigator.of(context);
                       navigator.pop();
-                      unawaited(EventEditor.edit(navigator.context, event));
+                      unawaited(EventEditor.edit(navigator.context, event.change?.before as AgendaEvent? ?? event));
                     },
                   ),
                 ),

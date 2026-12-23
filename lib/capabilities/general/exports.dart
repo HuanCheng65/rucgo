@@ -57,8 +57,20 @@ abstract interface class AppActions {
   /// 应用 [app]（不带 `app:` 前缀）公开的动作。没有这个应用返回 null。
   Future<Map<String, ExportedAction>?> actionsOf(String app);
 
-  /// 不出界面跑一遍 [app]，把动作 [name] 和参数交给它。
-  Future<void> run(String app, String name, Object? input);
+  /// 叫 [app] 跑动作 [name]，等它做完。没做成抛 [AppActionFailed]。
+  ///
+  /// `known` 为假的是以前做的应用：只知道交给了它，不知道做成没有。
+  Future<({bool known, Object? result})> run(String app, String name, Object? input);
+}
+
+/// 应用没做成它公开的动作，[message] 是它写的原因。
+class AppActionFailed implements Exception {
+  const AppActionFailed(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 /// 一个应用 [caller] 能不能用应用 [app]：要声明 `app:<编号>`。
@@ -102,7 +114,7 @@ List<Capability> exportCapabilities(ExportStore store, AppActions actions) => [
         version: 1,
         consequence: Consequence.local,
         scope: 'apps',
-        description: '调应用 app 公开的动作 name，参数是 input。',
+        description: '调应用 app 公开的动作 name，参数是 input，返回它的结果。没做成报 failed，message 是那个应用写的原因。',
         run: (caller, args) async {
           final app = args.need<String>('app');
           final name = args.need<String>('name');
@@ -114,8 +126,11 @@ List<Capability> exportCapabilities(ExportStore store, AppActions actions) => [
           if (action.consequence == 'write' && !await caller.confirm(_self, action.describe)) {
             throw const CapabilityError(CapabilityError.declined, '用户没有同意');
           }
-          await actions.run(app, name, args['input']);
-          return null;
+          try {
+            return (await actions.run(app, name, args['input'])).result;
+          } on AppActionFailed catch (e) {
+            throw CapabilityError(CapabilityError.failed, e.message);
+          }
         },
       ),
     ];

@@ -24,7 +24,8 @@ class TodoSheet extends ConsumerStatefulWidget {
   final AgendaTodo todo;
   final TextEditingController title;
 
-  static Future<void> open(BuildContext context, AgendaTodo todo) async {
+  static Future<void> open(BuildContext context, AgendaTodo shown) async {
+    final todo = shown.change?.before as AgendaTodo? ?? shown;
     final title = TextEditingController(text: todo.title);
     final container = ProviderScope.containerOf(context, listen: false);
     final settled = await showRucSheet<bool>(context: context, builder: (_) => TodoSheet._(todo: todo, title: title));
@@ -122,7 +123,9 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
       final title = TodoSheet._latest(next.value, _todo)?.title;
       if (title != null && title != _todo.title && widget.title.text.trim() == _todo.title) widget.title.text = title;
     });
-    _todo = ref.watch(agendaTodosProvider).open.where((x) => x.id == latest.id).firstOrNull ?? latest;
+    final shown = ref.watch(agendaTodosProvider).open.where((x) => x.id == latest.id).firstOrNull ?? latest;
+    // 编辑的是存着的那一份，不是迷你应用改过的。
+    _todo = shown.change?.before as AgendaTodo? ?? shown;
     final stored = book?.todoOf(_todo.id);
     final repeat = _todo.repeats ? stored?.series?.repeat : null;
     final now = DateTime.now();
@@ -182,6 +185,8 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
             chevron: true,
             onTap: () => unawaited(_editRepeat(repeat)),
           ),
+          if (shown.change case final change?)
+            RucSheetOption(label: l10n.agendaFieldChangedBy, value: appName(change.app)),
           if (repeat != null && repeat is! AfterDone)
             RucSheetOption(
               label: l10n.repeatSkip,

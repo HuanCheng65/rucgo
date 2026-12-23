@@ -526,27 +526,16 @@ class ProviderAssistantData implements AssistantData {
   Future<List<AgendaEvent>> ownEvents(DateTime from, DateTime to) async {
     // 校历决定「放假跳过」的那几天；取不到时照常显示。
     await _get(storedTermProvider.future).then<void>((_) {}, onError: (_) {});
-    return _get(agendaOwnEventsProvider((from: from, to: to)).future);
+    final (:events, sources: _) = await readAgendaOthers(_container, (from: from, to: to));
+    // 考试、预约另有工具查。
+    return [for (final e in events) if (e.source == AgendaSource.personal || AgendaSource.isApp(e.source)) e];
   }
 
   @override
   Future<AgendaTodoList> agendaTodos() async {
-    final ready = Completer<AgendaTodos>();
-    final sub = _container.listen(agendaTodosProvider, (_, todos) {
-      if (!ready.isCompleted && todos.sources.every((s) => s.status != SourceStatus.loading)) ready.complete(todos);
-    }, fireImmediately: true);
-    try {
-      var todos = await ready.future;
-      // 有跟着课走的截止时，等课取来再读一次，读到的才是调课以后的。
-      if (todos.open.any((t) => t.due?.anchor != null)) {
-        await agendaAhead().then<void>((_) {}, onError: (_) {});
-        todos = sub.read();
-      }
-      final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
-      return (open: todos.open, done: todos.done, failed: failed);
-    } finally {
-      sub.close();
-    }
+    final todos = await readAgendaTodos(_container);
+    final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
+    return (open: todos.open, done: todos.done, failed: failed);
   }
 
   @override
