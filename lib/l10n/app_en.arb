@@ -2566,7 +2566,7 @@
   "mailTasksOn": "Turn on",
   "mailTasksFailed": "Couldn't list mail that needs action",
   "mailTaskDue": "Due {when}",
-  "mailTaskHide": "Hide",
+  "mailTaskHide": "Remove from Needs action",
   "mailTaskHidden": "Removed from Needs action",
   "mailTaskHandin": "Hand in",
   "mailTaskEvent": "Add to schedule",

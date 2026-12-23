@@ -267,6 +267,20 @@ void main() {
       expect(model.asked, 6, reason: '订阅不问');
       expect(container.read(mailTasksProvider).value!.tasks, hasLength(3));
       await _shot(tester, 'box-inbox$dark');
+
+      await tester.longPress(find.text('提交期末论文'));
+      await _settle(tester);
+      await _shot(tester, 'box-hold$dark');
+      await tester.tap(find.text('移出待处理'));
+      for (var i = 0; i < 8; i++) {
+        await _shot(tester, 'film-hide$dark-$i');
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await _settle(tester);
+      expect(find.text('提交期末论文'), findsNothing);
+      await tester.tap(find.text('撤销'));
+      await _settle(tester);
+      expect(find.text('提交期末论文'), findsOneWidget);
       await _end(tester);
     });
   }

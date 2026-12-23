@@ -3207,7 +3207,7 @@
   "mailTasksFailed": "未能整理待处理的邮件",
   "mailTaskDue": "{when}截止",
   "@mailTaskDue": {"placeholders": {"when": {"type": "String"}}},
-  "mailTaskHide": "不再显示",
+  "mailTaskHide": "移出待处理",
   "mailTaskHidden": "已移出待处理",
   "mailTaskHandin": "去提交",
   "mailTaskEvent": "加入日程",
