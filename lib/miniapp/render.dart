@@ -2007,6 +2007,15 @@ class _Stack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 包着 App 里高度固定的一块（周网格的一节课）：原来的样子会占满整块，加在它下面的就被挤出去看不见。
+    // 没写 flex 的让它只占剩下的。
+    if (n.children.any((k) => k.type == 'Original' && k.number('flex') == null)) {
+      return LayoutBuilder(builder: (context, box) => _build(context, fixed: box.hasTightHeight));
+    }
+    return _build(context);
+  }
+
+  Widget _build(BuildContext context, {bool fixed = false}) {
     final row = switch (n.str('dir')) {
       'row' || 'h' => true,
       _ => false,
@@ -2018,6 +2027,8 @@ class _Stack extends StatelessWidget {
           const Spacer()
         else if (k.number('flex') case final num f)
           Expanded(flex: f.toInt(), child: r.build(k))
+        else if (k.type == 'Original' && (row || fixed))
+          Expanded(child: r.build(k))
         // 横排里要占满宽度的（竖排的 Stack、图表、进度条等）分剩下的宽度，不然没有宽度上限会撑爆；
         // 字放得下就按自己的宽，放不下折行。
         else if (row && _fills(k))

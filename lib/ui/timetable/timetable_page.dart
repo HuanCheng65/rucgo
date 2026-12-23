@@ -655,6 +655,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         // 门户有、课表里没有的课。
         _ => e.kind == EventKind.course ? palette[e.title.hashCode % palette.length] : null,
       },
+      lessonOf: (e) => lessonOfEvent(e, timetable, classes[e.series?.substring(courseId('').length)]),
       onEvent: (e) => showRucSheet<void>(
         context: context,
         builder: (_) => EventSheet(
@@ -748,6 +749,7 @@ class PlannedDays {
     required List<AgendaEvent> events,
     required this.todos,
     required this.tintOf,
+    this.lessonOf = _noLesson,
     required this.onEvent,
     required this.onTodo,
     required this.onDay,
@@ -756,6 +758,11 @@ class PlannedDays {
   final List<AgendaEvent> _events;
   final List<AgendaTodo> todos;
   final CourseTint? Function(AgendaEvent) tintOf;
+
+  /// 是一节课时交给插件的样子；别的日程为 null，插件不包。
+  final LessonProps? Function(AgendaEvent) lessonOf;
+  static LessonProps? _noLesson(AgendaEvent _) => null;
+
   final void Function(AgendaEvent) onEvent;
   final void Function(AgendaTodo) onTodo;
   final void Function(DateTime day) onDay;
@@ -1508,11 +1515,15 @@ class TimetableGrid extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 1.5),
                     child: SizedBox(
                       height: height,
-                      child: _Block(
-                        place: event.place ?? '',
-                        title: event.title,
-                        look: eventLook(c, event, planned.tintOf(event)),
-                        onTap: () => planned.onEvent(event),
+                      child: wrapLesson(
+                        timetableBlock,
+                        planned.lessonOf(event),
+                        _Block(
+                          place: event.place ?? '',
+                          title: event.title,
+                          look: eventLook(c, event, planned.tintOf(event)),
+                          onTap: () => planned.onEvent(event),
+                        ),
                       ),
                     ),
                   ),
@@ -1703,6 +1714,26 @@ LessonProps lessonProps(Meeting m, CourseTask course) => LessonProps(
       toPeriod: m.toPeriod,
     );
 
+/// 日程里的一节课交给插件的样子，与 [lessonProps] 一致。[course] 是课表里的那门，门户有、课表里没有的为 null。
+/// 别的日程、对不上节次的为 null。
+LessonProps? lessonOfEvent(AgendaEvent e, Timetable timetable, CourseTask? course) {
+  if (e.kind != EventKind.course || e.allDay || timetable.meetings.isEmpty) return null;
+  Duration clock(DateTime t) => Duration(hours: t.hour, minutes: t.minute);
+  final periods = [
+    for (final p in timetable.periodsOf(timetable.meetings.first))
+      if (p.from < clock(e.end) && clock(e.start) < p.to) p.index,
+  ];
+  if (periods.isEmpty) return null;
+  return LessonProps(
+    name: course?.courseName ?? e.title,
+    room: e.place ?? '',
+    teachers: course?.teachers ?? e.details.where((d) => d.label == 'teacher').firstOrNull?.value ?? '',
+    weekday: e.start.weekday,
+    fromPeriod: periods.first,
+    toPeriod: periods.last,
+  );
+}
+
 /// 表上的一块：一节课，或一条别的日程。
 class _Block extends StatelessWidget {
   const _Block({
@@ -1853,6 +1884,7 @@ class TimetableDayView extends StatelessWidget {
             events: planned.eventsOn(day),
             todos: planned.todosOn(day),
             tintOf: planned.tintOf,
+            lessonOf: planned.lessonOf,
             onEvent: planned.onEvent,
           )
         else if (meetings.isEmpty)

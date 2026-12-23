@@ -14,6 +14,9 @@ import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/ui/assistant/view_components.dart';
 import 'package:rucgo/agent/campus/images.dart' show numberImage;
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/plugins/js_plugin.dart';
+import 'package:rucgo/plugins/points.dart';
+import 'package:rucgo/plugins/ui.dart';
 import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/ui/intake/intake_actions.dart';
@@ -279,7 +282,7 @@ class _Store extends MemoryAgendaStore {
 }
 
 Future<_Store> _show(WidgetTester tester, Widget page,
-    {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true, (ObeBook, List<ObeHomework>)? obe, List<FeeItem> fees = const [], List<RepairTicket> repairs = const []}) async {
+    {AgendaBook? book, Kernel? kernel, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true, (ObeBook, List<ObeHomework>)? obe, List<FeeItem> fees = const [], List<RepairTicket> repairs = const []}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -355,6 +358,7 @@ Future<_Store> _show(WidgetTester tester, Widget page,
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(brightness),
+        builder: kernel == null ? null : (_, child) => PluginHost(kernel: kernel, child: child!),
         // 待办页自己有 Scaffold，套两层提示条就不在它那一层。
         home: page is TodosPage ? page : Scaffold(body: page),
       ),
@@ -499,6 +503,39 @@ void main() {
       await _shot(tester, 'day-${brightness.name}');
     });
   }
+
+  testWidgets('迷你应用给课加的标签，按周、按天都看得见；别的日程不包', (tester) async {
+    final kernel = Kernel();
+    final host = JsHost();
+    addTearDown(host.dispose);
+    // 没写 flex：原来的课块仍要给下面的标签让出地方。
+    String mark(String point) => '''
+wrap('$point', (l, Original) => l.name === '网络与通信'
+  ? h('Stack', { gap: 'xs' }, h(Original), h('Badge', { text: '缺 2 ' + l.weekday + ' ' + l.fromPeriod + '-' + l.toPeriod }))
+  : h(Original));''';
+    await tester.runAsync(() => kernel.install(JsPlugin(
+          id: 'demo',
+          source: mark('timetable.block@1') + mark('timetable.lesson@1'),
+          codecs: const {},
+          host: host,
+          wraps: miniAppWrapPoints,
+        )));
+    await _show(tester, const TimetablePage(), kernel: kernel);
+    final badge = find.textContaining('缺 2 ');
+    expect(badge, findsWidgets);
+    await _shot(tester, 'week-plugin');
+    final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;
+    expect(tester.getRect(block).contains(tester.getRect(badge.first).bottomRight), isTrue);
+    expect(find.ancestor(of: find.text('小组讨论'), matching: find.byType(PluginWrap<LessonProps>)), findsNothing);
+    await tester.tap(find.byTooltip('按天看'));
+    await tester.pumpAndSettle();
+    for (var d = 1; d <= 5 && badge.evaluate().isEmpty; d++) {
+      await tester.tap(find.text('周${'一二三四五'[d - 1]}').first);
+      await tester.pumpAndSettle();
+    }
+    expect(badge, findsWidgets);
+    await _shot(tester, 'day-plugin');
+  });
 
   testWidgets('课程详情里直接加待办，截止是下次课前', (tester) async {
     final store = await _show(tester, const TimetablePage(), book: const AgendaBook());
