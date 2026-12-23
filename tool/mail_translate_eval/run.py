@@ -1,13 +1,13 @@
-"""邮件翻译提示词的对比：四种做法各译一遍 mails.json，核对格式，再两两盲评。
+"""邮件翻译提示词的对比：四种做法各译一遍 mails.json，核对格式。给了 JUDGE_MODEL 才让模型两两盲评。
 
-环境变量 RUCGO_LLM_BASE_URL、RUCGO_LLM_KEY、RUCGO_LLM_MODEL；JUDGE_MODEL 是评分用的模型，OUT 是输出目录。
+环境变量 RUCGO_LLM_BASE_URL、RUCGO_LLM_KEY、RUCGO_LLM_MODEL；OUT 是输出目录。
 """
 import json, os, re, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor as Pool
 here = os.path.dirname(os.path.abspath(__file__))
 E = os.environ
 BASE, KEY, MODEL = E['RUCGO_LLM_BASE_URL'].rstrip('/'), E['RUCGO_LLM_KEY'], E['RUCGO_LLM_MODEL']
-JUDGE = E.get('JUDGE_MODEL', 'deepseek-v4-pro')
+JUDGE = E.get('JUDGE_MODEL')
 OUT = E.get('OUT', 'out'); os.makedirs(OUT, exist_ok=True)
 SYSTEM = open(here + '/prompt.md', encoding='utf-8').read().replace('{target}', '简体中文')
 PLAIN = '把 <mail> 里的邮件翻译成简体中文。每个 <p id="…"> 是一段，按原样的 <p id="…">译文</p> 输出，保留 <x1> 这类标记，只输出译文。'
@@ -56,7 +56,7 @@ with Pool(8) as pool:
     res = {k: f.result() for k, f in done.items()}
     json.dump({'/'.join(k): v for k, v in res.items()}, open(OUT + '/translations.json', 'w'), ensure_ascii=False, indent=1)
     jobs = []
-    for m in mails:
+    for m in mails if JUDGE else []:
         for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')]:
             for a, b in [(x, y), (y, x)]:
                 jobs.append((m['id'], a, b, pool.submit(judge, m, res[m['id'], a]['text'], res[m['id'], b]['text'])))
@@ -66,7 +66,7 @@ with Pool(8) as pool:
         except Exception as e: v = {'winner': '出错', 'why': str(e)}
         votes.append({'mail': i, 'a': a, 'b': b, 'won': {'甲': a, '乙': b}.get(v['winner'], v['winner']), **v})
 json.dump(votes, open(OUT + '/votes.json', 'w'), ensure_ascii=False, indent=1)
-for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')]:
+for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')] if JUDGE else []:
     w = [v['won'] for v in votes if {v['a'], v['b']} == {x, y}]
     print(f'{x} 对 {y}：', {k: w.count(k) for k in sorted(set(w))})
 for h in HOWS:
