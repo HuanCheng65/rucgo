@@ -6,6 +6,9 @@ import 'package:flutter/material.dart';
 import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
+import '../../plugins/points.dart' show isPagePoint;
+import '../../capabilities/permissions.dart' show AppPermission;
+import '../permissions.dart' show changeReads, everyText;
 import '../render.dart' show miniIcon;
 
 /// 方底图标：底色按应用编号固定取一种，图标是 app.json 里的。
@@ -30,62 +33,189 @@ class MiniAppIcon extends StatelessWidget {
   }
 }
 
-/// 权限单：各权限一行；联网的声明按「以你的身份」「匿名」各并成一行，列出主机。
+/// 添加时列的、不用另外问的：匿名访问哪些网站、办理哪些事。用到时才问的那些见 [appNeeds]。
 List<(IconData, String)> scopeLines(Iterable<String> scopes) {
   final sorted = scopes.toList()..sort();
-  final school = [for (final s in sorted) if (s.startsWith('school:')) s.substring(7)];
   final net = [for (final s in sorted) if (s.startsWith('net:')) s.substring(4)];
   return [
-    if (school.isNotEmpty) (Icons.badge_outlined, '能以你的身份访问学校系统：${school.join('、')}'),
-    if (net.isNotEmpty) (Icons.public, '能联网访问：${net.map((h) => h.startsWith('*.') ? '${h.substring(2)} 的各个子站' : h).join('、')}'),
-    for (final s in sorted)
-      if (!s.startsWith('school:') && !s.startsWith('net:')) ?scopeLine(s),
+    if (net.isNotEmpty) (Icons.public, '访问网站：${net.map((h) => h.startsWith('*.') ? '${h.substring(2)} 的子网站' : h).join('、')}'),
+    for (final s in sorted) ?scopeLine(s),
   ];
 }
 
-/// 权限单上的一行：图标与说法。存储只在本机、磁贴只是显示，不列。
+/// 一个 scope 在添加时怎么说。存储、磁贴、公开信息、用到时才问的都不列，返回空。
 (IconData, String)? scopeLine(String scope) => switch (scope) {
-  'store' || 'tile' || 'apps' || 'pages' || 'media' => null,
-  'ai' => (Icons.auto_awesome_outlined, '使用你设置的模型'),
-  'notify' => (Icons.notifications_none, '发送通知'),
-  'clipboard' => (Icons.content_paste, '读写剪贴板'),
-  'sms:read' => (Icons.sms_outlined, '读取短信'),
   'card:loss' => (Icons.credit_card_off_outlined, '挂失与解挂校园卡，每次由你确认'),
-  'card:read' => (Icons.credit_card, '读取校园卡与宿舍电量'),
-  'academic:read' => (Icons.school_outlined, '读取课表、成绩与考试'),
-  'calendar:read' => (Icons.calendar_today_outlined, '读取校历'),
-  'finance:read' => (Icons.account_balance_wallet_outlined, '读取缴费与发放'),
-  'spaces:read' => (Icons.meeting_room_outlined, '查看空间预约'),
   'spaces:book' => (Icons.event_available_outlined, '预约与取消空间，每次由你确认'),
   'activities:join' => (Icons.how_to_reg_outlined, '报名与取消活动，每次由你确认'),
-  'activities:read' => (Icons.groups_outlined, '读取活动与素拓'),
-  'crowd:read' => (Icons.restaurant, '读取食堂与场馆人流'),
-  'hall:revoke' => (Icons.undo_rounded, '撤回办事大厅的申请，每次由你确认'),
-  'hall:read' => (Icons.description_outlined, '读取办事大厅事项与申请'),
-  'me:read' => (Icons.person_outline, '读取姓名、学号与院系'),
-  'notices:read' => (Icons.campaign_outlined, '读取学校通知'),
-  'places:read' => (Icons.place_outlined, '读取校内地点'),
+  'hall:revoke' => (Icons.undo_rounded, '撤回办事大厅申请，每次由你确认'),
   'repair:submit' => (Icons.build_outlined, '提交报修，每次由你确认'),
-  'repair:read' => (Icons.build_outlined, '读取报修记录'),
-  'evaluation:read' => (Icons.rate_review_outlined, '读取评教课程、问卷与你的评价'),
   'evaluation:submit' => (Icons.rate_review_outlined, '保存与提交评教，每次由你确认'),
   'visitor:book' => (Icons.badge_outlined, '预约与取消访客入校，每次由你确认'),
-  'visitor:read' => (Icons.badge_outlined, '读取访客预约与往期访客'),
-  final s => (Icons.lock_outline, s),
+  _ => null,
 };
 
-/// 安装单上「会改动 App 的哪里」：按清单里的 wraps（包装点）与 hooks（服务）。
+/// 不在界面上时什么时候跑。
+List<(IconData, String)> backgroundLines(Map<String, Object?> manifest) {
+  final every = manifest['every'];
+  final minutes = every is num && every.isFinite ? every.round() : null;
+  final events = {...(manifest['events'] as List<Object?>? ?? const []).whereType<String>()};
+  return [
+    if ((manifest['sms'] as List<Object?>? ?? const []).isNotEmpty) (Icons.schedule, '收到新短信时运行'),
+    for (final e in events) (Icons.schedule, '${_eventTimes[e] ?? '有新内容时'}运行'),
+    if (minutes != null)
+      (Icons.schedule, '${everyText(minutes)}运行'),
+  ];
+}
+
+const _eventTimes = {
+  'card.trade': '有新的校园卡流水时',
+  'notice': '有新的学校通知时',
+  'grade': '有新成绩时',
+  'booking': '预约状态变化时',
+  'application': '办事大厅申请状态变化时',
+  'repair': '报修状态变化时',
+  'todo': '添加的待办完成或移除时',
+  'mail': '收到新邮件时',
+};
+
+/// 「对 RUCGo 的改动」：按清单里的 wraps（包装点）与 hooks（服务）。
 List<(IconData, String)> changeLines(Map<String, Object?> declared) {
   final wraps = {...?(declared['wraps'] as List<Object?>?)?.whereType<String>()};
   final hooks = {
-    ...?(declared['hooks'] as List<Object?>?)?.whereType<Map<String, Object?>>().map((h) => h['name'] as String?),
+    ...?(declared['hooks'] as List<Object?>?)?.whereType<Map<String, Object?>>().map(
+      (h) => (kind: h['kind'] as String? ?? '', name: h['name'] as String? ?? ''),
+    ),
   };
+  // 同一处的几个点说法一样（课表的周网格与按天看），只说一次。
+  String said(Iterable<String> names) => {for (final n in names) changeNames[n] ?? n}.join('、');
+  final pages = wraps.where(isPagePoint).toList();
+  final spots = wraps.where((w) => !isPagePoint(w)).toList();
+  Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
+    for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
+  ];
+  final data = [...of('data.'), ...of('agenda.', (k) => k != 'provide')];
+  final listed = of('agenda.', (k) => k == 'provide');
+  final before = of('action.', (k) => k != 'after');
+  final after = of('action.', (k) => k == 'after');
+  final remi = of('agent.');
+  final other = [
+    for (final h in hooks) if (!const ['data.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
+  ];
   return [
-    if (wraps.any((w) => w.startsWith('timetable.'))) (Icons.calendar_view_week_outlined, '改动课表的显示'),
-    if (wraps.contains('remi.settings@1')) (Icons.tune, '在 Remi 设置中添加选项'),
-    if (hooks.any((h) => h != null && h.startsWith('agent.prompt.'))) (Icons.forum_outlined, '在向 Remi 提问时附加内容'),
+    if (pages.isNotEmpty) (Icons.web_asset_outlined, '接管整个页面，原内容可能不再显示：${said(pages)}'),
+    if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
+    if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
+    if (listed.isNotEmpty) (Icons.playlist_add, '列出这个应用的内容：${said(listed)}'),
+    if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可阻止办理：${said(before)}'),
+    if (after.isNotEmpty) (Icons.task_alt, '办理后获取结果：${said(after)}'),
+    if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
+    if (other.isNotEmpty) (Icons.extension_outlined, said(other)),
   ];
 }
+
+/// 改动了哪几处，只要名字。给了 [permission] 只要带着那项数据的。
+List<String> changedPlaces(Map<String, Object?> manifest, {AppPermission? permission}) {
+  final names = [
+    ...(manifest['wraps'] as List<Object?>? ?? const []).whereType<String>(),
+    for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>())
+      if (h['name'] case final String name) name,
+  ];
+  return {
+    for (final n in names)
+      if (permission == null || changeReads[n]?.$1 == permission) changeNames[n] ?? n,
+  }.toList();
+}
+
+/// 开放给应用改的每一处怎么叫。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
+const changeNames = {
+  'timetable.block@1': '课表',
+  'timetable.lesson@1': '课表',
+  'remi.settings@1': 'Remi 设置',
+  'remi.button@1': 'Remi 按钮',
+  'shell.above-bar@1': '底栏上方',
+  'card.balance@1': '校园卡余额',
+  'card.power@1': '宿舍电量',
+  'card.trade@1': '校园卡流水',
+  'grades.course@1': '成绩',
+  'exams.exam@1': '考试安排',
+  'agenda.block@1': '日程',
+  'agenda.event@1': '日程',
+  'agenda.todo@1': '待办',
+  'notices.item@1': '学校通知',
+  'activities.item@1': '活动',
+  'bookings.item@1': '我的预约',
+  'spaces.item@1': '成长空间预约',
+  'hall.application@1': '我的申请',
+  'repair.ticket@1': '报修',
+  'visitor.booking@1': '访客预约',
+  'timetable.course.detail@1': '课程详情',
+  'agenda.event.detail@1': '日程详情',
+  'agenda.todo.detail@1': '待办详情',
+  'grades.course.detail@1': '成绩',
+  'notices.detail@1': '学校通知',
+  'activities.detail@1': '活动',
+  'hall.application.detail@1': '我的申请',
+  'repair.ticket.detail@1': '报修',
+  'visitor.booking.detail@1': '访客预约',
+  'page.today@1': '今天',
+  'page.services@1': '服务',
+  'page.timetable@1': '日程',
+  'page.todos@1': '待办',
+  'page.myCourses@1': '我的课程',
+  'page.mail@1': '邮件',
+  'page.grades@1': '成绩',
+  'page.exams@1': '考试安排',
+  'page.evaluation@1': '评教',
+  'page.courseSearch@1': '全校开课',
+  'page.freeRooms@1': '空教室',
+  'page.creditProgress@1': '学分进度',
+  'page.card@1': '校园卡',
+  'page.paycode@1': '付款码',
+  'page.trades@1': '校园卡流水',
+  'page.bill@1': '校园卡账单',
+  'page.power@1': '宿舍电费',
+  'page.repair@1': '报修',
+  'page.canteen@1': '食堂人流',
+  'page.booking@1': '空间预约',
+  'page.sports@1': '体育场馆',
+  'page.reservations@1': '我的预约',
+  'page.notices@1': '学校通知',
+  'page.news@1': '新闻',
+  'page.activities@1': '活动',
+  'page.hall@1': '办事大厅',
+  'page.applications@1': '我的申请',
+  'page.visitor@1': '访客预约',
+  'page.fees@1': '缴费',
+  'page.income@1': '收入发放',
+  'page.spaces.hall@1': '空间列表',
+  'page.spaces.room@1': '空间详情',
+  'page.hall.apply@1': '办事大厅申请表',
+  'page.remi@1': 'Remi 对话',
+  'agent.prompt.session@1': '系统提示与工具',
+  'agent.prompt.turn@1': '提问时附带的内容',
+  'data.timetable@1': '课表',
+  'data.schedule@1': '日程',
+  'agenda.todos@1': '待办',
+  'agenda.events@1': '日程',
+  'data.card.account@1': '校园卡余额与状态',
+  'data.card.trades@1': '校园卡流水',
+  'data.card.dorm@1': '宿舍电量',
+  'data.grades@1': '成绩',
+  'action.space.book@1': '预约空间',
+  'action.space.cancel@1': '取消空间预约',
+  'action.activity.join@1': '报名活动',
+  'action.activity.leave@1': '取消报名',
+  'action.visitor.book@1': '预约访客',
+  'action.visitor.cancel@1': '取消访客预约',
+  'action.card.loss.report@1': '挂失校园卡',
+  'action.card.loss.cancel@1': '解挂校园卡',
+  'action.evaluation.save@1': '保存评教',
+  'action.evaluation.submit@1': '提交评教',
+  'action.repair.submit@1': '提交报修',
+  'action.hall.submit@1': '提交办事大厅申请',
+  'action.hall.revoke@1': '撤回办事大厅申请',
+};
 
 /// 黑底小钮：制作页顶栏的「添加」「更新」、应用卡上的「打开」。
 class MiniPillButton extends StatelessWidget {

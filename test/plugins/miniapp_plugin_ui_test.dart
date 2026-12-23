@@ -53,6 +53,8 @@ Future<void> _fonts() async {
 }
 
 void main() {
+  setUp(allowExamples);
+
   final timetable = _timetable();
   final tints = const CourseTints.empty().reconcile([
     for (final course in timetable.courses) course.classCode,

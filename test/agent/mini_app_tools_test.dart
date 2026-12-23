@@ -9,6 +9,7 @@ import 'package:rucgo/agent/code_mode.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/mini_app_tools.dart';
+import 'package:rucgo/capabilities/general/exports.dart' show AppActionFailed;
 
 import 'fake_data.dart';
 
@@ -28,11 +29,18 @@ class _Apps {
     },
   };
   final ran = <(String, String, Object?)>[];
+  var known = true;
+  Object? result;
+  String? fails;
 
   late final source = MiniAppSource(
     apps: () async => installed,
     views: (id) async => views[id] ?? const {},
-    run: (id, name, input) async => ran.add((id, name, input)),
+    run: (id, name, input) async {
+      ran.add((id, name, input));
+      if (fails case final why?) throw AppActionFailed(why);
+      return (known: known, result: result);
+    },
   );
 }
 
@@ -130,6 +138,20 @@ return value.length;
     expect(out['done'], false);
     expect(out['waiting_for_user'], isNotNull);
     expect(apps.ran, isEmpty);
+  });
+
+  test('动作的结果、做不成的原因都交给模型；以前做的应用只说交给了它', () async {
+    final apps = _Apps()..result = {'left': 2};
+    final box = _box(apps);
+    Future<Map<String, Object?>> pick() => _call(box, 'app_parcels_markPicked', {'input': '3-2-1008'});
+    expect(await pick(), {'done': true, 'result': {'left': 2}});
+    apps.fails = '没有这件快递';
+    expect(await pick(), {'done': false, 'error': '没有这件快递'});
+    apps
+      ..fails = null
+      ..result = null
+      ..known = false;
+    expect((await pick())['note'], contains('以应用里显示的为准'));
   });
 
   test('应用还没交过数据时说明一句', () async {

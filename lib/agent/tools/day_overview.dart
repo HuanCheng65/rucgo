@@ -1,12 +1,15 @@
+import '../../agenda/agenda.dart';
 import '../../systems/portal/schedule.dart';
 import '../../systems/undergraduate/exams.dart';
 import '../actions.dart';
+import '../assistant_data.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
+import 'agenda.dart';
 import 'format.dart';
 
-/// 某一天或几天要做什么：课、校历里的调课与放假、个人日程、考试、已有的预约。
+/// 某一天或几天要做什么：课、校历里的调课与放假、个人日程、考试、已有的预约、截止的待办。
 class DayOverviewTool extends AgentTool {
   const DayOverviewTool();
 
@@ -16,18 +19,19 @@ class DayOverviewTool extends AgentTool {
   /// 范围不超过这几天时才配课程卡：一周七张卡片排下来，比文字还难读。
   static const cardDays = 3;
 
-  static const _parts = {'courses', 'calendar', 'events', 'exams', 'reservations'};
+  static const _parts = {'courses', 'calendar', 'events', 'exams', 'reservations', 'todos'};
 
   @override
   String get name => 'day_overview';
 
   @override
-  String get description => '查看某一天或某几天的安排。合并五类：课程（含教室）、校历（调课、放假等）、'
-      '个人日程、考试、已有的预约（空间预约与成长空间）。'
+  String get description => '查看某一天或某几天的安排。合并六类：课程（含教室）、校历（调课、放假等）、'
+      '个人日程、考试、已有的预约（空间预约与成长空间）、这几天截止的待办（查的范围含今天时连同已过期的）。'
       '问「今天有什么课」「明天几点上课」「这周有没有调课」「周五有考试吗」「我约了什么」时用。'
       '只给 date 查一天；给 from 和 to 查一段（最多 14 天）。都不给就查今天。'
       '只查考试时（include 只给 exams）不限天数：问「这学期有哪些考试」「期末考试安排」时只给 include，不给日期，'
       '列出学校已排的全部考试；给了日期就只列这段里的。'
+      '问「我有哪些待办」「还有什么没做」时 include 只给 todos、不给日期，列出全部没做完的与最近做完的。'
       '某一类取不到时其余照样返回，缺的那类写在 missing 里。';
 
   @override
@@ -41,7 +45,7 @@ class DayOverviewTool extends AgentTool {
             'type': 'array',
             'items': {'type': 'string', 'enum': _parts.toList()},
             'description': '只要其中几类时给出：courses 课程、calendar 校历、events 个人日程、exams 考试、'
-                'reservations 预约。不给就全要。',
+                'reservations 预约、todos 待办。不给就全要。',
           },
         },
       };
@@ -51,6 +55,14 @@ class DayOverviewTool extends AgentTool {
 
   /// 只要考试：考试一次就取回全部，不按天取，范围不设上限。
   static bool _examsOnly(Set<String> parts) => parts.length == 1 && parts.single == 'exams';
+
+  /// 只要待办又没给日期：不按天列，没有截止的也在内。
+  static bool _todosOnly(Set<String> parts, ToolArgs args) =>
+      parts.length == 1 &&
+      parts.single == 'todos' &&
+      args.raw['date'] == null &&
+      args.raw['from'] == null &&
+      args.raw['to'] == null;
 
   (DateTime, DateTime) _range(ToolArgs args, DateTime today, {bool examsOnly = false}) {
     final date = args.date('date');
@@ -80,6 +92,7 @@ class DayOverviewTool extends AgentTool {
       final range = _examRange(args, context.today);
       return ExamsTopic(range?.$1, range?.$2);
     }
+    if (_todosOnly(parts, args)) return const TodosTopic();
     final (from, to) = _range(args, context.today);
     return DayTopic(from, to);
   }
@@ -88,6 +101,7 @@ class DayOverviewTool extends AgentTool {
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final parts = args.choices('include', _parts) ?? _parts;
     if (_examsOnly(parts)) return _exams(context, _examRange(args, context.today));
+    if (_todosOnly(parts, args)) return _allTodos(context);
     final (from, to) = _range(args, context.today);
     final data = context.data;
     final missing = <Map<String, Object?>>[];
@@ -179,6 +193,48 @@ class DayOverviewTool extends AgentTool {
       }
     }
 
+    if (parts.contains('events')) {
+      try {
+        for (final e in await data.ownEvents(from, to)) {
+          // 跨天的每天都列，与门户日程的写法一样。
+          for (final day in days.keys) {
+            if (!e.on(day)) continue;
+            final own = describeOwnEvent(e, context);
+            give(own.id, own.item, day);
+            listOf(day, 'events').add(own.data);
+            count(DataKind.events);
+          }
+        }
+      } on Object catch (error) {
+        missing.add(failureEntry('自己添加的日程', error));
+        missingKinds.add(DataKind.events);
+      }
+    }
+
+    final overdue = <Object?>[];
+    final todoIds = <String>[];
+    if (parts.contains('todos')) {
+      try {
+        final todos = await data.agendaTodos();
+        for (final todo in todos.open) {
+          final day = todo.due?.date;
+          if (day == null || day.isAfter(to)) continue;
+          final late = day.isBefore(from);
+          // 过了期还没做的，只在问到今天时提。
+          if (late && !days.containsKey(context.today)) continue;
+          final d = describeTodo(todo, context);
+          items[d.id] = d.item;
+          todoIds.add(d.id);
+          (late ? overdue : listOf(day, 'todos')).add(d.data);
+          count(DataKind.todos);
+        }
+        missing.addAll(_failed(todos.failed));
+      } on Object catch (error) {
+        missing.add(failureEntry('待办', error));
+        missingKinds.add(DataKind.todos);
+      }
+    }
+
     final undated = <Object?>[];
     if (parts.contains('exams')) {
       try {
@@ -258,12 +314,14 @@ class DayOverviewTool extends AgentTool {
               [for (final (id, _) in ([...list]..sort(_byStart))) id],
               title: dayTitle(day),
             ),
+      if (days.length <= cardDays && todoIds.isNotEmpty) viewLine(ViewLayout.list, todoIds, title: '待办'),
     ];
     return ToolOutput(
       items: items,
       data: {
         if (view.isNotEmpty) 'view': view.join('\n'),
         'days': days.values.toList(),
+        if (overdue.isNotEmpty) 'overdue_todos': overdue,
         if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
         if (community.isNotEmpty)
           'community_reservations': {'note': '成长空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
@@ -272,6 +330,39 @@ class DayOverviewTool extends AgentTool {
       counts: counts,
       missing: missingKinds,
       cards: cards,
+    );
+  }
+
+  static List<Map<String, Object?>> _failed(List<SourceState> sources) => [
+        for (final s in sources)
+          failureEntry(switch (s.source) {
+            AgendaSource.evaluation => '评教（待办的一个来源）',
+            AgendaSource.fees => '缴费（待办的一个来源）',
+            AgendaSource.repair => '报修（待办的一个来源）',
+            _ => '待办',
+          }, s.error ?? '没有取到'),
+      ];
+
+  /// 全部没做完的，与最近做完的几件。
+  Future<ToolOutput> _allTodos(ToolContext context) async {
+    final AgendaTodoList todos;
+    try {
+      todos = await context.data.agendaTodos();
+    } on Object catch (error) {
+      return ToolOutput(data: {'missing': [failureEntry('待办', error)]}, missing: {DataKind.todos});
+    }
+    final open = [for (final t in todos.open) describeTodo(t, context)];
+    final done = [for (final t in todos.done.take(10)) describeTodo(t, context)];
+    return ToolOutput(
+      items: {for (final d in [...open, ...done]) d.id: d.item},
+      data: {
+        if (open.isNotEmpty) 'view': viewLine(ViewLayout.list, [for (final d in open) d.id], title: '待办'),
+        'todos': [for (final d in open) d.data],
+        if (done.isNotEmpty) 'recently_done': [for (final d in done) d.data],
+        if (todos.failed.isNotEmpty) 'missing': _failed(todos.failed),
+      },
+      counts: {DataKind.todos: open.length},
+      missing: {if (todos.failed.isNotEmpty) DataKind.todos},
     );
   }
 

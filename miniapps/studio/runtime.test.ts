@@ -14,7 +14,7 @@ const runtime = readFileSync(join(root, '..', 'assets', 'miniapp', 'runtime.js')
 
 function sdk() {
   const out: Record<string, string> = {};
-  for (const f of ['rucgo.ts', 'ui.ts', 'schema.ts', 'jsx.d.ts']) out[`/sdk/${f}`] = readFileSync(join(root, 'sdk', f), 'utf8');
+  for (const f of ['rucgo.ts', 'ui.ts', 'motion.ts', 'schema.ts', 'jsx.d.ts']) out[`/sdk/${f}`] = readFileSync(join(root, 'sdk', f), 'utf8');
   return out;
 }
 
@@ -90,4 +90,61 @@ export default function App() {
   assert.equal(sent, 1);
   assert.equal(app.text('第 7 行').p.selected, true);
   assert.equal(app.text('第 8 行').p.selected, false);
+});
+
+test('列表换个顺序再存回去：里面的项还是原来那几个，照样能改', () => {
+  const app = mount(`import { state } from 'rucgo';
+import { Page, Button, Text } from 'rucgo/ui';
+const data = state({ list: [{ id: 1, n: 0 }, { id: 2, n: 0 }, { id: 3, n: 0 }] });
+export default function App() {
+  return (
+    <Page title="t">
+      <Button label="转" onPress={() => { const [first, ...rest] = data.list; data.list = [...rest, first]; }} />
+      <Button label="加" onPress={() => { data.list[0].n++; }} />
+      {data.list.map((x) => <Text key={x.id} text={x.id + ':' + x.n} />)}
+    </Page>
+  );
+}`);
+  for (let i = 0; i < 4; i++) app.press('转');
+  app.press('加');
+  assert.ok(app.text('2:1'));
+});
+
+test('motion 在组件里重跑还是同一个；follow 数变了才叫它动', () => {
+  const app = mount(`import { state } from 'rucgo';
+import { Button, clock, follow, frame, Motion, motion, Page, Text } from 'rucgo/ui';
+export default function App() {
+  const s = state({ n: 0, tick: 0 });
+  const x = motion(5);
+  const y = follow(s.n * 10, { spring: 'gentle' });
+  return (
+    <Page title="t">
+      <Text text={'画 ' + s.tick} />
+      <Motion x={x} y={y.map([0, 100], [0, 50])} opacity={frame({ t: clock, k: s.n }, ({ t, k }) => [1, 2].map((v) => v * k)[0] + Math.sin(t))} />
+      <Button label="重画" onPress={() => { s.tick++; }} />
+      <Button label="加" onPress={() => { s.n++; }} />
+    </Page>
+  );
+}`);
+  const node = () => app.find((n) => n.t === 'Motion').p;
+  const first = node();
+  assert.equal(first.x.v, 5);
+  assert.equal(first.opacity.v, 0);
+  app.press('重画');
+  assert.equal(node().x.$m, first.x.$m);
+  app.press('加');
+  assert.equal(node().y.$x.$m, first.y.$x.$m);
+  assert.equal(node().opacity.v, 1);
+});
+
+test('frame 的函数用了外面的变量：当场说清怎么改', () => {
+  assert.throws(
+    () =>
+      mount(`import { clock, frame, Page, Text } from 'rucgo/ui';
+export default function App() {
+  const w = 3;
+  return <Page title="t"><Text text={frame({ t: clock }, ({ t }) => t * w)} /></Page>;
+}`),
+    /frame 的函数用不了外面的 w.*写进第一个参数/,
+  );
 });

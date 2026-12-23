@@ -128,7 +128,7 @@ void main() {
     expect(find.text('添加'), findsOneWidget);
   });
 
-  testWidgets('用户做的应用也在「应用」分类里，能加到页面上', (tester) async {
+  testWidgets('迷你应用在自己的分类里，能加到页面上', (tester) async {
     const made = MiniAppManifest(
       id: 'dormpower',
       name: '电费提醒',
@@ -148,9 +148,9 @@ void main() {
     addTearDown(() => UserApps.installed = const []);
     final chosen = <TileChoice?>[];
     await _show(tester, chosen);
-    await tester.ensureVisible(find.text('应用'));
+    await tester.ensureVisible(find.text('迷你应用'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('应用'));
+    await tester.tap(find.text('迷你应用'));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byType(RucChip), matching: find.text('电费提醒')));
     await tester.pumpAndSettle();
@@ -160,7 +160,7 @@ void main() {
     expect(chosen.single?.spec.id, 'app:dormpower');
 
     // 应用删了，布局里还留着它：画成占位，不出错。
-    expect(ProviderScope.containerOf(tester.element(find.byType(Scaffold).first), listen: false).read(appEntriesProvider).tile('app:gone').label(L10n.of(tester.element(find.byType(Scaffold).first))), '已删除的应用');
+    expect(ProviderScope.containerOf(tester.element(find.byType(Scaffold).first), listen: false).read(appEntriesProvider).tile('app:gone').label(L10n.of(tester.element(find.byType(Scaffold).first))), '已删除的迷你应用');
   });
 
   testWidgets('搜索；已在页面上的不能再加', (tester) async {

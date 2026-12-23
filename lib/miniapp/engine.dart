@@ -19,6 +19,7 @@ import 'package:flutter_qjs_next/flutter_qjs.dart';
 import '../capabilities/capability.dart';
 import '../net/gb18030.dart';
 import 'dom/dom_host.dart';
+import 'motion_values.dart';
 import 'tree.dart';
 
 export '../capabilities/capability.dart' show CapabilityError;
@@ -53,6 +54,9 @@ class MiniAppHost extends ChangeNotifier {
   int _awaitingSteps = 0;
   int _inFlight = 0;
   final _idle = <Completer<void>>[];
+
+  /// 应用里会动的数。让它们动的请求（`ui.motion`）在这里办，不算能力。
+  late final motions = MiniMotions(onLog: _onLog);
 
   /// 当前的界面树。挂载完成前是 null。
   MiniNode? get root => _tree.root;
@@ -141,6 +145,12 @@ class MiniAppHost extends ChangeNotifier {
   /// 用户点了这个应用通知上的按钮。
   void action(String id) => _send(('action', id));
 
+  /// 用户点了应用放在 App 页面里的按钮（见 wrap_taps.dart）。
+  void tap(String id) {
+    _tappedAt = DateTime.now();
+    action(id);
+  }
+
   /// 检查模式：应用顶层声明了什么（渠道、短信条件、磁贴、定时）、对外接口有哪些。
   /// 写应用时检查用；出错或已关时给空表。
   Future<Map<String, Object?>> inspect() {
@@ -168,9 +178,20 @@ class MiniAppHost extends ChangeNotifier {
   /// 有新短信等：叫应用再看一眼。
   void wake() => _send(('wake',));
 
+  /// 用户最近一次点按应用里的东西是什么时候。列表要行、改值不算。
+  DateTime? _tappedAt;
+
+  /// 用户刚点了应用里的按钮：拒绝过的权限，这时应用才能请 App 再问一次。
+  bool get justTapped => switch (_tappedAt) {
+    null => false,
+    final at => DateTime.now().difference(at) < const Duration(seconds: 1),
+  };
+
   /// 用户操作或列表要行。[surface] 是在哪处界面上。
-  void event(int handler, [Object? value, String surface = 'app']) =>
-      _send(('event', handler, value == null ? null : jsonEncode(value), surface));
+  void event(int handler, [Object? value, String surface = 'app']) {
+    if (value == null) _tappedAt = DateTime.now();
+    _send(('event', handler, value == null ? null : jsonEncode(value), surface));
+  }
 
   /// 等到应用没事可做（没有待跑的步、没有在办的能力调用），最多等 [timeout]。出错也算完。
   Future<void> whenIdle({Duration timeout = const Duration(seconds: 20)}) {
@@ -253,7 +274,9 @@ class MiniAppHost extends ChangeNotifier {
     var ok = true;
     try {
       // 能力途中送来的（ai.generate 流式的字）交给 JS 那边这一次调用的监听。
-      result = await withCapabilityEmit((data) => _send(('emit', id, jsonEncode(data))), () => _capabilities(name, args));
+      result = name == 'ui.motion'
+          ? await motions.run(args! as Map<String, Object?>)
+          : await withCapabilityEmit((data) => _send(('emit', id, jsonEncode(data))), () => _capabilities(name, args));
     } on CapabilityError catch (e) {
       ok = false;
       result = e.toJson();
@@ -287,6 +310,7 @@ class MiniAppHost extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelTimers();
+    motions.dispose();
     _worker?.send(null);
     _inbox.close();
     _errors.close();
@@ -304,7 +328,7 @@ const _inspect = '''(function () {
   for (var name in app) {
     var v = app[name];
     if (v && v.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type && v.type.json };
-    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, consequence: v.consequence };
+    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, output: v.output && v.output.json || undefined, consequence: v.consequence, replies: true };
   }
   return JSON.stringify({ declared: declared, exports: exports });
 })()''';

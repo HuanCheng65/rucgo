@@ -398,6 +398,8 @@ extension RucSnackBars on ScaffoldMessengerState {
         content: content,
         action: action,
         duration: duration ?? const Duration(milliseconds: 4000),
+        // 带按钮的默认一直不收，会挡住页面底部的按钮。
+        persist: false,
       ),
       snackBarAnimationStyle: Motion.reduced(context)
           ? AnimationStyle.noAnimation
@@ -487,8 +489,11 @@ class RucShimmerText extends StatefulWidget {
     required this.style,
     required this.base,
     required this.highlight,
+    this.maxLines = 1,
   });
 
+  /// 最多几行，为 null 时不限。
+  final int? maxLines;
   final String text;
   final TextStyle style;
   final Color base;
@@ -524,8 +529,8 @@ class _RucShimmerTextState extends State<RucShimmerText>
     final text = Text(
       widget.text,
       style: widget.style.copyWith(color: widget.base),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: widget.maxLines,
+      overflow: widget.maxLines == null ? null : TextOverflow.ellipsis,
     );
     if (Motion.reduced(context)) return text;
     final rtl = Directionality.of(context) == TextDirection.rtl;

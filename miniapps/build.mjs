@@ -61,7 +61,7 @@ function inspect(bundle) {
   for (const [name, v] of Object.entries(ctx.__app ?? {})) {
     if (v?.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type.json };
     if (v?.kind === 'action') {
-      exports[name] = { kind: 'action', describe: v.describe, input: v.input.json, consequence: v.consequence };
+      exports[name] = { kind: 'action', describe: v.describe, input: v.input.json, ...(v.output ? { output: v.output.json } : {}), consequence: v.consequence, replies: true };
     }
   }
   return { declared, exports };
@@ -112,6 +112,7 @@ for (const id of order) {
     uses: deps(id),
     ...(declared.channels ? { channels: declared.channels } : {}),
     ...(declared.sms.length ? { sms: { contains: [...new Set(declared.sms.flat())] } } : {}),
+    ...(declared.mail?.length ? { mail: declared.mail } : {}),
     ...(declared.events?.length ? { events: [...new Set(declared.events)] } : {}),
     tile: declared.tile,
     ...(declared.every ? { every: declared.every } : {}),

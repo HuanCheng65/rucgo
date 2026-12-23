@@ -16,6 +16,7 @@ import '../../systems/canteen/canteen.dart' show Campus;
 import '../../systems/portal/notice.dart' show NoticeQuery;
 import '../capability.dart';
 import 'common.dart';
+import 'records.dart';
 
 /// 搜索、列表一次最多给几条。
 const _maxRows = 50;
@@ -45,17 +46,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
         description: '我在图书馆、教室等预约平台的预约：[{id, room, date, from, to, active, status, sign}]。'
             'from、to 是 HH:mm；status、sign 是学校给的状态原文。成长空间的预约见 spaces.mine。',
         run: (caller, a) => school(() async => [
-              for (final r in await data.get(myReservationsProvider.future))
-                {
-                  'id': r.id,
-                  'room': r.roomName,
-                  'date': ymd(r.date),
-                  'from': hm(r.from),
-                  'to': hm(r.to),
-                  'active': r.active,
-                  'status': r.statusText,
-                  'sign': r.signText,
-                },
+              for (final r in await data.get(myReservationsProvider.future)) reservationJson(r),
             ]),
       ),
       Capability(
@@ -159,17 +150,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
         description: '我在办事大厅提交过的申请：[{id, name, ongoing, status, node, created, finished, revocable}]。'
             'status 是学校给的状态原文，node 是当前所在环节，revocable 是还能不能撤回（hall.applications.revoke）。',
         run: (caller, a) => school(() async => [
-              for (final x in await data.get(hallApplicationsProvider.future))
-                {
-                  'id': x.instId,
-                  'name': x.name,
-                  'ongoing': x.ongoing,
-                  'status': x.statusText,
-                  'node': x.node,
-                  'created': local(x.created),
-                  'finished': switch (x.finished) { final d? => local(d), null => null },
-                  'revocable': x.revocable,
-                },
+              for (final x in await data.get(hallApplicationsProvider.future)) hallApplicationJson(x),
             ]),
       ),
       Capability(
@@ -180,14 +161,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
         description: '我提交过的报修：[{id, kind, formNo, state, created}]。kind 是 network、card 或 billing；'
             'state 是 processing、done、returned 或 canceled。',
         run: (caller, a) => school(() async => [
-              for (final t in await data.get(repairTicketsProvider.future))
-                {
-                  'id': t.processId,
-                  'kind': t.kind.name,
-                  'formNo': t.formNo,
-                  'state': t.state.name,
-                  'created': local(t.created),
-                },
+              for (final t in await data.get(repairTicketsProvider.future)) repairTicketJson(t),
             ]),
       ),
       Capability(
@@ -198,17 +172,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
         description: '我替访客登记过的入校预约：[{id, name, purpose, start, end, status, campus, gates}]。'
             '不含访客电话。status 是 pending、valid、arrived、expired 等。',
         run: (caller, a) => school(() async => [
-              for (final v in await data.get(visitorBookingsProvider.future))
-                {
-                  'id': v.orderId,
-                  'name': v.name,
-                  'purpose': v.purpose,
-                  'start': local(v.start),
-                  'end': local(v.end),
-                  'status': v.status.name,
-                  'campus': v.campus,
-                  'gates': v.gates,
-                },
+              for (final v in await data.get(visitorBookingsProvider.future)) visitorBookingJson(v),
             ]),
       ),
       Capability(
@@ -225,15 +189,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
             final repo = await data.read(portalRepositoryProvider);
             final page = await repo.notices(rows: limit, query: NoticeQuery(keyword: keyword));
             return [
-              for (final n in page.items)
-                {
-                  'id': n.id,
-                  'title': n.title,
-                  'org': n.org,
-                  'publishedAt': local(n.publishedAt),
-                  'pinned': n.pinned,
-                  'read': n.read,
-                },
+              for (final n in page.items) noticeJson(n),
             ];
           });
         },

@@ -1,12 +1,15 @@
 /// 助手工具取数适配器：将各业务系统的 Riverpod provider 统一暴露给 [AssistantData]。
 library;
 
+import 'dart:async';
 import 'dart:convert' show utf8;
 
 import 'package:dio/dio.dart' show ResponseType;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
+import '../agenda/agenda.dart';
+import '../agenda/book.dart';
 import '../agent/assistant_data.dart';
 import '../agent/campus/session.dart' show CampusResponse;
 import '../agent/terms.dart';
@@ -41,6 +44,7 @@ import '../systems/undergraduate/transcript.dart';
 import '../systems/visitor/visitor.dart';
 import 'academic.dart';
 import 'activities.dart';
+import 'agenda.dart';
 import 'booking.dart';
 import 'canteen.dart';
 import 'campus_actions.dart';
@@ -517,5 +521,26 @@ class ProviderAssistantData implements AssistantData {
   @override
   Future<void> hallRevoke(int instId) =>
       _container.read(campusActionsProvider).revokeHall(instId);
-}
 
+  @override
+  Future<List<AgendaEvent>> ownEvents(DateTime from, DateTime to) async {
+    // 校历决定「放假跳过」的那几天；取不到时照常显示。
+    await _get(storedTermProvider.future).then<void>((_) {}, onError: (_) {});
+    final (:events, sources: _) = await readAgendaOthers(_container, (from: from, to: to));
+    // 考试、预约另有工具查。
+    return [for (final e in events) if (e.source == AgendaSource.personal || AgendaSource.isApp(e.source)) e];
+  }
+
+  @override
+  Future<AgendaTodoList> agendaTodos() async {
+    final todos = await readAgendaTodos(_container);
+    final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
+    return (open: todos.open, done: todos.done, failed: failed);
+  }
+
+  @override
+  Future<List<AgendaEvent>> agendaAhead() => _get(agendaAheadProvider.future);
+
+  @override
+  Future<AgendaResult> changeAgenda(List<AgendaChange> changes) => _container.read(agendaChangeProvider)(changes);
+}

@@ -11,6 +11,8 @@ import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../net/http_client.dart';
 import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
@@ -47,7 +49,12 @@ class VisitorPage extends ConsumerWidget {
               RucGroupedItem(
                 first: i == 0,
                 last: i == list.length - 1,
-                child: _BookingRow(booking: b, onTap: () => _BookingSheet.open(context, b)),
+                child: PluginWrap(
+                  point: visitorItem,
+                  rowInset: Gap.l,
+                  data: b,
+                  child: _BookingRow(booking: b, onTap: () => _BookingSheet.open(context, b)),
+                ),
               ),
           ],
         );
@@ -258,6 +265,7 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
         RucSheetGroup(children: [
           for (final (k, v) in rows) RucSheetOption(label: k, value: v),
         ]),
+        PluginSlot(point: visitorDetail, data: b),
       ],
     );
   }

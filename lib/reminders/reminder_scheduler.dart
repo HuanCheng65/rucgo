@@ -11,6 +11,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../agenda/agenda.dart';
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
@@ -73,14 +74,7 @@ class ReminderScheduler {
   /// 通知用的语言，自动任务的通知也用它。
   L10n get l10n => _l10n;
 
-  L10n get _l10n {
-    final wanted = locale() ?? PlatformDispatcher.instance.locale;
-    final supported = L10n.supportedLocales
-        .where((l) => l.languageCode == wanted.languageCode)
-        .firstOrNull;
-    // 系统语言不在支持之列时用模板语言（中文），与界面的取法一致。
-    return lookupL10n(supported ?? L10n.supportedLocales.first);
-  }
+  L10n get _l10n => notificationL10n(locale());
 
   Future<T> _serial<T>(ReminderKind kind, Future<T> Function() job) {
     final next = (_queues[kind] ?? Future.value()).then((_) => job());
@@ -185,6 +179,20 @@ class ReminderScheduler {
     return _replan(ReminderKind.exams);
   }
 
+  /// 自己添加的日程，往后一个月的。
+  Future<void> syncEvents(List<AgendaEvent> events) {
+    _latest[ReminderKind.events] =
+        (l10n, lead, now) => planEvents(l10n: l10n, events: events, lead: lead, now: now);
+    return _replan(ReminderKind.events);
+  }
+
+  /// 存在本机的待办，做完的也可以在里面。
+  Future<void> syncTodos(List<AgendaTodo> todos) {
+    _latest[ReminderKind.todos] =
+        (l10n, lead, now) => planTodos(l10n: l10n, todos: todos, lead: lead, now: now);
+    return _replan(ReminderKind.todos);
+  }
+
   /// 取到余额时。[below] 为 null 是磁贴上关了提醒。
   Future<void> checkBalance(int cents, int? below) =>
       _threshold(ReminderKind.balance, cents, below,
@@ -250,6 +258,23 @@ class ReminderScheduler {
         return true;
       });
 
+  /// 后台取到了新作业（[moved] 是截止时间改了的）。返回值同 [notifyGrades]。
+  Future<bool> notifyHomework(List<HomeworkNotice> works, {required bool moved}) => _notify(
+      ReminderKind.homework, works, (l10n, now) => homeworkReminder(l10n, works: works, moved: moved, now: now));
+
+  /// 后台取到了新课件。返回值同 [notifyGrades]。
+  Future<bool> notifyCourseware(List<({String course, String name})> files) =>
+      _notify(ReminderKind.courseware, files, (l10n, now) => coursewareReminder(l10n, files: files, now: now));
+
+  Future<bool> _notify(ReminderKind kind, List<Object?> news, Reminder Function(L10n l10n, DateTime now) reminder) =>
+      _serial(kind, () async {
+        if (news.isEmpty || !settings.isOn(kind)) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await _deliver(reminder(l10n, _clock()), l10n);
+        return true;
+      });
+
   /// 后台取数撞上登录失效（[secondFactor] 为 true 是要二次身份验证）：发一条，当天
   /// 不再发。已排好的上课、预约提醒不动。
   Future<void> noticeSignIn({required bool secondFactor}) async {
@@ -293,4 +318,14 @@ class ReminderScheduler {
     await port.cancelAll();
     await settings.forgetIdentity();
   }
+}
+
+/// 通知用的语言。[locale] 是用户在设置里选的，跟随系统为 null。
+L10n notificationL10n(Locale? locale) {
+  final wanted = locale ?? PlatformDispatcher.instance.locale;
+  final supported = L10n.supportedLocales
+      .where((l) => l.languageCode == wanted.languageCode)
+      .firstOrNull;
+  // 系统语言不在支持之列时用模板语言（中文），与界面的取法一致。
+  return lookupL10n(supported ?? L10n.supportedLocales.first);
 }

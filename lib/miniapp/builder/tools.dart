@@ -9,6 +9,8 @@ library;
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../capabilities/permissions.dart';
+import '../permissions.dart';
 import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
 import '../../workspace/file_tools.dart';
@@ -56,7 +58,7 @@ class BuildToolResult {
 }
 
 class BuildTools {
-  BuildTools(this.ws, {this.scopes}) : files = FileTools(ws.studio.workspace, cwd: '/app');
+  BuildTools(this.ws, {this.scopes, this.sdk}) : files = FileTools(ws.studio.workspace, cwd: '/app');
 
   final BuildWorkspace ws;
 
@@ -65,6 +67,9 @@ class BuildTools {
 
   /// 能力表里有的权限名，核对 app.json 的 scopes 用。不给就不核对。
   final Set<String>? scopes;
+
+  /// SDK 的源码（rucgo.ts），认应用读哪些数据用。不给就不认。
+  final String? sdk;
 
   static const readName = FileTools.readName;
   static const writeName = FileTools.writeName;
@@ -287,7 +292,10 @@ class BuildTools {
       return const BuildToolResult('文件和上一版完全一样，不生成新版本。用户只是提问或讨论时，直接用文字回答，不调用 finish。',
           ok: false);
     }
-    final problems = <String>[...appJsonProblems(_draft['app.json'], scopes: scopes)];
+    final problems = <String>[
+      ...appJsonProblems(_draft['app.json'], scopes: scopes),
+      ...undeclaredReads(_draft, sdk),
+    ];
     final check = await ws.studio.exec('rucgo check');
     if (check.exitCode != 0) problems.add('rucgo check 没通过：\n${check.text}');
     if (problems.isNotEmpty) {
@@ -299,6 +307,47 @@ class BuildTools {
 
   static bool _sameFiles(Map<String, String> a, Map<String, String> b) =>
       a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
+
+  /// 代码里读了、app.json 的 permissions 却没写的。
+  static List<String> undeclaredReads(Map<String, String> files, String? sdk) {
+    final Object? json;
+    try {
+      json = jsonDecode(files['app.json'] ?? '');
+    } on FormatException {
+      return const [];
+    }
+    if (json is! Map<String, Object?>) return const [];
+    final purposes = DeclaredPermissions.of(json).purposes;
+    final code = appSources(files);
+    final text = code.join('\n');
+    // 在后台读的：写在数据旁边的监听。定时任务里读什么从代码上看不准，不查。
+    final background = {
+      if (text.contains(RegExp(r'\bsms\.on\('))) AppPermission.sms,
+      for (final MapEntry(:key, :value) in eventReads.entries)
+        if (text.contains(RegExp('\\bon\\(\\s*[\'"]${RegExp.escape(key)}[\'"]'))) value,
+    };
+    final used = {
+      ...background,
+      if (text.contains(RegExp(r'\bsms\.'))) AppPermission.sms,
+      if (text.contains(RegExp(r'\b(notifications\(|notify\.)'))) AppPermission.notify,
+      if (text.contains(RegExp(r'\bai\.\w+\('))) AppPermission.ai,
+      if (sdk != null)
+        for (final name in scanReads(sdk, code)) ?permissionOf(name),
+    };
+    bool requested(AppPermission p) => text.contains(RegExp('permission\\(\\s*[\'"]${p.id}[\'"]'));
+    final runs = background.isNotEmpty || text.contains(RegExp(r'\bevery\('));
+    return [
+      if (used.contains(AppPermission.notify) && !requested(AppPermission.notify))
+        "发了通知却没有请求授权，通知发不出去：在用户打开提醒、添加要提醒的东西时调 await permission('notify').request()",
+      if (runs && used.contains(AppPermission.ai) && !requested(AppPermission.ai))
+        "应用会在后台运行，又用到了模型，后台不能询问用户：先在界面上调 await permission('ai').request()",
+      for (final p in used)
+        if (!purposes.containsKey(p))
+          '代码里用到了 ${p.id}，app.json 的 permissions 里没有写它和用途'
+        else if (background.contains(p) && purposes[p]!.background == null)
+          'permissions.${p.id} 要写成 {"use": "用途", "background": "在后台读来做什么"}：代码里不在界面上时也在读它',
+    ];
+  }
 
   /// app.json 的问题。
   static List<String> appJsonProblems(String? text, {Set<String>? scopes}) {
@@ -316,15 +365,62 @@ class BuildTools {
       if (j['id'] is! String) 'app.json 缺少 id',
       if (j['name'] is! String || (j['name'] as String).trim().isEmpty) 'app.json 缺少 name（应用名，直述功能，如「电费提醒」）',
       if (j['description'] is! String) 'app.json 缺少 description（一句话介绍）',
-      if (j['scopes'] is! List) 'app.json 缺少 scopes（用到的权限，见 /docs/capabilities.md）',
+      if (j['scopes'] is! List) 'app.json 缺少 scopes（用到的能力，见 /docs/capabilities.md；没有就写 []）',
+      ..._apiProblems(j),
       if ((j['scopes'], scopes) case (final List<Object?> list, final Set<String> known))
         for (final x in list)
           if (x is String && (x.startsWith(NetDeclarations.netPrefix) || x.startsWith(NetDeclarations.schoolPrefix)))
             ?NetDeclarations.problem(x)
+          else if (_movedScopes.containsKey(x))
+            'scopes 里的「$x」在 api 2 里改写到 permissions：${_movedScopes[x]}'
           else if (!known.contains(x))
             'app.json 的 scopes 里没有「$x」这个权限，可用的见 /docs/capabilities.md',
     ];
   }
+}
+
+/// api 2 起从 scopes 移到 permissions 的。academic:read 这些一半是公开信息的还留着。
+const _movedScopes = {
+  'sms:read': 'sms',
+  'calendar:read': 'schedule',
+  'card:read': 'card（余额、电量）、payments（流水、账单）',
+  'finance:read': 'payments',
+  'me:read': 'me',
+  'notify': 'notify',
+  'ai': 'ai',
+};
+
+/// 从旧版接口升上来要改什么。
+const _upgrade =
+    'app.json 要写 "api": $miniAppApi。没有这一行的是旧应用，升上来要改：'
+    '用户的数据、通知、模型从 scopes 移到 "permissions": {"名字": "用途"}，名字和怎么写见 /docs/capabilities.md 的「权限」；'
+    "通知要在界面上请求授权（permission('notify').request()）；"
+    '用户没有允许时的错误码从 declined 改为 not_permitted';
+
+/// 与版本、权限有关的问题。
+List<String> _apiProblems(Map<Object?, Object?> j) {
+  final api = j['api'];
+  if (api is int && api > miniAppApi) return ['app.json 的 api 最高写 $miniAppApi'];
+  final declared = j['permissions'];
+  final scopes = [...?(j['scopes'] is List ? j['scopes']! as List<Object?> : null)?.whereType<String>()];
+  return [
+    if (api != miniAppApi) _upgrade,
+    if (declared != null && declared is! Map)
+      'app.json 的 permissions 要是一个对象：{"sms": "用途"}'
+    else
+      for (final MapEntry(:key, :value) in {...?declared as Map<Object?, Object?>?}.entries)
+        if (AppPermission.byId('$key') == null)
+          'app.json 的 permissions 里没有「$key」这一项，可用的见 /docs/capabilities.md'
+        else if (DeclaredPermissions.purposeOf(value) == null)
+          'permissions.$key 要写用途："用途"，或 {"use": "用途", "background": "在后台读来做什么"}',
+    if (declared is Map && DeclaredPermissions.purposeOf(declared['location'])?.background != null)
+      'permissions.location 不写 background：位置只在用户正看着应用时能取',
+    if (declared is Map && declared.containsKey('mailManage') && !declared.containsKey('mail'))
+      'permissions 里有 mailManage，还要写 "mail": "用途"：要先读到邮件才能整理',
+    for (final (prefix, name) in const [('school:', 'school'), ('app:', 'apps')])
+      if (scopes.any((s) => s.startsWith(prefix)) && !(declared is Map && declared.containsKey(name)))
+        'scopes 里有 $prefix…，permissions 里还要写 "$name": "用途"，用户第一次用到时会问',
+  ];
 }
 
 class _Bad implements Exception {

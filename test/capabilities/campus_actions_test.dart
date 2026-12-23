@@ -480,7 +480,7 @@ void main() {
       expect(c.scope, isNot(contains(':read')), reason: c.name);
     }
     for (final c in registry.all) {
-      expect(scopeLine(c.scope)?.$2, isNot(c.scope), reason: '${c.scope} 在权限单上没有说法');
+      if (c.consequence != Consequence.read) expect(scopeLine(c.scope), isNotNull, reason: '${c.scope} 添加时没有说法');
       if (c.consequence == Consequence.read) expect(c.scope, endsWith(':read'), reason: c.name);
     }
   });

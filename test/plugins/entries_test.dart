@@ -42,7 +42,7 @@ void main() {
     expect(entries.tiles.map((t) => t.id), [...builtinTiles.map((t) => t.id), 'app:b', 'app:a']);
     expect(entries.mine.map((f) => f.id), ['app:b', 'app:a']);
     // Remi 提示里列的功能不含用户的应用：前缀缓存靠它不变。
-    expect(entries.featuresFor(StudyLevel.undergraduate), builtinFeatures);
+    expect(entries.featuresFor(StudyLevel.undergraduate), [for (final f in builtinFeatures) if (f.listed) f]);
     expect(entries.tile('app:a').label, isNotNull);
 
     _install([_app('a')]);

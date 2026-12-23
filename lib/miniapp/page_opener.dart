@@ -12,10 +12,13 @@ import '../capabilities/general/pages.dart';
 import '../state/dependencies.dart';
 import '../state/hall.dart';
 import '../state/identity.dart';
+import '../state/mail.dart';
+import '../mail/mail_account.dart' show MailPerson, parseMailPeople;
 import '../systems/hall/hall.dart';
 import '../ui/card/pay_code_page.dart';
 import '../ui/hall/hall_apply_page.dart';
 import '../ui/hall/reserve_pages.dart';
+import '../ui/mail/mail_actions.dart' show composeMail;
 import '../ui/timetable/timetable_page.dart';
 import 'apps.dart';
 import 'hosts.dart';
@@ -76,6 +79,33 @@ class MiniAppPages implements PageOpener {
         }
         if (!navigator.mounted) return;
         await push(AppPages.hallApply.of(HallApplyPage(matter: matter, prefill: values), data: matter.id));
+      case 'mail.compose':
+        List<MailPerson> people(String key) {
+          final text = switch (params[key]) {
+            null => '',
+            final String one => one,
+            final List<Object?> many when many.every((v) => v is String) => many.join(' '),
+            _ => throw CapabilityError(CapabilityError.invalid, 'params.$key 要是邮件地址，或地址的数组'),
+          };
+          return parseMailPeople(text, const []) ??
+              (throw CapabilityError(CapabilityError.invalid, 'params.$key 里有不完整的邮件地址'));
+        }
+        String text(String key) => switch (params[key]) {
+              null => '',
+              final String v => v,
+              _ => throw CapabilityError(CapabilityError.invalid, 'params.$key 要是文字'),
+            };
+        final to = people('to'), cc = people('cc'), subject = text('subject'), body = text('text');
+        if ((await container.read(mailAccountsProvider.future)).isEmpty) {
+          throw const CapabilityError(CapabilityError.notAvailable, '用户没有添加邮箱');
+        }
+        final draft = await container.read(replyDraftsProvider).compose(to: to);
+        draft
+          ..setPeople(cc: cc)
+          ..setSubject(subject)
+          ..edit(body);
+        if (!context.mounted) return;
+        await composeMail(context, draft, prepared: true);
       default:
         final level = container.read(accountProvider).value?.current.level;
         final feature = container.read(appEntriesProvider).featuresFor(level).where((f) => f.id == to).firstOrNull;
@@ -89,4 +119,4 @@ class MiniAppPages implements PageOpener {
 }
 
 /// [pageTargets] 里界面认得的：功能之外另外处理的几项。测试用来核对两边一致。
-const specialPageTargets = {'paycode', 'spaces.room', 'spaces.application', 'hall.apply'};
+const specialPageTargets = {'paycode', 'spaces.room', 'spaces.application', 'hall.apply', 'mail.compose'};

@@ -9,6 +9,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../debug/render_switches.dart';
 import 'components.dart';
 import 'floating.dart';
+import 'menu.dart';
 import 'motion.dart';
 import 'motion_kit.dart';
 import 'tokens.dart';
@@ -51,9 +52,14 @@ class RucPage extends StatefulWidget {
     this.padding = EdgeInsets.zero,
     this.children,
     this.slivers,
+    this.scroller,
+    this.scrollerTitleHeight,
     this.bottomBar,
-  }) : assert((children == null) != (slivers == null),
-            'children 与 slivers 只能给一个');
+    this.mode,
+    this.barChild,
+  })  : assert((children != null ? 1 : 0) + (slivers != null ? 1 : 0) + (scroller != null ? 1 : 0) == 1,
+            'children、slivers、scroller 只能给一个'),
+        assert(scroller == null || !large || scrollerTitleHeight != null, '自己滚的内容要说大标题有多高');
 
   final String title;
   final bool large;
@@ -89,11 +95,33 @@ class RucPage extends StatefulWidget {
   final List<Widget>? children;
   final List<Widget>? slivers;
 
+  /// 自己滚的一整块，代替列表，如公告正文的网页。铺满整屏，给顶栏与手势条的留白由它自己留；
+  /// 滚动时发 [ScrollUpdateNotification] 与 [ScrollEndNotification]，顶栏才跟着让开。
+  final Widget? scroller;
+
+  /// [scroller] 里自己画了大标题时，它连同上下留白的高度。顶栏的小标题在它滚走以后才出来。
+  final ValueListenable<double>? scrollerTitleHeight;
+
   /// 固定在底部、不跟着滚的一块，如提交按钮。手势条的留白归它，列表里不再留。
   final Widget? bottomBar;
 
+  /// 给了就临时换掉顶栏：左边是关闭，标题换成它的，如多选时的「已选择 2 封」。大标题照旧。
+  final RucPageMode? mode;
+
+  /// 占住顶栏里标题的位置，如搜索页的输入框。
+  final Widget? barChild;
+
   @override
   State<RucPage> createState() => _RucPageState();
+}
+
+/// 顶栏临时换成的样子，见 [RucPage.mode]。
+class RucPageMode {
+  const RucPageMode({required this.title, required this.onClose, this.actions = const []});
+
+  final String title;
+  final VoidCallback onClose;
+  final List<Widget> actions;
 }
 
 class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
@@ -117,8 +145,20 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   late final _bar = ScrollFollower(vsync: this, extent: barHeight);
 
   @override
+  void initState() {
+    super.initState();
+    widget.scrollerTitleHeight?.addListener(_onScrollerTitle);
+  }
+
+  void _onScrollerTitle() => _onLargeHeight(widget.scrollerTitleHeight!.value);
+
+  @override
   void didUpdateWidget(RucPage old) {
     super.didUpdateWidget(old);
+    if (old.scrollerTitleHeight != widget.scrollerTitleHeight) {
+      old.scrollerTitleHeight?.removeListener(_onScrollerTitle);
+      widget.scrollerTitleHeight?.addListener(_onScrollerTitle);
+    }
     if (old.large != widget.large || (old.pinned != null) != (widget.pinned != null)) {
       _syncScroll();
     }
@@ -126,6 +166,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.scrollerTitleHeight?.removeListener(_onScrollerTitle);
     _pinnedHeight.dispose();
     _largeOpacity.dispose();
     _titleOpacity.dispose();
@@ -222,7 +263,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     // 顶栏、吸顶行与它们背后的模糊都不在列表里，而是叠在列表上面：模糊要盖住从屏
     // 幕顶端到吸顶区下缘的一整片，一层就够，分在两个吸顶块里各糊各的，接缝处必然
     // 断开。列表里只给它们留出同样高的空位。
-    Widget scroll = CustomScrollView(
+    Widget scroll = widget.scroller ?? CustomScrollView(
       controller: widget.controller,
       keyboardDismissBehavior: widget.keyboardDismissBehavior,
       physics: widget.onRefresh == null
@@ -309,11 +350,13 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
           left: 0,
           right: 0,
           child: _TopBar(
-            title: widget.title,
-            leading: widget.titleLeading,
-            actions: widget.actions,
-            titleOpacity: _titleOpacity,
-            shift: _bar,
+            title: widget.mode?.title ?? widget.title,
+            leading: widget.mode == null ? widget.titleLeading : null,
+            actions: widget.mode?.actions ?? widget.actions,
+            titleOpacity: widget.mode == null && widget.barChild == null ? _titleOpacity : kAlwaysCompleteAnimation,
+            shift: widget.mode == null ? _bar : kAlwaysDismissedAnimation,
+            onClose: widget.mode?.onClose,
+            child: widget.mode == null ? widget.barChild : null,
           ),
         ),
       ],
@@ -437,6 +480,7 @@ class RucBarAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (RucGlassGroup.contains(context)) return _buildGrouped(context);
     final c = context.colors;
     final enabled = onPressed != null && !busy;
     final opaque = rucReduceTransparency(context);
@@ -547,11 +591,11 @@ class RucBarAction extends StatelessWidget {
   }
 }
 
-/// 顶栏右侧多个相邻 [RucBarAction] 合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
+/// 顶栏右侧多个相邻 [RucBarAction]（与打开菜单的 [RucMenu]）合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
 class _GroupedBarActions extends StatelessWidget {
   const _GroupedBarActions(this.actions);
 
-  final List<RucBarAction> actions;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -563,17 +607,17 @@ class _GroupedBarActions extends StatelessWidget {
         settings: opaque ? floatingGlassSettings(context) : null,
         height: 44,
         shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-        child: Material(
-          type: MaterialType.transparency,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final a in actions) a._buildGrouped(context),
-              ],
+        child: RucGlassGroup(
+          child: Material(
+            type: MaterialType.transparency,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: actions,
+              ),
             ),
           ),
         ),
@@ -591,9 +635,13 @@ class _TopBar extends StatelessWidget {
     required this.actions,
     required this.titleOpacity,
     required this.shift,
+    this.onClose,
+    this.child,
   });
 
   final String title;
+  final VoidCallback? onClose;
+  final Widget? child;
   final Widget? leading;
   final List<Widget> actions;
   final ValueListenable<double> titleOpacity;
@@ -622,6 +670,8 @@ class _TopBar extends StatelessWidget {
               leading: leading,
               actions: actions,
               statusInset: false,
+              onClose: onClose,
+              child: child,
             ),
           ),
         ),
@@ -638,7 +688,15 @@ class _BarRow extends StatelessWidget {
     required this.titleOpacity,
     required this.actions,
     this.statusInset = true,
+    this.onClose,
+    this.child,
   });
+
+  /// 给了就是关闭临时的模式，不是退出这一页。
+  final VoidCallback? onClose;
+
+  /// 换掉标题的东西。
+  final Widget? child;
 
   final String title;
   final Widget? leading;
@@ -662,15 +720,15 @@ class _BarRow extends StatelessWidget {
         height: barHeight,
         child: Row(
           children: [
-            if (canPop)
+            if (canPop || onClose != null)
               Padding(
                 padding: const EdgeInsets.only(left: floatInset - 2, right: Gap.xs),
                 child: RucBarAction(
-                  icon: closes ? Icons.close_rounded : Icons.arrow_back_rounded,
-                  tooltip: closes
+                  icon: closes || onClose != null ? Icons.close_rounded : Icons.arrow_back_rounded,
+                  tooltip: closes || onClose != null
                       ? material.closeButtonTooltip
                       : material.backButtonTooltip,
-                  onPressed: () => Navigator.maybePop(context),
+                  onPressed: onClose ?? () => Navigator.maybePop(context),
                 ),
               )
             else
@@ -685,7 +743,7 @@ class _BarRow extends StatelessWidget {
                       ? child!
                       : Opacity(opacity: opacity, child: child);
                 },
-                child: Row(
+                child: child ?? Row(
                   children: [
                     if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
                     Flexible(
@@ -700,8 +758,8 @@ class _BarRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (actions.length > 1 && actions.every((a) => a is RucBarAction))
-              _GroupedBarActions(actions.cast<RucBarAction>())
+            if (actions.length > 1 && actions.every((a) => a is RucBarAction || a is RucMenu))
+              _GroupedBarActions(actions)
             else
               ...actions,
             const SizedBox(width: floatInset - 2),

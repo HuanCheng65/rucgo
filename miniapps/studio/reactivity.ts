@@ -9,7 +9,7 @@
 //      `<Row $lazy={__LZ0} done={__lazy(it, "done")}>`（起点+路径，最省）；别的没有副作用的表达式
 //      （运算、三元、模板字符串、toFixed 这类内置方法）→ `__lazy(() => (表达式))`。调用应用自己的函数、
 //      赋值、new 的不推迟。运行时比较时把值算出来比（不记依赖），所以结果总是对的。带展开属性的元素不处理。
-//   3. state / computed / resource / effect 调用处加上位置（最后一个参数，以 \u0001 开头），组件重跑时
+//   3. state / computed / resource / effect / motion / follow 调用处加上位置（最后一个参数，以 \u0001 开头），组件重跑时
 //      按位置认回同一个状态，写在 if、循环里也认得准。
 //
 // 插入的文字都在原来那一行里，行号不变（报错位置照样对得上）。
@@ -42,7 +42,7 @@ const PURE_METHODS = new Set([
 ]);
 
 /** 加位置的函数名（从 rucgo 引入的）。 */
-const SITED = new Set(['state', 'computed', 'resource', 'effect']);
+const SITED = new Set(['state', 'computed', 'resource', 'effect', 'motion', 'follow']);
 
 // sucrase 的 IdentifierRole：0 读取，2–7 各种声明，8 对象简写 {a}，9 import，10 对象键。
 const ACCESS = 0;

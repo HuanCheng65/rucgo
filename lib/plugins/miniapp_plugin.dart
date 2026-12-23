@@ -5,7 +5,8 @@
 ///   跑 after / before，以及 wrap 里按钮的处理函数。只有它写数据。
 /// - 界面线程这份只画 wrap：载入同一份代码，`__surface` 为真，能力都不办；stored 读的是
 ///   存储的快照，后台那份每存一次推过来。wrap 是纯函数，按钮点了把（包装点、数据、第几个
-///   处理函数）交给后台那份，它照同样的数据重画一遍、找到那个函数跑。
+///   处理函数）交给开着的那份，它照同样的数据重画一遍、找到那个函数跑；函数里 open、confirm 的
+///   显示在用户正看着的页面上（见 miniapp/wrap_taps.dart）。
 library;
 
 import 'dart:async';
@@ -14,6 +15,8 @@ import 'dart:convert';
 import '../capabilities/general/store.dart';
 import '../miniapp/apps.dart';
 import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
+import '../miniapp/hosts.dart';
+import '../miniapp/wrap_taps.dart';
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_page.dart';
@@ -61,7 +64,12 @@ abstract final class MiniAppHookCalls {
     final c = Completer<Object?>();
     _waiting[id] = (caller, c);
     send(id);
-    return c.future.timeout(timeout).whenComplete(() => _waiting.remove(id));
+    // 正在问用户要不要给权限：等用户选完，再从头计时。
+    Future<Object?> wait() => c.future.timeout(
+      timeout,
+      onTimeout: () => MiniAppHosts.asking(caller) ? wait() : throw TimeoutException('$caller 没有交回结果', timeout),
+    );
+    return wait().whenComplete(() => _waiting.remove(id));
   }
 
   /// 应用停用了：还没交回的都不等了。
@@ -102,7 +110,7 @@ class MiniAppPlugin extends Plugin {
 
   final MiniAppManifest app;
 
-  /// 编译出的清单：wraps（包装点名字）、hooks（[{kind, name}]）。
+  /// 编译出的清单：wraps（包装点名字）、hooks（[{kind, name}]，不装的那几处是 null）。
   final Map<String, Object?> manifest;
 
   /// 读 (runtime.js, 应用的包)。
@@ -133,9 +141,10 @@ class MiniAppPlugin extends Plugin {
 
   List<String> get wraps => [...?(manifest['wraps'] as List<Object?>?)?.whereType<String>()];
 
-  List<({String kind, String name})> get hooks => [
-    for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>())
-      (kind: h['kind']! as String, name: h['name']! as String),
+  /// index 是它在应用代码里的次序，按它叫应用。
+  List<({int index, String kind, String name})> get hooks => [
+    for (final (i, h) in (manifest['hooks'] as List<Object?>? ?? const []).indexed)
+      if (h is Map<String, Object?>) (index: i, kind: h['kind']! as String, name: h['name']! as String),
   ];
 
   /// 编译时从代码里收出来的，内核只放行这些。
@@ -160,23 +169,25 @@ class MiniAppPlugin extends Plugin {
   @override
   Future<void> setup(PluginScope scope) async {
     _kernel = scope.kernel;
-    final hooks = this.hooks;
     final kept = <(Service, void Function())>[];
-    for (final (i, h) in hooks.indexed) {
+    for (final h in hooks) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));
       final expire = codec.registerRemote(scope, h.kind, app.caller, (args, result) async {
         _calls++;
         try {
-          return await MiniAppHookCalls.call(
+          Future<Object?> run() => MiniAppHookCalls.call(
             app.caller,
             // 应用起不来就当场算出错，不用等到超时。
             (call) => unawaited(
-              send('hook:$i\n${jsonEncode({'call': call, 'args': args, 'result': result})}').then(
+              send('hook:${h.index}\n${jsonEncode({'call': call, 'args': args, 'result': result})}').then(
                 (_) {},
                 onError: (Object e) => MiniAppHookCalls.answer(app.caller, call, false, e),
               ),
             ),
           );
+          return await (h.kind == 'before' && h.name.startsWith('action.')
+              ? MiniAppHosts.whileHooking(app.caller, run)
+              : run());
         } finally {
           _calls--;
         }
@@ -218,8 +229,12 @@ class MiniAppPlugin extends Plugin {
       memoryLimit: 32 << 20,
       // 与后台那份一样有 URL、TextDecoder、DOMParser 这些：应用顶层用到时才载得进来。
       env: const JsEnv(webApis: miniAppWebApis, install: installMiniAppHost),
-      onWrapEvent: (point, props, handler, value) =>
-          unawaited(send('wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}')),
+      onWrapEvent: (context, point, props, handler, value) {
+        final action = 'wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}';
+        // 应用起不来：和它在别处出错一样报给内核。
+        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at)))
+            .catchError((Object e) => _kernel?.reportFailure(this, e)));
+      },
     );
     try {
       await surface.setup(scope);

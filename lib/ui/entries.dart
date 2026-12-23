@@ -3,8 +3,15 @@
 /// 一个 [AppEntryPlugin] 给，读的地方（[AppEntries]）不分是谁给的。
 library;
 
+import 'dart:async';
+
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../design/menu.dart';
+import '../miniapp/manage/app_care.dart';
+import '../miniapp/manage/app_page.dart';
+import '../miniapp/manage/manage_parts.dart' show pushManage;
 import '../miniapp/apps.dart';
 import '../plugins/kernel.dart';
 import '../state/plugins.dart';
@@ -31,9 +38,12 @@ class BuiltinEntriesPlugin extends Plugin {
 /// 一个迷你应用的磁贴与服务页入口。与它改 App 的那部分（MiniAppPlugin）分开装：停用改动、
 /// 改动连着出错被停，都不影响从这里打开它。
 class AppEntryPlugin extends Plugin {
-  AppEntryPlugin(this.app);
+  AppEntryPlugin(this.app, {this.on = true});
 
   final MiniAppManifest app;
+
+  /// 启用着。停用的图标变淡，点了去管理页。
+  final bool on;
 
   /// 排在 App 自带的后面。
   static const order = 100;
@@ -58,6 +68,30 @@ class AppEntryPlugin extends Plugin {
         label: (_) => app.name,
         open: (context) => openMiniApp(context, app),
         pinnable: false,
+        faded: !on,
+        menu: (context) => [
+          [
+            RucMenuItem(
+              icon: Icons.tune,
+              label: '管理',
+              onTap: () => pushManage(context, MiniAppManagePage(id: app.id)),
+            ),
+            RucMenuItem(
+              icon: on ? Icons.pause_circle_outline : Icons.play_circle_outline,
+              label: on ? '停用' : '启用',
+              onTap: () => toggleMiniApp(context, app),
+            ),
+          ],
+          if (app.userMade)
+            [
+              RucMenuItem(
+                icon: Icons.delete_outline,
+                label: '删除',
+                destructive: true,
+                onTap: () => unawaited(confirmDeleteMiniApp(context, app)),
+              ),
+            ],
+        ],
       ),
     ];
     scope
@@ -107,7 +141,7 @@ class AppEntries {
   /// 当前身份用得上的功能，不含用户自己的应用。身份还没取到时，只给人人都有的。
   List<AppFeature> featuresFor(StudyLevel? level) => [
         for (final f in features)
-          if (f.group != FeatureGroup.mine && f.availableTo(level)) f,
+          if (f.listed && f.group != FeatureGroup.mine && f.availableTo(level)) f,
       ];
 
   /// 用户自己的应用。

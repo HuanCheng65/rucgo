@@ -37,7 +37,7 @@ String appTypings(Map<String, Map<String, Object?>> apps) {
         out.writeln('  export const $name: ${_type(e['type'], '  ')};');
       } else if (kind == 'action') {
         final input = e['input'];
-        out.writeln('  export const $name: (input: ${input == null ? 'void' : _type(input, '  ')}) => Promise<void>;');
+        out.writeln('  export const $name: (input: ${input == null ? 'void' : _type(input, '  ')}) => Promise<${e['output'] == null ? 'void' : _type(e['output'], '  ')}>;');
       }
     }
     out.writeln('}');

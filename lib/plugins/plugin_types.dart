@@ -12,8 +12,10 @@ library;
 import 'dart:convert' show jsonEncode;
 
 import 'action_services.dart';
+import 'agenda_services.dart';
 import 'agent_services.dart';
 import 'data_services.dart';
+import 'details.dart';
 import 'points.dart';
 
 /// 具名的类型：名字 → (说明, 形状)。
@@ -29,6 +31,18 @@ const pluginNamedTypes = <String, (String, Object?)>{
   'TradeItem': ('一笔校园卡流水。', tradeItemShape),
   'DormData': ('宿舍与剩余电量。', dormShape),
   'GradeItem': ('一门课的成绩。', gradeItemShape),
+  'AgendaTodo': ('一件没做完的待办。', agendaTodoShape),
+  'AgendaEvent': ('一条日程。', agendaEventShape),
+  'GivenTodo': ('应用列进待办的一件事。', givenTodoShape),
+  'GivenEvent': ('应用列进日程的一件事。', givenEventShape),
+  'CourseDetail': ('点开的一门课；从某一节课点开的带着那一节。', courseDetailShape),
+  'ListedNotice': ('一条学校通知。', noticeItemShape),
+  'ActivityItem': ('一个校园活动。', activityItemShape),
+  'BookingItem': ('图书馆、教室等的一条预约，同 bookings.list。', bookingItemShape),
+  'CommunityBooking': ('成长空间的一条预约，同 spaces.mine。', communityBookingShape),
+  'ApplicationItem': ('办事大厅的一条申请，同 hall.applications。', applicationItemShape),
+  'RepairItem': ('一单报修，同 repair.list。', repairItemShape),
+  'VisitorItem': ('一条访客预约，不含访客电话。', visitorItemShape),
   'SpaceAction': ('约的或取消的是哪一处空间、哪几段时间。', spaceActionShape),
 };
 
@@ -118,6 +132,14 @@ String pluginTypings() {
     b
       ..writeln('  /** ${s.describe} */')
       ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");
+  }
+  b
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/** 能用 provide 往里加自己几项的列表：名字对 [参数, 一项]。 */')
+    ..writeln('export interface Lists {');
+  for (final s in openServices) {
+    if (s.given case final given?) b.writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(given, '  ')}];");
   }
   b
     ..writeln('}')

@@ -29,6 +29,14 @@ String _when(L10n l10n, DateTime from, DateTime to) {
 /// [RucShimmerText]），不另写一句「正在……」。
 String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       DayTopic(:final from, :final to) => l10n.assistantStepDayDone(_when(l10n, from, to)),
+      TodosTopic() => l10n.assistantStepTodos,
+      AgendaChangeTopic(title: final String t, :final kind) => switch (kind) {
+          ActionKind.agendaAdd => l10n.assistantStepAgendaAdd(t),
+          ActionKind.agendaComplete => l10n.assistantStepAgendaComplete(t),
+          ActionKind.agendaRemove => l10n.assistantStepAgendaRemove(t),
+          _ => l10n.assistantStepAgendaUpdate(t),
+        },
+      AgendaChangeTopic() => l10n.assistantStepAgendaMany,
       GradesTopic() => l10n.assistantStepGradesDone,
       CampusSearchTopic(query: final String q, site: final String s) => l10n.assistantStepCampusSiteSearchDone(s, q),
       CampusSearchTopic(query: final String q) => l10n.assistantStepCampusSearchDone(q),
@@ -246,6 +254,7 @@ String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.evaluationCourses => l10n.assistantCountEvaluationCourses(n),
       DataKind.places => l10n.assistantCountPlaces(n),
       DataKind.mails => l10n.assistantMailCount(n),
+      DataKind.todos => l10n.assistantCountTodos(n),
       // 余额与电量只有一个数，数本身在结果卡上，摘要里写名字就够了。
       DataKind.balance || DataKind.power => kindName(l10n, kind),
     };
@@ -278,6 +287,7 @@ String kindName(L10n l10n, DataKind kind) => switch (kind) {
       DataKind.visitorBookings => l10n.assistantKindVisitorBookings,
       DataKind.evaluationCourses => l10n.assistantKindEvaluationCourses,
       DataKind.places => l10n.assistantKindPlaces,
+      DataKind.todos => l10n.assistantKindTodos,
       DataKind.mails => l10n.mailTitle,
     };
 

@@ -5,15 +5,23 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_account.dart';
+import '../../miniapp/manage/apps_page.dart';
+import '../../miniapp/user_apps.dart';
+import '../../plugins/switches.dart';
 import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
+import '../../state/mail.dart';
+import '../../state/mailbox.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/storage.dart';
 import '../../state/shell_tabs.dart';
 import '../../update/update_provider.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/remi.dart';
+import '../mail/mail_prefs_page.dart';
 import 'about_page.dart';
 import 'account_page.dart';
 import 'appearance_page.dart';
@@ -126,8 +134,12 @@ class _Categories extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final usage = ref.watch(localDataUsageMeasureProvider).value;
     final version = ref.watch(appVersionProvider).value;
+    final mailboxes = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
+    final mailPrefs = ref.watch(mailPrefsProvider);
     final reminders =
-        ref.watch(reminderChoicesProvider).count(ref.watch(shownReminderKindsProvider));
+        ref.watch(reminderChoicesProvider).count(ref.watch(shownReminderKindsProvider)) +
+            mailboxes.where(mailPrefs.notifies).length;
+    final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
     final calendarOn = ref.watch(calendarSyncProvider.select((s) => s.on));
     final assistant = ref.watch(assistantConfigProvider).value;
 
@@ -143,7 +155,8 @@ class _Categories extends ConsumerWidget {
           SettingsCategoryRow(
             icon: icon(hues.reminders, Icons.notifications_rounded),
             title: l10n.reminderSettingsTitle,
-            value: reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
+            // 系统没给通知权限时，开着几项都不会响。
+            value: !allowed || reminders == 0 ? l10n.reminderNoneOn : l10n.reminderOnCount(reminders),
             onTap: () => push(const RemindersPage()),
           ),
           SettingsCategoryRow(
@@ -174,25 +187,60 @@ class _Categories extends ConsumerWidget {
             onTap: () => push(const TabBarSettingsPage()),
           ),
           SettingsCategoryRow(
-            // 助手的形象本身就是它的图标：深色方底上反色画。
-            icon: SettingsCategoryIcon(
-              color: c.textPrimary,
-              child: Remi(size: 24, face: c.surface, eyes: c.textPrimary),
-            ),
-            title: l10n.assistantName,
-            value: assistant == null ? null : assistantModelSummary(l10n, assistant),
-            onTap: () => AssistantSettingsPage.open(context),
-          ),
-          SettingsCategoryRow(
             icon: icon(hues.card, Icons.credit_card_rounded),
             title: l10n.settingsCard,
             value: settings.guarded.isEmpty ? null : l10n.cardGuardCount(settings.guarded.length),
             onTap: () => push(const CardSettingsPage()),
           ),
           SettingsCategoryRow(
+            icon: icon(hues.mail, Icons.mail_rounded),
+            title: l10n.mailGroup,
+            value: mailboxes.any((a) => a.expired)
+                ? l10n.mailExpired
+                : mailboxes.isEmpty
+                ? null
+                : l10n.mailAccounts(mailboxes.length),
+            valueColor: mailboxes.any((a) => a.expired) ? c.warning : null,
+            onTap: () => push(const MailPrefsPage()),
+          ),
+          SettingsCategoryRow(
             icon: icon(hues.location, Icons.near_me_rounded),
             title: l10n.locationTitle,
             onTap: () => push(const LocationPage()),
+          ),
+        ]),
+        SettingsGroup(children: [
+          SettingsCategoryRow(
+            // 助手的形象本身就是它的图标：深色方底上反色画。
+            icon: SettingsCategoryIcon(
+              color: c.textPrimary,
+              child: Remi(size: 24, face: c.surface, eyes: c.textPrimary),
+            ),
+            title: l10n.assistantName,
+            onTap: () => AssistantSettingsPage.open(context),
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([UserApps.changes, PluginSwitches.changes]),
+            builder: (context, _) {
+              final failed = allMiniApps.where((a) => PluginSwitches.failed(a.caller)).length;
+              return SettingsCategoryRow(
+                icon: icon(hues.miniApps, Icons.extension_rounded),
+                title: l10n.settingsMiniApps,
+                value: failed > 0
+                    ? l10n.settingsMiniAppsFailed(failed)
+                    : allMiniApps.isEmpty
+                    ? null
+                    : l10n.settingsMiniAppsCount(allMiniApps.length),
+                valueColor: failed > 0 ? c.warning : null,
+                onTap: () => push(const MiniAppsPage()),
+              );
+            },
+          ),
+          SettingsCategoryRow(
+            icon: icon(hues.model, Icons.memory_rounded),
+            title: l10n.assistantSettingsModel,
+            value: assistant == null ? null : assistantModelSummary(l10n, assistant),
+            onTap: () => ModelSettingsPage.open(context),
           ),
         ]),
         SettingsGroup(children: [

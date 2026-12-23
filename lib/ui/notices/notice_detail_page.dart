@@ -1,14 +1,21 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:html/parser.dart' as html;
 import 'package:open_filex/open_filex.dart';
 
-import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../intake/intake.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_text.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
@@ -16,11 +23,14 @@ import '../../systems/public_downloads.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../browser/browser.dart';
+import '../browser/web_scroller.dart';
+import '../intake/intake_actions.dart';
+import '../intake/intake_sheet.dart';
 
 /// 一条通知的正文。
 ///
-/// 页眉（分类、部门、时间、阅读量）与附件是原生的；正文是门户给的一段 HTML，
-/// 套上本应用的样式后渲染。
+/// 正文是门户给的一段 HTML，套上本应用的样式后渲染；页眉（分类、部门、时间、阅读量）
+/// 与附件照原生组件的样子排在同一个网页里，见 [_Article]。
 ///
 /// 正文为什么不译成 Flutter 组件：这些通知是从 Word 里粘出来的公文，带表格、
 /// 图片、加粗、缩进，还有一堆 `mso-` 私有属性。用 HTML 渲染器逐个翻译，表格与
@@ -41,135 +51,79 @@ class NoticeDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final detail = ref.watch(noticeDetailProvider(id));
+    final loaded = detail.value;
     return Scaffold(
       // 标题只在顶栏里，不用二级页那种大标题：公文的正文里往往自带一遍大标题，页
       // 眉再放一次大字就是重复。
       body: RucPage(
         title: title,
         large: false,
-        padding: const EdgeInsets.only(bottom: Gap.xxl),
-        children: [
-          RucAsync(
-            value: ref.watch(noticeDetailProvider(id)),
-            onRetry: () => ref.invalidate(noticeDetailProvider(id)),
-            data: (detail) => _Article(detail: detail),
-          ),
+        actions: [
+          if (loaded != null)
+            RucBarAction(
+              icon: Icons.add_task_rounded,
+              tooltip: L10n.of(context).noticeAddTodo,
+              onPressed: () => intake(context, noticeSource(loaded)),
+            ),
         ],
+        // 换主题要换掉整个网页：页面只在创建时排一次，颜色写在里面。
+        // 正文整页是网页，应用加的放在底部、不跟着滚。
+        bottomBar: loaded == null || !PluginSlot.used(context, noticeDetail)
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(bottom: Gap.m),
+                child: PluginSlot(point: noticeDetail, data: loaded),
+              ),
+        scroller: loaded == null ? null : _Article(key: ValueKey(Theme.of(context).brightness), detail: loaded),
+        children: loaded != null
+            ? null
+            : [
+                RucAsync(
+                  value: detail,
+                  onRetry: () => ref.invalidate(noticeDetailProvider(id)),
+                  data: (_) => const SizedBox.shrink(),
+                ),
+              ],
       ),
     );
   }
 }
 
-/// 页眉、正文、附件三段排成一条滚动流。
-///
-/// 正文不再是一个自己滚动的独立区域：那样页眉会一直钉在上面，附件也只能塞到
-/// 正文前面去，而附件本来就该跟在正文末尾。做法是关掉 WebView 自身的滚动，把它
-/// 的高度设成内容的实际高度，整页交给外层的 [ListView] 滚。高度由页面里那段脚本
-/// 量好回传，图片加载完尺寸变化也会再报一次。
-class _Article extends StatefulWidget {
-  const _Article({required this.detail});
+/// 交给 Remi 整理的原文。发布时间要写上：正文里的「本周五」从那天算起。
+IntakeSource noticeSource(NoticeDetail detail) {
+  String two(int n) => '$n'.padLeft(2, '0');
+  final at = detail.publishedAt;
+  return IntakeSource.text(
+    '${detail.title}\n${detail.org}，发布于 ${at.year}-${two(at.month)}-${two(at.day)}\n\n${htmlToText(detail.contentHtml)}',
+    origin: IntakeOrigin(kind: 'notice', id: 'notice:${detail.id}'),
+  );
+}
+
+/// 页眉、正文、附件排成一个网页，由网页自己滚，见 [WebScroller]。
+class _Article extends ConsumerStatefulWidget {
+  const _Article({super.key, required this.detail});
 
   final NoticeDetail detail;
 
   @override
-  State<_Article> createState() => _ArticleState();
+  ConsumerState<_Article> createState() => _ArticleState();
 }
 
-class _ArticleState extends State<_Article> {
-  /// 正文的实际高度。量出来之前先给一屏，免得一进来是一条缝。
-  double _contentHeight = 480;
+class _ArticleState extends ConsumerState<_Article> {
+  final _web = WebScrollerController();
 
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final detail = widget.detail;
-    final c = context.colors;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.m, pageInset, Gap.l),
-          child: Row(
-            children: [
-              for (final category in detail.categories) ...[
-                RucBadge(label: category),
-                const SizedBox(width: Gap.s),
-              ],
-              Expanded(
-                child: Text(
-                  l10n.noticeDetailMeta(
-                      detail.org,
-                      formatMoment(l10n, detail.publishedAt),
-                      detail.visitCount),
-                  style: context.type.rowMeta.copyWith(color: c.textSecondary),
-                ),
-              ),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: _contentHeight,
-          child: InAppWebView(
-            // 换主题必须换掉这个 WebView。`initialData` 只在创建时读一次，之后
-            // 重建不会重新加载，于是深浅切换只改了原生那一半，正文仍是旧主题的
-            // 样式——底色透明加深色页面，就是一片看不见的深色字。
-            key: ValueKey(Theme.of(context).brightness),
-            initialData: InAppWebViewInitialData(
-              data: _document(context, detail.contentHtml),
-              // 正文里的图片用的是相对地址，没有基地址就取不到；而且要落在门户
-              // 这个源上，请求才带得上会话 Cookie。
-              baseUrl: WebUri('https://my.ruc.edu.cn/'),
-            ),
-            initialSettings: InAppWebViewSettings(
-              transparentBackground: true,
-              // 竖向滚动交给外层列表，否则手指按在正文上时两边抢手势。
-              disableVerticalScroll: true,
-              supportZoom: false,
-            ),
-            onWebViewCreated: (controller) => controller.addJavaScriptHandler(
-              handlerName: _heightHandler,
-              callback: (args) {
-                final measured = (args.first as num).toDouble();
-                if (measured > 0 && (measured - _contentHeight).abs() > 2) {
-                  setState(() => _contentHeight = measured);
-                }
-                return null;
-              },
-            ),
-            // 正文里的链接不在这一层跳走，另开一页，返回后正文还在。
-            shouldOverrideUrlLoading: (controller, action) async {
-              final url = action.request.url;
-              if (url == null) return NavigationActionPolicy.CANCEL;
-              await openInApp(
-                  context, Uri.parse(url.toString()), detail.title);
-              return NavigationActionPolicy.CANCEL;
-            },
-          ),
-        ),
-        if (detail.attachments.isNotEmpty) _Attachments(detail: detail),
-      ],
-    );
-  }
-}
-
-class _Attachments extends ConsumerStatefulWidget {
-  const _Attachments({required this.detail});
-
-  final NoticeDetail detail;
-
-  @override
-  ConsumerState<_Attachments> createState() => _AttachmentsState();
-}
-
-class _AttachmentsState extends ConsumerState<_Attachments> {
   /// 正在下载的那些附件的下标。
   final _busy = <int>{};
 
-  Future<void> _open(int index, NoticeAttachment attachment) async {
-    if (!_busy.add(index)) return;
-    setState(() {});
+
+  void _mark(int index, {required bool busy}) =>
+      _web.run("document.querySelectorAll('.file')[$index].classList.toggle('busy', $busy)");
+
+  Future<void> _openFile(int index) async {
+    final attachment = widget.detail.attachments.elementAtOrNull(index);
+    if (attachment == null || !mounted || !_busy.add(index)) return;
+    _mark(index, busy: true);
 
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -204,74 +158,58 @@ class _AttachmentsState extends ConsumerState<_Attachments> {
     } on Object catch (error) {
       messenger.showRucSnackBar(l10n.attachmentFailed('$error'));
     } finally {
-      if (mounted) setState(() => _busy.remove(index));
+      _busy.remove(index);
+      if (mounted) _mark(index, busy: false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-          child: Text(l10n.attachmentSection(widget.detail.attachments.length),
-              style: context.type.label),
-        ),
-        for (final (index, attachment) in widget.detail.attachments.indexed)
-          RucGroupedItem(
-            first: index == 0,
-            last: index == widget.detail.attachments.length - 1,
-            child: InkWell(
-              onTap: () => _open(index, attachment),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: Gap.l + 2, vertical: Gap.m),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: _busy.contains(index)
-                          ? const RucSpinner(size: 20)
-                          : Icon(Icons.attach_file_rounded,
-                              size: 20, color: c.textSecondary),
-                    ),
-                    const SizedBox(width: Gap.m),
-                    Expanded(
-                      child: Text(attachment.name,
-                          style: context.type.rowTitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => WebScroller(
+        controller: _web,
+        document: (insets) => _document(context, widget.detail, insets),
+        // 正文里的图片用的是相对地址，没有基地址就取不到；而且要落在门户
+        // 这个源上，请求才带得上会话 Cookie。
+        baseUrl: 'https://my.ruc.edu.cn/',
+        settings: InAppWebViewSettings(),
+        handlers: {_fileHandler: (args) => unawaited(_openFile((args.first as num).toInt()))},
+        // 正文里的链接不在这一层跳走，另开一页，返回后正文还在。
+        onLink: (uri) => unawaited(openInApp(context, uri, widget.detail.title)),
+      );
 }
 
-String _hex(Color color) =>
-    '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
-
-String _document(BuildContext context, String content) {
+String _document(BuildContext context, NoticeDetail detail, String insets) {
+  final l10n = L10n.of(context);
   final c = context.colors;
   final dark = Theme.of(context).brightness == Brightness.dark;
-  return '<!doctype html><html><head>'
+  String text(String value) => const HtmlEscape().convert(value);
+  // 先解析一遍再写出来：正文里没闭合的标签不会漏到后面的附件上。
+  final content = html.parseFragment(detail.contentHtml).outerHtml;
+  final meta = l10n.noticeDetailMeta(detail.org, formatMoment(l10n, detail.publishedAt), detail.visitCount);
+  final rows = [
+    for (final (i, file) in detail.attachments.indexed)
+      '<button class="file" onclick="window.flutter_inappwebview.callHandler(\'$_fileHandler\', $i)">$_clip<i></i><span>${text(file.name)}</span></button>',
+  ];
+  final files = rows.isEmpty
+      ? ''
+      : '<h2 class="label">${text(l10n.attachmentSection(rows.length))}</h2><div class="files">${rows.join()}</div>';
+  return '<!doctype html><html style="$insets"><head>'
       '<meta charset="utf-8">'
       '<meta name="viewport" content="width=device-width,initial-scale=1">'
       '<style>${_stylesheet(context)}</style>'
-      '</head><body>$content'
-      '<script>${_normalize(dark: dark, foreground: _hex(c.textPrimary))}</script>'
-      '<script>$_reportHeight</script>'
+      '</head><body>'
+      '<header>${[for (final name in detail.categories) '<span class="badge">${text(name)}</span>'].join()}'
+      '<span class="meta">${text(meta)}</span></header>'
+      '<main>$content</main>'
+      '$files'
+      '<script>${_normalize(dark: dark, foreground: cssColor(c.textPrimary))}</script>'
       '</body></html>';
 }
+
+/// 与 Dart 侧约定的通道名。
+const _fileHandler = 'openFile';
+
+/// Icons.attach_file_rounded。
+const _clip = '<svg viewBox="0 0 24 24"><path d="M17.25 6c-.41 0-.75.34-.75.75v10.58c0 2.09-1.53 3.95-3.61 4.15-2.39.23-4.39-1.64-4.39-3.98V5.14c0-1.31.94-2.5 2.24-2.63 1.5-.15 2.76 1.02 2.76 2.49v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6.75c0-.41-.34-.75-.75-.75s-.75.34-.75.75v8.61c0 1.31.94 2.5 2.24 2.63 1.5.15 2.76-1.02 2.76-2.49V5.17c0-2.09-1.53-3.95-3.61-4.15C9.01.79 7 2.66 7 5v12.27c0 2.87 2.1 5.44 4.96 5.71 3.29.3 6.04-2.26 6.04-5.48V6.75c0-.41-.34-.75-.75-.75z"/></svg>';
 
 /// 用令牌生成正文样式。
 ///
@@ -284,20 +222,60 @@ String _stylesheet(BuildContext context) {
 * { font-family: inherit !important; max-width: 100%; }
 html { -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; padding: ${Gap.l}px ${Gap.l}px ${Gap.xxl}px;
+  margin: 0; padding: var(--top) 0 var(--bottom);
   font: 16px/1.8 system-ui, -apple-system, "Noto Sans CJK SC", sans-serif;
-  color: ${_hex(c.textPrimary)};
+  color: ${cssColor(c.textPrimary)};
   background: transparent;
   word-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
 }
+header {
+  display: flex; align-items: center; gap: ${Gap.s}px;
+  padding: ${Gap.m}px ${pageInset}px ${Gap.l}px ${pageInset + Gap.xs}px;
+}
+.badge {
+  flex: none; padding: 2px 5px; border-radius: ${Radii.mark}px;
+  font: 500 11px/1.2 system-ui; letter-spacing: 0.2px;
+  color: ${cssColor(c.brandOnMuted)}; background: ${cssColor(c.brandMuted)};
+}
+.meta { white-space: pre-wrap; font-size: 13px; line-height: 1.3; color: ${cssColor(c.textSecondary)}; }
+main { padding: ${Gap.l}px ${Gap.l}px ${Gap.xxl}px; overflow-x: auto; }
+.label {
+  margin: 0; padding: ${Gap.xl}px ${pageInset}px ${Gap.s}px ${pageInset + Gap.xs}px;
+  font-size: 14px; font-weight: 500; line-height: 1.3; color: ${cssColor(c.textSecondary)};
+}
+.files {
+  margin: 0 ${pageInset}px; padding: ${Gap.s}px 0;
+  border-radius: ${Radii.card}px; overflow: hidden; background: ${cssColor(c.surface)};
+}
+.file {
+  display: flex; align-items: center; gap: ${Gap.m}px; width: 100%;
+  padding: ${Gap.m}px ${Gap.l + 2}px; border: 0; background: transparent;
+  font-size: 15px; font-weight: 500; line-height: 1.45; text-align: left;
+  color: ${cssColor(c.textPrimary)};
+}
+.file:active { background: ${cssColor(c.surfaceMuted)}; }
+.file span {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+.file svg, .file i { flex: none; box-sizing: border-box; width: 20px; height: 20px; }
+.file svg { fill: ${cssColor(c.textSecondary)}; }
+.file i {
+  display: none; border: 2px solid ${cssColor(c.textSecondary)}; border-top-color: transparent;
+  border-radius: 50%; animation: spin 0.8s linear infinite;
+}
+.file.busy svg { display: none; }
+.file.busy i { display: block; }
+@keyframes spin { to { transform: rotate(1turn); } }
 p { margin: 0 0 0.9em; }
-a { color: ${_hex(c.brand)}; }
+a { color: ${cssColor(c.brand)}; }
 img { height: auto !important; }
 table {
   border-collapse: collapse; width: 100% !important;
   display: block; overflow-x: auto;
 }
-td, th { border: 1px solid ${_hex(c.border)}; padding: 6px 8px; }
+td, th { border: 1px solid ${cssColor(c.border)}; padding: 6px 8px; }
 ''';
 }
 
@@ -318,7 +296,7 @@ String _normalize({required bool dark, required String foreground}) => '''
 const channels = (value) => (value.match(/\\d+/g) ?? []).slice(0, 3).map(Number);
 const opaque = (value) => !/rgba\\(.*,\\s*0\\s*\\)/.test(value) && value !== 'transparent';
 
-for (const el of document.querySelectorAll('[style]')) {
+for (const el of document.querySelectorAll('main [style]')) {
   const style = getComputedStyle(el);
 
   const bg = channels(style.backgroundColor);
@@ -332,28 +310,8 @@ for (const el of document.querySelectorAll('[style]')) {
   }
 }
 
-for (const el of document.querySelectorAll('p, div')) {
+for (const el of document.querySelectorAll('main p, main div')) {
   const indent = parseFloat(getComputedStyle(el).textIndent);
-  if (indent > document.body.clientWidth * 0.25) el.style.textIndent = '2em';
+  if (indent > document.querySelector('main').clientWidth * 0.25) el.style.textIndent = '2em';
 }
-''';
-
-/// 与 Dart 侧约定的通道名。
-const _heightHandler = 'contentHeight';
-
-/// 把正文的实际高度报给原生，好让外层把这个 WebView 撑到刚好那么高。
-///
-/// 报多次而不是一次：脚本执行时原生桥可能还没就绪，图片加载完之后高度还会变。
-/// 少报一次的后果是正文被截断，或者底下空出一大片。
-const _reportHeight = '''
-const report = () => {
-  const bridge = window.flutter_inappwebview;
-  if (bridge && bridge.callHandler) {
-    bridge.callHandler('$_heightHandler', document.documentElement.scrollHeight);
-  }
-};
-window.addEventListener('flutterInAppWebViewPlatformReady', report);
-window.addEventListener('load', report);
-if (window.ResizeObserver) new ResizeObserver(report).observe(document.body);
-report();
 ''';

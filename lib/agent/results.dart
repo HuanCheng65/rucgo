@@ -63,6 +63,9 @@ enum DataKind {
 
   /// 邮箱里的邮件。
   mails,
+
+  /// 待办。
+  todos,
 }
 
 /// 一步在查什么，界面据此写「正在……」与完成后的那句话。
@@ -83,6 +86,8 @@ sealed class StepTopic {
     return switch (j['k']) {
       'day' => DayTopic(d('from')!, d('to')!),
       'exams' => ExamsTopic(d('from'), d('to')),
+      'todos' => const TodosTopic(),
+      'agendaChange' => AgendaChangeTopic(ActionKind.values.byName(s('kind')!), s('title')),
       'grades' => const GradesTopic(),
       'campusSearch' => CampusSearchTopic(s('query'), site: s('site')),
       'campusRead' => CampusReadTopic(s('title')),
@@ -153,6 +158,25 @@ class ExamsTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'exams', 'from': ?from?.toIso8601String(), 'to': ?to?.toIso8601String()};
+}
+
+/// 查全部待办。
+class TodosTopic extends StepTopic {
+  const TodosTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'todos'};
+}
+
+/// 改待办与日程。[title] 是只改一条时它的标题，几条一起改时为空。
+class AgendaChangeTopic extends StepTopic {
+  const AgendaChangeTopic(this.kind, this.title);
+
+  final ActionKind kind;
+  final String? title;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'agendaChange', 'kind': kind.name, 'title': ?title};
 }
 
 class GradesTopic extends StepTopic {

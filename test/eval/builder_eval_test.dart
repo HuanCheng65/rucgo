@@ -307,5 +307,5 @@ class _NoActions implements AppActions {
   Future<Map<String, ExportedAction>?> actionsOf(String app) async => null;
 
   @override
-  Future<void> run(String app, String name, Object? input) async {}
+  Future<({bool known, Object? result})> run(String app, String name, Object? input) async => (known: true, result: null);
 }

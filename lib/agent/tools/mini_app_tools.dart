@@ -14,6 +14,7 @@ import '../authorization.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
+import '../../capabilities/general/exports.dart' show AppActionFailed, AppActions;
 import '../../capabilities/general/schema.dart';
 
 export '../../capabilities/general/schema.dart' show schemaToJson, schemaToTs;
@@ -30,8 +31,8 @@ class MiniAppSource {
   /// 应用 [id] 上次交的公开数据：名字对值。
   final Future<Map<String, Object?>> Function(String id) views;
 
-  /// 不出界面跑应用 [id] 的动作 [name]。
-  final Future<void> Function(String id, String name, Object? input) run;
+  /// 叫应用 [id] 跑动作 [name]，等它做完；没做成抛 [AppActionFailed]。见 [AppActions.run]。
+  final Future<({bool known, Object? result})> Function(String id, String name, Object? input) run;
 
   /// 现在已装的应用公开的全部接口，各包成一个工具。
   Future<List<AgentTool>> tools() async => [
@@ -130,7 +131,7 @@ class AppActionTool extends WriteTool with _AppExport {
   @override
   String get description => '迷你应用「${app.name}」公开的动作：$what。'
       '${_write ? '会改应用以外的东西，撤不回。' : '只改这个应用自己的数据。'}'
-      '是否要用户先确认由 App 按授权设置决定：done 为 true 是已交给应用执行；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+      '是否要用户先确认由 App 按授权设置决定：done 为 true 是应用已做完；有 error 是没做成，把原因告诉用户；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
 
   @override
   Map<String, Object?> get parameters {
@@ -145,7 +146,7 @@ class AppActionTool extends WriteTool with _AppExport {
   }
 
   @override
-  String get returns => '{done: boolean, note?: string, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
+  String get returns => '{done: boolean, error?: string, ${declared['output'] == null ? '' : 'result?: ${schemaToTs(declared['output'])}, '}note?: string, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
 
   @override
   Consequence get consequence => _write ? Consequence.irreversible : Consequence.reversible;
@@ -157,9 +158,22 @@ class AppActionTool extends WriteTool with _AppExport {
     final short = shown.length > 200 ? '${shown.substring(0, 200)}…' : shown;
     final intent = '让迷你应用「${app.name}」$what${short.isEmpty ? '' : '，参数 $short'}';
     final id = context.refs.name('app', '${app.id}:$export:$shown');
+    // 待确认卡片上按「执行」时没做成就抛出，由卡片说明；直接办的写进结果，交给模型。
+    Future<ToolOutput> attempt() async {
+      final (:known, :result) = await source.run(app.id, export, input);
+      return ToolOutput(data: {
+        'done': true,
+        'result': ?result,
+        if (!known) 'note': '已交给应用「${app.name}」，做成没有以应用里显示的为准。',
+      });
+    }
+
     Future<ToolOutput> execute() async {
-      await source.run(app.id, export, input);
-      return ToolOutput(data: {'done': true, 'note': '已交给应用「${app.name}」执行。结果以应用里显示的为准。'});
+      try {
+        return await attempt();
+      } on AppActionFailed catch (e) {
+        return ToolOutput(data: {'done': false, 'error': e.message});
+      }
     }
 
     return WriteStep(
@@ -177,7 +191,7 @@ class AppActionTool extends WriteTool with _AppExport {
           ],
           confirm: confirm,
           describe: intent,
-          run: execute,
+          run: attempt,
         );
         final card = PendingActionCard(pending);
         return ToolOutput(

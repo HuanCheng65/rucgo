@@ -6,6 +6,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/capabilities/general/store.dart';
@@ -55,6 +56,7 @@ void main() {
   late Map<String, Object?> store;
   late List<String> sent;
 
+  setUp(allowExamples);
   setUp(() async {
     kernel = Kernel();
     jsHost = JsHost();
@@ -117,7 +119,10 @@ void main() {
     expect(late, {'t': 'Original', 'p': <String, dynamic>{}, 'c': <dynamic>[]});
   });
 
-  test('wrap 里的按钮交给后台那份跑，存了以后界面这份跟着变', () async {
+  testWidgets('wrap 里的按钮交给后台那份跑，存了以后界面这份跟着变', (tester) async {
+    await tester.pumpWidget(const SizedBox());
+    final context = tester.element(find.byType(SizedBox));
+    await tester.runAsync(() async {
     final row = wrapper('timetable.lesson@1');
     final tree = row.render(lesson);
     final button = _find(tree, 'Button')!;
@@ -126,7 +131,7 @@ void main() {
     void changed() => touched++;
     kernel.addChangeListener(changed);
 
-    row.event(lesson, handler[r'$h'] as int, null);
+    row.event(context, lesson, handler[r'$h'] as int, null);
     expect(sent.single, startsWith('wrap:timetable.lesson@1\n'));
     await background.whenIdle();
     await pumpEventQueue();
@@ -139,6 +144,7 @@ void main() {
     expect(row.render(lesson), {'t': 'Original', 'p': <String, dynamic>{}, 'c': <dynamic>[]});
     expect(wrapper('timetable.block@1').render(lesson), {'t': 'Original', 'p': <String, dynamic>{}, 'c': <dynamic>[]});
     kernel.removeChangeListener(changed);
+    });
   });
 
   test('after 在后台那份跑，读得到存的数据', () async {

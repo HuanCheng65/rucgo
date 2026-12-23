@@ -174,6 +174,8 @@ Future<void> _tiles(WidgetTester tester, PublishedTile tile, String name) async 
 }
 
 void main() {
+  setUp(allowExamples);
+
   testWidgets('读短信、置顶取件码、标记已取', (tester) async {
     await tester.runAsync(_fonts);
     final dir = await tester.runAsync(() => Directory.systemTemp.createTemp('parcels'));

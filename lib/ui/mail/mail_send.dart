@@ -31,7 +31,7 @@ Future<bool> sendMailDraft(BuildContext context, MailDraft draft) async {
     messenger.showRucSnackBar(l10n.mailNoRecipient, replace: true);
     return false;
   }
-  if (draft.isEmpty) {
+  if (draft.isEmpty && !draft.forward) {
     messenger.showRucSnackBar(l10n.mailEmptyBody, replace: true);
     return false;
   }

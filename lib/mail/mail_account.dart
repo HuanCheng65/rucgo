@@ -40,22 +40,55 @@ enum MailRange {
       };
 }
 
+/// 文件夹的用途。各家的叫法不同（「已发送」「Sent Messages」），按用途认才能几个邮箱放在一起看。
+enum MailRole {
+  inbox,
+  drafts,
+  sent,
+  junk,
+  trash,
+
+  /// 用户自己建的、与没有固定用途的。
+  other;
+
+  /// 服务器没标用途时按名字猜。
+  static MailRole guess(String path, String name) {
+    if (path.toUpperCase() == 'INBOX') return inbox;
+    final n = name.trim().toLowerCase();
+    return switch (n) {
+      '草稿' || '草稿箱' || 'drafts' || 'draft' => drafts,
+      '已发送' || '已发送邮件' || '发件箱' || 'sent' || 'sent messages' || 'sent items' || 'sent mail' => sent,
+      '垃圾邮件' || '垃圾箱' || 'junk' || 'junk e-mail' || 'spam' => junk,
+      '已删除' || '已删除邮件' || 'trash' || 'deleted messages' || 'deleted items' => trash,
+      _ => other,
+    };
+  }
+}
+
 /// 邮箱里的一个文件夹。[path] 是服务器上的完整路径，[name] 是显示名。
 @immutable
 class MailFolder {
-  const MailFolder({required this.path, required this.name});
+  const MailFolder({required this.path, required this.name, this.role = MailRole.other});
 
-  factory MailFolder.fromJson(Map<String, dynamic> json) =>
-      MailFolder(path: json['path'] as String, name: json['name'] as String);
+  factory MailFolder.fromJson(Map<String, dynamic> json) => MailFolder(
+        path: json['path'] as String,
+        name: json['name'] as String,
+        role: MailRole.values.asNameMap()[json['role']] ?? MailRole.guess(json['path'] as String, json['name'] as String),
+      );
 
-  static const inbox = MailFolder(path: 'INBOX', name: 'INBOX');
+  static const inbox = MailFolder(path: 'INBOX', name: 'INBOX', role: MailRole.inbox);
 
   final String path;
   final String name;
+  final MailRole role;
 
   bool get isInbox => path.toUpperCase() == 'INBOX';
 
-  Map<String, Object?> toJson() => {'path': path, 'name': name};
+  /// 放归档邮件的那个。各家叫法不同，按名字认。
+  bool get isArchive =>
+      role == MailRole.other && const {'归档', '已归档', '归档邮件', 'archive', 'archives'}.contains(name.trim().toLowerCase());
+
+  Map<String, Object?> toJson() => {'path': path, 'name': name, if (role != MailRole.other) 'role': role.name};
 
   @override
   bool operator ==(Object other) => other is MailFolder && other.path == path;
@@ -93,6 +126,20 @@ class MailPerson {
   String toString() => name.isEmpty ? address : '$name <$address>';
 }
 
+final _address = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
+
+/// 把用户填的几个地址读成收件人，[known] 里有的保留名字。有一个不完整就为空。
+List<MailPerson>? parseMailPeople(String text, List<MailPerson> known) {
+  final people = <MailPerson>[];
+  for (final part in text.split(RegExp(r'[\s,，;；、]+'))) {
+    if (part.isEmpty) continue;
+    if (!_address.hasMatch(part)) return null;
+    final person = known.where((p) => p.same(part)).firstOrNull ?? MailPerson(part);
+    if (!people.contains(person)) people.add(person);
+  }
+  return people;
+}
+
 /// 用户的一个邮箱。授权码是凭据，整份只放进安全存储。
 @immutable
 class MailAccount {
@@ -107,6 +154,7 @@ class MailAccount {
     this.folders = const [MailFolder.inbox],
     this.range = MailRange.quarter,
     this.blocked = const [],
+    this.remi = true,
     this.expired = false,
   });
 
@@ -121,6 +169,7 @@ class MailAccount {
         folders: [for (final f in json['folders'] as List) MailFolder.fromJson(f as Map<String, dynamic>)],
         range: MailRange.values.byName(json['range'] as String),
         blocked: [for (final p in json['blocked'] as List) MailPerson.fromJson(p as Map<String, dynamic>)],
+        remi: json['remi'] as bool? ?? true,
         expired: json['expired'] as bool? ?? false,
       );
 
@@ -135,6 +184,9 @@ class MailAccount {
 
   /// 用户起的名称，没起为空：界面按 [kind] 给默认名。
   final String name;
+
+  /// Remi 能不能查看这个邮箱。下面三项是能查看时的范围。
+  final bool remi;
 
   /// Remi 能查看的文件夹。
   final List<MailFolder> folders;
@@ -154,6 +206,7 @@ class MailAccount {
     List<MailFolder>? folders,
     MailRange? range,
     List<MailPerson>? blocked,
+    bool? remi,
     bool? expired,
   }) =>
       MailAccount(
@@ -167,6 +220,7 @@ class MailAccount {
         folders: folders ?? this.folders,
         range: range ?? this.range,
         blocked: blocked ?? this.blocked,
+        remi: remi ?? this.remi,
         expired: expired ?? this.expired,
       );
 
@@ -181,6 +235,7 @@ class MailAccount {
         'folders': [for (final f in folders) f.toJson()],
         'range': range.name,
         'blocked': [for (final p in blocked) p.toJson()],
+        if (!remi) 'remi': false,
         if (expired) 'expired': true,
       };
 }

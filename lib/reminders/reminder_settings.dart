@@ -12,8 +12,8 @@ import 'reminder_plan.dart';
 
 /// 每类提醒的默认开关与可选的提前量。
 extension ReminderDefaults on ReminderKind {
-  /// 余额低默认关：消费之后本来就看得到余额。其余默认开。
-  bool get initiallyOn => this != ReminderKind.balance;
+  /// 余额低默认关：消费之后本来就看得到余额。新课件默认关：几乎每周都有，也不用马上办。其余默认开。
+  bool get initiallyOn => this != ReminderKind.balance && this != ReminderKind.courseware;
 
   /// 可选的提前量，第一项之外的默认值见 [initialLead]。阈值类没有提前量。
   List<Duration> get leads => switch (this) {
@@ -40,7 +40,21 @@ extension ReminderDefaults on ReminderKind {
             Duration(hours: 1),
             Duration(hours: 2),
           ],
-        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => const [],
+        ReminderKind.events => const [
+            Duration(minutes: 5),
+            Duration(minutes: 15),
+            Duration(minutes: 30),
+            Duration(hours: 1),
+            Duration(days: 1),
+          ],
+        ReminderKind.todos => const [
+            Duration(hours: 1),
+            Duration(hours: 3),
+            Duration(hours: 12),
+            Duration(days: 1),
+          ],
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
+        ReminderKind.homework || ReminderKind.courseware => const [],
       };
 
   Duration get initialLead => switch (this) {
@@ -48,7 +62,10 @@ extension ReminderDefaults on ReminderKind {
         ReminderKind.reservations => const Duration(minutes: 30),
         ReminderKind.activities => const Duration(hours: 1),
         ReminderKind.exams => const Duration(hours: 1),
-        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications =>
+        ReminderKind.events => const Duration(minutes: 15),
+        ReminderKind.todos => const Duration(hours: 3),
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
+        ReminderKind.homework || ReminderKind.courseware =>
           throw StateError('$name 不按时刻提醒，没有提前量'),
       };
 }

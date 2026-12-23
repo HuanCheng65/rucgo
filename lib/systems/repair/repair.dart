@@ -583,6 +583,7 @@ class RepairTicket implements Watched {
     required this.state,
     required this.created,
     required this.webUrl,
+    this.toModify = false,
   });
 
   final RepairKind kind;
@@ -595,6 +596,9 @@ class RepairTicket implements Watched {
   final String formNo;
   final RepairState state;
   final DateTime created;
+
+  /// 退回给本人改了再交。驳回的也归 [RepairState.returned]，那是办完了，这一项为 false。
+  final bool toModify;
 
   /// 这一单在网页上的查看页。
   final Uri webUrl;
@@ -630,6 +634,7 @@ class RepairTicket implements Watched {
       processId: text('processInstId'),
       formNo: '${row['formNo'] ?? ''}',
       state: RepairState.parse(text('state')),
+      toModify: row['state'] == 'modify',
       created: parseEasyformTime(text('createTime')),
       // 网页「查看」的地址：processTraceUrl、doneUrl、url 依次取，都没有就照网页自己
       // 拼（表单页带上流程号）。

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../agenda/todos_page.dart';
 import '../../design/menu.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/kernel.dart';
@@ -19,10 +20,14 @@ import '../courses/evaluation_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
+import '../courses/my_courses_page.dart';
+import '../courses/obe_pages.dart';
 import '../finance/finance_pages.dart';
+import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
+import '../mail/mailbox_page.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 import '../repair/repair_page.dart';
@@ -54,11 +59,14 @@ class AppFeature {
     required this.icon,
     required this.label,
     required this.open,
+    this.openItem,
     this.studentOnly = false,
     this.pinnable = true,
     this.offBarOnly = false,
     this.menu,
     this.unfinished = false,
+    this.faded = false,
+    this.listed = true,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [todayTiles]。
@@ -71,6 +79,9 @@ class AppFeature {
   /// 打开它。多数是推一页，用水码、网费是一张底部面板。
   final Future<void> Function(BuildContext) open;
 
+  /// 直接打开其中一项，日程与待办里点某一项时用（`AgendaItem.openId`）。没有就只能打开功能。
+  final Future<void> Function(BuildContext, String id)? openItem;
+
   /// 只有学生身份有（评教）。别的身份在服务页、搜索、磁贴库与助手里都看不到它。
   final bool studentOnly;
 
@@ -82,11 +93,17 @@ class AppFeature {
   /// 服务页里才有它（设置 › 底栏）。
   final bool offBarOnly;
 
-  /// 长按弹出的菜单（不能固定到「今天」的才用，如制作中的应用的「删除」）。
-  final List<RucMenuItem> Function(BuildContext context)? menu;
+  /// 长按弹出的菜单（不能固定到「今天」的才用，如迷你应用的「管理」）。
+  final List<List<RucMenuItem>> Function(BuildContext context)? menu;
 
   /// 还没做完（制作中的应用）：图标角上标一支笔。
   final bool unfinished;
+
+  /// 停用了的迷你应用：图标和名字变淡。
+  final bool faded;
+
+  /// 列不列在服务页、搜索与助手里。要交的材料平时从待办进，不单独列。
+  final bool listed;
 
   bool availableTo(StudyLevel? level) =>
       !studentOnly || level == StudyLevel.undergraduate || level == StudyLevel.graduate;
@@ -113,6 +130,35 @@ final builtinFeatures = <AppFeature>[
     open: (context) => _push(context, AppPages.timetable(const TimetablePage())),
     pinnable: false,
     offBarOnly: true,
+  ),
+  AppFeature(
+    id: 'todos',
+    group: FeatureGroup.study,
+    icon: Icons.check_circle_outline_rounded,
+    label: (l10n) => l10n.todosTitle,
+    open: (context) => _push(context, AppPages.todos(const TodosPage())),
+  ),
+  AppFeature(
+    id: 'handin',
+    group: FeatureGroup.study,
+    icon: Icons.description_outlined,
+    label: (l10n) => l10n.handinKind,
+    open: (context) => _push(context, AppPages.todos(const TodosPage())),
+    openItem: HandinPage.open,
+    pinnable: false,
+    listed: false,
+  ),
+  // 不在服务页列出：待办里的一项作业点开时用。
+  AppFeature(
+    id: 'obe',
+    group: FeatureGroup.study,
+    icon: Icons.description_outlined,
+    label: (l10n) => l10n.obeName,
+    open: (context) => _push(context, AppPages.myCourses(const MyCoursesPage())),
+    openItem: ObeHomeworkPage.open,
+    studentOnly: true,
+    pinnable: false,
+    listed: false,
   ),
   AppFeature(
     id: 'grades',
@@ -160,6 +206,15 @@ final builtinFeatures = <AppFeature>[
     pinnable: false,
   ),
   AppFeature(
+    id: 'myCourses',
+    group: FeatureGroup.study,
+    icon: Icons.menu_book_rounded,
+    label: (l10n) => l10n.myCoursesTitle,
+    open: (context) => _push(context, AppPages.myCourses(const MyCoursesPage())),
+    studentOnly: true,
+    pinnable: false,
+  ),
+  AppFeature(
     id: 'card',
     group: FeatureGroup.life,
     icon: Icons.credit_card_rounded,
@@ -196,6 +251,7 @@ final builtinFeatures = <AppFeature>[
     icon: Icons.build_rounded,
     label: (l10n) => l10n.repairTitle,
     open: (context) => _push(context, AppPages.repair(const RepairPage())),
+    openItem: RepairPage.openTicket,
   ),
   AppFeature(
     id: 'canteen',
@@ -236,6 +292,14 @@ final builtinFeatures = <AppFeature>[
     icon: Icons.event_note_rounded,
     label: (l10n) => l10n.bookingMine,
     open: (context) => _push(context, AppPages.reservations(const MyReservationsPage())),
+  ),
+  AppFeature(
+    id: 'mail',
+    group: FeatureGroup.news,
+    icon: Icons.mail_outline_rounded,
+    label: (l10n) => l10n.mailFeature,
+    open: (context) => _push(context, AppPages.mail(const MailboxPage())),
+    pinnable: false,
   ),
   AppFeature(
     id: 'notices',

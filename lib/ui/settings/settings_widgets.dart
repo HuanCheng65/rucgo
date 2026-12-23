@@ -126,6 +126,7 @@ class SettingsCategoryRow extends StatelessWidget {
     required this.icon,
     required this.title,
     this.value,
+    this.valueColor,
     this.dot = false,
     required this.onTap,
   });
@@ -134,6 +135,9 @@ class SettingsCategoryRow extends StatelessWidget {
   final Widget icon;
   final String title;
   final String? value;
+
+  /// 取值的颜色，默认次级灰。
+  final Color? valueColor;
 
   /// 取值前挂一个红点：这一类里有新东西（关于里有新版本）。
   final bool dot;
@@ -146,7 +150,7 @@ class SettingsCategoryRow extends StatelessWidget {
         title: title,
         // 类别名都很短：名称按自己的宽度排，取值占满其余的地方，长了再省略。
         compactTitle: true,
-        trailing: _ValueChevron(value: value, dot: dot, fill: true),
+        trailing: _ValueChevron(value: value, valueColor: valueColor, dot: dot, fill: true),
       );
 }
 

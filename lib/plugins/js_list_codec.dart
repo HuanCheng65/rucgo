@@ -13,7 +13,7 @@ import 'js_plugin.dart';
 import 'kernel.dart';
 
 class JsListCodec<A, T> implements JsHookCodec {
-  const JsListCodec({required this.method, required this.encodeArgs, required this.encodeItem, required this.decodeItem});
+  JsListCodec({required this.method, required this.encodeArgs, required this.encodeItem, required this.decodeItem});
 
   @override
   final ListMethod<A, T> method;
@@ -32,17 +32,29 @@ class JsListCodec<A, T> implements JsHookCodec {
   @override
   bool get kept => true;
 
+  /// 一个应用一次最多加几项。
+  static const maxProvided = 200;
+
+  final _running = <Future<void>>{};
+
+  /// 等正在算的都算完，再读就是最新的。只读一次、等不了下一次通知的地方用；[limit] 到了不再等。
+  Future<void> settled({Duration limit = const Duration(seconds: 3)}) async {
+    if (_running.isNotEmpty) await Future.wait([..._running]).timeout(limit, onTimeout: () => const []);
+  }
+
   Map<String, Object?> _encode(T item) => {...encodeItem(item), 'id': method.id(item)};
 
   @override
   void Function() registerRemote(PluginScope scope, String kind, String app, JsRemoteCall call) {
-    final cache = _Snapshots(() => scope.changed(method));
+    final cache = _Snapshots(() => scope.changed(method), _running);
     switch (kind) {
       case 'provide':
         scope.contribute<A, T>(method, (a) {
           final args = encodeArgs(a);
           final got = cache.read(jsonEncode(args), '', () async {
-            return [for (final item in _items(await call(args, null))) decodeItem(item, null, app)];
+            final items = [for (final item in _items(await call(args, null))) decodeItem(item, null, app)];
+            if (items.length > maxProvided) throw FormatException('${method.name} 一次最多给 $maxProvided 项');
+            return items;
           });
           return got == null ? const [] : got.value.cast<T>();
         });
@@ -98,7 +110,10 @@ class _Changed<T> {
 
 /// 按参数各存一份上次的结果。
 class _Snapshots {
-  _Snapshots(this.onChanged);
+  _Snapshots(this.onChanged, this.computing);
+
+  /// 正在算的，见 [JsListCodec.settled]。
+  final Set<Future<void>> computing;
 
   /// 参数各种各样（翻到哪周问哪周），只留最近用到的几份。
   static const _capacity = 16;
@@ -119,7 +134,9 @@ class _Snapshots {
     final want = (input, _epoch);
     if (slot.done != want && slot.running == null) {
       slot.running = want;
-      unawaited(_compute(slot, want, compute));
+      late final Future<void> run;
+      run = _compute(slot, want, compute).whenComplete(() => computing.remove(run));
+      computing.add(run);
     }
     final fresh = slot.done == want;
     if (fresh) {

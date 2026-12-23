@@ -3,10 +3,16 @@
   "name": "取快递",
   "icon": "package",
   "description": "读取取件短信，汇总待取快递，截止当天提醒",
+  "api": 2,
+  "permissions": {
+    "sms": {
+      "use": "整理取件码，按驿站分组",
+      "background": "有新快递时提醒"
+    },
+    "notify": "新到快递、截止提醒"
+  },
   "scopes": [
     "store",
-    "notify",
-    "sms:read",
     "clipboard",
     "tile"
   ],
@@ -42,7 +48,8 @@
       "input": {
         "string": "取件码"
       },
-      "consequence": "local"
+      "consequence": "local",
+      "replies": true
     },
     "waiting": {
       "kind": "view",

@@ -21,12 +21,44 @@ import '../../state/assistant.dart';
 import '../../state/authorization.dart';
 import '../../state/voice.dart';
 import '../../voice/speech_client.dart';
+import '../async_view.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_labels.dart';
-import 'assistant_settings_page.dart' show llmProviderName;
+import 'assistant_settings_page.dart' show llmProviderName, voiceServiceName;
+import 'assistant_voice_page.dart';
 import 'voice_widgets.dart' show voiceFailure;
 
-/// Remi › 模型：服务商、接口地址、API Key、模型、图片理解，底部测试连接。
+/// 设置 › 模型：等两份设置读出来再显示 [AssistantModelPage]。
+///
+/// Remi、迷你应用、整理待办、待处理邮件与语音输入都用这里的服务，所以不放在 Remi 下面。
+/// 各处提示还没配模型、语音没配好时也直接进这一页。
+class ModelSettingsPage extends ConsumerWidget {
+  const ModelSettingsPage({super.key});
+
+  static Future<void> open(BuildContext context) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ModelSettingsPage()));
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chat = ref.watch(assistantConfigProvider);
+    final voice = ref.watch(voiceConfigProvider);
+    // 存的途中也留着这一页：填了一半的不能丢。
+    if (chat.value case final config? when voice.hasValue) return AssistantModelPage(initial: config);
+    return Scaffold(
+      body: RucPage(
+        title: L10n.of(context).assistantSettingsModel,
+        children: [
+          if (chat.hasValue)
+            RucAsync(value: voice, onRetry: () => ref.invalidate(voiceConfigProvider), data: (_) => const SizedBox())
+          else
+            RucAsync(value: chat, onRetry: () => ref.invalidate(assistantConfigProvider), data: (_) => const SizedBox()),
+        ],
+      ),
+    );
+  }
+}
+
+/// 模型页的内容：服务商、接口地址、API Key、模型、图片理解、语音识别服务，底部测试连接。
 ///
 /// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。测试连接
 /// 同时识别一段内置的短录音，测的是语音输入此刻实际用的服务；连上了再发一张写着数字
@@ -322,6 +354,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     final c = context.colors;
     final t = context.type;
     final result = _result;
+    final voice = ref.watch(voiceConfigProvider).requireValue;
     return Scaffold(
       body: RucPage(
         title: l10n.assistantSettingsModel,
@@ -474,6 +507,17 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                   value: imageInputName(l10n, ref.read(imageInputStoreProvider).of(_config.llm)),
                   onTap: _pickImageInput,
                 ),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            label: l10n.voiceSettingsGroup,
+            children: [
+              SettingsTile(
+                title: l10n.voiceSettingsService,
+                value: voiceServiceName(l10n, voice.service),
+                onTap: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => AssistantVoicePage(initial: voice))),
               ),
             ],
           ),

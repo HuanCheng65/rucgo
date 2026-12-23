@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert' show jsonDecode;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../miniapp/hosts.dart';
+import '../miniapp/manage/app_page.dart';
+import '../miniapp/manage/manage_parts.dart' show pushManage;
+import '../state/campus_actions.dart' show rootNavigatorProvider;
 import '../auth/topology.dart';
 import '../background/refresh.dart';
 import '../background/worker.dart';
@@ -18,8 +23,21 @@ import '../design/motion.dart';
 import '../l10n/l10n.dart';
 import '../plugins/points.dart';
 import '../plugins/ui.dart';
+import '../mail/mail_client.dart' show MailSummary;
+import '../mail/mail_tidy.dart' show MailTidyStore;
+import '../miniapp/permissions.dart' show AppPermissions;
+import '../miniapp/user_apps.dart' show UserApps;
+import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
+import 'agenda/todos_page.dart';
+import '../state/handin.dart' show handinBookProvider;
+import '../state/obe_book.dart' show obeBookProvider;
+import 'courses/my_courses_page.dart';
+import 'courses/obe_pages.dart';
+import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
+import '../state/mail.dart' show mailAccountsProvider;
+import '../state/mailbox.dart';
 import '../state/mcp.dart';
 import '../state/smartcard.dart';
 import '../state/voice.dart';
@@ -29,7 +47,7 @@ import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
-import 'assistant/assistant_settings_page.dart';
+import 'assistant/assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant/voice_dock.dart';
 import 'assistant/voice_widgets.dart';
 import 'booking/my_reservations_page.dart';
@@ -44,6 +62,8 @@ import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
 import 'card/fee_sheets.dart';
 import 'hall/hall_applications_page.dart';
+import 'mail/mail_page.dart';
+import 'mail/mailbox_page.dart';
 import 'repair/repair_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
@@ -56,6 +76,8 @@ import '../debug/frame_recorder.dart';
 import '../debug/frame_bench.dart';
 import '../agent/live_status.dart';
 import '../miniapp/apps.dart';
+import '../state/plugins.dart' show pluginKernelProvider, stopFailedApps;
+import '../design/motion_kit.dart';
 import '../miniapp/builder/build_screen.dart';
 import 'live_updates.dart';
 import '../miniapp/background.dart';
@@ -192,10 +214,24 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.read(sourceLedgerProvider.notifier).revalidate();
           // App 没开着时后台跑过的迷你应用可能交了新磁贴。
           ref.invalidate(miniAppTileProvider);
+          // 应用在后台整理过的邮件，管理页上要看得到。
+          MailTidyStore.changes.value++;
+          // 自动任务也可能改了待办与日程。读不出时页面上自有说明。
+          if (ref.read(agendaBookProvider.exists)) {
+            ref.read(agendaBookProvider.notifier).reread().ignore();
+          }
+          if (ref.read(handinBookProvider.exists)) {
+            ref.read(handinBookProvider.notifier).reread().ignore();
+          }
+          if (ref.read(obeBookProvider.exists)) {
+            ref.read(obeBookProvider.notifier).reread().ignore();
+          }
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
         onHide: () {
+          // 删除、移动等着撤销的几秒里切走，马上做掉：应用可能就此被收走。
+          if (ref.read(mailboxProvider.exists)) unawaited(ref.read(mailboxProvider.notifier).settle());
           if (_voice.listening) _voice.cancel();
           if (ref.read(mcpHubProvider.exists)) ref.read(mcpHubProvider).disconnectAll();
         });
@@ -205,12 +241,33 @@ class _AppShellState extends ConsumerState<AppShell>
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
     // 就弹面板。
+    // 邮箱增减、等新邮件的迷你应用变了时，后台查新邮件跟着登记或撤掉。
+    ref.listenManual(mailAccountsProvider, fireImmediately: true, (_, _) => _scheduleMailWatch());
+    _mailApps.addListener(_scheduleMailWatch);
     ref.listenManual(updateProvider, (_, next) {
       // 上面压着别的页面或面板（正填着表、正在问通知权限）时不打断；明天再查到再说。
       if (next case UpdateAvailable(announce: true)
           when mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         unawaited(showUpdateSheet(context));
       }
+    });
+    // 应用替用户检查一件要办的事时，权限弹窗开在最外层。
+    MiniAppHosts.rootContext = () => ref.read(rootNavigatorProvider).currentContext;
+    // 应用改 App 的部分连续出错、被停用了：记下来，告诉用户。
+    stopFailedApps(ref.read(pluginKernelProvider), (app) {
+      // 可能正在画这一帧，提示放到之后。
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showRucSnackBar(
+              L10n.of(context).appChangesFailed(app.name),
+              action: SnackBarAction(
+                label: L10n.of(context).appChangesFailedView,
+                onPressed: () => pushManage(context, MiniAppManagePage(id: app.id)),
+              ),
+            );
+        })
+        ..scheduleFrame();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);
@@ -243,8 +300,17 @@ class _AppShellState extends ConsumerState<AppShell>
 
   late final _benchDriver = _ShellBenchDriver(this);
 
+  static final _mailApps = Listenable.merge([UserApps.changes, PluginSwitches.changes, AppPermissions.changes]);
+
+  void _scheduleMailWatch() {
+    if (ref.read(mailAccountsProvider).value case final accounts?) {
+      ref.read(mailWatchSchedulerProvider)(ref.read(mailPrefsProvider), accounts).ignore();
+    }
+  }
+
   @override
   void dispose() {
+    _mailApps.removeListener(_scheduleMailWatch);
     DebugRender.premiumGlass.removeListener(_onDebugRender);
     DebugRender.frostGhost.removeListener(_onDebugRender);
     DebugRender.premiumLens.removeListener(_onDebugRender);
@@ -334,7 +400,7 @@ class _AppShellState extends ConsumerState<AppShell>
       case VoicePermissionHint():
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }
@@ -361,6 +427,18 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
       case OpenRemi():
         _openAssistant();
+      case OpenCourses(:final homework):
+        push(AppPages.myCourses(const MyCoursesPage()));
+        if (homework != null) unawaited(ObeHomeworkPage.open(context, homework));
+      case OpenTodos():
+        push(AppPages.todos(const TodosPage()));
+      case OpenMail(:final mail):
+        push(AppPages.mail(const MailboxPage()));
+        if (mail != null) {
+          unawaited(MailPage.open(context, MailSummary.fromJson(jsonDecode(mail) as Map<String, dynamic>)));
+        }
+      case OpenModelSettings():
+        ModelSettingsPage.open(context);
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():

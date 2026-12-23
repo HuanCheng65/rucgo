@@ -18,6 +18,7 @@ import '../agent/results.dart';
 import '../agent/tasks/task.dart' show UserWords;
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart' show ToolRun;
+import '../agent/tools/format.dart' show hm, ymd;
 import '../agent/views.dart';
 import 'assistant_models.dart';
 
@@ -157,6 +158,18 @@ class ModelNoteAdded extends ChatEvent {
   final String note;
 }
 
+/// App 里别处放进来的一条，见 [PostedEntry]。界面上是 Remi 说的一段，下一问时告诉模型；不算
+/// 用户的话，也不进核对记录。
+class MessagePosted extends ChatEvent {
+  const MessagePosted(super.at, {required this.source, required this.key, required this.text});
+
+  final String source;
+  final String key;
+  final String text;
+
+  String get modelNote => '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text';
+}
+
 /// 发给模型的系统提示与工具定义定下来了。同一段对话里只在它们真的变了时才再记一次。
 class PromptSet extends ChatEvent {
   const PromptSet(super.at, this.system, this.tools);
@@ -208,6 +221,8 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
         events.add(HistoryReplaced(at, messages));
       case PluginEntry():
         events.addAll(pluginEvents([e]));
+      case PostedEntry(:final at, :final source, :final key, :final text):
+        events.add(MessagePosted(at, source: source, key: key, text: text));
       case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry():
         break;
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || BuildRoundEntry():
@@ -315,6 +330,9 @@ class _PendingNotesView implements ChatView<List<String>> {
   @override
   List<String> fold(List<String> state, ChatEvent event) => switch (event) {
         ModelNoteAdded(:final note) => [...state, note],
+        MessagePosted(:final modelNote) => [...state, modelNote],
+        // 重开时：在这一问之前放进来的，那时已经随它告诉模型了。
+        TurnRestored(:final reply) when reply.status != ReplyStatus.failed => const [],
         QuestionPosted(:final reported) when reported > 0 => state.sublist(reported),
         _ => state,
       };
@@ -322,8 +340,10 @@ class _PendingNotesView implements ChatView<List<String>> {
 
 /// 核对记录：用户的原话与办成的几步，按先后。授权关建起来时算一次，之后跟着追加：用户
 /// 的话由 [recordWords] 记，办成的一步授权关自己记（见 `AuthSession.executed`）。
-CheckRecord checkRecordOf(ChatLog log) {
-  final record = CheckRecord();
+///
+/// 给了 [into] 就接在它后面。
+CheckRecord checkRecordOf(ChatLog log, {CheckRecord? into}) {
+  final record = into ?? CheckRecord();
   for (final e in log._events) {
     if (e case IntentDone(:final intent)) {
       record.done(intent);
@@ -411,6 +431,8 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
       case TurnRestored(:final question, :final reply):
         return [...state, UserTurn(question), reply];
+      case MessagePosted(:final at, :final source, :final text):
+        return [...state, ReplyTurn(text: text, status: ReplyStatus.done, started: at, source: source)];
       case TaskTurnsRestored(:final turns):
         return [...state, ...turns];
       case QuestionPosted() ||

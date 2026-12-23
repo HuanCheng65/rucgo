@@ -22,8 +22,10 @@ import 'package:timezone/timezone.dart' as tz;
 import '../background/isolate_lock.dart';
 import '../capabilities/campus/common.dart';
 import '../capabilities/capability.dart';
+import '../capabilities/permissions.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
+import '../plugins/switches.dart';
 import '../services.dart';
 import '../state/plugins.dart' show warmHooksProvider;
 import '../state/settings.dart';
@@ -31,6 +33,7 @@ import '../state/capabilities.dart';
 import 'apps.dart';
 import 'engine.dart';
 import 'hosts.dart';
+import 'permissions.dart';
 import 'user_apps.dart';
 
 /// WorkManager 的任务名，安卓那边收到短信时排（packages/rucgo_device 的 SmsReceiver）。
@@ -56,13 +59,15 @@ const _answerWithin = Duration(seconds: 5);
 
 /// 一次叫醒交给哪些应用：给了 [caller] 就是那一个，否则是用到 [scope] 的全部内置应用。
 List<MiniAppManifest> _targets(String? caller, String? scope) => [
-      for (final app in allMiniApps)
+      // 停用了的不叫醒。
+      for (final app in allMiniApps.where((a) => PluginSwitches.isOn(a.caller)))
         if (caller != null
             ? app.caller == caller
             : scope == null ||
                 switch (scope) {
                   timerWake => app.every != null,
                   _ when scope.startsWith(eventWake) => app.events.contains(scope.substring(eventWake.length)),
+                  'sms:read' => app.scopes.contains(scope) || app.purposes.containsKey(AppPermission.sms),
                   _ => app.scopes.contains(scope),
                 })
           app,
@@ -130,9 +135,29 @@ Future<void> runMiniAppWithoutUi(MiniAppManifest app, CapabilityRegistry registr
   }
 }
 
-/// 没有界面可问：要用户确认的能力一律不做。
-class _BackgroundCaller implements CapabilityCaller {
-  _BackgroundCaller(this.app);
+/// 没有界面可问：要用户确认的能力一律不做，权限只认「始终允许」的。
+class _BackgroundCaller implements PermissionHolder {
+  _BackgroundCaller(this.app) : _gate = PermissionGate(app);
+
+  final PermissionGate _gate;
+
+  @override
+  Future<bool> permit(PermissionNeed need) => _gate.permit(need);
+
+  @override
+  Future<PermissionStatus> status(PermissionNeed need) async => _gate.status(need);
+
+  @override
+  Future<PermissionStatus> request(PermissionNeed need) async => _gate.status(need);
+
+  @override
+  bool get visible => false;
+
+  @override
+  bool get justTapped => false;
+
+  @override
+  Set<String> get closedMailboxes => AppPermissions.closedMailboxes(app.caller);
 
   final MiniAppManifest app;
 
@@ -207,19 +232,21 @@ class MiniAppForeground {
     return MiniAppForeground._(port);
   }
 
-  /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份，没开着就不出界面跑一遍。
-  static Future<void> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
-    if (MiniAppHosts.deliver(app.id, action)) return;
+  /// 把通知按钮、磁贴按钮交给应用：开着就交给开着的那份（返回 true，它接着做），没开着就不出界面
+  /// 跑一遍（返回 false，已经跑完）。
+  static Future<bool> deliver(MiniAppManifest app, String? action, CapabilityRegistry Function() registry) async {
+    if (MiniAppHosts.deliver(app.id, action)) return true;
     // 上一遍还在跑：跑完再来一遍（新短信可能是在它读完收件箱之后到的）。
     final previous = runningInBackground[app.id];
     final run = () async {
       await previous;
-      if (MiniAppHosts.deliver(app.id, action)) return;
+      if (MiniAppHosts.deliver(app.id, action)) return true;
       await runMiniAppWithoutUi(app, registry(), action: action);
+      return false;
     }();
     runningInBackground[app.id] = run;
     try {
-      await run;
+      return await run;
     } finally {
       if (runningInBackground[app.id] == run) unawaited(runningInBackground.remove(app.id));
     }

@@ -1,0 +1,11 @@
+{
+  "id": "loans",
+  "name": "借还登记",
+  "icon": "assignment_return",
+  "description": "记下借来的东西，到期前列进待办，归还的时间列进日程",
+  "api": 2,
+  "permissions": {
+    "todos": { "use": "添加归还前要做的准备，查看是否已完成", "background": "勾选待办时更新记录" }
+  },
+  "scopes": ["store"]
+}

@@ -19,8 +19,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../capabilities/platform.dart' show ChannelSmsInbox;
+import '../capabilities/permissions.dart';
+import '../plugins/switches.dart';
 import '../workspace/workspace.dart' show DirMount;
 import 'apps.dart';
+import 'permissions.dart';
 import 'render.dart' show miniIcon;
 import 'studio/project.dart';
 
@@ -43,10 +46,13 @@ abstract final class UserApps {
   @visibleForTesting
   static void useRoot(Directory dir) {
     _root = dir;
+    PluginSwitches.useRoot(dir);
+    AppPermissions.useRoot(dir);
     installed = const [];
   }
 
   static Future<void> load() async {
+    await PluginSwitches.load();
     final index = File('${(await root()).path}/index.json');
     if (!await index.exists()) {
       installed = const [];
@@ -61,6 +67,7 @@ abstract final class UserApps {
       debugPrint('读应用名册失败：$e');
       installed = const [];
     }
+    await AppPermissions.load(await root(), installed);
     changes.value++;
   }
 
@@ -69,13 +76,16 @@ abstract final class UserApps {
     if (id == null) return null;
     final dir = '${(await root()).path}/installed/$id';
     final every = j['every'] as int?;
+    final declared = DeclaredPermissions.of(j);
     return MiniAppManifest(
       id: id,
       name: j['name'] as String? ?? id,
       icon: miniIcon(j['icon'] as String?) ?? Icons.widgets_outlined,
       iconName: j['icon'] as String?,
       description: j['description'] as String?,
-      scopes: {...?(j['scopes'] as List<Object?>?)?.whereType<String>()},
+      scopes: declared.granted,
+      api: declared.api,
+      purposes: declared.purposes,
       every: every == null ? null : Duration(minutes: every),
       events: {...?(j['events'] as List<Object?>?)?.whereType<String>()},
       bundlePath: '$dir/app.js',
@@ -83,7 +93,6 @@ abstract final class UserApps {
       project: j['project'] as String?,
       version: j['version'] as int?,
       changesApp: j['changes'] == true,
-      changesOff: j['changesOff'] == true,
     );
   }
 
@@ -175,6 +184,8 @@ abstract final class UserApps {
       'icon': appJson['icon'],
       'description': appJson['description'],
       'scopes': appJson['scopes'],
+      'api': ?appJson['api'],
+      'permissions': ?appJson['permissions'],
       if (every is num && every.isFinite) 'every': every.round(),
       if (declared['events'] case final List<Object?> events when events.isNotEmpty) 'events': events.toSet().toList(),
       'project': project,
@@ -183,22 +194,13 @@ abstract final class UserApps {
     final wraps = declared['wraps'] as List<Object?>? ?? const [];
     final hooks = declared['hooks'] as List<Object?>? ?? const [];
     if (wraps.isNotEmpty || hooks.isNotEmpty) entry['changes'] = true;
-    final old = (await _entries()).where((a) => a['id'] == id).firstOrNull;
-    // 更新时保留用户停用改动的选择。
-    if (old?['changesOff'] == true) entry['changesOff'] = true;
     final list = [for (final a in await _entries()) if (a['id'] != id && a['project'] != project) a, entry];
     await _write(list);
     await load();
-    return byId(id)!;
-  }
-
-  /// 停用（[off] 为真）或恢复应用对 App 的改动。
-  static Future<void> setChangesOff(String id, bool off) async {
-    await _write([
-      for (final a in await _entries())
-        if (a['id'] == id) {...a, 'changesOff': off} else a,
-    ]);
-    await load();
+    final app = byId(id)!;
+    // 上一版出错停用的，新的一版重新启用。用户自己停用的不动。
+    if (PluginSwitches.failed(app.caller)) await PluginSwitches.forget(app.caller);
+    return app;
   }
 
   /// 删掉应用：名册、装上的代码、项目（草稿与版本）都删，存储里的数据另由调用处清。
@@ -206,6 +208,8 @@ abstract final class UserApps {
     final base = await root();
     final app = byId(id);
     await _write([for (final a in await _entries()) if (a['id'] != id) a]);
+    await PluginSwitches.forget(app?.caller ?? 'app:$id');
+    await AppPermissions.forget(app?.caller ?? 'app:$id');
     // 不再为它的短信叫醒后台。
     try {
       await ChannelSmsInbox.forPlatform?.unwatch(app?.caller ?? 'app:$id');

@@ -37,6 +37,7 @@ class WebAction {
     required this.title,
     this.details = const [],
     this.web = true,
+    this.instead,
   });
 
   /// 写给核对看的那句：做什么、在哪、表单里填了什么、在哪个网页。
@@ -53,6 +54,9 @@ class WebAction {
 
   /// 网页上的一步；为假是预览里应用的一步（确认卡上不给「打开网页」）。
   final bool web;
+
+  /// 核对没通过时告诉模型可以怎么改。没给的照网页上的一步说。
+  final String? instead;
 }
 
 class WebDevtool extends ChangeNotifier {

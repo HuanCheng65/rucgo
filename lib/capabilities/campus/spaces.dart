@@ -8,6 +8,7 @@ import '../../systems/reserve/reserve.dart';
 import '../../systems/reserve/reserve_repository.dart';
 import '../capability.dart';
 import 'common.dart' as common;
+import 'records.dart';
 
 /// 成长空间所在的预约大厅。
 const communityHallId = 3;
@@ -165,19 +166,7 @@ List<Capability> spaceCapabilities(
       description: '自己最近的成长空间预约：[{id, room, name, address, periods: [{date, start, end}], text, status, cancellable}]。'
           'periods 读不出来时为空，text 是学校给的原话。',
       run: (caller, a) => school((r) async => [
-            for (final o in await r.orders())
-              {
-                'id': o.id,
-                'room': o.resourceId,
-                'name': o.resourceName,
-                'address': o.address,
-                'periods': [
-                  for (final p in o.periods) {'date': ymd(p.date), 'start': hm(p.from), 'end': hm(p.to)},
-                ],
-                'text': o.periodText,
-                'status': o.statusText,
-                'cancellable': o.cancellable,
-              },
+            for (final o in await r.orders()) communityOrderJson(o),
           ]),
     ),
   ];

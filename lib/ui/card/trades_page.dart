@@ -253,7 +253,7 @@ class TradeRow extends StatelessWidget {
         ],
       ),
     );
-    return PluginWrap(point: cardTradeBlock, data: trade, child: row);
+    return PluginWrap(point: cardTradeBlock, rowInset: Gap.l + 2, data: trade, child: row);
   }
 
   /// 按商户名认类别。接口没有类别字段，账单里的「餐饮／淋浴／商超／上网」是另算

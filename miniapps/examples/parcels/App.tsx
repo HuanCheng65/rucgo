@@ -1,7 +1,7 @@
 // 取快递：读取件短信，新到的发一条通知，到期当天提醒。
 // 取完一般不会再来短信，所以「已取」靠人点（通知上就有按钮）；忘了点的，过截止一天、
 // 或没写截止放了 7 天，算进历史。
-import { stored, state, sms, channels, notifications, tile, view, action, s, clipboard, days, by } from 'rucgo';
+import { stored, state, effect, sms, permission, channels, notifications, tile, view, action, s, clipboard, days, by } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
 import { parseSms, KEYWORDS, type Parsed } from './parse.ts';
 
@@ -128,9 +128,11 @@ export const waiting = view(
   },
 );
 
-export const markPicked = action({ describe: '将快递标为已取', input: s.string('取件码') }, (code) =>
-  parcels.filter((p) => p.status === 'todo' && p.code === code).forEach(pick),
-);
+export const markPicked = action({ describe: '将快递标为已取', input: s.string('取件码') }, (code) => {
+  const hit = parcels.filter((p) => p.status === 'todo' && p.code === code);
+  if (!hit.length) throw new Error(`没有取件码为 ${code} 的待取快递`);
+  hit.forEach(pick);
+});
 
 // ---------------------------------------------------------------- 页面
 
@@ -138,6 +140,11 @@ export default function Home() {
   const ui = state({ tab: 'todo', copied: null as string | null, hint: null as string | null });
   const todo = pending();
   const [first, ...rest] = todo;
+  // 新快递的通知在后台发，那时不能询问用户：允许读取短信后就请求。
+  const { status } = permission('sms');
+  effect(() => {
+    if (status === 'granted') void permission('notify').request();
+  });
 
   const paste = (text: string) => {
     const r = parseSms(text);
@@ -184,6 +191,10 @@ export default function Home() {
               ]} />
           ))}
         </Section>
+      )}
+      {permission('sms').status === 'denied' && (
+        <Message kind="info" text="未允许读取短信" detail="可将取件短信粘贴到下方。"
+          actionLabel="允许" onAction={() => void permission('sms').request()} />
       )}
       {sms.error === 'declined' && <Message kind="error" text="未获得短信权限" detail="可将取件短信粘贴到下方。" />}
       {sms.error === 'not_available' && <Message kind="empty" text="此设备不支持读取短信" />}

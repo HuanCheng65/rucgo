@@ -98,7 +98,11 @@ class UpdateClient {
     } on DioException catch (e) {
       // deleteOnError 在取消时不一定删得掉：取消那一刻流还停在半截，dio 关文件、删文件
       // 都在报错之后才轮到。这里自己删一次，不留半截文件。
-      if (await part.exists()) await part.delete();
+      try {
+        await part.delete();
+      } on PathNotFoundException {
+        // 还没建出来，或 dio 先删掉了。
+      }
       if (CancelToken.isCancel(e)) throw const DownloadCancelled();
       throw classifyNetworkError(e) ?? e;
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
+import '../../../plugins/switches.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/points.dart';
 import '../../../state/academic.dart';
@@ -11,6 +12,7 @@ import '../../../state/grade_watch.dart';
 import '../../../state/graduate.dart';
 import '../../../state/hall.dart';
 import '../../../state/portal.dart';
+import '../../../state/repair.dart';
 import '../../../state/smartcard.dart';
 import '../../../state/sports.dart';
 import '../../../state/term_calendar.dart';
@@ -323,7 +325,7 @@ final List<TileSpec> builtinTiles = [
     // 高两格时余额下面写着本月支出，那一份跟着重取。
     refresh: () => TileRefresh([
       cardAccountProvider,
-      monthTradesProvider((thisMonth(), TradeKind.all)),
+      monthlyBillProvider(billMonthKey(thisMonth())),
     ]),
   ),
   _infoTile(
@@ -347,6 +349,17 @@ final List<TileSpec> builtinTiles = [
     level: noticesLevel,
     options: [unreadOnlyOption],
     refresh: () => TileRefresh([noticePreviewProvider]),
+  ),
+  _infoTile(
+    'todos',
+    category: TileCategory.classes,
+    min: (2, 1),
+    max: (4, 3),
+    size: (4, 2),
+    build: (extent) => TodosTile(extent: extent),
+    level: todosLevel,
+    refresh: () => TileRefresh([evaluationReminderProvider],
+        roots: [evaluationBatchesProvider, evaluationRoundProvider, repairTicketsProvider]),
   ),
   _infoTile(
     'exams',
@@ -465,7 +478,7 @@ TileSpec _buildMiniAppTile(MiniAppManifest app) => TileSpec(
       build: (extent) => MiniAppTile(app: app, extent: extent),
       open: (context, _) => openMiniApp(context, app),
       // 轻重写在树根上，各尺寸一样：取哪份都行。
-      level: (watch, _) => miniTileLevel(watch(miniAppTileProvider(app.caller)).value?.sizes.values.firstOrNull),
+      level: (watch, _) => !PluginSwitches.isOn(app.caller) ? TileLevel.calm : miniTileLevel(watch(miniAppTileProvider(app.caller)).value?.sizes.values.firstOrNull),
     );
 
 /// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
@@ -504,10 +517,10 @@ TileSpec goneAppTile(String id) => TileSpec(
       id: id,
       category: TileCategory.apps,
       icon: Icons.apps_rounded,
-      label: (_) => '已删除的应用',
+      label: (_) => '已删除的迷你应用',
       min: (1, 1),
       max: (4, 2),
       size: (1, 1),
-      build: (extent) => IconTile(extent: extent, icon: Icons.apps_rounded, label: '已删除的应用'),
+      build: (extent) => IconTile(extent: extent, icon: Icons.apps_rounded, label: '已删除的迷你应用'),
       open: (_, _) async {},
     );

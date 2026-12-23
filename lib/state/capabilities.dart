@@ -8,8 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../agent/places/campus_places.dart' show CampusPlaces;
+import '../agent/places/location.dart' show LocationSource;
 import '../capabilities/campus/academic.dart';
 import '../capabilities/campus/activity_registration.dart';
+import '../capabilities/campus/agenda.dart';
 import '../capabilities/campus/bookings.dart';
 import '../capabilities/campus/card.dart';
 import '../capabilities/campus/card_loss.dart';
@@ -17,6 +19,8 @@ import '../capabilities/campus/common.dart';
 import '../capabilities/campus/evaluation.dart';
 import '../capabilities/campus/hall_revoke.dart';
 import '../capabilities/campus/life.dart';
+import '../capabilities/campus/mail.dart';
+import '../capabilities/campus/location.dart';
 import '../capabilities/campus/places.dart';
 import '../capabilities/campus/repairs.dart';
 import '../capabilities/campus/spaces.dart';
@@ -25,6 +29,7 @@ import '../capabilities/device/clipboard.dart';
 import '../capabilities/device/sms.dart';
 import '../capabilities/general/hooks.dart';
 import '../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
+import '../plugins/switches.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
@@ -32,6 +37,7 @@ import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/capability.dart';
+import '../capabilities/permissions.dart';
 import '../capabilities/registry.dart';
 import '../background/worker.dart' show scheduleMiniAppClock;
 import '../capabilities/general/clock.dart';
@@ -50,11 +56,13 @@ import '../miniapp/exports.dart';
 import '../systems/reserve/reserve_repository.dart';
 import 'campus_actions.dart';
 import 'dependencies.dart';
+import 'location.dart' show locationSourceProvider;
 import 'places.dart';
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
     places: () => ref.read(campusPlacesProvider.future),
+    location: () => ref.read(locationSourceProvider),
     spaces: () async => ref.read(reserveRepositoryProvider),
     campus: CampusData(() async => ref.container),
     model: () async => (await ref.read(assistantConfigProvider.future)).llm,
@@ -67,6 +75,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
 /// 学校系统用到时才开（见 miniapp/background.dart）。
 CapabilityRegistry appCapabilities({
   Future<CampusPlaces> Function()? places,
+  LocationSource Function()? location,
   Future<ReserveRepository> Function()? spaces,
   CampusData? campus,
   Future<LlmConfig?> Function()? model,
@@ -85,6 +94,7 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
+    ...permissionCapabilities(),
     ...hookCapabilities(MiniAppHookCalls.answer),
     ...clockCapabilities(scheduleMiniAppClock),
     ...mediaCapabilities(miniAppMedia, () => mediaPicker),
@@ -103,6 +113,7 @@ CapabilityRegistry appCapabilities({
       },
     )),
     if (places != null) ...placeCapabilities(places),
+    if (places != null && location != null) ...locationCapabilities(location, places),
     if (spaces != null && campus != null) ...spaceCapabilities(
         spaces,
         book: (room, slots) async =>
@@ -111,6 +122,8 @@ CapabilityRegistry appCapabilities({
       ),
     if (campus != null) ...[
       ...academicCapabilities(campus),
+      ...agendaCapabilities(campus, appEventLog),
+      ...mailCapabilities(campus, appEventLog, root, tidied: () => mailTidied),
       ...cardCapabilities(campus),
       ...lifeCapabilities(campus),
       ...bookingCapabilities(campus),
@@ -130,6 +143,9 @@ PageOpener? pageOpener;
 /// 同上，选图（见 miniapp/media_picker.dart）。
 MediaPicker? mediaPicker;
 
+/// 同上，应用整理了邮件后给用户一条能撤销的提示（见 miniapp/mail_undo.dart）。
+MailTidied? mailTidied;
+
 /// 迷你应用选过的图，与能力层写的是同一处。
 final miniAppMedia = MediaStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));
 
@@ -142,7 +158,8 @@ final miniAppExportStore = ExportStore(() async => Directory('${(await getApplic
 /// Remi 用的已装迷你应用：读公开的数据、叫应用跑公开的动作（见 agent/tools/mini_app_tools.dart）。
 MiniAppSource miniAppSource(CapabilityRegistry Function() registry) => MiniAppSource(
       apps: () async => [
-        for (final app in allMiniApps)
+        // 停用了的叫不起来，不列给它。
+        for (final app in allMiniApps.where((a) => PluginSwitches.isOn(a.caller)))
           if (await miniAppExports(app) case final exports when exports.isNotEmpty)
             (id: app.id, name: app.name, exports: exports),
       ],

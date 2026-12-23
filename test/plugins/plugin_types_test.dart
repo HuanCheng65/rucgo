@@ -3,6 +3,8 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agenda/agenda.dart';
+import 'package:rucgo/plugins/agenda_services.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/capabilities/general/schema.dart';
 import 'package:rucgo/plugins/action_services.dart';
@@ -75,6 +77,17 @@ void main() {
       ]),
       dormPowerData.name: _coded(dormPowerDataJs, null, const DormPower(null, Electricity(kwh: 12.5, pricePerKwh: 0.5))),
       gradesData.name: _coded(gradesDataJs, null, const GraduateGrades([])),
+      agendaTodoList.name: (
+        agendaTodoJs.encodeArgs(const []),
+        [agendaTodoJs.encodeItem(AgendaTodo(id: 'personal:1', title: '交表', source: 'personal', due: TodoDue.day(day)))],
+      ),
+      agendaEventList.name: (
+        agendaEventJs.encodeArgs((range: (from: day, to: day), events: const [])),
+        [
+          agendaEventJs.encodeItem(AgendaEvent(
+              id: 'personal:2', title: '组会', source: 'personal', kind: EventKind.other, start: day, end: DateTime(2025, 9, 9, 1))),
+        ],
+      ),
     };
     expect(encoded.keys.toSet(), miniAppHookServices);
     for (final s in openServices) {

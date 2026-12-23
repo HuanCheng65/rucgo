@@ -18,6 +18,7 @@ import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
@@ -25,7 +26,9 @@ import 'package:rucgo/miniapp/builder/build_screen.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
+import 'package:rucgo/miniapp/permissions.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/capabilities.dart';
 
 final _shots = Platform.environment['MINIAPP_SHOTS'];
@@ -104,8 +107,48 @@ class _NoNotify implements CallerNotifier {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
 }
 
+class _NoKey extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash'),
+      );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('没填模型服务时，新建先请用户去设置，不给输入框', (tester) async {
+    await tester.runAsync(_fonts);
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final tmp = Directory.systemTemp.createTempSync('buildnokey');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    UserApps.useRoot(Directory('${tmp.path}/miniapps'));
+    final jobs = BuildJobs(CapabilityRegistry([]), (_, _) => throw StateError('不该开始制作'));
+    final job = await tester.runAsync(() => jobs.create());
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        buildJobsProvider.overrideWithValue(jobs),
+        assistantConfigProvider.overrideWith(_NoKey.new),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        builder: (context, navigator) => RepaintBoundary(key: const ValueKey('shot'), child: navigator),
+        home: BuildScreen(job: job!),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('设置模型服务后即可使用。'), findsOneWidget);
+    expect(find.text('设置模型服务'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await _shot(tester, 'build-no-key');
+  });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
     testWidgets('制作页（${brightness.name}）', (tester) async {
@@ -240,18 +283,31 @@ void main() {
       await _settle(tester, 4);
 
       await tester.tap(find.text('添加'));
-      await _until(tester, () => find.text('读取校园卡与宿舍电量').evaluate().isNotEmpty);
+      await _until(tester, () => find.text('使用时询问').evaluate().isNotEmpty);
       await _settle(tester, 6);
-      expect(find.text('后台定时运行'), findsOneWidget);
+      expect(find.text('余额与电量'), findsOneWidget);
+      expect(find.text('每小时运行'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-install');
       await tester.tap(find.widgetWithText(InkWell, '添加').last);
-      await _until(tester, () => UserApps.installed.isNotEmpty);
+      await _until(tester, () => UserApps.installed.isNotEmpty && find.byType(MiniAppScreen).evaluate().isNotEmpty);
       await _settle(tester);
       final installed = UserApps.installed.single;
       // 添加后制作页退下，打开应用本身。
       expect(find.byType(MiniAppScreen), findsOneWidget);
-      expect(find.text('已添加到「服务 › 我的」'), findsOneWidget);
+      expect(find.text('已添加到「服务 › 我的」'), findsWidgets);
+      await _until(tester, () => find.bySemanticsLabel('允许「电费提醒」读取余额与电量').evaluate().isNotEmpty);
+      await _settle(tester);
       await _shot(tester, 'build-${brightness.name}-added');
+      expect(find.text('显示宿舍剩余电量'), findsOneWidget);
+      expect(find.text('宿舍电量'), findsOneWidget);
+      // 会在后台读：允许以后紧接着问后台。
+      await tester.tap(find.text('使用时允许'));
+      await _until(tester, () => find.bySemanticsLabel('允许「电费提醒」在后台读取余额与电量').evaluate().isNotEmpty);
+      await _settle(tester);
+      await _shot(tester, 'build-${brightness.name}-background');
+      await tester.tap(find.text('始终允许'));
+      await _until(tester, () => find.text('46.2 kWh').evaluate().isNotEmpty);
+      expect(AppPermissions.grant(installed.caller, 'card')?.level, PermissionLevel.always);
       expect(installed.every, const Duration(minutes: 60));
 
       // Remi 里的应用卡。

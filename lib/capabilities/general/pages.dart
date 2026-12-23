@@ -9,13 +9,15 @@ import '../capability.dart';
 /// 能开的页面：编号对说明（说明里写参数）。前面的与服务页的功能同名（ui/services/features.dart），
 /// 测试逐个查界面那边都认得。
 const pageTargets = {
-  'timetable': '课表，params.week 第几周',
+  'timetable': '日程（课表也在这里），params.week 第几周',
+  'todos': '待办',
   'grades': '成绩',
   'exams': '考试安排',
   'evaluation': '评教',
   'courseSearch': '全校开课查询',
   'freeRooms': '空教室',
   'creditProgress': '学分进度',
+  'myCourses': '我的课程（每门课的作业、待办和邮件）',
   'card': '校园卡',
   'power': '宿舍电费',
   'netFee': '网费',
@@ -27,6 +29,7 @@ const pageTargets = {
   'sports': '体育场馆',
   'reservations': '我的预约',
   'notices': '学校通知',
+  'mail': '邮件',
   'news': '新闻',
   'activities': '活动',
   'hall': '办事大厅',
@@ -40,6 +43,7 @@ const pageTargets = {
   'hall.apply': '办事大厅一个事项的申请表，params.matter 是 hall.matters.search 的 id；'
       'params.values 可以按栏目名预先填上几栏（文字、数字写原文，选项写选项的名字，日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:mm），'
       '认不出的栏跳过，由用户核对后自己提交',
+  'mail.compose': '写邮件，params.to、params.cc（地址或地址的数组）、params.subject、params.text 预先填好，都可以不给，由用户自己发送',
 };
 
 /// App 界面那一侧：怎么开。界面没起来（后台）时没有。

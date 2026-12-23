@@ -1,6 +1,7 @@
 /// 迷你应用对外接口在 App 这一侧：读清单、叫应用跑它公开的动作。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -9,6 +10,8 @@ import 'package:flutter/services.dart';
 
 import '../capabilities/general/exports.dart';
 import '../capabilities/registry.dart';
+import '../plugins/miniapp_plugin.dart' show HookStopped, MiniAppHookCalls;
+import '../plugins/switches.dart';
 import 'apps.dart';
 import 'background.dart';
 import 'user_apps.dart';
@@ -40,7 +43,9 @@ class MiniAppActions implements AppActions {
 
   final CapabilityRegistry Function() _registry;
 
-  MiniAppManifest? _app(String id) => allMiniApps.where((a) => a.id == id).firstOrNull;
+  /// 停用了的当作没有。
+  MiniAppManifest? _app(String id) =>
+      allMiniApps.where((a) => a.id == id && PluginSwitches.isOn(a.caller)).firstOrNull;
 
   @override
   Future<Map<String, ExportedAction>?> actionsOf(String id) async {
@@ -53,8 +58,40 @@ class MiniAppActions implements AppActions {
     };
   }
 
-  /// 编号是 `export:名字`，参数（JSON）跟在第一个换行后面（见 SDK 的 runExport）。
+  /// 新应用（清单里写着 replies）做完会交回结果；以前做的只能交给它，不知道做成没有。
   @override
-  Future<void> run(String id, String name, Object? input) =>
-      MiniAppForeground.deliver(_app(id)!, 'export:$name\n${jsonEncode(input)}', _registry);
+  Future<({bool known, Object? result})> run(String id, String name, Object? input) async {
+    final app = _app(id) ?? (throw AppActionFailed('没有应用 $id'));
+    final replies = (await miniAppExports(app))[name]?['replies'] == true;
+    if (!replies) {
+      // 参数（JSON）跟在第一个换行后面（见 SDK 的 runExport）。
+      await MiniAppForeground.deliver(app, 'export:$name\n${jsonEncode(input)}', _registry);
+      return (known: false, result: null);
+    }
+    try {
+      final result = await MiniAppHookCalls.call(
+        app.caller,
+        (call) => unawaited(
+          MiniAppForeground.deliver(app, 'call:$name\n${jsonEncode({'call': call, 'input': input})}', _registry).then(
+            (open) {
+              // 不出界面跑完了还没交结果，就是没做完，不用等到超时。
+              if (!open) MiniAppHookCalls.answer(app.caller, call, false, '应用没有做完');
+            },
+            onError: (Object e) => MiniAppHookCalls.answer(app.caller, call, false, '应用没有启动：$e'),
+          ),
+        ),
+        timeout: actionLimit,
+      );
+      return (known: true, result: result);
+    } on StateError catch (e) {
+      throw AppActionFailed(e.message);
+    } on HookStopped catch (e) {
+      throw AppActionFailed(e.reason);
+    } on TimeoutException {
+      throw AppActionFailed('等了 ${actionLimit.inSeconds} 秒还没有结果，可能已经做了一部分');
+    }
+  }
+
+  /// 一个动作最多等多久。
+  static const actionLimit = Duration(seconds: 30);
 }

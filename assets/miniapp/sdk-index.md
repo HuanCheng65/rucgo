@@ -13,9 +13,10 @@
 - confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
 - notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
 - toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
+- permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
-- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
+- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : (K extends 'mail' ? MailFilter : EventFilter<Events[K]>) | null, handle: (event: Events…  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
@@ -23,12 +24,13 @@
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
-- remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
-- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
+- before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -37,12 +39,14 @@
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
+- __refusal(message: string | null): PermissionState | null
 - back(): void  // 退回上一页（关上面板）
 - close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.schedule(key: string, at: Date, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -52,8 +56,12 @@
 - media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
 - media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
 - image(ref: string | Picked): ImageRef
-- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
+location：用户此刻在哪（permissions 写 location）
+- location.here(): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean; }>  // 在哪栋楼附近
+- location.distance(to: string): Promise<{ place: { id: string; name: string; category: string; }; meters: number; minutes: number; } | null>  // 离校内一处多远、步行约几分钟
+- location.coordinates(): Promise<{ lng: number; lat: number; accuracy: number; }>  // 坐标（GCJ-02），accuracy 是误差半径（米）
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）
@@ -64,7 +72,18 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
-academic：考试、成绩、培养方案、全校开课
+agenda：RUCGo 的日程页：课、考试、预约、校历、用户自己添加的
+- agenda.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<{ events: AgendaItem[]; failed: string[]; }>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 31）
+- agenda.add(event: EventDraft): Promise<string>  // 返回新的一条的 id，要改、要移除就存下来
+- agenda.update(id: string, changes: Partial<EventDraft>): Promise<void>  // 没给的不改
+- agenda.remove(id: string): Promise<void>
+todos：RUCGo 的待办页，要交的作业也在里面
+- todos.list({ done }?: { done?: boolean | undefined; }): Promise<{ todos: TodoItem[]; failed: string[]; }>  // 默认只给没做完的，按截止排
+- todos.add(todo: TodoDraft): Promise<string>  // 返回新的一件的 id，要改、要移除就存下来
+- todos.update(id: string, changes: Partial<TodoDraft>): Promise<void>  // 没给的不改，due 给 null 是去掉截止
+- todos.complete(id: string, done?: boolean): Promise<void>  // done 给 false 是恢复成没做完
+- todos.remove(id: string): Promise<void>
+academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
 - academic.progress(): Promise<ProgramProgress>  // 研究生培养方案学分进度
@@ -106,7 +125,7 @@ hall：办事大厅
 repair：报修：network 网络、card 校园卡、billing 网费
 - repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
 - repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
-- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
+- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'done' | 'processing' | 'returned' | 'canceled'; created: string; }[]>
 visitors：替访客预约入校
 - visitors.options(campus?: string | undefined): Promise<VisitorOptions>
 - visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位
@@ -136,8 +155,16 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - format.weekday(d: DateLike): string  // 星期：周三
 - by<T>(key: (x: T) => string | number | Date | null | undefined): (a: T, b: T) => number  // 排序用：list.sort(by((p) => p.deadline))
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
-- sms.error: ErrorCode | null  // 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'
+- sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
+mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
+- mail.list(options?: MailFilter & { unread?: boolean | undefined; days?: number | undefined; limit?: number | undefined; }): Promise<{ mails: Mail[]; failed: string[]; }>  // 新的在前
+- mail.get(id: string): Promise<MailContent>  // 读正文
+- mail.mark(ids: string | string[], changes: { read?: boolean | undefined; starred?: boolean | undefined; }): Promise<MailTidied>  // 标为已读或未读、加或去掉星标，没给的不动
+- mail.archive(ids: string | string[]): Promise<MailTidied>  // 移到「归档」，邮箱里没有这个文件夹的先建一个
+- mail.move(ids: string | string[], folder: string): Promise<MailTidied>  // 移到用户自己的文件夹，folder 是 folders() 给的 id，要和邮件在同一个邮箱
+- mail.trash(ids: string | string[]): Promise<MailTidied>  // 移到「已删除」，邮箱里没有这个文件夹的先建一个
+- mail.folders(): Promise<{ id: string; name: string; mailbox: string; }[]>  // 能移过去的文件夹
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 
@@ -152,6 +179,13 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- clock: Derived<number>  // 一直在走的秒数，从界面打开时算起
+- Derived: typeof Derived  // 算出来的会动的数（或颜色、文字）：跟着它的来源变，自己不能设
+- follow(value: number, move?: Move | undefined): MotionValue  // 跟着一个普通的数：value 变了就动过去，不直接跳
+- frame<A extends Record<string, Num>, R extends number | string>(inputs: A, fn: (values: { [K in keyof A]: number; }) => R): Derived<R extends number ? number : stri…  // 自己写每一帧怎么算
+- loop(seconds: number): Derived<number>  // 每 seconds 秒从 0 走到 1，反复：loop(2).map([0, 0.5, 1], [1, 1.1, 1]) 是一呼一吸
+- motion(initial: number): MotionValue  // 建一个会动的数，initial 是一开始的值
+- MotionValue: typeof MotionValue  // 会动的数，由 motion() 建
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
@@ -171,18 +205,20 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null
 - Box(props: { bg?: Tone | undefined; radius?: Radius | undefined; pad?: Gap | undefined; gap?: Gap | undefined; onPress?: Press | undefined; children?: Child; }): …
-- Text(props: { text?: string | number | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolean | undefined; strike?: boolean | un…
+- Text(props: { text?: string | number | Derived<number> | Derived<string> | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolea…
 - Icon(props: { name: IconName; size?: number | undefined; tone?: Tone | undefined; }): RucElement | null
 - Image(props: { src: string; height?: number | undefined; radius?: Radius | undefined; }): RucElement | null
 - Spacer(props: { size?: Gap | undefined; }): RucElement | null
-- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; children?: Child; }): RucElement | null
-- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）
-- Rect(props: Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius | undefined; }): RucElement | null  // 矩形
-- Circle(props: Outlined & { cx: number; cy: number; r: number; }): RucElement | null  // 圆，cx/cy 是圆心
-- Segment(props: Shape & { x1: number; y1: number; x2: number; y2: number; width?: number | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
-- Path(props: Outlined & { d: string; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
-- Label(props: Shape & { x: number; y: number; text: string | number; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | undefined; valign?: 'top' | 'm…  // 一段字
-- Picture(props: Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
+- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; scroll?: MotionValue | undefined; children?: Child; }): RucElement | null
+- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 手势
+- Motion(props: Moving & { from?: { x?: number | undefined; y?: number | undefined; scale?: number | undefined; scaleX?: number | undefined; scaleY?: number | undefine…  // 里面的东西怎么动
+- Layers(props: { align?: 'center' | 'stretch' | 'left' | 'right' | 'top' | 'bottom' | undefined; height?: number | undefined; children?: Child; }): RucElement | null  // 叠着放，后写的在上面
+- Rect(props: Outlined & { x: Num; y: Num; w: Num; h: Num; radius?: Num | Radius | undefined; }): RucElement | null  // 矩形
+- Circle(props: Outlined & { cx: Num; cy: Num; r: Num; }): RucElement | null  // 圆，cx/cy 是圆心
+- Segment(props: Shape & { x1: Num; y1: Num; x2: Num; y2: Num; width?: Num | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
+- Path(props: Outlined & { d: string | Derived<string>; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
+- Label(props: Shape & { x: Num; y: Num; text: string | number | Derived<number> | Derived<string>; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | …  // 一段字
+- Picture(props: Shape & { x: Num; y: Num; w: Num; h: Num; src: string; radius?: Num | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
 - VirtualList<T>(props: { items: T[]; renderItem: (item: T, i: number) => RucElement; }): RucElement  // 长列表：只画屏幕附近的行
 - Tile(props: TileProps): RucElement | null  // 磁贴的根
 - Line(props: { title: string; meta?: string | null | undefined; value?: string | null | undefined; }): RucElement | null  // 清单里的一行

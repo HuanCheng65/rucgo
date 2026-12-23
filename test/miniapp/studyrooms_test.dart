@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'example_apps.dart';
+import 'package:rucgo/capabilities/permissions.dart';
 import 'package:rucgo/capabilities/campus/spaces.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/notify.dart';
@@ -178,6 +179,8 @@ Future<void> _tiles(WidgetTester tester, PublishedTile tile, String name) async 
 }
 
 void main() {
+  setUp(allowExamples);
+
   testWidgets('盯时段、空出来通知、点通知约下', (tester) async {
     await tester.runAsync(_fonts);
     final dir = await tester.runAsync(() => Directory.systemTemp.createTemp('studyrooms'));
@@ -187,6 +190,7 @@ void main() {
     final registry = CapabilityRegistry([
       ...storeCapabilities(CallerStores(() async => dir!)),
       ...notifyCapabilities(notifier),
+      ...permissionCapabilities(),
       ...tileCapabilities(TileStore(() async => dir!)),
       ...spaceCapabilities(() async => hall, book: (room, slots) => hall.book(room.id, slots), cancel: hall.cancel),
     ]);

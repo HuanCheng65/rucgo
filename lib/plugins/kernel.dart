@@ -202,6 +202,10 @@ abstract class Plugin {
   /// 清单。用户插件登记清单以外的东西会被拒绝，没有清单就什么都不许；App 自带的不看。
   Grants get grants => const Grants();
 
+  /// 能进哪几种对话（`AgentProfile.id`），为空是哪种都进。进不去的对话里，它登记的东西一样都
+  /// 看不见。用户装的默认只进主对话：自动任务在后台自己办事，写应用要的是固定的一套。
+  Set<String>? get conversations => trust == Trust.user ? const {'chat'} : null;
+
   /// 要等哪些服务有人提供了才启动。提供的人走了，它也跟着停下，回来了再启动。
   Set<Service> get needs => const {};
 
@@ -212,25 +216,33 @@ abstract class Plugin {
   FutureOr<void> dispose() {}
 }
 
-class _Provider {
+/// 插件登记的一样东西。
+abstract interface class _Registered {
+  Plugin get plugin;
+}
+
+class _Provider implements _Registered {
   _Provider(this.plugin, this.fn, [this.order = 0]);
 
+  @override
   final Plugin plugin;
   final Function fn;
   final int order;
 }
 
-class _Layer {
+class _Layer implements _Registered {
   _Layer(this.plugin, this.fn, this.mode);
 
+  @override
   final Plugin plugin;
   final Function fn;
   final InterceptMode mode;
 }
 
-class _Listener {
+class _Listener implements _Registered {
   _Listener(this.plugin, this.fn);
 
+  @override
   final Plugin plugin;
   final Function fn;
 }
@@ -328,9 +340,10 @@ class PluginScope {
   }
 }
 
-class _Wrap {
+class _Wrap implements _Registered {
   _Wrap(this.plugin, this.wrapper);
 
+  @override
   final Plugin plugin;
   final Object wrapper;
 }
@@ -351,17 +364,21 @@ class _Entry {
 
 /// 内核：装插件、停插件、调服务、发事件。
 class Kernel {
-  Kernel() : _parent = null;
+  Kernel() : _parent = null, _admits = null;
 
-  Kernel._fork(Kernel parent) : _parent = parent {
+  Kernel._fork(Kernel parent, this._admits) : _parent = parent {
     parent._changeListeners.add(_parentChanged);
   }
 
   /// 上一层。这里没有的服务往上找；一起用的（拦截、列表、包装）上一层的在前、在外。
   final Kernel? _parent;
 
-  /// 开一个只管一段对话的内核：看得见这里装的一切，装进它的插件外面看不见。用完 [close]。
-  Kernel fork() => Kernel._fork(this);
+  /// 上一层的哪些插件在这里看得见；为空是都看得见。
+  final bool Function(Plugin plugin)? _admits;
+
+  /// 开一个只管一段对话的内核：看得见这里装的（[admits] 答应的那些），装进它的插件外面看
+  /// 不见。用完 [close]。
+  Kernel fork({bool Function(Plugin plugin)? admits}) => Kernel._fork(this, admits);
 
   /// 停下这一层装的所有插件，不再跟着上一层变。
   Future<void> close() async {
@@ -376,8 +393,10 @@ class Kernel {
     _notify();
   }
 
-  List<T> _all<T>(Map<String, List<T>> Function(Kernel k) of, String name) => [
-    ...?_parent?._all(of, name),
+  List<T> _all<T extends _Registered>(Map<String, List<T>> Function(Kernel k) of, String name) => [
+    if (_parent?._all(of, name) case final above?)
+      for (final item in above)
+        if (_admits?.call(item.plugin) ?? true) item,
     ...?of(this)[name],
   ];
 
@@ -436,6 +455,9 @@ class Kernel {
   /// 插件被自动停用时告诉外面（设置页给一句话）。
   void Function(String pluginId, Object error)? onAutoDisabled;
 
+  /// 这一层装着它，不管启动了没有。
+  bool isInstalled(String pluginId) => _entries.containsKey(pluginId);
+
   bool isActive(String pluginId) => switch (_entries[pluginId]) {
     final e? => e.scope != null && !e.starting,
     null => _parent?.isActive(pluginId) ?? false,
@@ -472,7 +494,7 @@ class Kernel {
     }
   }
 
-  bool _has(String name) => (_providers[name]?.isNotEmpty ?? false) || (_parent?._has(name) ?? false);
+  bool _has(String name) => _all((k) => k._providers, name).isNotEmpty;
 
   bool _ready(Plugin plugin) => plugin.needs.every((s) => _has(s.name));
 

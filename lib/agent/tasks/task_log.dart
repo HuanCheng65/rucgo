@@ -78,6 +78,12 @@ sealed class TaskLogEntry {
           acted: (json['acted'] as List?)?.cast<String>(),
         ),
       'title' => ChatTitleEntry(at, json['title'] as String),
+      'posted' => PostedEntry(
+          at,
+          source: json['source'] as String,
+          key: json['key'] as String,
+          text: json['text'] as String,
+        ),
       'plugin' => PluginEntry(
           at,
           plugin: json['plugin'] as String,
@@ -322,6 +328,20 @@ class PluginEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'plugin', 'plugin': plugin, 'event': event, 'data': data};
 }
 
+/// 不是在回答用户、由 App 里别处放进来的一条（自动任务的结果、简报）。[source] 是谁放的，
+/// [key] 是它自己的编号：同一处的同一条只放一次。不算用户说的话。
+@immutable
+class PostedEntry extends TaskLogEntry {
+  const PostedEntry(super.at, {required this.source, required this.key, required this.text});
+
+  final String source;
+  final String key;
+  final String text;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'posted', 'source': source, 'key': key, 'text': text};
+}
+
 /// 主对话里一张卡此刻的样子：重建要的数据与结局（没有结局的待确认卡重开时已过期）。
 typedef CardSnapshot = ({TaskCardRecord record, CardOutcome? outcome});
 
@@ -500,7 +520,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
       case TaskCompactedEntry(:final messages):
         history = [...messages];
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
-            ChatTitleEntry() || BuildRoundEntry() || PluginEntry():
+            ChatTitleEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry():
         break;
     }
   }
@@ -522,7 +542,7 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
-      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry():
+      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry() || PostedEntry():
         throw StateError('任务记录里不该有主对话或制作页的条目');
     }
   }

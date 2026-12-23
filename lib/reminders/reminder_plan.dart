@@ -7,17 +7,20 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+import '../agenda/agenda.dart';
+import '../agenda/repeat.dart' show addDays, dateOf;
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/repair/repair.dart';
 import '../systems/undergraduate/exams.dart';
+import '../ui/agenda/agenda_format.dart' show dayText;
 import '../ui/card/card_format.dart';
 import '../ui/repair/repair_common.dart';
 
-/// 几类提醒。上课、预约、活动、考试按时刻排成闹钟；余额、电量在取到数据时越过阈值
-/// 就发；新成绩、申请有结果在后台取到时发。
+/// 几类提醒。上课、预约、活动、考试、自己添加的日程、待办截止按时刻排成闹钟；余额、电量在取到数据时越过阈值
+/// 就发；新成绩、申请有结果、新作业、新课件在后台取到时发。
 ///
 /// 只往后加：编号段按序号算，改了顺序，已经排好的闹钟就认不出是哪一类了。
 enum ReminderKind {
@@ -28,23 +31,45 @@ enum ReminderKind {
   power,
   grades,
   applications,
-  exams;
+  exams,
+  events,
+  todos,
+  homework,
+  courseware;
 
-  /// 按时刻提醒的那几类。考试排在阈值类之后（只能往后加），所以逐个列出，不按序号
+  /// 按时刻提醒的那几类。考试等排在阈值类之后（只能往后加），所以逐个列出，不按序号
   /// 划界。
   bool get timed => switch (this) {
-        ReminderKind.classes || ReminderKind.reservations || ReminderKind.activities || ReminderKind.exams =>
+        ReminderKind.classes ||
+        ReminderKind.reservations ||
+        ReminderKind.activities ||
+        ReminderKind.exams ||
+        ReminderKind.events ||
+        ReminderKind.todos =>
           true,
-        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => false,
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
+        ReminderKind.homework || ReminderKind.courseware => false,
       };
 
   /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
   ///
-  /// 考试是第八类，编号段 800000 起。**再加第九类会落在 900000，与 [signInNoticeId]
-  /// 撞上**：到时要先把那条通知的编号挪出这套编号段。
-  int get idBase => (index + 1) * 100000;
+  /// 前八类各占十万个。900000 是 [signInNoticeId]，1000000 起归迷你应用（见
+  /// `capabilities/general/notify.dart`），后加的几类挤在两者之间。
+  int get idBase => switch (this) {
+        ReminderKind.events => 910000,
+        ReminderKind.todos => 950000,
+        ReminderKind.homework => 990000,
+        ReminderKind.courseware => 995000,
+        _ => (index + 1) * 100000,
+      };
 
-  bool owns(int id) => id >= idBase && id < idBase + 100000;
+  int get _idCount => switch (this) {
+        ReminderKind.events || ReminderKind.todos => 40000,
+        ReminderKind.homework || ReminderKind.courseware => 5000,
+        _ => 100000,
+      };
+
+  bool owns(int id) => id >= idBase && id < idBase + _idCount;
 }
 
 /// 点开通知去哪一页。
@@ -82,6 +107,12 @@ sealed class ReminderTarget {
         ['build', final String project] => OpenBuild(project),
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
+        ['todos'] => const OpenTodos(),
+        ['courses'] => const OpenCourses(),
+        ['courses', final String homework] => OpenCourses(homework),
+        ['mail'] => const OpenMail(),
+        ['mail', final String mail] => OpenMail(mail),
+        ['modelSettings'] => const OpenModelSettings(),
         ['miniapp', final String caller] => OpenMiniApp(caller),
         ['miniapp', final String caller, final String action] => OpenMiniApp(caller, action: action),
         _ => throw FormatException('认不出的通知去向：$payload'),
@@ -99,6 +130,42 @@ class OpenTask extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['task', id, if (undo) 'undo'];
+}
+
+/// 待办页。从别的应用分享来、添加完以后点「查看」。
+class OpenTodos extends ReminderTarget {
+  const OpenTodos();
+
+  @override
+  List<Object> get _parts => ['todos'];
+}
+
+/// 「我的课程」，或 OBE 上的一项作业（[homework] 是 `ObeWork.id`）。
+class OpenCourses extends ReminderTarget {
+  const OpenCourses([this.homework]);
+
+  final String? homework;
+
+  @override
+  List<Object> get _parts => ['courses', ?homework];
+}
+
+/// 邮箱，或其中一封。[mail] 是那封邮件的信封（`MailSummary.toJson` 的 JSON），没有就打开收件箱。
+class OpenMail extends ReminderTarget {
+  const OpenMail([this.mail]);
+
+  final String? mail;
+
+  @override
+  List<Object> get _parts => ['mail', ?mail];
+}
+
+/// Remi 的模型设置。分享来的要用模型整理，而模型还没设置时。
+class OpenModelSettings extends ReminderTarget {
+  const OpenModelSettings();
+
+  @override
+  List<Object> get _parts => ['modelSettings'];
 }
 
 /// 迷你应用发的通知：打开那个应用。[caller] 是能力层里的调用方编号，如 `app:parcels`。
@@ -484,6 +551,83 @@ List<String> _examPlace(L10n l10n, Exam e) => [
       if (e.seat case final seat?) l10n.reminderExamSeat(seat),
     ];
 
+/// 自己添加的日程：有时刻的开始前 [lead] 提醒，标题「15:00 组会」，正文「15 分钟后开始 ·
+/// 明德主楼 0302」；全天的当天 8:00 提醒，正文「今天」。
+List<Reminder> planEvents({
+  required L10n l10n,
+  required List<AgendaEvent> events,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final body = l10n.reminderStartBody(reminderLeadText(l10n, lead));
+  return _number(ReminderKind.events, now, [
+    for (final e in events)
+      if (e.allDay)
+        (
+          at: _at(e.start, 8),
+          until: addDays(e.start, 1),
+          title: e.title,
+          body: [l10n.agendaToday, ?e.place].join(' · '),
+          target: const OpenTimetable(),
+        )
+      else
+        (
+          at: e.start.subtract(lead),
+          until: e.start,
+          title: '${_clock(e.start)} ${e.title}',
+          body: [body, ?e.place].join(' · '),
+          target: const OpenTimetable(),
+        ),
+  ]);
+}
+
+DateTime _at(DateTime day, int hour) => DateTime(day.year, day.month, day.day, hour);
+
+/// 待办截止前 [lead] 提醒，正文「今天 22:00 截止」。
+///
+/// 早于 8:00 的挪到前一晚 20:00：第二天第一节课前截止的，半夜提醒没有用。只说了哪一天的
+/// 当天 9:00 提醒，提前量选了一天就再早一天。同一刻的几件合成一条。
+List<Reminder> planTodos({
+  required L10n l10n,
+  required List<AgendaTodo> todos,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final byTime = <DateTime, List<AgendaTodo>>{};
+  for (final t in todos) {
+    final due = t.due;
+    if (t.done || due == null) continue;
+    final DateTime at;
+    if (due.at case final time?) {
+      final early = time.subtract(lead);
+      at = early.hour < 8 ? _at(addDays(dateOf(early), -1), 20) : early;
+    } else {
+      at = _at(lead.inDays > 0 ? addDays(due.date, -lead.inDays) : due.date, 9);
+    }
+    (byTime[at] ??= []).add(t);
+  }
+  String when(TodoDue due, DateTime at) {
+    final day = dayText(l10n, due.date, at);
+    return switch (due.at) {
+      null => l10n.reminderTodoDueDay(day),
+      final time => l10n.reminderTodoDue(l10n.agendaDayTime(day, _clock(time))),
+    };
+  }
+
+  return _number(ReminderKind.todos, now, [
+    for (final MapEntry(key: at, value: items) in byTime.entries)
+      (
+        at: at,
+        until: items.map((t) => t.due!.deadline).reduce((a, b) => a.isAfter(b) ? a : b),
+        title: items.length == 1 ? items.single.title : l10n.reminderTodosTitle(items.length),
+        body: items.length == 1
+            ? when(items.single.due!, at)
+            : [for (final t in items) t.title].join(l10n.listSeparator),
+        target: const OpenTodos(),
+      ),
+  ]);
+}
+
 /// 余额低：「余额 ¥12.40」「低于 ¥20.00」。
 Reminder balanceReminder(L10n l10n, {required int cents, required int below, required DateTime now}) =>
     Reminder(
@@ -550,6 +694,45 @@ Reminder repairsReminder(L10n l10n, {required List<RepairTicket> tickets, requir
           : [for (final t in tickets) repairFormTitle(l10n, t.kind)].join(l10n.listSeparator),
       target: const OpenRepairs(),
     );
+
+/// 通知里说的一项作业：编号（`ObeWork.id`）、哪门课、标题、截止。
+typedef HomeworkNotice = ({String id, String course, String title, DateTime? due});
+
+/// 新布置的作业，或截止时间改了的（[moved]）。一项时写课程、标题与截止，点开就是那项；几项合成
+/// 一条，点开去「我的课程」。
+Reminder homeworkReminder(L10n l10n, {required List<HomeworkNotice> works, required bool moved, required DateTime now}) {
+  final only = works.length == 1 ? works.single : null;
+  final due = only?.due;
+  final when = due == null ? null : l10n.agendaDayTime(dayText(l10n, dateOf(due), now), _clock(due));
+  return Reminder(
+    // 两种各占一个位置，互不顶掉；隔一阵又来一项的，也不顶掉没看的那条。
+    id: ReminderKind.homework.idBase + (works.map((w) => w.id).join().hashCode & 0x7ff) * 2 + (moved ? 1 : 0),
+    kind: ReminderKind.homework,
+    at: now,
+    title: only == null
+        ? (moved ? l10n.reminderHomeworkMovedCount(works.length) : l10n.reminderHomeworkCount(works.length))
+        : (moved ? l10n.reminderHomeworkMoved(only.course) : l10n.reminderHomeworkNew(only.course)),
+    body: only == null
+        ? [for (final w in works) w.title].join(l10n.listSeparator)
+        : when == null
+            ? only.title
+            : l10n.reminderHomeworkDue(only.title, when),
+    target: OpenCourses(only?.id),
+  );
+}
+
+/// 新课件：一门课的写课程名，几门课的写份数，正文列文件名。
+Reminder coursewareReminder(L10n l10n, {required List<({String course, String name})> files, required DateTime now}) {
+  final courses = {for (final f in files) f.course};
+  return Reminder(
+    id: ReminderKind.courseware.idBase,
+    kind: ReminderKind.courseware,
+    at: now,
+    title: courses.length == 1 ? l10n.reminderCoursewareNew(courses.single) : l10n.reminderCoursewareCount(files.length),
+    body: [for (final f in files) f.name].join(l10n.listSeparator),
+    target: const OpenCourses(),
+  );
+}
 
 /// 后台取数时登录失效或要二次验证。只用一个编号：两种情况不会同时在。
 const signInNoticeId = 900000;

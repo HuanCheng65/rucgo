@@ -1,0 +1,68 @@
+{
+  "id": "loans",
+  "name": "借还登记",
+  "icon": "assignment_return",
+  "description": "记下借来的东西，到期前列进待办，归还的时间列进日程",
+  "api": 2,
+  "permissions": {
+    "todos": {
+      "use": "添加归还前要做的准备，查看是否已完成",
+      "background": "勾选待办时更新记录"
+    }
+  },
+  "scopes": [
+    "store"
+  ],
+  "uses": [],
+  "events": [
+    "todo"
+  ],
+  "tile": false,
+  "hooks": [
+    {
+      "kind": "provide",
+      "name": "agenda.todos@1"
+    },
+    {
+      "kind": "provide",
+      "name": "agenda.events@1"
+    },
+    {
+      "kind": "after",
+      "name": "agenda.events@1"
+    }
+  ],
+  "exports": {
+    "borrowed": {
+      "kind": "view",
+      "describe": "还没归还的东西",
+      "type": {
+        "list": {
+          "what": "string",
+          "to": {
+            "string": "还给谁、在哪里"
+          },
+          "due": {
+            "string": "YYYY-MM-DD"
+          }
+        }
+      }
+    },
+    "markReturned": {
+      "kind": "action",
+      "describe": "把借来的一样东西标为已归还",
+      "input": {
+        "what": {
+          "string": "东西的名字"
+        }
+      },
+      "output": {
+        "left": {
+          "number": "还有几样没还"
+        }
+      },
+      "consequence": "local",
+      "replies": true
+    }
+  }
+}

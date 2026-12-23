@@ -9,14 +9,19 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../capabilities/capability.dart';
+import '../capabilities/permissions.dart';
 import '../capabilities/registry.dart';
 import '../design/dialogs.dart';
 import 'apps.dart';
 import 'engine.dart';
+import 'exports.dart' show loadMiniAppManifest;
 import 'pages.dart';
+import 'permission_dialog.dart';
+import 'permissions.dart';
 
 /// 一处界面占着一个开着的应用。不画了要 [release]。
 class MiniAppLease {
@@ -36,24 +41,95 @@ class MiniAppLease {
     if (_released) return;
     _released = true;
     _entry.leases.remove(this);
+    if (_entry.leases.isEmpty) _entry.gate.left();
     _entry.closeIfUnused();
+  }
+
+  /// 用户没有允许、因此没给应用的权限。允许了就去掉。
+  ValueListenable<List<PermissionNeed>> get refused => _entry.refused;
+
+  /// 用户在 App 加的横幅上点了「允许」。
+  Future<void> allow(PermissionNeed need) => _entry.gate.ask(need);
+
+  /// 旧应用不会自己请求通知授权：会在后台发通知的，第一次打开时由 App 问；等它先问完别的。
+  Future<void> askToNotify() async {
+    final app = _entry.app;
+    if (app.api >= 2) return;
+    const notify = PermissionNeed(AppPermission.notify);
+    if (AppPermissions.grant(app.caller, notify.key) != null) return;
+    if (undeclaredPermission(app, AppPermission.notify)) return;
+    final host = await _entry.host;
+    final manifest = await loadMiniAppManifest(app);
+    if (manifest == null || !notifiesInBackground(manifest)) return;
+    await host.whenIdle(timeout: const Duration(minutes: 2));
+    if (!_released && AppPermissions.grant(app.caller, notify.key) == null) await _entry.gate.ask(notify);
   }
 
   /// 用户正看着这处界面（或它压上去的页）。
   Route<Object?>? get _shown {
     final c = context();
     if (c == null || !c.mounted) return null;
-    // 底栏上没在看的那一格不算。
-    if (!TickerMode.valuesOf(c).enabled) return null;
     final route = ModalRoute.of(c);
-    return route != null && MiniPages.showing(route) ? route : null;
+    return route != null && MiniPages.showing(route) && _onThisTab(c, route) ? route : null;
+  }
+
+  /// 底栏上没在看的那一格不算。只看 [route] 里面的 TickerMode：应用自己的下一页盖上来时，整个 [route] 也会停表，
+  /// 那时用户仍在用它。
+  static bool _onThisTab(BuildContext context, ModalRoute<Object?> route) {
+    final top = route.subtreeContext;
+    // 点了 App 页面里的按钮的，认的就是整页。
+    if (context == top) return true;
+    var on = true;
+    context.visitAncestorElements((e) {
+      if (e == top) return false;
+      if (e.widget case TickerMode(enabled: false)) on = false;
+      return on;
+    });
+    return on;
   }
 }
 
 class _Entry {
   _Entry(this.app, this.registry) {
     host = _start()..ignore();
+    AppPermissions.changes.addListener(_permissionsChanged);
   }
+
+  late final gate = PermissionGate(
+    app,
+    prompt: showPermissionDialog,
+    screen: () => shown?.navigator?.context ?? (hooking ? MiniAppHosts.rootContext?.call() : null),
+    inUse: () => _resumed && (shown != null || kept),
+    tapped: () => ready?.justTapped ?? false,
+    manifest: () => loadMiniAppManifest(app),
+    onRefused: (need) {
+      if (refused.value.any((n) => n.key == need.key)) return;
+      // 可能正在画这一帧。
+      scheduleMicrotask(() => refused.value = [...refused.value, need]);
+    },
+  );
+  final refused = ValueNotifier<List<PermissionNeed>>(const []);
+
+  /// App 正停在用户办的一件事上等它检查（before）：这时可以在 App 的界面上问权限。
+  bool get hooking => MiniAppHosts.hooking(app.caller);
+
+  static bool get _resumed => switch (WidgetsBinding.instance.lifecycleState) {
+    null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+    _ => false,
+  };
+
+  /// 用户改了选择：允许了的从 [refused] 去掉，叫应用再看一眼（短信、事件从头补读）。
+  void _permissionsChanged() {
+    final now = AppPermissions.grantsOf(app.caller);
+    if (mapEquals(now, _grants)) return;
+    _grants = now;
+    refused.value = [
+      for (final n in refused.value) if (gate.status(n).status != 'granted') n,
+    ];
+    ready?.wake();
+  }
+
+  late var _grants = AppPermissions.grantsOf(app.caller);
 
   final MiniAppManifest app;
   CapabilityRegistry registry;
@@ -95,6 +171,7 @@ class _Entry {
     if (kept || leases.isNotEmpty || _closed) return;
     _closed = true;
     if (identical(MiniAppHosts._open[app.id], this)) MiniAppHosts._open.remove(app.id);
+    AppPermissions.changes.removeListener(_permissionsChanged);
     ready?.dispose();
   }
 
@@ -108,6 +185,26 @@ class _Entry {
 
 abstract final class MiniAppHosts {
   static final _open = <String, _Entry>{};
+
+  /// 最外层的界面，由外壳设上。
+  static BuildContext? Function()? rootContext;
+
+  static final _hooking = <String, int>{};
+
+  /// 应用 [caller] 正在检查用户要办的一件事。
+  static bool hooking(String caller) => (_hooking[caller] ?? 0) > 0;
+
+  static Future<T> whileHooking<T>(String caller, Future<T> Function() body) async {
+    _hooking[caller] = (_hooking[caller] ?? 0) + 1;
+    try {
+      return await body();
+    } finally {
+      _hooking[caller] = _hooking[caller]! - 1;
+    }
+  }
+
+  /// 应用 [caller] 有权限弹窗等着用户选：等它的先不算超时。
+  static bool asking(String caller) => _open.values.any((e) => e.app.caller == caller && e.gate.asking);
 
   static _Entry _entry(MiniAppManifest app, CapabilityRegistry registry) {
     final now = _open[app.id];
@@ -163,7 +260,7 @@ abstract final class MiniAppHosts {
 }
 
 /// 办能力时的身份。要用户确认的，在用户正看着的那处界面上问；没有界面在看就不办。
-class _Caller implements CapabilityCaller {
+class _Caller implements PermissionHolder {
   _Caller(this._entry);
 
   final _Entry _entry;
@@ -178,6 +275,24 @@ class _Caller implements CapabilityCaller {
 
   @override
   Set<String> get scopes => app.scopes;
+
+  @override
+  Future<bool> permit(PermissionNeed need) => _entry.gate.permit(need);
+
+  @override
+  Future<PermissionStatus> status(PermissionNeed need) async => _entry.gate.status(need);
+
+  @override
+  Future<PermissionStatus> request(PermissionNeed need) => _entry.gate.request(need);
+
+  @override
+  bool get visible => _entry.gate.inUse();
+
+  @override
+  bool get justTapped => _entry.ready?.justTapped ?? false;
+
+  @override
+  Set<String> get closedMailboxes => AppPermissions.closedMailboxes(app.caller);
 
   @override
   Future<bool> confirm(Capability capability, String summary) async {

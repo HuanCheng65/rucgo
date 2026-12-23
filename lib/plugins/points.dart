@@ -4,7 +4,9 @@ library;
 
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 
+import '../capabilities/campus/common.dart' show ymd;
 import 'blocks.dart';
+import 'details.dart';
 import 'ui.dart';
 
 /// 一节课：课表周网格上的一块、按天看的一行用同一份数据。
@@ -16,6 +18,10 @@ class LessonProps {
     required this.weekday,
     required this.fromPeriod,
     required this.toPeriod,
+    this.course,
+    this.code,
+    this.date,
+    this.week,
   });
 
   final String name;
@@ -26,6 +32,14 @@ class LessonProps {
   final int weekday;
   final int fromPeriod;
   final int toPeriod;
+
+  /// 课表里那门课的编号，与 data.timetable@1 里的 id 一样；门户有、课表里没有的课为 null。
+  final String? course;
+  final String? code;
+
+  /// 哪一天的、第几周；推不出日期的课表没有。
+  final DateTime? date;
+  final int? week;
 }
 
 Object? _lessonJson(LessonProps p) => {
@@ -35,7 +49,13 @@ Object? _lessonJson(LessonProps p) => {
   'weekday': p.weekday,
   'fromPeriod': p.fromPeriod,
   'toPeriod': p.toPeriod,
+  'course': ?p.course,
+  'code': ?p.code,
+  'date': ?_ymd(p.date),
+  'week': ?p.week,
 };
+
+String? _ymd(DateTime? d) => d == null ? null : ymd(d);
 
 Object? _none(void _) => null;
 
@@ -47,6 +67,10 @@ const lessonShape = {
   'weekday': {'number': '星期几，1 是星期一'},
   'fromPeriod': {'number': '从第几节'},
   'toPeriod': {'number': '到第几节'},
+  'course': {'optional': {'string': '是哪门课，同 timetable() 与 data.timetable@1 里课的 id，每周都一样；课表里没有这门课时没有'}},
+  'code': {'optional': {'string': '课程代码'}},
+  'date': {'optional': {'string': '哪一天的课，YYYY-MM-DD；认一节课用 course + date + fromPeriod'}},
+  'week': {'optional': {'number': '第几周'}},
 };
 
 const _lesson = {'ref': 'Lesson'};
@@ -68,7 +92,7 @@ const timetableLesson = WrapPoint<LessonProps>(
 );
 
 /// Remi 设置里一个空插槽：插件往里放自己的设置分组。
-const remiSettings = WrapPoint<void>('remi.settings@1', toJson: _none, describe: 'Remi 设置里的一个空位：放这个应用自己的一组设置。');
+const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe: 'Remi 设置里的一个空位：放这个应用自己的一组设置。');
 
 /// App 的各个整页。编号与服务页的功能（ui/services/features.dart）、`page.open` 的一致。
 /// 打开页面都要经它们的 [PagePoint.of]，test/plugins/pages_test.dart 查有没有漏的。
@@ -77,7 +101,10 @@ const remiSettings = WrapPoint<void>('remi.settings@1', toJson: _none, describe:
 abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
   static const services = PlainPage('page.services@1', describe: '服务页。');
-  static const timetable = PlainPage('page.timetable@1', describe: '课表页。');
+  static const timetable = PlainPage('page.timetable@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
+  static const todos = PlainPage('page.todos@1', describe: '待办页。');
+  static const myCourses = PlainPage('page.myCourses@1', describe: '我的课程页。');
+  static const mail = PlainPage('page.mail@1', describe: '邮件页（收件箱）。');
   static const grades = PlainPage('page.grades@1', describe: '成绩页。');
   static const exams = PlainPage('page.exams@1', describe: '考试安排页。');
   static const evaluation = PlainPage('page.evaluation@1', describe: '评教页。');
@@ -130,7 +157,7 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, timetable, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    today, services, timetable, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
     reserveHall, reserveRoom, hallApply, remi,
   ];
 }
@@ -172,7 +199,7 @@ class RemiButtonProps {
 Object? _buttonJson(RemiButtonProps p) => {'listening': p.listening};
 
 /// 底栏上方的空位，跟着底栏一起让开。
-const aboveBar = WrapPoint<AboveBarProps>(
+const aboveBar = SlotPoint<AboveBarProps>(
   'shell.above-bar@1',
   toJson: _aboveJson,
   type: {'tab': {'string': '当前那一格：today、services、card 等'}},
@@ -190,7 +217,7 @@ Object? _aboveJson(AboveBarProps p) => {'tab': p.tab};
 /// 开放给迷你应用包的界面组件。SDK 里的 WrapPoints 由它生成（plugin_types.dart）。
 const openWrapPoints = <WrapPoint<Object?>>[
   timetableBlock, timetableLesson, remiSettings, remiButton, aboveBar,
-  ...dataBlocks, ...AppPages.all,
+  ...dataBlocks, ...listItems, ...detailSlots, ...AppPages.all,
 ];
 
 /// 开放给迷你应用包的界面组件的名字。
@@ -203,6 +230,7 @@ final wrapSamples = <String, List<Object?>>{
   'timetable.lesson@1': [_earlyLesson, _lateLesson],
   'remi.settings@1': [null],
   ...dataBlockSamples,
+  ...detailSamples,
   'remi.button@1': [{'listening': false}, {'listening': true}],
   'shell.above-bar@1': [{'tab': 'today'}],
 };
@@ -214,6 +242,10 @@ const _earlyLesson = {
   'weekday': 1,
   'fromPeriod': 1,
   'toPeriod': 2,
+  'course': '2025ML01',
+  'code': 'ML101',
+  'date': '2026-03-02',
+  'week': 1,
 };
 
 const _lateLesson = {

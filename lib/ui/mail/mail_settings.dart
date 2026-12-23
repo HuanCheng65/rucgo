@@ -11,11 +11,14 @@ import 'mail_account_page.dart';
 import 'mail_connect_page.dart';
 import 'mail_labels.dart';
 
-/// 外部工具页里的「邮箱」一组：接进来的每个邮箱一行，最后一行添加。
+/// 设置 › 邮箱的第一组：接进来的每个邮箱一行，最后一行添加。
 class MailSettingsGroup extends ConsumerWidget {
-  const MailSettingsGroup({super.key});
+  const MailSettingsGroup({super.key, this.first = false});
 
-  Future<void> _add(BuildContext context) async {
+  final bool first;
+
+  /// 选一家、填授权码，加一个邮箱。
+  static Future<void> add(BuildContext context) async {
     final navigator = Navigator.of(context);
     final kind = await showRucSheet<MailKind>(context: context, builder: (_) => const _KindSheet());
     if (kind == null) return;
@@ -28,7 +31,7 @@ class MailSettingsGroup extends ConsumerWidget {
     final c = context.colors;
     final accounts = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
     return SettingsGroup(
-      label: l10n.mailGroup,
+      first: first,
       children: [
         for (final account in accounts)
           SettingsTile(
@@ -48,7 +51,7 @@ class MailSettingsGroup extends ConsumerWidget {
                   child: Icon(Icons.add_rounded, size: 20, color: c.textPrimary),
                 ),
           title: l10n.mailAdd,
-          onTap: () => _add(context),
+          onTap: () => add(context),
         ),
       ],
     );

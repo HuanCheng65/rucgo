@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 
 import '../design/motion.dart';
 import '../design/tokens.dart';
+import 'motion_view.dart';
 import 'render.dart';
 import 'tree.dart';
 
@@ -279,11 +280,17 @@ class _MiniCanvasState extends State<MiniCanvas> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => widget.n.children.any(MiniMotionProps.needed)
+      ? RepaintBoundary(
+          child: MiniMotionProps(motions: widget.r.motions, nodes: widget.n.children, builder: _paint),
+        )
+      : _paint(context, widget.n.children);
+
+  Widget _paint(BuildContext context, List<MiniNode> nodes) {
     final c = context.colors;
     final base = DefaultTextStyle.of(context).style;
     final height = widget.n.number('height')?.toDouble() ?? 200;
-    final shapes = [for (final s in widget.n.children) ?_shape(s, c, base)];
+    final shapes = [for (final s in nodes) ?_shape(s, c, base)];
     for (final s in shapes) {
       if (s is _Picture) _want(s.src);
     }
@@ -321,7 +328,7 @@ class _MiniCanvasState extends State<MiniCanvas> {
 
   _Shape? _shape(MiniNode s, RucColors c, TextStyle base) {
     double d(String k, [double or = 0]) => s.number(k)?.toDouble() ?? or;
-    Color? tone(String k) => miniColor(c, s.str(k));
+    Color? tone(String k) => miniMotionColor(c, s.props[k]);
     final opacity = (s.number('opacity')?.toDouble() ?? 1).clamp(0.0, 1.0);
     final press = s.handler('onPress');
     final stroke = tone('stroke');

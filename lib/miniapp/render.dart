@@ -32,6 +32,8 @@ import '../design/sheet.dart';
 import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch, SettingsChoiceTile;
 import 'gestures.dart';
+import 'motion_values.dart';
+import 'motion_view.dart';
 import 'animated_children.dart';
 import 'canvas.dart';
 import 'time_text.dart';
@@ -47,10 +49,18 @@ class MiniRenderer {
     this.bottomInset = 0,
     this.media,
     this.original,
-  });
+    this.rowInset,
+    MiniMotions? motions,
+  }) : motions = motions ?? MiniMotions(still: true);
+
+  /// 应用里会动的数。没给就都停在原处（截图）。
+  final MiniMotions motions;
 
   /// 插件包住原生组件时（见 lib/plugins/ui.dart），`Original` 节点画成它。
   final Widget Function(MiniNode n)? original;
+
+  /// `Original` 是列表里的一行时，行里的字离左边多远；和它竖着排在一起的小块照这个对齐。
+  final double? rowInset;
 
   /// 把事件交给 JS。
   final MiniEventSink send;
@@ -78,6 +88,80 @@ class MiniRenderer {
 
   List<Widget> children(MiniNode n) => [for (final c in n.children) build(c)];
 
+  /// 放进 App 空位里的一块（见 plugins/ui.dart 的 SlotPoint）：行自成一组，分组照所在的面板或页面画，
+  /// 积木留出边距。
+  Widget pieces(MiniNode root, {required bool sheet}) {
+    final items = [
+      for (final c in root.type == 'Pieces' ? root.children : [root])
+        if (c.type != 'Empty') c,
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    Widget group(String? title, List<MiniNode> kids) => sheet
+        ? RucSheetGroup(
+            label: title,
+            children: [
+              for (final k in kids)
+                _isBlock(k)
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                        child: _At(place: _Place.nested, child: build(k)),
+                      )
+                    : _At(place: _Place.card, child: build(k)),
+            ],
+          )
+        : Padding(
+            padding: const EdgeInsets.only(top: Gap.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final (i, k) in kids.indexed) _item(k, i == 0, i == kids.length - 1, this)],
+            ),
+          );
+    final out = <Widget>[];
+    var rows = <MiniNode>[];
+    void flush() {
+      if (rows.isEmpty) return;
+      out.add(group(null, rows));
+      rows = [];
+    }
+
+    for (final n in items) {
+      if (n.type == 'Row') {
+        rows.add(n);
+        continue;
+      }
+      flush();
+      if (!sheet) {
+        out.add(_pageChild(n));
+      } else if (n.type == 'Section' && n.handler('onMove') == null) {
+        final kids = [for (final k in n.children) if (k.type != 'Empty') k];
+        if (kids.isNotEmpty) out.add(group(n.str('title'), kids));
+      } else {
+        out.add(Padding(
+          padding: const EdgeInsets.only(bottom: Gap.m),
+          child: _At(place: _Place.nested, child: build(n)),
+        ));
+      }
+    }
+    flush();
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+  }
+
+  /// 放进一张卡片里的空位：行照卡片里的行画，别的留出边距。
+  Widget inCard(MiniNode root) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final n in root.type == 'Pieces' ? root.children : [root])
+            if (n.type == 'Row')
+              _At(place: _Place.card, child: build(n))
+            else if (n.type != 'Empty')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                child: _At(place: _Place.nested, child: build(n)),
+              ),
+        ],
+      );
+
   static Key? _key(MiniNode n) => switch (n.key) {
         null => null,
         final Object k => ValueKey(k),
@@ -98,13 +182,22 @@ class MiniRenderer {
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
 
-  Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0}) {
+  /// 积木要留页边距；Motion、Layers、跟手的 Gesture 看里面放的是什么。
+  static bool _isBlock(MiniNode n) {
+    if (n.type != 'Motion' && n.type != 'Layers' && !(n.type == 'Gesture' && MiniHandGesture.needed(n))) {
+      return _blocks.contains(n.type);
+    }
+    return n.children.isEmpty || _isBlock(n.children.first);
+  }
+
+  /// [banner] 是 App 加在标题下面的一条（见 permission_banner.dart）。
+  Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0, Widget? banner}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
     if (root.type == 'Pages') {
-      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra);
+      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra, banner: banner);
     }
     // 最外层的标签栏：当前那一格的页，底部浮着标签栏。
-    if (root.type == 'Tabs') return _MiniTabs(n: root, r: this, extra: extra);
+    if (root.type == 'Tabs') return _MiniTabs(n: root, r: this, extra: extra, banner: banner);
     // 面板单独截图时（调试工具）：照面板的样子画在空页上。
     if (root.type == 'Sheet') {
       return Builder(
@@ -131,8 +224,11 @@ class MiniRenderer {
     refreshing.value = root.flag('refreshing');
     final refresh = root.handler('onRefresh');
     // 行的长按菜单打开时，同一页上其余各项变淡。
+    final scroll = motions.cellOf(root.props['scroll']);
+    Widget scrolled(Widget page) =>
+        scroll == null ? page : MiniScrollValue(motions: motions, cell: scroll, child: page);
     return RucMenuFocus(
-      child: RucPage(
+      child: scrolled(RucPage(
         bottomBar: _footer(root),
         title: root.str('title') ?? '',
         controller: controller,
@@ -150,6 +246,7 @@ class MiniRenderer {
           ...extra,
         ],
         slivers: [
+          if (banner != null) SliverToBoxAdapter(key: const ValueKey('banner'), child: banner),
           // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。
           for (final (i, run) in _runs(root.children).indexed)
             if (run.single?.type == 'VList')
@@ -161,7 +258,7 @@ class MiniRenderer {
               ),
           SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset + bottom)),
         ],
-      ),
+      )),
     );
   }
 
@@ -228,7 +325,7 @@ class MiniRenderer {
   }
 
   /// 页面上直接放的一个孩子。积木和分组卡片左右对齐，作者不用知道页边距。
-  Widget _pageChild(MiniNode c) => _blocks.contains(c.type)
+  Widget _pageChild(MiniNode c) => _isBlock(c)
       ? Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s),
           child: _At(place: _Place.nested, child: build(c)),
@@ -507,8 +604,16 @@ const _tabular = [FontFeature.tabularFigures()];
 
 // ---- 节点 ----
 
+/// 只有一个孩子就直接用它，几个就竖着排。
+Widget _only(MiniNode n, MiniRenderer r) => n.children.length == 1
+    ? r.build(n.children.single)
+    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n));
+
 class _NodeView extends StatelessWidget {
-  const _NodeView(this.n, this.r, {super.key});
+  const _NodeView(this.n, this.r, {super.key, this.scrolling = false});
+
+  /// 外面已经接上 scroll。
+  final bool scrolling;
 
   final MiniNode n;
   final MiniRenderer r;
@@ -518,10 +623,24 @@ class _NodeView extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final n = this.n;
+    if (n.type == 'Text' && MiniMotionProps.needed(n)) {
+      return MiniMotionProps(
+        motions: r.motions,
+        nodes: [n],
+        builder: (_, now) => _NodeView(now.single, r),
+      );
+    }
     switch (n.type) {
       // ---- 语义组件 ----
       case 'Section':
         return _Section(n, r);
+      // wrap 交回并排的几个（<>…</>）。
+      case 'Pieces':
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: r.children(n),
+        );
       case 'Row':
         final value = n.str('value');
         final valueText = value == null
@@ -572,13 +691,14 @@ class _NodeView extends StatelessWidget {
         if (swipe.isNotEmpty) row = MiniSwipeRow(actions: swipe, onAction: (id) => r.send(id), child: row);
         return row;
       case 'Gesture':
-        return MiniGesture(
-          n: n,
-          send: r.send,
-          child: n.children.length == 1
-              ? r.build(n.children.single)
-              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n)),
-        );
+        final child = _only(n, r);
+        return MiniHandGesture.needed(n)
+            ? MiniHandGesture(n: n, motions: r.motions, send: r.send, child: child)
+            : MiniGesture(n: n, send: r.send, child: child);
+      case 'Motion':
+        return MiniMotion(n, r.motions, child: n.children.isEmpty ? null : _only(n, r));
+      case 'Layers':
+        return MiniLayers(n, r.children(n));
       case 'Field':
         return switch (n.str('type')) {
           'text' || 'number' => _InputField(n, r),
@@ -740,7 +860,7 @@ class _NodeView extends StatelessWidget {
           return MiniTimeText(at: at, format: n.str('format'), past: n.str('past'), builder: text);
         }
         return Text(
-          n.str('text') ?? '',
+          n.str('text') ?? miniText(n),
           style: style,
           maxLines: lines,
           overflow: lines == null ? null : TextOverflow.ellipsis,
@@ -770,6 +890,12 @@ class _NodeView extends StatelessWidget {
         );
       case 'Spacer':
         return SizedBox.square(dimension: miniGap(n.str('size') ?? 'm'));
+      case 'Scroll' when r.motions.cellOf(n.props['scroll']) != null && !scrolling:
+        return MiniScrollValue(
+          motions: r.motions,
+          cell: r.motions.cellOf(n.props['scroll'])!,
+          child: _NodeView(n, r, scrolling: true),
+        );
       case 'Scroll':
         final horizontal = n.str('dir') != 'column';
         final gap = miniGap(n.str('gap'));
@@ -835,7 +961,7 @@ class _Section extends StatelessWidget {
 Widget _item(MiniNode n, bool first, bool last, MiniRenderer r) {
   if (n.type != 'Row' || MiniSwipeAction.of(n).isEmpty) {
     // 积木在卡片里和行的文字左右对齐；行、输入框这类自己带着行的内边距。
-    final child = MiniRenderer._blocks.contains(n.type)
+    final child = MiniRenderer._isBlock(n)
         ? Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
             child: _At(place: _Place.nested, child: r.build(n)),
@@ -1765,11 +1891,12 @@ class _IconButton extends StatelessWidget {
 
 /// 应用最外层的标签栏（Tabs）：上面是当前那一格的页，底部浮着和 App 底栏同一种玻璃的标签栏。
 class _MiniTabs extends StatelessWidget {
-  const _MiniTabs({required this.n, required this.r, required this.extra});
+  const _MiniTabs({required this.n, required this.r, required this.extra, this.banner});
 
   final MiniNode n;
   final MiniRenderer r;
   final List<Widget> extra;
+  final Widget? banner;
 
   static const barHeight = 62.0;
 
@@ -1787,7 +1914,7 @@ class _MiniTabs extends StatelessWidget {
         Positioned.fill(
           child: current == null
               ? const SizedBox.shrink()
-              : r.page(current, extra: extra, bottom: barHeight + floatGap),
+              : r.page(current, extra: extra, banner: banner, bottom: barHeight + floatGap),
         ),
         Positioned(
           left: 0,
@@ -1965,17 +2092,29 @@ class _Stack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 包着 App 里高度固定的一块（周网格的一节课）：原来的样子会占满整块，加在它下面的就被挤出去看不见。
+    // 没写 flex 的让它只占剩下的。
+    if (n.children.any((k) => k.type == 'Original' && k.number('flex') == null)) {
+      return LayoutBuilder(builder: (context, box) => _build(context, fixed: box.hasTightHeight));
+    }
+    return _build(context);
+  }
+
+  Widget _build(BuildContext context, {bool fixed = false}) {
     final row = switch (n.str('dir')) {
       'row' || 'h' => true,
       _ => false,
     };
     final gap = miniGap(n.str('gap'));
+    final inset = !row && n.children.any((k) => k.type == 'Original') ? r.rowInset : null;
     final kids = [
       for (final k in n.children)
         if (k.type == 'Spacer' && k.str('size') == null)
           const Spacer()
         else if (k.number('flex') case final num f)
           Expanded(flex: f.toInt(), child: r.build(k))
+        else if (k.type == 'Original' && (row || fixed))
+          Expanded(child: r.build(k))
         // 横排里要占满宽度的（竖排的 Stack、图表、进度条等）分剩下的宽度，不然没有宽度上限会撑爆；
         // 字放得下就按自己的宽，放不下折行。
         else if (row && _fills(k))
@@ -1985,6 +2124,11 @@ class _Stack extends StatelessWidget {
         // 不撑满宽度的按钮按字的宽，自己带左右留白。
         else if (k.type == 'Button' && (row || const {'start', 'center', 'end'}.contains(n.str('align'))))
           _At(place: _Place.inline, child: r.build(k))
+        else if (inset != null && k.type != 'Original' && k.type != 'Row')
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, Gap.l, identical(k, n.children.last) ? Gap.m : 0),
+            child: r.build(k),
+          )
         else
           r.build(k),
     ];

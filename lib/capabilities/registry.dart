@@ -1,7 +1,8 @@
-/// 能力目录：每个能力一条，按名字与版本查找，调用前核对权限、后果与确认。
+/// 能力目录：每个能力一条，按名字与版本查找，调用前依次核对：声明了没有、用户允许了没有、办理类要用户确认。
 library;
 
 import 'capability.dart';
+import 'permissions.dart';
 
 class CapabilityRegistry {
   CapabilityRegistry(Iterable<Capability> capabilities, {this.retired = const {}}) {
@@ -36,16 +37,18 @@ class CapabilityRegistry {
     if (capability.consequence == Consequence.forbidden) {
       throw CapabilityError(CapabilityError.denied, '${capability.name} 不对外开放');
     }
-    // 权限为空的（clock.wake）人人能调。
-    if (capability.scope.isNotEmpty && !caller.scopes.contains(capability.scope)) {
-      throw CapabilityError(CapabilityError.denied, '没有声明权限 ${capability.scope}');
-    }
     final map = switch (args) {
       null => <String, Object?>{},
       final Map<String, Object?> m => m,
       final Map<Object?, Object?> m => m.cast<String, Object?>(),
       _ => throw CapabilityError(CapabilityError.invalid, '参数要是一个对象'),
     };
+    final need = permissionNeed(capability.name, map, caller.scopes);
+    if (undeclared(capability, need, caller.scopes) case final problem?) {
+      throw CapabilityError(CapabilityError.denied, problem);
+    }
+    await capability.ready?.call();
+    if (need != null && caller is PermissionHolder && !await caller.permit(need)) return null;
     if (capability.consequence.needsConfirm) {
       final summary = await capability.summarize?.call(map) ?? capability.description;
       if (!await caller.confirm(capability, summary)) throw const CapabilityError(CapabilityError.declined);

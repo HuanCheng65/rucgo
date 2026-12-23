@@ -63,6 +63,7 @@ abstract final class Sources {
   static const cardAccount = Source('cardAccount', Duration(minutes: 15));
   static const dormPower = Source('dormPower', Duration(minutes: 15));
   static const monthTrades = Source('monthTrades', Duration(minutes: 15));
+  static const monthlyBill = Source('monthlyBill', Duration(minutes: 15));
 
   // 成绩、考试、评教、学分
   static const grades = Source('grades', Duration(hours: 6));
@@ -81,6 +82,14 @@ abstract final class Sources {
   static const hallApplications = Source('hallApplications', Duration(hours: 1));
   static const repairTickets = Source('repairTickets', Duration(hours: 1));
   static const visitorBookings = Source('visitorBookings', Duration(hours: 1));
+
+  // 财务
+  /// 只管隔多久去财务系统看一次，取到的在 `finance.dart` 的 financeProvider 里。
+  static const feesCheck = Source('feesCheck', Duration(hours: 6));
+
+  // 我的课程
+  static const courseMails = Source('courseMails', Duration(minutes: 15));
+  static const obe = Source('obe', Duration(minutes: 30));
 
   // 场地
   static const reservations = Source('myReservations', Duration(minutes: 15), staleIsWorse: true);

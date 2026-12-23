@@ -15,7 +15,7 @@ import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart';
 import 'assistant_settings_page.dart' show llmProviderName, voiceServiceName;
 
-/// Remi › 语音输入：选识别服务；与对话相同时写明用的是哪一家的接口与 Key，单独选时
+/// 模型 › 语音输入：选识别服务；与对话相同时写明用的是哪一家的接口与 Key，单独选时
 /// 填接口地址与 Key；有模型可选的给「识别模型」（DeepSeek 没有）。各行的出现与收起
 /// 用 [RucExpand]。测试在模型页的「测试连接」里一并做。
 ///

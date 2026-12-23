@@ -35,6 +35,7 @@ class MiniAppView extends StatefulWidget {
        data = null,
        original = null,
        controller = null,
+       banner = null,
        onFailed = null;
 
   /// 画 [host] 这个已经起好的应用：不起、不关它，通知按钮也不管。
@@ -56,6 +57,7 @@ class MiniAppView extends StatefulWidget {
        data = null,
        original = null,
        controller = null,
+       banner = null,
        onFailed = null;
 
   /// 画几处共用的 [host]（见 [MiniAppHosts]）的一处界面：[surface] 是 `app`（应用自己），或它接管的
@@ -73,6 +75,7 @@ class MiniAppView extends StatefulWidget {
     this.onFailed,
     this.title = '',
     this.menu = const [],
+    this.banner,
     this.onFix,
     this.media,
   }) : runtime = null,
@@ -99,6 +102,9 @@ class MiniAppView extends StatefulWidget {
 
   /// App 加在应用首页顶栏右边的按钮（用户做的应用的「⋯」菜单）。
   final List<Widget> menu;
+
+  /// App 加在应用首页标题下面的一条。
+  final Widget? banner;
 
   /// 出错页上的「修复」：把报错交给写应用的 Agent。不给就只有「复制错误信息」。
   final void Function(String error)? onFix;
@@ -131,6 +137,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     send: _send,
     onAskRemi: widget.onAskRemi,
     media: widget.media,
+    motions: _host!.motions,
     controller: widget.controller,
     original: widget.original == null ? null : (_) => const _OriginalPage(),
   );
@@ -156,6 +163,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     super.initState();
     if (widget.host case final host?) {
       _host = host;
+      host.motions.attach();
       _pages = _pagesOf(host);
       host.addListener(_changed);
       if (widget.surface case final surface?) host.show(surface, widget.data);
@@ -190,9 +198,11 @@ class _MiniAppViewState extends State<MiniAppView> {
   }
 
   void _attach(MiniAppHost host) {
+    _host = host;
+    host.motions.attach();
     _pages = _pagesOf(host);
     host.addListener(_changed);
-    setState(() => _host = host);
+    setState(() {});
   }
 
   MiniPages _pagesOf(MiniAppHost host) => MiniPages(
@@ -250,6 +260,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     _late?.cancel();
     _pages?.dispose();
     _host?.removeListener(_changed);
+    _host?.motions.detach();
     if (widget.surface case final surface?) _host?.hide(surface);
     if (widget.host == null) _host?.dispose();
     super.dispose();
@@ -293,7 +304,7 @@ class _MiniAppViewState extends State<MiniAppView> {
         body: RucPage(title: widget.title, children: [RucMessage.loading()]),
       );
     }
-    return Scaffold(body: _renderer.page(root, extra: widget.menu));
+    return Scaffold(body: _renderer.page(root, extra: widget.menu, banner: widget.banner));
   }
 }
 

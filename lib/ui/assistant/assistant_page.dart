@@ -36,6 +36,7 @@ import '../../systems/portal/identity.dart';
 import '../today/tiles/tile_specs.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
+import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant_settings_page.dart';
 import 'chat_history_sheet.dart';
 import 'citation_views.dart';
@@ -305,7 +306,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
         _voice.dismissHint();
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }
@@ -543,7 +544,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         RucMessage(
           text: l10n.assistantNotConfigured,
           actionLabel: l10n.assistantConfigure,
-          onAction: () => AssistantSettingsPage.open(context),
+          onAction: () => ModelSettingsPage.open(context),
         )
       else
         for (final (i, turn) in chat.turns.indexed)

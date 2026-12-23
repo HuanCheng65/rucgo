@@ -43,24 +43,44 @@
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
 - 反馈：做完的一句话用 toast('已续借', { action: '撤销', onAction })；删掉找不回、要交出去的先 await confirm({ title, message, action })；要用户读完的结果才用 notice。
 - 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
-- notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
+- 发通知前要先请求授权，见下面的权限。notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
-- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
-- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
+- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair' | 'todo' | 'mail', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了，用户勾选了应用添加的待办，收到新邮件时调（App 没开着也会叫醒应用，约两小时比一次，新邮件约 15 分钟一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
+- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。permissions 写 ai 和用途；第一次调用时 App 会问用户，不允许时 e.code 是 not_permitted。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
+- 邮件用 mail：list、get 读（permissions 写 mail），mark、archive、move、trash 整理（permissions 再写 mailManage）。只要某些发件人、某些标题的写进筛选，不要读全部再自己筛；只看标题就够的不要读正文。整理不用问用户，做完 RUCGo 会给撤销；删除只是移到「已删除」。应用不能发邮件，写好用 openPage('mail.compose', { to, subject, text }) 交给用户改完自己发。
+- 用户在哪用 location（permissions 写 location）：here() 是在哪栋楼附近，distance('公共教学二楼') 是离某处多远、步行几分钟；够用就不要取 coordinates()。只在用户正看着应用时能取，后台和磁贴里取不到，也没有到某地自动提醒的办法：用户要这个时先说明做不到。应用自己记的地点存 place.id。
 - 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
+- 用户的数据要用户允许：第一次用到时 App 弹窗问，你直接调就行，Promise 等用户选完再继续，不用先请求。app.json 的 permissions 给每一项写用途，弹窗上原样显示：
+  - 用途写这个应用拿它做什么，动词开头，不超过 16 个字，不带句号：「整理取件码，按驿站分组」。不写「用于提供服务」「需要此权限」。
+  - 应用不在界面上时也要读的（sms.on、every、on 里读的）写成 { "use": "整理取件码，按驿站分组", "background": "有新快递时提醒" }，background 写在后台读来做什么。没写的在后台读不到。
+  - 没有允许时调用报 not_permitted：Loaded 会显示「未允许…」和「允许」；没有这项数据应用仍有别的用法时（手动添加、先看存下的），用 permission('sms').status === 'denied' 换成你自己的界面。自己 catch 的地方把它和出错分开。
+  - 通知要自己请求：App 不会在发通知时弹窗，因为多半在后台，弹不了。在用户打开提醒、添加要提醒的东西时调 `await permission('notify').request()`，返回 'granted' 才算打开；整个应用就是为了提醒的，在它要读的数据允许之后请求。不要一打开就请求。没请求过或不允许时，通知不发、不报错。
+  - 模型（ai）在界面上用的不用请求，调用时会问；在 every、sms.on、on 里用的，也要先在界面上调 permission('ai').request()。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
-  - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
-  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
+- 用户要做的事、有时间的安排交给 RUCGo 的待办页和日程页，不另做一套清单和提醒：用户明确要加的（「把这几项作业加进待办」）用 todos.add、agenda.add，之后归用户管，截止前 RUCGo 会提醒；跟着应用数据自己来去的用 provide。同一件事只选一种。读用户已有的安排用 todos.list、agenda.events。
+- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。按下面的顺序选，前一种做得到就不用后一种：
+  1. 详情里的空位（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客）：wrap('timetable.course.detail@1', (c) => <Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} />)。加几行 Row、一组 Section 或一两个按钮，这一条不用加的交回 null。记录、备注、开关这类要操作的放这里。
+  2. 列表里的一条、日程格子（如 timetable.block@1、agenda.todo@1、notices.item@1）：wrap('timetable.block@1', (lesson, Original) => …)，<Original /> 是原来的样子，一定要留着。显示次数、标记放这里，地方小，只加一两个小元素。同一样东西常有两处（周网格 timetable.block@1 与按天看 timetable.lesson@1），都要包。
+  3. 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
+  - 能包的全部位置和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
+  - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
+  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
+  - provide('agenda.todos@1', () => 要列的几件) 把应用自己的事列进 RUCGo 的待办页，provide('agenda.events@1', ({ from, to }) => …) 列进日程页。由数据决定有没有：没取的快递列着，取了就不再返回、自动消失。同一件事每次给同一个 id，点开就是这个应用。只用 stored 算；要联网的先由 every 或界面取好存下。改别处列的用 after。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 动画和跟手（/sdk/motion.ts）：列表增删、换页、Ring 和 Toggle 这些自带动效，不用写。要自己做时，按需要从简单的选：
+  - <Motion x={open ? 0 : 240} opacity={…} from={{ opacity: 0, y: 16 }}> 数变了就动过去，from 是第一次出现时从哪来。多数情况用它就够。
+  - const x = motion(0)，Gesture 的 drag={{ x, snapX: [0, 200], onEnd }} 让它跟手，x.to(0) 让它动，x.map([0, 200], [1, 0]) 换算出透明度、角度、颜色，一起交给 Motion。要按松手的位置和速度决定做什么，写在 onEnd 里。
+  - Canvas 的图形、Text 的 text 也能用会动的数：跟着数据变的用 follow(值)，一直循环的用 loop(秒) 或 clock，形状要自己算的用 frame({ t: clock, w }, ({ t, w }) => …)，函数里只能用第一个参数给的值和 Math。
+  - 用 setInterval 改 state 做动画会卡，不要这样写。磁贴里不支持动效；wrap 里只用 Motion 的普通数和 clock。
+  - 克制：动效要说明变化（从哪来、到哪去、能不能拖），不为好看一直动；一页最多一处循环的。界面上的操作不能只有手势一种做法，划走删除的也要有按钮或菜单。
 
 一个完整的例子（电费提醒）：
 
@@ -113,7 +133,7 @@
 - 磁贴、通知只在数据变了时重算：随日子变的（倒计时天数、逾期标红）用 now('day') 取此刻；只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 和 format，界面自己会走。
 - /docs/capabilities.md 里写着「只能在 App 打开时取」的能力，不要放进 every、on 这类后台会跑的地方，只在页面里取。
 - 想看有数据时的界面，就跑 rucgo check（试画用的是示例数据），不要往源码里塞假数据再改回来。
-- app.json 的 scopes 只写用到的权限，名字见 /docs/capabilities.md。
+- app.json 只写用到的：用户的数据、通知、模型写在 permissions 里并写用途，其余写在 scopes 里，名字见 /docs/capabilities.md。
 - 回复用户时说中文，简短，说清做了什么、怎么用、哪些是你替用户定的默认值。只写代码里确实做了的，按钮名、颜色、条件照代码里的写。
 - 做完就调用 finish，不要停下来等用户说「继续」。
 - 用户只是提问、讨论或者说「先不改」时，直接用文字回答，不改文件，也不调用 finish；finish 只用来交付改过的应用。

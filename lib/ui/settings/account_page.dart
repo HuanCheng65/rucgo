@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,9 +12,11 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
 import '../../state/dependencies.dart';
 import '../../state/identity.dart';
+import '../../state/obe.dart';
 import '../../systems/portal/identity.dart';
 import '../app_restart.dart';
 import '../async_view.dart';
+import '../courses/obe_pages.dart' show openObeAccount;
 import '../failure.dart';
 import 'settings_widgets.dart';
 
@@ -247,6 +251,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                 state: ref.watch(campusSignedInProvider),
                 system: campusSystem,
               ),
+              // 只列登录过的：别的学院用不到。
+              if (ref.watch(obeAccountProvider).value case final obe?)
+                SettingsTile(
+                  title: l10n.obeName,
+                  value: obe.expired ? l10n.obeExpired : l10n.obeSignedIn,
+                  valueColor: obe.expired ? context.colors.warning : null,
+                  onTap: () => unawaited(openObeAccount(context, obe)),
+                ),
             ],
           ),
           Padding(
@@ -283,7 +295,8 @@ class _LoginRow extends ConsumerWidget {
     final c = context.colors;
     final t = context.type;
     final signedIn = state.value == true;
-    final expired = state.error is SessionExpired || state.value == false;
+    // 查了很久没有答案的，也给登录按钮：登录页会再查一次，登着就直接回来。
+    final expired = state.error is SessionExpired || state.error is TimeoutException || state.value == false;
 
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),

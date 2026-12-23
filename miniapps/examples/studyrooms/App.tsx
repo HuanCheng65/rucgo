@@ -1,6 +1,6 @@
 // 研讨间：成长空间某间房的某个时段有空位时通知，点通知上的「预约」确认后预约。
 // 每 15 分钟去办事大厅看一次（App 没开着也看）；选时段时有空位的可以直接预约。
-import {
+import { permission,
   stored, state, resource, effect, channels, notifications, tile, every, runNow, view, s, spaces, open, back, openPage,
   errorMessage, type Room, type Slot, type CapabilityError,
 } from 'rucgo';
@@ -214,8 +214,10 @@ function Pick({ room, slots, reload }: { room: Room; slots: Slot[]; reload: () =
     ui.date = d;
     ui.picked = [];
   };
-  const watch = () => {
+  const watch = async () => {
     watches.push(draft());
+    // 有空位时在后台发通知，那时不能询问用户，添加时就请求授权。
+    await permission('notify').request();
     back();
     back();
   };

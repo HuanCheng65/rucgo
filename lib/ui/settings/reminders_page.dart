@@ -7,7 +7,15 @@ import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../capabilities/permissions.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_account.dart';
+import '../../miniapp/manage/manage_parts.dart' show pushManage;
+import '../../miniapp/manage/permission_pages.dart';
+import '../../miniapp/user_apps.dart';
+import '../../state/mail.dart';
+import '../../state/mailbox.dart';
+import '../mail/mail_labels.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
@@ -35,9 +43,14 @@ class RemindersPage extends ConsumerWidget {
     final choices = ref.watch(reminderChoicesProvider);
     final notifier = ref.read(reminderChoicesProvider.notifier);
     final thresholds = ref.watch(reminderThresholdsProvider);
-    final graduate = ref.watch(shownReminderKindsProvider).contains(ReminderKind.grades);
+    final shown = ref.watch(shownReminderKindsProvider);
+    final graduate = shown.contains(ReminderKind.grades);
+    final obe = shown.contains(ReminderKind.homework);
     // 还在查时当作允许：查完没允许再显示那一段，免得一进来先闪一下。
     final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
+
+    final mailboxes = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
+    final mailPrefs = ref.watch(mailPrefsProvider);
 
     Future<void> toggle(ReminderKind kind, bool on) async {
       final scheduler = ref.read(reminderSchedulerProvider);
@@ -62,6 +75,18 @@ class RemindersPage extends ConsumerWidget {
       }
       await notifier.setTasksOn(on);
       if (on) await planTaskNoticeBatch(container);
+    }
+
+    Future<void> toggleMail(MailAccount account, bool on) async {
+      final schedule = ref.read(mailWatchSchedulerProvider);
+      final scheduler = ref.read(reminderSchedulerProvider);
+      ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(notify: {...p.notify, account.id: on}));
+      await schedule(ref.read(mailPrefsProvider), mailboxes);
+      if (on && !scheduler.settings.permissionAsked) {
+        await scheduler.settings.setPermissionAsked();
+        if (!await scheduler.port.enabled()) await scheduler.port.request();
+        ref.invalidate(notificationsAllowedProvider);
+      }
     }
 
     Future<void> toggleQuiet(bool on) async {
@@ -114,59 +139,97 @@ class RemindersPage extends ConsumerWidget {
         title: l10n.reminderSettingsTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          RucExpand(
-            open: !allowed,
-            builder: (_) => _NotificationsOffBanner(
-                asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
-          ),
-          SettingsGroup(
-            first: true,
+          // 放在一个 Column 里，一屏以外的也造出来：从设置搜索跳来时才找得到那一行。
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SettingsSwitchTile(
-                title: l10n.reminderQuietInClass,
-                subtitle: l10n.reminderQuietInClassNote,
-                value: choices.quietInClass,
-                onChanged: toggleQuiet,
+              RucExpand(
+                open: !allowed,
+                builder: (_) => _NotificationsOffBanner(
+                    asked: ref.read(reminderSchedulerProvider).settings.permissionAsked),
               ),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.reminderTimedLabel,
-            children: [
-              timed(ReminderKind.classes, l10n.reminderClasses),
-              timed(ReminderKind.exams, l10n.reminderExams),
-              timed(ReminderKind.reservations, l10n.reminderReservations),
-              timed(ReminderKind.activities, l10n.reminderActivities),
-            ],
-          ),
-          SettingsGroup(
-            label: l10n.reminderChangeLabel,
-            footer: l10n.reminderThresholdFooter,
-            children: [
-              threshold(ReminderKind.balance, l10n.reminderBalance,
-                  switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
-              threshold(ReminderKind.power, l10n.reminderPower,
-                  switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
-            ],
-          ),
-          SettingsGroup(
-            children: [
-              if (graduate)
-                SettingsSwitchTile(
-                  title: l10n.reminderGrades,
-                  subtitle: l10n.reminderGradesNote,
-                  value: choices.on[ReminderKind.grades]!,
-                  onChanged: (v) => toggle(ReminderKind.grades, v),
+              SettingsGroup(
+                first: true,
+                children: [
+                  SettingsSwitchTile(
+                    title: l10n.reminderQuietInClass,
+                    subtitle: l10n.reminderQuietInClassNote,
+                    value: choices.quietInClass,
+                    onChanged: toggleQuiet,
+                  ),
+                ],
+              ),
+              SettingsGroup(
+                label: l10n.reminderTimedLabel,
+                children: [
+                  timed(ReminderKind.classes, l10n.reminderClasses),
+                  timed(ReminderKind.exams, l10n.reminderExams),
+                  timed(ReminderKind.reservations, l10n.reminderReservations),
+                  timed(ReminderKind.activities, l10n.reminderActivities),
+                  timed(ReminderKind.events, l10n.reminderEvents),
+                  timed(ReminderKind.todos, l10n.reminderTodos),
+                ],
+              ),
+              SettingsGroup(
+                label: l10n.reminderChangeLabel,
+                footer: l10n.reminderThresholdFooter,
+                children: [
+                  threshold(ReminderKind.balance, l10n.reminderBalance,
+                      switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
+                  threshold(ReminderKind.power, l10n.reminderPower,
+                      switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
+                ],
+              ),
+              if (mailboxes.isNotEmpty)
+                SettingsGroup(
+                  label: l10n.reminderMail,
+                  children: [
+                    for (final a in mailboxes)
+                      SettingsSwitchTile(
+                        title: mailAccountName(l10n, a),
+                        value: mailPrefs.notifies(a),
+                        onChanged: (on) => toggleMail(a, on),
+                      ),
+                  ],
                 ),
-              SettingsSwitchTile(
-                title: l10n.reminderApplications,
-                value: choices.on[ReminderKind.applications]!,
-                onChanged: (v) => toggle(ReminderKind.applications, v),
-              ),
-              SettingsSwitchTile(
-                title: l10n.reminderTasks,
-                value: choices.tasksOn,
-                onChanged: toggleTasks,
+              SettingsGroup(
+                children: [
+                  if (graduate)
+                    SettingsSwitchTile(
+                      title: l10n.reminderGrades,
+                      subtitle: l10n.reminderGradesNote,
+                      value: choices.on[ReminderKind.grades]!,
+                      onChanged: (v) => toggle(ReminderKind.grades, v),
+                    ),
+                  if (obe) ...[
+                    SettingsSwitchTile(
+                      title: l10n.reminderHomework,
+                      subtitle: l10n.reminderHomeworkNote,
+                      value: choices.on[ReminderKind.homework]!,
+                      onChanged: (v) => toggle(ReminderKind.homework, v),
+                    ),
+                    SettingsSwitchTile(
+                      title: l10n.reminderCourseware,
+                      value: choices.on[ReminderKind.courseware]!,
+                      onChanged: (v) => toggle(ReminderKind.courseware, v),
+                    ),
+                  ],
+                  SettingsSwitchTile(
+                    title: l10n.reminderApplications,
+                    value: choices.on[ReminderKind.applications]!,
+                    onChanged: (v) => toggle(ReminderKind.applications, v),
+                  ),
+                  SettingsSwitchTile(
+                    title: l10n.reminderTasks,
+                    value: choices.tasksOn,
+                    onChanged: toggleTasks,
+                  ),
+                  if (allMiniApps.isNotEmpty)
+                    SettingsTile(
+                      title: l10n.settingsMiniApps,
+                      onTap: () => pushManage(context, const PermissionAppsPage(permission: AppPermission.notify)),
+                    ),
+                ],
               ),
             ],
           ),

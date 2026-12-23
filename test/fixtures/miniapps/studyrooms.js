@@ -81,6 +81,7 @@ var __app = (() => {
   var call = (name, args) => rt.call(name, args);
   var declarations = g.__rucgoDeclarations = {
     sms: [],
+    mail: [],
     events: [],
     tile: false,
     wraps: [],
@@ -90,8 +91,16 @@ var __app = (() => {
   function state(initial, site) {
     return rt.state(initial, site);
   }
+  var refusals = /* @__PURE__ */ new Map();
+  var __refusal = (message) => {
+    const key = message && refusals.get(message);
+    if (!key) return null;
+    const at = key.indexOf(":");
+    return at < 0 ? permission(key) : permission(key.slice(0, at), key.slice(at + 1));
+  };
   function errorMessage(e) {
-    const code = e?.code;
+    const { code, permission: key } = e ?? {};
+    if (code === "not_permitted" && key) refusals.set(e.message, key);
     if (code === "not_signed_in") return "登录已过期，请重新登录";
     if (code === "denied") return "没有使用这项功能的权限";
     if (code === "not_available") return e?.message || "此设备不支持这项功能";
@@ -148,6 +157,43 @@ var __app = (() => {
     return rt.open(page, props[0]);
   }
   var back = () => rt.back();
+  var permissionCells = /* @__PURE__ */ new Map();
+  function permission(name, target) {
+    const key = target ? `${name}:${target}` : name;
+    const known = permissionCells.get(key);
+    if (known) return known.state;
+    let ready2 = !!g.__surface;
+    const apply = (r) => {
+      cell.status = r.status;
+      cell.background = r.background;
+      return r.status;
+    };
+    const refresh2 = () => call("permission.get@1", { permission: name, target }).then(apply);
+    const first = ready2 ? null : refresh2().catch(() => {
+    }).then(() => {
+      ready2 = true;
+    });
+    const cell = rt.reactive(
+      { status: "unasked", background: false },
+      { gate: () => ready2 ? null : first }
+    ).proxy;
+    const state2 = {
+      get status() {
+        return cell.status;
+      },
+      get background() {
+        return cell.background;
+      },
+      // 状态还没读到时也能请求。
+      request: () => call("permission.request@1", { permission: name, target }).then(apply)
+    };
+    permissionCells.set(key, { state: state2, refresh: () => void refresh2().catch(() => {
+    }) });
+    return state2;
+  }
+  rt.onWake(() => {
+    for (const c of permissionCells.values()) c.refresh();
+  });
   var iso = (d) => d instanceof Date ? d.toISOString() : d;
   var store = {
     get: (key) => call("store.get@1", { key }),
@@ -155,11 +201,16 @@ var __app = (() => {
     delete: (key) => call("store.delete@1", { key }),
     keys: () => call("store.keys@1")
   };
+  var notifyRefused = false;
+  var quietly = (p) => p.catch((e) => {
+    if (e.code !== "not_permitted") throw e;
+    notifyRefused = true;
+  });
   var notify = {
-    send: (title, body, key, actions, channel) => call("notify.send@1", { title, body, key, actions, channel }),
-    pin: (key, title, body, actions, channel) => call("notify.pin@1", { key, title, body, actions, channel }),
-    schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
-    cancel: (key) => call("notify.cancel@1", { key })
+    send: (title, body, key, actions, channel) => quietly(call("notify.send@1", { title, body, key, actions, channel })),
+    pin: (key, title, body, actions, channel) => quietly(call("notify.pin@1", { key, title, body, actions, channel })),
+    schedule: (key, at, title, body, actions, channel) => quietly(call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel })),
+    cancel: (key) => quietly(call("notify.cancel@1", { key }))
   };
   var openPage = (to, params) => call("page.open@1", { to, params });
   function run(start) {
@@ -264,7 +315,7 @@ var __app = (() => {
     return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts;
   }
   function ask(content, options) {
-    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g2) => g2.output));
+    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g3) => g3.output));
     return Object.assign(r, {
       as: (output) => ask(content, { ...options, output }),
       with: (more) => ask(content, { ...options, ...more })
@@ -406,7 +457,7 @@ var __app = (() => {
       smsListeners.push({ filter, handle });
       declarations.sms.push(filter.contains);
     },
-    /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
+    /** 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'。 */
     get error() {
       return smsState.error;
     },
@@ -442,13 +493,19 @@ var __app = (() => {
       }
     }
   }
+  var mailState = rt.reactive({ turn: 0 }).proxy;
+  rt.onWake(() => {
+    mailState.turn++;
+  });
   var eventCapability = {
     "card.trade": "card.trades.events@1",
     notice: "notices.events@1",
     grade: "academic.grades.events@1",
     booking: "space.bookings.events@1",
     application: "hall.applications.events@1",
-    repair: "repair.tickets.events@1"
+    repair: "repair.tickets.events@1",
+    todo: "agenda.todos.events@1",
+    mail: "mail.messages.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -472,7 +529,7 @@ var __app = (() => {
   async function scanListener(l) {
     const name = eventCapability[l.kind];
     if (!(l.key in eventCursors)) {
-      eventCursors[l.key] = (await call(name, {})).latest;
+      eventCursors[l.key] = (await call(name, { filter: l.filter ?? void 0 })).latest;
       return;
     }
     for (; ; ) {
@@ -512,6 +569,17 @@ var __app = (() => {
     notificationsFn = fn;
     notificationsDirty = true;
   }
+  rt.onWake(() => {
+    if (!notifyRefused && !Object.keys(sentNotifications).length) return;
+    call("permission.get@1", { permission: "notify" }).then((r) => {
+      const refused = notifyRefused;
+      notifyRefused = r.status !== "granted";
+      if (!refused || notifyRefused) return;
+      for (const id of Object.keys(sentNotifications)) delete sentNotifications[id];
+      notificationsDirty = true;
+    }, () => {
+    });
+  });
   var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -552,6 +620,11 @@ var __app = (() => {
   var everyJobs = [];
   var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
+  var refusedJobs = /* @__PURE__ */ new Set();
+  rt.onWake(() => {
+    for (const i of refusedJobs) lastRun[i] = 0;
+    refusedJobs.clear();
+  });
   function every(minutes, run2) {
     everyJobs.push({ minutes: Math.max(15, minutes), run: run2 });
     declarations.every = Math.min(declarations.every ?? Infinity, Math.max(15, minutes));
@@ -567,6 +640,7 @@ var __app = (() => {
     try {
       await everyJobs[i].run();
     } catch (e) {
+      if (e?.code === "not_permitted") refusedJobs.add(i);
       console.warn(`定时任务出错：${e?.message ?? e}`);
     } finally {
       runningJobs.delete(i);
@@ -682,11 +756,25 @@ var __app = (() => {
   function runExport(id) {
     const nl = id.indexOf("\n");
     const name = id.slice("export:".length, nl < 0 ? void 0 : nl);
+    runAction(name, nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1))).then(
+      (v) => v !== void 0 && console.log(`动作 ${name} 返回 ${JSON.stringify(v)}`),
+      (e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`)
+    );
+  }
+  function answerCall(id) {
+    const nl = id.indexOf("\n");
+    const { call: callId, input } = JSON.parse(id.slice(nl + 1));
+    const done = (ok, value) => call("plugin.return@1", { call: callId, ok, value }).catch(() => {
+    });
+    runAction(id.slice("call:".length, nl), input ?? void 0).then(
+      (v) => done(true, toJson(v)),
+      (e) => done(false, String(e?.message ?? e))
+    );
+  }
+  async function runAction(name, input) {
     const a = exported()[name];
-    if (!a || a.kind !== "action") return false;
-    const input = nl < 0 ? void 0 : JSON.parse(id.slice(nl + 1));
-    Promise.resolve(a(input)).catch((e) => console.error(`动作 ${name} 出错：${e?.message ?? e}`));
-    return true;
+    if (!a || a.kind !== "action") throw new Error(`没有动作 ${name}`);
+    return a(input);
   }
   function Original(props = {}) {
     return g.__h("Original", props);
@@ -695,8 +783,8 @@ var __app = (() => {
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
     if (!fn) return null;
-    const [tree] = expandWrap(fn(props, Original), handlers);
-    return tree;
+    const trees = expandWrap(fn(props, Original), handlers);
+    return trees.length > 1 ? { t: "Pieces", p: {}, c: trees } : trees[0];
   }
   function expandWrap(el, handlers) {
     if (el == null || el === false || el === true) return [];
@@ -745,6 +833,7 @@ var __app = (() => {
     const nl = id.indexOf("\n");
     const point = id.slice("wrap:".length, nl);
     const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+    rt.at?.("wrap");
     const handlers = [];
     renderWrap(point, props, handlers);
     const fn = handlers[handler];
@@ -759,6 +848,10 @@ var __app = (() => {
       this.canContinue = canContinue;
     }
   };
+  function unchanged(i, args, result) {
+    const { kind, name } = declarations.hooks[i];
+    return name.startsWith("action.") ? void 0 : kind === "after" ? result : kind === "provide" ? [] : args;
+  }
   function runHook(id) {
     const nl = id.indexOf("\n");
     const i = Number(id.slice("hook:".length, nl));
@@ -767,7 +860,10 @@ var __app = (() => {
     });
     Promise.resolve().then(() => hooks[i](args, result)).then(
       (v) => done(true, v),
-      (e) => done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e))
+      (e) => (
+        // 用户没有允许它读要用的数据：当作这个应用不参与，不拦住用户，也不算出错。
+        e?.code === "not_permitted" ? done(true, unchanged(i, args, result)) : done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e))
+      )
     );
   }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
@@ -777,6 +873,10 @@ var __app = (() => {
     for (const a of pendingActions) {
       if (a.id.startsWith("export:")) {
         runExport(a.id);
+        continue;
+      }
+      if (a.id.startsWith("call:")) {
+        answerCall(a.id);
         continue;
       }
       if (a.id.startsWith("wrap:")) {
@@ -825,6 +925,21 @@ var __app = (() => {
     for (const [key, data] of unsaved) store.set(key, data());
     unsaved.clear();
   });
+
+  // sdk/motion.ts
+  var g2 = globalThis;
+  var rt2 = g2.rucgo;
+  var Derived = class {
+    map(from, to, options) {
+      if (from.length < 2 || from.length !== to.length) throw new Error("map 的两个区间要一样长，至少两个数");
+      for (let i = 1; i < from.length; i++) if (from[i] <= from[i - 1]) throw new Error("map 的第一个区间要从小到大");
+      return wire({ $x: this, in: from, out: to, ...options?.extend ? { extend: true } : {} });
+    }
+  };
+  function wire(fields) {
+    return Object.assign(new Derived(), fields);
+  }
+  var clock2 = wire({ $clock: 0 });
 
   // sdk/ui.ts
   var { h, Fragment } = globalThis;
@@ -884,7 +999,10 @@ var __app = (() => {
   var Loading = native("Loading");
   function Loaded({ value, children }) {
     const render = Array.isArray(children) ? children[0] : children;
-    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    const access = __refusal(value.error);
+    const error = access ? h("Message", { kind: "info", text: value.error, actionLabel: "允许", onAction: () => access.request().then((s2) => {
+      if (s2 === "granted") value.reload();
+    }) }) : value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
     if (value.data == null) return value.error ? error : h("Loading", {});
     return h(Fragment, {}, error || null, render(value.data));
   }
@@ -910,6 +1028,8 @@ var __app = (() => {
   var Spacer = native("Spacer");
   var Scroll = native("Scroll");
   var Gesture = native("Gesture");
+  var Motion = native("Motion");
+  var Layers = native("Layers");
   var Rect = native("Rect");
   var Circle = native("Circle");
   var Segment = native("Segment");
@@ -1141,8 +1261,9 @@ var __app = (() => {
       ui.date = d;
       ui.picked = [];
     });
-    const watch = __memo("App.tsx:31", [draft], () => {
+    const watch = __memo("App.tsx:31", [draft], async () => {
       watches.push(draft());
+      await permission("notify").request();
       back();
       back();
     });

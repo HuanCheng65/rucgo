@@ -9,6 +9,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../net/http_client.dart';
 import '../../state/activities.dart';
 import '../../state/campus_actions.dart';
@@ -270,6 +272,10 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                     ],
                   ],
                 ),
+              ),
+              PluginSlot(
+                point: activityDetail,
+                data: (id: d.id, name: d.name, begin: d.begin, end: d.end, location: d.location),
               ),
               if (d.needsRegistration)
                 Padding(

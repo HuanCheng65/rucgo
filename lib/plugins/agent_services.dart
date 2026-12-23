@@ -228,8 +228,7 @@ class ProfilesPlugin extends Plugin {
 /// 每个内核都要装的那些：对话循环、几种 Agent、工具名单、视图。
 List<Plugin> agentPlugins() => [...agentLoopPlugins(), ProfilesPlugin(), CommonToolsPlugin(), ViewsPlugin()];
 
-/// 只有 App 自带插件的内核。自动任务用它：后台进程里还没有全 App 的内核，前台打开任务对话
-/// 也用它，两边一字不差。
+/// 只装了 [agentPlugins] 的内核：没有全 App 的内核时（单独跑一段制作、测试）用。
 Kernel builtinAgentKernel() => loopKernel(agentPlugins());
 
 /// 内置的提示：系统提示各段（记忆那几段由 [MemoryPlugin] 加）与合成好的工具名单。
@@ -298,12 +297,15 @@ final agentPromptTurnJs = JsCodec<PromptInput, List<PromptSection>>(
 /// 开放给迷你应用 after / before 的服务：名字、说明、参数与结果的形状（与上面的 JS 编码一致，
 /// 由测试对照）。SDK 里的 Services 由它生成（plugin_types.dart）。
 class ServiceType {
-  const ServiceType(this.name, {required this.describe, required this.args, required this.result});
+  const ServiceType(this.name, {required this.describe, required this.args, required this.result, this.given});
 
   final String name;
   final String describe;
   final Object? args;
   final Object? result;
+
+  /// 能用 provide 往里加自己几项的列表服务：一项要写什么。
+  final Object? given;
 }
 
 const promptInputShape = {
@@ -389,7 +391,31 @@ const openServices = [
       'list': {'ref': 'GradeItem'},
     },
   ),
+  ServiceType(
+    'agenda.todos@1',
+    describe: '没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒与桌面小组件照原来的。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'AgendaTodo'},
+    },
+    given: {'ref': 'GivenTodo'},
+  ),
+  ServiceType(
+    'agenda.events@1',
+    describe: '一段日子里课以外的日程：考试、预约、自己添加的。课在 data.timetable@1、data.schedule@1 里改。',
+    args: {
+      'from': {'string': 'YYYY-MM-DD'},
+      'to': {'string': 'YYYY-MM-DD，含当天'},
+    },
+    result: {
+      'list': {'ref': 'AgendaEvent'},
+    },
+    given: {'ref': 'GivenEvent'},
+  ),
 ];
 
 /// 开放给迷你应用 after / before 的服务的名字。
 final miniAppHookServices = {for (final s in openServices) s.name};
+
+/// 其中能用 provide 往里加自己几项的列表服务。
+final miniAppListServices = {for (final s in openServices) if (s.given != null) s.name};

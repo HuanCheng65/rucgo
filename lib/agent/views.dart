@@ -17,6 +17,7 @@
 library;
 
 import 'dart:convert';
+import '../agenda/agenda.dart' show TodoDue;
 import '../mail/mail_client.dart' show MailSummary;
 import 'dart:typed_data';
 
@@ -61,6 +62,15 @@ sealed class ViewItem {
     return switch (j['type']) {
       'course' => CourseItem(CourseEntry.fromJson(j)),
       'event' => EventItem(title: s('title'), place: s('place'), from: at('from'), to: at('to'), allDay: j['allDay'] as bool),
+      'todo' => TodoItem(
+          title: s('title'),
+          due: switch ((maybe('day'), maybe('at'))) {
+            (final DateTime day, _) => TodoDue.day(day),
+            (_, final DateTime at) => TodoDue.at(at),
+            _ => null,
+          },
+          done: j['done'] as bool,
+        ),
       'exam' => ExamItem(course: s('course'), time: s('time'), place: o('place'), seat: o('seat')),
       'reservation' => ReservationItem(
           place: s('place'),
@@ -178,6 +188,24 @@ class EventItem extends ViewItem {
 
   @override
   Map<String, Object?> toJson() => {'type': 'event', 'title': title, 'place': place, 'from': from.toIso8601String(), 'to': to.toIso8601String(), 'allDay': allDay};
+}
+
+/// 一件待办，查到时的样子。
+class TodoItem extends ViewItem {
+  const TodoItem({required this.title, required this.due, required this.done});
+
+  final String title;
+  final TodoDue? due;
+  final bool done;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'type': 'todo',
+        'title': title,
+        'day': ?due?.day?.toIso8601String(),
+        'at': ?due?.at?.toIso8601String(),
+        'done': done,
+      };
 }
 
 /// 一场考试。时间是学校系统拼好的一句话，原样显示。

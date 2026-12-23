@@ -23,11 +23,15 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/assistant_config.dart';
+import '../../ui/assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../app_view.dart';
 import '../apps.dart';
 import '../browser/web_host.dart' show webPanelViewType;
 import '../browser/web_devtool.dart';
+import '../permissions.dart';
 import '../studio/devtool.dart' show MiniPreview;
 import 'app_look.dart';
 import 'build_job.dart';
@@ -113,6 +117,10 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     super.dispose();
   }
 
+  /// 还没填模型服务、也还没说过话：先请用户去设置，写了要求再说就白写了。
+  bool get _needsModel =>
+      job.items.isEmpty && !(ref.watch(assistantConfigProvider).value?.llm.complete ?? true);
+
   void _changed() {
     if (!mounted) return;
     setState(() {
@@ -166,7 +174,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final config = await ref.read(assistantConfigProvider.future);
     if (ref.read(imageInputStoreProvider).of(config.llm) == ImageInput.unsupported) {
-      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › Remi › 模型」里更换');
+      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › 模型」里更换');
       return;
     }
     final room = _maxPictures - _pictures.length;
@@ -319,17 +327,18 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 _TodoStrip(todos: job.todos, open: _todosOpen, onTap: () => setState(() => _todosOpen = !_todosOpen))
               else if (_previewTab && job.running)
                 _WorkingLine(job: job),
-              _Composer(
-                controller: _input,
-                focus: _focus,
-                hint: job.items.isEmpty ? '描述想要的应用' : '描述要修改的地方',
-                running: job.running,
-                onSend: _send,
-                onStop: job.stop,
-                pictures: _pictures,
-                onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
-                onRemove: (i) => setState(() => _pictures.removeAt(i)),
-              ),
+              if (!_needsModel)
+                _Composer(
+                  controller: _input,
+                  focus: _focus,
+                  hint: job.items.isEmpty ? '描述想要的应用' : '描述要修改的地方',
+                  running: job.running,
+                  onSend: _send,
+                  onStop: job.stop,
+                  pictures: _pictures,
+                  onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
+                  onRemove: (i) => setState(() => _pictures.removeAt(i)),
+                ),
             ],
           ),
         ),
@@ -343,6 +352,16 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final asked = job.asked;
     final last = job.items.lastOrNull;
     final thinking = job.running && (last is! BuildReply || last.text.isEmpty);
+    if (_needsModel) {
+      final l10n = L10n.of(context);
+      return Center(
+        child: RucMessage(
+          text: l10n.assistantNotConfigured,
+          actionLabel: l10n.assistantConfigure,
+          onAction: () => ModelSettingsPage.open(context),
+        ),
+      );
+    }
     return ListView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(pageInset - 2, Gap.l, pageInset - 2, Gap.m),
@@ -1430,10 +1449,19 @@ class _InstallSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
-    final lines = [
-      ...scopeLines(plan.scopes),
-      if (plan.runsInBackground) (Icons.schedule, '后台定时运行'),
-    ];
+    final declared = plan.permissions;
+    final app = MiniAppManifest(
+      id: plan.appJson['id'] as String? ?? '',
+      name: name,
+      icon: Icons.widgets_outlined,
+      scopes: declared.granted,
+      api: declared.api,
+      purposes: declared.purposes,
+    );
+    // 用到时会问的，与不问、添加了就能做的，分开列。
+    final asked = [for (final n in appNeeds(app, plan.declared)) if (n.declared) n.need];
+    final lines = scopeLines(declared.scopes);
+    final background = backgroundLines(plan.declared);
     final changes = changeLines(plan.declared);
     return RucSheetFrame(
       header: Row(
@@ -1468,14 +1496,27 @@ class _InstallSheet extends StatelessWidget {
         ],
       ),
       children: [
-        if (lines.isNotEmpty)
-          RucSheetGroup(
-            children: [for (final (icon, label) in lines) RucSheetOption(icon: icon, label: label)],
-          ),
         if (changes.isNotEmpty)
           RucSheetGroup(
-            label: '改动 App',
+            label: '对 RUCGo 的改动',
             children: [for (final (icon, label) in changes) RucSheetOption(icon: icon, label: label)],
+          ),
+        if (asked.isNotEmpty)
+          RucSheetGroup(
+            label: '使用时询问',
+            children: [
+              for (final need in asked) RucSheetOption(icon: permissionIcon(need.permission), label: permissionName(need)),
+            ],
+          ),
+        if (lines.isNotEmpty)
+          RucSheetGroup(
+            label: '其他',
+            children: [for (final (icon, label) in lines) RucSheetOption(icon: icon, label: label)],
+          ),
+        if (background.isNotEmpty)
+          RucSheetGroup(
+            label: '后台',
+            children: [for (final (icon, label) in background) RucSheetOption(icon: icon, label: label)],
           ),
       ],
     );

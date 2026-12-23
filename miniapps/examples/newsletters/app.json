@@ -1,0 +1,12 @@
+{
+  "id": "newsletters",
+  "name": "订阅归档",
+  "icon": "mark_email_read",
+  "description": "按发件人列出订阅邮件，归档或删除，选中的发件人来信后自动归档",
+  "api": 2,
+  "permissions": {
+    "mail": { "use": "按发件人列出订阅邮件", "background": "认出要归档的订阅邮件" },
+    "mailManage": { "use": "归档和删除订阅邮件", "background": "归档选中发件人的邮件" }
+  },
+  "scopes": ["store"]
+}

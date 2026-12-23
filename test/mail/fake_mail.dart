@@ -56,17 +56,28 @@ final sampleMails = [
 ];
 
 class FakeMailClient implements MailClient {
-  FakeMailClient([List<MailMessage>? mails]) : mails = mails ?? sampleMails;
+  FakeMailClient([List<MailMessage>? mails]) : _first = mails ?? sampleMails;
 
-  final List<MailMessage> mails;
+  final List<MailMessage> _first;
+
+  /// 移动以后在新文件夹里的。
+  final arrived = <MailMessage>[];
+
+  /// 编号不会重复：移走的旧编号在 [gone] 里。
+  List<MailMessage> get mails => [..._first, ...arrived];
+  List<MailFolder> folderList = const [MailFolder.inbox, MailFolder(path: '&g6xg-', name: '课程'), MailFolder(path: 'Ads', name: '广告邮件')];
   final sent = <OutgoingMail>[];
 
   /// 给了就在每次请求时抛它。
   MailFailure? failure;
   int calls = 0;
 
-  void _enter() {
+  /// 只有某个邮箱出错。
+  final failures = <String, MailFailure>{};
+
+  void _enter([MailAccount? account]) {
     calls++;
+    if (failures[account?.id] case final f?) throw f;
     if (failure case final f?) throw f;
   }
 
@@ -76,7 +87,7 @@ class FakeMailClient implements MailClient {
   @override
   Future<List<MailFolder>> folders(MailAccount account) async {
     _enter();
-    return const [MailFolder.inbox, MailFolder(path: '&g6xg-', name: '课程'), MailFolder(path: 'Ads', name: '广告邮件')];
+    return folderList;
   }
 
   @override
@@ -93,6 +104,123 @@ class FakeMailClient implements MailClient {
       {DateTime? since, DateTime? until, int limit = 100}) async {
     _enter();
     return [for (final m in mails) if (m.summary.folder == folder && m.text.contains(text)) m.summary];
+  }
+
+  /// 改过标记、移动过的，按原来的键。
+  final marks = <String, ({bool? seen, bool? flagged, bool? answered})>{};
+  final gone = <String>{};
+  final moved = <(String, String)>[];
+  final drafts = <String, OutgoingMail>{};
+
+  MailSummary _now(MailSummary m) => switch (marks[m.key]) {
+        final k? => m.copyWith(seen: k.seen, flagged: k.flagged, answered: k.answered),
+        null => m,
+      };
+
+  @override
+  Future<MailSlice> browse(MailAccount account, String folder, {int limit = 50, bool flagged = false, String? text}) async {
+    _enter(account);
+    final all = [
+      for (final m in mails)
+        if (m.summary.account == account.id && m.summary.folder == folder && !gone.contains(m.summary.key))
+          if (text == null || '${m.summary.subject}${m.summary.from}${m.text}'.contains(text))
+            if (_now(m.summary) case final s when !flagged || s.flagged) s,
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    return (mails: all.take(limit).toList(), more: all.length > limit);
+  }
+
+  @override
+  Future<void> mark(MailAccount account, String folder, List<int> uids, {bool? seen, bool? flagged, bool? answered}) async {
+    _enter();
+    for (final u in uids) {
+      final key = '${account.id}/$folder/$u';
+      final old = marks[key];
+      marks[key] = (seen: seen ?? old?.seen, flagged: flagged ?? old?.flagged, answered: answered ?? old?.answered);
+    }
+  }
+
+  /// 移过去的那份：真的放进目标文件夹，编号换新的。
+  var _nextUid = 1000;
+
+  /// 服务器不答复新编号。
+  bool silentMove = false;
+
+  @override
+  Future<Map<int, int>> move(MailAccount account, String folder, List<int> uids, String target) async {
+    _enter(account);
+    final placed = <int, int>{};
+    for (final u in uids) {
+      final key = '${account.id}/$folder/$u';
+      gone.add(key);
+      moved.add((key, target));
+      final old = mails.where((m) => m.summary.key == key).firstOrNull;
+      if (old == null) continue;
+      final s = _now(old.summary), uid = placed[u] = _nextUid++;
+      arrived.add(MailMessage(
+        summary: MailSummary(
+          account: s.account,
+          folder: target,
+          uid: uid,
+          subject: s.subject,
+          from: s.from,
+          date: s.date,
+          messageId: s.messageId,
+          seen: s.seen,
+          flagged: s.flagged,
+          unsubscribe: s.unsubscribe,
+        ),
+        text: old.text,
+        attachments: old.attachments,
+      ));
+    }
+    return silentMove ? const {} : placed;
+  }
+
+  @override
+  Future<List<MailSummary>> pick(MailAccount account, String folder, List<int> uids) async {
+    _enter(account);
+    return [
+      for (final m in mails)
+        if (m.summary.account == account.id && m.summary.folder == folder && uids.contains(m.summary.uid) && !gone.contains(m.summary.key))
+          _now(m.summary),
+    ];
+  }
+
+  @override
+  Future<List<int>> locate(MailAccount account, String folder, String messageId) async {
+    _enter(account);
+    return [
+      for (final m in mails)
+        if (m.summary.account == account.id && m.summary.folder == folder && m.summary.messageId == messageId && !gone.contains(m.summary.key))
+          m.summary.uid,
+    ];
+  }
+
+  @override
+  Future<MailFolder> createFolder(MailAccount account, String name) async {
+    _enter(account);
+    if (refuseFolders) throw MailRefused('邮箱服务器不允许新建文件夹「$name」');
+    final folder = MailFolder(path: name, name: name, role: MailRole.guess(name, name));
+    folderList = [...folderList, folder];
+    return folder;
+  }
+
+  bool refuseFolders = false;
+
+  @override
+  Future<void> erase(MailAccount account, String folder, List<int> uids) async {
+    _enter();
+    gone.addAll([for (final u in uids) '${account.id}/$folder/$u']);
+  }
+
+  @override
+  Future<void> keepDraft(MailAccount account, String folder, String messageId, OutgoingMail? mail) async {
+    _enter();
+    if (mail == null) {
+      drafts.remove(messageId);
+    } else {
+      drafts[messageId] = mail;
+    }
   }
 
   @override

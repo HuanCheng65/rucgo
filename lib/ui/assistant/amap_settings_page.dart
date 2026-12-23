@@ -33,7 +33,7 @@ class _TestEmpty extends _Test {
   const _TestEmpty();
 }
 
-/// Remi › 高德地图：填 Key、测试连接。Key 在离开这一页、输入完或测试前存。
+/// 位置与地图 › 高德地图：填 Key、测试连接。Key 在离开这一页、输入完或测试前存。
 class AmapSettingsPage extends ConsumerStatefulWidget {
   const AmapSettingsPage({super.key, required this.initial});
 

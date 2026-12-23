@@ -9,7 +9,7 @@ import 'package:rucgo/agent/tools/mail.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
 import 'package:rucgo/mail/mail_desk.dart';
-import 'package:rucgo/ui/mail/mail_page.dart' show citedParagraphs;
+import 'package:rucgo/ui/mail/mail_web.dart' show citedParagraphs;
 
 import '../agent/fake_data.dart';
 import '../agent/scripted_model.dart';
@@ -36,6 +36,14 @@ void main() {
       accounts = [rucMail.copyWith(range: MailRange.month, folders: const [MailFolder(path: '&g6xg-', name: '课程')])];
       expect((await desk.search()).mails, isEmpty);
       await expectLater(desk.read(sampleMails.first.summary), throwsA(isA<MailRefused>()));
+    });
+
+    test('不让 Remi 查看的邮箱：搜不到，也读不了；用户自己能打开', () async {
+      final desk = deskOf(FakeMailClient(), [rucMail.copyWith(remi: false)]);
+      expect((await desk.search()).mails, isEmpty);
+      final mail = (await deskOf(FakeMailClient(), const [rucMail]).search()).mails.first;
+      await expectLater(desk.read(mail), throwsA(isA<MailRefused>()));
+      expect((await desk.open(mail)).text, isNotEmpty);
     });
 
     test('关键词按标题与发件人，找得少再在正文里找；只看未读', () async {

@@ -109,7 +109,7 @@ class _Batch extends StatelessWidget {
             RucGroupedItem(
               first: i == 0,
               last: i == list.length - 1,
-              child: PluginWrap(point: examBlock, data: exam, child: _ExamRow(exam: exam)),
+              child: PluginWrap(point: examBlock, rowInset: Gap.l, data: exam, child: _ExamRow(exam: exam)),
             ),
         ],
       ],

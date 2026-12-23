@@ -11,6 +11,7 @@ import '../../agent/mail_draft.dart';
 import '../../agent/mail_writer.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -22,13 +23,16 @@ import '../../state/assistant_config.dart';
 import '../../state/mail.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
-import '../assistant/assistant_settings_page.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../assistant/composer.dart';
 import '../assistant/fade_in_text.dart';
 import '../assistant/remi.dart';
 import '../assistant/voice_widgets.dart';
 import '../failure.dart' show errorReason;
+import 'mail_file.dart';
+import 'mail_labels.dart';
 import 'mail_marks.dart';
+import 'mail_people_field.dart';
 import 'mail_send.dart';
 
 /// 光标右边 [EditableText] 自己留的 1 像素，加上光标的 2 像素。
@@ -45,15 +49,18 @@ const _labelWidth = 52.0;
 /// 正文随时可以直接改；底部那条跟 Remi 说怎么改，选中一段再说就只改那一段。Remi 改过的几处标
 /// 出来，可以撤销那一次。发送只在右上角。
 class MailComposePage extends ConsumerStatefulWidget {
-  const MailComposePage({super.key, required this.draft});
+  const MailComposePage({super.key, required this.draft, this.ask});
 
   final MailDraft draft;
+
+  /// 一打开就让 Remi 照这句话写（点了一种现成的答复）。
+  final String? ask;
 
   /// 打开写信页。按了发送、开始倒数后自己退回来，结果为真。
   static Future<bool> open(BuildContext context, MailDraft draft) => openOn(Navigator.of(context), draft);
 
-  static Future<bool> openOn(NavigatorState navigator, MailDraft draft) async =>
-      await navigator.push(MaterialPageRoute<bool>(builder: (_) => MailComposePage(draft: draft))) ?? false;
+  static Future<bool> openOn(NavigatorState navigator, MailDraft draft, {String? ask}) async =>
+      await navigator.push(MaterialPageRoute<bool>(builder: (_) => MailComposePage(draft: draft, ask: ask))) ?? false;
 
   @override
   ConsumerState<MailComposePage> createState() => _MailComposePageState();
@@ -64,11 +71,14 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
 
   late final _body = TextEditingController(text: _draft.body);
   late final _subject = TextEditingController(text: _draft.subject);
-  late final _to = TextEditingController(text: _write(_draft.to));
-  late final _cc = TextEditingController(text: _write(_draft.cc));
+  late final _signature = TextEditingController(text: _draft.signature);
   final _bodyFocus = FocusNode();
-  final _toFocus = FocusNode();
-  final _ccFocus = FocusNode();
+  final _to = GlobalKey<MailPeopleFieldState>();
+  final _cc = GlobalKey<MailPeopleFieldState>();
+  final _bcc = GlobalKey<MailPeopleFieldState>();
+
+  /// 抄送、密送、发件人几行展开着。
+  late bool _more = _draft.cc.isNotEmpty || _draft.bcc.isNotEmpty;
 
   final _ask = FadeInTextController();
   final _askFocus = FocusNode();
@@ -83,7 +93,10 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
   /// Remi 在写：完成它就停。
   Completer<void>? _cancel;
   bool _writing = false;
-  bool _original = false;
+  late bool _original = _draft.forward;
+
+  /// 打开时有签名：删空了那一栏也留着，还能再写。
+  late final _signed = _draft.signature.isNotEmpty;
   double _overlay = 120;
 
   @override
@@ -93,8 +106,13 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
     _draft.addListener(_onDraft);
     _body.addListener(_onBody);
     _voice.addListener(_onVoice);
-    for (final f in [_bodyFocus, _askFocus, _toFocus, _ccFocus]) {
+    for (final f in [_bodyFocus, _askFocus]) {
       f.addListener(_refresh);
+    }
+    if (widget.ask case final ask? when _draft.isEmpty) {
+      unawaited(ref.read(assistantConfigProvider.future).then((_) {
+        if (mounted) return _revise(ask);
+      }));
     }
   }
 
@@ -107,10 +125,10 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
     if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();
     _meter.dispose();
     _fade.dispose();
-    for (final c in [_body, _subject, _to, _cc, _ask]) {
+    for (final c in [_body, _subject, _signature, _ask]) {
       c.dispose();
     }
-    for (final f in [_bodyFocus, _askFocus, _toFocus, _ccFocus]) {
+    for (final f in [_bodyFocus, _askFocus]) {
       f.dispose();
     }
     // 存草稿会改到对话的状态，等这一帧拆完再做。
@@ -250,7 +268,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         _system.invokeMethod<void>('openAppSettings');
       case VoiceNotConfiguredHint():
         _voice.dismissHint();
-        AssistantSettingsPage.open(context);
+        ModelSettingsPage.open(context);
       case _:
         break;
     }
@@ -260,32 +278,14 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
   // 收件人与发送
   // ---------------------------------------------------------------------------
 
-  static String _write(List<MailPerson> people) => people.map((p) => p.address).join(', ');
-
-  static final _address = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
-
-  /// 把填的地址读成收件人，原来就有的保留名字。有一个不完整就为空。
-  static List<MailPerson>? _read(String text, List<MailPerson> known) {
-    final people = <MailPerson>[];
-    for (final part in text.split(RegExp(r'[\s,，;；、]+'))) {
-      if (part.isEmpty) continue;
-      if (!_address.hasMatch(part)) return null;
-      final person = known.where((p) => p.same(part)).firstOrNull ?? MailPerson(part);
-      if (!people.contains(person)) people.add(person);
-    }
-    return people;
-  }
-
   Future<void> _send() async {
     final l10n = L10n.of(context);
-    final to = _read(_to.text, _draft.to);
-    final cc = _read(_cc.text, _draft.cc);
-    if (to == null || cc == null) {
+    // 还没成块的地址先收进来。
+    if ([_to, _cc, _bcc].any((f) => !(f.currentState?.commit() ?? true))) {
       ScaffoldMessenger.of(context).showRucSnackBar(l10n.mailBadAddress, replace: true);
       return;
     }
     if (_cancel != null) return;
-    _draft.setPeople(to: to, cc: cc);
     FocusScope.of(context).unfocus();
     if (await sendMailDraft(context, _draft) && mounted) Navigator.of(context).pop(true);
   }
@@ -304,6 +304,8 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
     // 输入框默认带主题的字距，垫在底下的标记按这份样式排字：写明为零，两边才对得上。
     final style = t.body.copyWith(color: c.textPrimary, height: 1.75, letterSpacing: 0);
     final original = _draft.original;
+    final accounts = ref.watch(mailAccountsProvider).value ?? const <MailAccount>[];
+    final account = accounts.where((a) => a.id == _draft.account).firstOrNull;
     // 正在改或撤销得了时，选中的那段颜色让给 Remi 改过的几处。
     final marks = _picked != null && !_bodyFocus.hasFocus ? [_picked!] : _draft.marks;
 
@@ -327,9 +329,56 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                 ],
                 padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
                 children: [
-                  _PeopleRow(label: l10n.mailTo, people: _draft.to, controller: _to, focus: _toFocus),
-                  if (_draft.cc.isNotEmpty || _ccFocus.hasFocus)
-                    _PeopleRow(label: l10n.mailCc, people: _draft.cc, controller: _cc, focus: _ccFocus),
+                  MailPeopleField(
+                    key: _to,
+                    label: l10n.mailTo,
+                    people: _draft.to,
+                    autofocus: _draft.to.isEmpty,
+                    onChanged: (all) => _draft.setPeople(to: all),
+                    trailing: _more
+                        ? null
+                        : SizedBox(
+                            height: 48,
+                            child: Center(
+                              child: RucTextButton(
+                                label: l10n.mailCc,
+                                color: c.textSecondary,
+                                onPressed: () => setState(() => _more = true),
+                              ),
+                            ),
+                          ),
+                  ),
+                  RucExpand(
+                    open: _more,
+                    builder: (_) => Column(
+                      children: [
+                        MailPeopleField(key: _cc, label: l10n.mailCc, people: _draft.cc, onChanged: (all) => _draft.setPeople(cc: all)),
+                        MailPeopleField(key: _bcc, label: l10n.mailBcc, people: _draft.bcc, onChanged: (all) => _draft.setPeople(bcc: all)),
+                        if (accounts.length > 1 && account != null)
+                          RucMenu(
+                            semanticLabel: l10n.mailFrom,
+                            groups: [
+                              [
+                                for (final a in accounts)
+                                  RucMenuItem(
+                                    label: mailAccountName(l10n, a),
+                                    selected: a.id == account.id,
+                                    onTap: () => _draft.setAccount(a.id),
+                                  ),
+                              ],
+                            ],
+                            triggerBuilder: (context, toggle) => InkWell(
+                              onTap: toggle,
+                              child: _Line(
+                                label: l10n.mailFrom,
+                                trailing: Icon(Icons.unfold_more_rounded, size: 20, color: c.textTertiary),
+                                child: Text(mailAccountName(l10n, account), style: t.rowTitle),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   _Line(
                     label: l10n.mailSubject,
                     child: TextField(
@@ -340,16 +389,6 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                       decoration: const InputDecoration.collapsed(hintText: null),
                     ),
                   ),
-                  for (final f in _draft.files)
-                    _Line(
-                      label: l10n.mailFile,
-                      trailing: IconButton(
-                        tooltip: l10n.mailDetach,
-                        icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
-                        onPressed: () => _draft.detach(f),
-                      ),
-                      child: Text(f.name, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    ),
                   const SizedBox(height: Gap.l),
                   AnimatedOpacity(
                     opacity: busy ? 0.45 : 1,
@@ -367,7 +406,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                           focusNode: _bodyFocus,
                           readOnly: busy,
                           style: style,
-                          minLines: 5,
+                          minLines: _draft.signature.isEmpty && _draft.files.isEmpty ? 5 : 3,
                           maxLines: null,
                           keyboardType: TextInputType.multiline,
                           scrollPadding: EdgeInsets.fromLTRB(20, 80, 20, reserved),
@@ -379,6 +418,35 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                       ),
                     ),
                   ),
+                  if (_signature.text.isNotEmpty || _signed) ...[
+                    const SizedBox(height: Gap.l),
+                    Semantics(
+                      label: l10n.mailSignature,
+                      child: TextField(
+                        controller: _signature,
+                        onChanged: _draft.setSignature,
+                        style: style.copyWith(color: c.textSecondary, height: 1.6),
+                        maxLines: null,
+                        scrollPadding: EdgeInsets.fromLTRB(20, 80, 20, reserved),
+                        decoration: const InputDecoration.collapsed(hintText: null),
+                      ),
+                    ),
+                  ],
+                  if (_draft.files.isNotEmpty) const SizedBox(height: Gap.xl),
+                  for (final f in _draft.files)
+                    Padding(
+                      key: ValueKey(f.path),
+                      padding: const EdgeInsets.only(bottom: Gap.s),
+                      child: MailFileCard(
+                        name: f.name,
+                        size: f.size,
+                        trailing: IconButton(
+                          tooltip: l10n.mailDetach,
+                          icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
+                          onPressed: () => _draft.detach(f),
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: Gap.l),
                   if (original != null) ...[
                     Divider(height: 0.5, thickness: 0.5, color: c.border),
@@ -390,7 +458,10 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                           constraints: const BoxConstraints(minHeight: 48),
                           child: Row(
                             children: [
-                              Expanded(child: Text(l10n.mailOriginal(original.summary.from.label), style: t.label)),
+                              Expanded(child: Text(
+                                _draft.forward ? l10n.mailForwarded : l10n.mailOriginal(original.summary.from.label),
+                                style: t.label,
+                              )),
                               AnimatedRotation(
                                 turns: _original ? 0.5 : 0,
                                 duration: Motion.of(context, Motion.enter),
@@ -466,7 +537,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         : picked != null
             ? [l10n.mailChipSofter, l10n.mailChipDelete]
             : empty
-                ? [if (_draft.original != null) l10n.mailChipWrite]
+                ? [if (_draft.original != null && !_draft.forward) l10n.mailChipWrite]
                 : [l10n.mailChipShorter, l10n.mailChipThanks];
     final speaking = _voice.origin == VoiceOrigin.composer && (_voice.active || _voice.hint != null);
     return Column(
@@ -504,7 +575,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                   child: Wrap(
                     spacing: Gap.s,
                     runSpacing: Gap.s,
-                    children: [for (final s in chips) _Chip(key: ValueKey(s), label: s, onTap: () => unawaited(_revise(s)))],
+                    children: [for (final s in chips) MailFloatChip(key: ValueKey(s), label: s, onTap: () => unawaited(_revise(s)))],
                   ),
                 ),
         ),
@@ -600,65 +671,6 @@ class _Line extends StatelessWidget {
       );
 }
 
-/// 收件人、抄送：平时写名字与地址，点了直接改地址。
-class _PeopleRow extends StatelessWidget {
-  const _PeopleRow({required this.label, required this.people, required this.controller, required this.focus});
-
-  final String label;
-  final List<MailPerson> people;
-  final TextEditingController controller;
-  final FocusNode focus;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final t = context.type;
-    final named = people.any((p) => p.name.isNotEmpty) &&
-        controller.text == people.map((p) => p.address).join(', ') &&
-        !focus.hasFocus;
-    return _Line(
-      label: label,
-      child: Stack(
-        alignment: AlignmentDirectional.centerStart,
-        children: [
-          // 输入框一直在，只在显示名字时看不见：点下去焦点直接落进来。
-          Opacity(
-            opacity: named ? 0 : 1,
-            child: TextField(
-              controller: controller,
-              focusNode: focus,
-              style: t.rowTitle,
-              keyboardType: TextInputType.emailAddress,
-              autocorrect: false,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration.collapsed(hintText: null),
-            ),
-          ),
-          if (named)
-            IgnorePointer(
-              child: people.length == 1
-                  ? Row(
-                      children: [
-                        Text(people.first.name, style: t.rowTitle),
-                        const SizedBox(width: Gap.s),
-                        Expanded(
-                          child: Text(people.first.address, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        ),
-                      ],
-                    )
-                  : Text(
-                      people.map((p) => p.label).join(l10n.listSeparator),
-                      style: t.rowTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 底部浮着的一条状态：Remi、一句话、可能有的一个动作。
 class _Note extends StatelessWidget {
   const _Note({super.key, required this.child, this.action});
@@ -686,38 +698,6 @@ class _Note extends StatelessWidget {
                   child,
                   ?action,
                 ],
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
-/// 点了就让 Remi 照做的小块。
-class _Chip extends StatelessWidget {
-  const _Chip({super.key, required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        child: RucPressScale(
-          child: GestureDetector(
-            onTap: onTap,
-            child: GlassContainer(
-              useOwnLayer: true,
-              settings: floatingGlassSettings(context),
-              quality: GlassQuality.standard,
-              height: _pillHeight,
-              shape: const LiquidRoundedSuperellipse(borderRadius: _pillHeight / 2),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-                child: Center(
-                  widthFactor: 1,
-                  child: Text(label, style: context.type.label.copyWith(color: context.colors.textPrimary), maxLines: 1),
-                ),
               ),
             ),
           ),

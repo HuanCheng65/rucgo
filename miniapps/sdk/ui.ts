@@ -3,7 +3,9 @@
 // 让常见写法更短。颜色、间距、圆角、字号只能用下面这几个名字，样式由 App 统一。
 
 /// <reference path="./jsx.d.ts" />
-import { open, state, type Component, type Resource } from './rucgo';
+import { open, state, __refusal, type Component, type Resource } from './rucgo';
+import type { Derived, MotionValue, Move, Num } from './motion.ts';
+export { clock, Derived, follow, frame, loop, motion, MotionValue, type Move, type Num } from './motion.ts';
 
 const { h, Fragment } = globalThis as any;
 
@@ -67,6 +69,8 @@ export interface PageProps extends WithChildren {
   onRefresh?: () => unknown;
   /** 固定在页面底部、不跟着滚的主按钮（提交表单、「提交 3 门」）。 */
   footer?: { label: string; busy?: boolean; disabled?: boolean } & Pressable;
+  /** 页面滚了多远（逻辑像素），写进这个 motion：头图跟着滚动缩小、标题渐隐。 */
+  scroll?: MotionValue;
 }
 
 // 下拉刷新还没做完的件数。转圈由 App 画，这里告诉它什么时候收。
@@ -280,13 +284,17 @@ export const Loading = native<{}>('Loading');
 
 /**
  * resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children。
- * 重取时保留旧数据；重取出错时在旧数据上面提示。
+ * 重取时保留旧数据；重取出错时在旧数据上面提示。用户没有允许这项权限时显示「未允许…」和「允许」；
+ * 有别的办法可用（手动添加）时，先看 permission() 换成自己的界面。
  *
  *   <Loaded value={rooms}>{(list) => list.map((r) => <Row key={r.id} title={r.name} />)}</Loaded>
  */
 export function Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child }): JSX.Element {
   const render = Array.isArray(children) ? (children as any)[0] : children;
-  const error = value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
+  const access = __refusal(value.error);
+  const error = access
+    ? h('Message', { kind: 'info', text: value.error!, actionLabel: '允许', onAction: () => access.request().then((s) => { if (s === 'granted') value.reload(); }) })
+    : value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
   if (value.data == null) return value.error ? error : h('Loading', {});
   return h(Fragment, {}, error || null, render(value.data));
 }
@@ -355,7 +363,8 @@ export const Stack = native<{
 export const Grid = native<{ columns: number; gap?: Gap; children?: Child }>('Grid');
 export const Box = native<{ bg?: Tone; radius?: Radius; pad?: Gap; gap?: Gap; onPress?: Press; children?: Child }>('Box');
 export const Text = native<{
-  text?: string | number | null; role?: TextRole; tone?: Tone; numeric?: boolean; strike?: boolean; maxLines?: number;
+  /** 也可以给会动的数（显示成整数）或 frame 算出的文字，数字滚动这么写。 */
+  text?: string | number | null | Derived<number> | Derived<string>; role?: TextRole; tone?: Tone; numeric?: boolean; strike?: boolean; maxLines?: number;
   /** 一行放不下时缩小字号（磁贴里常用），不折行也不截断。 */
   fit?: boolean;
   /**
@@ -371,32 +380,94 @@ export const Text = native<{
 export const Icon = native<{ name: IconName; size?: number; tone?: Tone }>('Icon');
 export const Image = native<{ src: string; height?: number; radius?: Radius }>('Image');
 export const Spacer = native<{ size?: Gap }>('Spacer');
-export const Scroll = native<{ dir?: 'row' | 'column'; gap?: Gap; children?: Child }>('Scroll');
+export const Scroll = native<{
+  dir?: 'row' | 'column'; gap?: Gap;
+  /** 滚了多远，写进这个 motion。 */
+  scroll?: MotionValue; children?: Child;
+}>('Scroll');
+
+/** 拖动：手指动多少，给的 motion 就动多少，不经过应用。只给 x 就只管横向（页面照常上下滚），只给 y 只管纵向。 */
+export interface Drag {
+  x?: MotionValue; y?: MotionValue;
+  /** 能到的范围，拉过头会越拉越沉，松手弹回来。 */
+  minX?: number; maxX?: number; minY?: number; maxY?: number;
+  /** 松手后停在这几处里顺着去势最近的一处。[0] 就是总弹回原位。不给就停在松手的地方。 */
+  snapX?: number[]; snapY?: number[];
+  onStart?: () => void;
+  /** 松手时：位置、速度（每秒多少像素）、会停在哪（toX、toY）。要据此做事（划走删除、翻页）写在这里。 */
+  onEnd?: (e: { x: number; y: number; vx: number; vy: number; toX: number; toY: number }) => void;
+}
+/** 双指缩放、旋转。 */
+export interface Pinch {
+  scale?: MotionValue;
+  /** 角度，度。 */
+  rotate?: MotionValue;
+  min?: number; max?: number;
+  onEnd?: (e: { scale: number; rotate: number }) => void;
+}
 
 /**
- * 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）。
- * onSwipe 收到划的方向。
+ * 手势。onTap、onLongPress、onSwipe 这些报一下发生了什么；要跟着手指动的，用 drag、pinch、press 把手指的
+ * 位置接到 motion 上，再用 Motion 画出来。列表里左滑露出按钮、长按拖动排序直接用 Row 的 swipe、Section 的 onMove。
  */
 export const Gesture = native<{
   onTap?: Press; onDoubleTap?: Press; onLongPress?: Press;
-  onSwipe?: (dir: 'left' | 'right' | 'up' | 'down') => void; children?: Child;
+  /** 往哪个方向划了一下。 */
+  onSwipe?: (dir: 'left' | 'right' | 'up' | 'down') => void;
+  drag?: Drag; pinch?: Pinch;
+  /** 按着时到 1，松开回 0：<Motion scale={press.map([0, 1], [1, 0.96])}>。 */
+  press?: MotionValue;
+  children?: Child;
 }>('Gesture');
+
+interface Moving {
+  /** 横移、纵移，逻辑像素，向右向下为正。 */
+  x?: Num; y?: Num;
+  scale?: Num; scaleX?: Num; scaleY?: Num;
+  /** 转多少度，顺时针。rotateX、rotateY 是绕横轴、纵轴翻（翻卡片）。 */
+  rotate?: Num; rotateX?: Num; rotateY?: Num;
+  /** 0 到 1。 */
+  opacity?: Num;
+  /** 写了就占这么宽、这么高，放不下的部分裁掉。 */
+  width?: Num; height?: Num;
+  radius?: Num;
+  bg?: Tone | Derived<Tone>;
+}
+/**
+ * 里面的东西怎么动。参数写普通的数，数变了就动过去；写会动的数（motion、map、frame）就每一帧跟着它：
+ *
+ *   <Motion x={open ? 0 : 240} opacity={open ? 1 : 0}>…</Motion>
+ *
+ * 只改画法不改排版（width、height 除外），旁边的东西不会让位。
+ */
+export const Motion = native<Moving & {
+  /** 第一次出现时从哪里动过来：from={{ opacity: 0, y: 16 }}。只写要动的几项，要是普通的数。 */
+  from?: { x?: number; y?: number; scale?: number; scaleX?: number; scaleY?: number; rotate?: number; rotateX?: number; rotateY?: number; opacity?: number; width?: number; height?: number; radius?: number };
+  /** 普通的数变了时怎么动过去。 */
+  move?: Move;
+  /** 缩放、旋转绕着哪里，默认正中。 */
+  origin?: 'center' | 'top' | 'bottom' | 'left' | 'right';
+  children?: Child;
+}>('Motion');
+
+/** 叠着放，后写的在上面。align 是各层怎么对齐，默认铺满宽度、顶部对齐。 */
+export const Layers = native<{ align?: 'stretch' | 'center' | 'top' | 'bottom' | 'left' | 'right'; height?: number; children?: Child }>('Layers');
 
 // ---------------------------------------------------------------- 画布
 //
 // 组件表达不了的图（周课表、座位图、平面图）用 Canvas 自己画：交一组图形，后写的盖在前面的上面。
-// 坐标是逻辑像素，左上角是 0,0；颜色只能用 Tone。每个图形都可以有自己的 onPress。
+// 坐标是逻辑像素，左上角是 0,0；颜色只能用 Tone。每个图形都可以有自己的 onPress。坐标、颜色都可以是会动的数。
 
 interface Shape {
-  tone?: Tone;
+  tone?: Tone | Derived<Tone>;
   /** 0 到 1，默认 1。用来调出浅底色，如 tone="accent" opacity={0.12}。 */
-  opacity?: number;
+  opacity?: Num;
   onPress?: Press;
 }
 interface Outlined extends Shape {
   /** 描边颜色。只给 stroke 不给 tone 时不填色。 */
-  stroke?: Tone;
-  strokeWidth?: number;
+  stroke?: Tone | Derived<Tone>;
+  strokeWidth?: Num;
 }
 export interface CanvasSize {
   w: number;
@@ -420,23 +491,23 @@ export function Canvas({ height, label, children }: {
   return h('Canvas', { height, label, onLayout: (w: number) => (size.w = w) }, size.w ? render({ w: size.w, h: height }) : null);
 }
 /** 矩形。radius 给数字或圆角名字。 */
-export const Rect = native<Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius }>('Rect');
+export const Rect = native<Outlined & { x: Num; y: Num; w: Num; h: Num; radius?: Num | Radius }>('Rect');
 /** 圆，cx/cy 是圆心。 */
-export const Circle = native<Outlined & { cx: number; cy: number; r: number }>('Circle');
+export const Circle = native<Outlined & { cx: Num; cy: Num; r: Num }>('Circle');
 /** 线段。dash 给 true 或虚线每段的长度。 */
-export const Segment = native<Shape & { x1: number; y1: number; x2: number; y2: number; width?: number; dash?: boolean | number }>('Segment');
+export const Segment = native<Shape & { x1: Num; y1: Num; x2: Num; y2: Num; width?: Num; dash?: boolean | number }>('Segment');
 /** SVG 路径，d 认 M L H V C S Q T A Z。 */
-export const Path = native<Outlined & { d: string }>('Path');
+export const Path = native<Outlined & { d: string | Derived<string> }>('Path');
 /**
  * 一段字。x 按 align 定是左边（start）、中间（center）还是右边（end）；y 是上沿，valign="middle" 时是中线。
  * 给了 maxWidth 会折行，maxLines 限行数，超出写省略号。
  */
 export const Label = native<Shape & {
-  x: number; y: number; text: string | number; role?: TextRole; align?: 'start' | 'center' | 'end';
+  x: Num; y: Num; text: string | number | Derived<number> | Derived<string>; role?: TextRole; align?: 'start' | 'center' | 'end';
   valign?: 'top' | 'middle'; maxWidth?: number; maxLines?: number; numeric?: boolean; bold?: boolean;
 }>('Label');
 /** 图片，铺满给的框。src 是网址或 media.pick() 的句柄（media:<id>）。 */
-export const Picture = native<Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius }>('Picture');
+export const Picture = native<Shape & { x: Num; y: Num; w: Num; h: Num; src: string; radius?: Num | Radius }>('Picture');
 
 /** 长列表：只画屏幕附近的行。 */
 export const VirtualList: <T>(props: { items: T[]; renderItem: (item: T, i: number) => JSX.Element }) => JSX.Element =

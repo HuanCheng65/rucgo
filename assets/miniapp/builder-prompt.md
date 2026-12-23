@@ -43,35 +43,55 @@
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
 - 反馈：做完的一句话用 toast('已续借', { action: '撤销', onAction })；删掉找不回、要交出去的先 await confirm({ title, message, action })；要用户读完的结果才用 notice。
 - 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
-- notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
+- 发通知前要先请求授权，见下面的权限。notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
-- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
-- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
+- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair' | 'todo' | 'mail', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了，用户勾选了应用添加的待办，收到新邮件时调（App 没开着也会叫醒应用，约两小时比一次，新邮件约 15 分钟一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
+- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。permissions 写 ai 和用途；第一次调用时 App 会问用户，不允许时 e.code 是 not_permitted。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
+- 邮件用 mail：list、get 读（permissions 写 mail），mark、archive、move、trash 整理（permissions 再写 mailManage）。只要某些发件人、某些标题的写进筛选，不要读全部再自己筛；只看标题就够的不要读正文。整理不用问用户，做完 RUCGo 会给撤销；删除只是移到「已删除」。应用不能发邮件，写好用 openPage('mail.compose', { to, subject, text }) 交给用户改完自己发。
+- 用户在哪用 location（permissions 写 location）：here() 是在哪栋楼附近，distance('公共教学二楼') 是离某处多远、步行几分钟；够用就不要取 coordinates()。只在用户正看着应用时能取，后台和磁贴里取不到，也没有到某地自动提醒的办法：用户要这个时先说明做不到。应用自己记的地点存 place.id。
 - 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
+- 用户的数据要用户允许：第一次用到时 App 弹窗问，你直接调就行，Promise 等用户选完再继续，不用先请求。app.json 的 permissions 给每一项写用途，弹窗上原样显示：
+  - 用途写这个应用拿它做什么，动词开头，不超过 16 个字，不带句号：「整理取件码，按驿站分组」。不写「用于提供服务」「需要此权限」。
+  - 应用不在界面上时也要读的（sms.on、every、on 里读的）写成 { "use": "整理取件码，按驿站分组", "background": "有新快递时提醒" }，background 写在后台读来做什么。没写的在后台读不到。
+  - 没有允许时调用报 not_permitted：Loaded 会显示「未允许…」和「允许」；没有这项数据应用仍有别的用法时（手动添加、先看存下的），用 permission('sms').status === 'denied' 换成你自己的界面。自己 catch 的地方把它和出错分开。
+  - 通知要自己请求：App 不会在发通知时弹窗，因为多半在后台，弹不了。在用户打开提醒、添加要提醒的东西时调 `await permission('notify').request()`，返回 'granted' 才算打开；整个应用就是为了提醒的，在它要读的数据允许之后请求。不要一打开就请求。没请求过或不允许时，通知不发、不报错。
+  - 模型（ai）在界面上用的不用请求，调用时会问；在 every、sms.on、on 里用的，也要先在界面上调 permission('ai').request()。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
-- 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
-  - wrap('timetable.block@1', (lesson, Original) => …) 包住 App 里的一个组件，<Original /> 是原来的样子，交回新的样子。能包的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 照常写，点了交给应用在后台跑，那里改数据、调能力都行，但没有应用自己的界面，open、sheet、confirm、alert、toast 不会显示。地方小的（周网格的一块）只加一两个小元素。
-  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是）。这时写的是真正的页面：交回 <Page> 就整页换掉，交回 <Original /> 就是原来那页；里面照常用 state、resource、open、confirm，能调能力。只是想在页面里加一小块时，先看有没有包得住那一块的组件，不要整页重做。
+- 用户要做的事、有时间的安排交给 RUCGo 的待办页和日程页，不另做一套清单和提醒：用户明确要加的（「把这几项作业加进待办」）用 todos.add、agenda.add，之后归用户管，截止前 RUCGo 会提醒；跟着应用数据自己来去的用 provide。同一件事只选一种。读用户已有的安排用 todos.list、agenda.events。
+- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。按下面的顺序选，前一种做得到就不用后一种：
+  1. 详情里的空位（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客）：wrap('timetable.course.detail@1', (c) => <Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} />)。加几行 Row、一组 Section 或一两个按钮，这一条不用加的交回 null。记录、备注、开关这类要操作的放这里。
+  2. 列表里的一条、日程格子（如 timetable.block@1、agenda.todo@1、notices.item@1）：wrap('timetable.block@1', (lesson, Original) => …)，<Original /> 是原来的样子，一定要留着。显示次数、标记放这里，地方小，只加一两个小元素。同一样东西常有两处（周网格 timetable.block@1 与按天看 timetable.lesson@1），都要包。
+  3. 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
+  - 能包的全部位置和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
+  - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
+  - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
+  - provide('agenda.todos@1', () => 要列的几件) 把应用自己的事列进 RUCGo 的待办页，provide('agenda.events@1', ({ from, to }) => …) 列进日程页。由数据决定有没有：没取的快递列着，取了就不再返回、自动消失。同一件事每次给同一个 id，点开就是这个应用。只用 stored 算；要联网的先由 every 或界面取好存下。改别处列的用 after。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 动画和跟手（/sdk/motion.ts）：列表增删、换页、Ring 和 Toggle 这些自带动效，不用写。要自己做时，按需要从简单的选：
+  - <Motion x={open ? 0 : 240} opacity={…} from={{ opacity: 0, y: 16 }}> 数变了就动过去，from 是第一次出现时从哪来。多数情况用它就够。
+  - const x = motion(0)，Gesture 的 drag={{ x, snapX: [0, 200], onEnd }} 让它跟手，x.to(0) 让它动，x.map([0, 200], [1, 0]) 换算出透明度、角度、颜色，一起交给 Motion。要按松手的位置和速度决定做什么，写在 onEnd 里。
+  - Canvas 的图形、Text 的 text 也能用会动的数：跟着数据变的用 follow(值)，一直循环的用 loop(秒) 或 clock，形状要自己算的用 frame({ t: clock, w }, ({ t, w }) => …)，函数里只能用第一个参数给的值和 Math。
+  - 用 setInterval 改 state 做动画会卡，不要这样写。磁贴里不支持动效；wrap 里只用 Motion 的普通数和 clock。
+  - 克制：动效要说明变化（从哪来、到哪去、能不能拖），不为好看一直动；一页最多一处循环的。界面上的操作不能只有手势一种做法，划走删除的也要有按钮或菜单。
 
 一个完整的例子（电费提醒）：
 
 /app/App.tsx
 ```tsx
 // 电费提醒：显示宿舍剩余电量，低于设定值时通知。
-import { stored, state, resource, channels, notifications, tile, every, card, errorMessage } from 'rucgo';
-import { Page, Section, Row, Field, Stat, Text, Tile, Loaded } from 'rucgo/ui';
+import { stored, state, resource, channels, notifications, tile, every, card, permission, errorMessage } from 'rucgo';
+import { Page, Section, Row, Field, Toggle, Stat, Text, Tile, Loaded } from 'rucgo/ui';
 
 // 存在本机的数据：直接改，界面和通知自动跟着变。改名会丢数据，key 定了就别动。
-const settings = stored('settings', { below: 20 });
+const settings = stored('settings', { remind: false, below: 20 });
 // 不存盘的状态：写法一样，只是关掉应用就没了。
 const last = state({ kwh: null as number | null, error: null as string | null });
 
@@ -91,7 +111,7 @@ channels({ low: { name: '电量不足', kind: 'reminder' } });
 
 // 通知是从数据算出来的：此刻该有哪些就返回哪些，不用自己发和撤。
 notifications(() =>
-  last.kwh != null && last.kwh < settings.below
+  settings.remind && last.kwh != null && last.kwh < settings.below
     ? [{ id: 'low', channel: 'low', title: `剩余电量 ${last.kwh} kWh`, body: '低于提醒值，请及时充值。' }]
     : [],
 );
@@ -106,6 +126,11 @@ tile(({ w }) => (
   </Tile>
 ));
 
+// 通知第一次多半在后台发，那时不能询问用户：打开提醒时就请求授权，不允许就不打开。
+async function setRemind(on: boolean) {
+  settings.remind = on && (await permission('notify').request()) === 'granted';
+}
+
 export default function Home() {
   const dorm = resource(() => card.dorm());
   return (
@@ -118,8 +143,11 @@ export default function Home() {
         )}
       </Loaded>
       <Section title="提醒">
-        <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
-          onChange={(v) => { if (v != null) settings.below = v; }} />
+        <Toggle label="电量低时提醒" value={settings.remind} onChange={setRemind} />
+        {settings.remind && (
+          <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
+            onChange={(v) => { if (v != null) settings.below = v; }} />
+        )}
       </Section>
     </Page>
   );
@@ -133,7 +161,12 @@ export default function Home() {
   "name": "电费提醒",
   "icon": "bolt",
   "description": "显示宿舍剩余电量，低于设定值时提醒",
-  "scopes": ["store", "notify", "tile", "card:read"]
+  "api": 2,
+  "permissions": {
+    "card": {"use": "显示宿舍剩余电量", "background": "电量低时提醒"},
+    "notify": "电量低于设定值时提醒"
+  },
+  "scopes": ["store", "tile"]
 }
 ```
 </app_model>
@@ -176,7 +209,7 @@ export default function Home() {
 - 磁贴、通知只在数据变了时重算：随日子变的（倒计时天数、逾期标红）用 now('day') 取此刻；只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 和 format，界面自己会走。
 - /docs/capabilities.md 里写着「只能在 App 打开时取」的能力，不要放进 every、on 这类后台会跑的地方，只在页面里取。
 - 想看有数据时的界面，就跑 rucgo check（试画用的是示例数据），不要往源码里塞假数据再改回来。
-- app.json 的 scopes 只写用到的权限，名字见 /docs/capabilities.md。
+- app.json 只写用到的：用户的数据、通知、模型写在 permissions 里并写用途，其余写在 scopes 里，名字见 /docs/capabilities.md。
 - 回复用户时说中文，简短，说清做了什么、怎么用、哪些是你替用户定的默认值。只写代码里确实做了的，按钮名、颜色、条件照代码里的写。
 - 做完就调用 finish，不要停下来等用户说「继续」。
 - 用户只是提问、讨论或者说「先不改」时，直接用文字回答，不改文件，也不调用 finish；finish 只用来交付改过的应用。
@@ -196,9 +229,10 @@ export default function Home() {
 - confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
 - notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
 - toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
+- permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
-- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
+- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : (K extends 'mail' ? MailFilter : EventFilter<Events[K]>) | null, handle: (event: Events…  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
@@ -206,12 +240,13 @@ export default function Home() {
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I>(options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => void | Promise<void>): Action<I>
-- remoteApp(id: string): { view<T extends object>(name: string): T; action<I>(name: string): (input: I) => Promise<void>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints>(point: K, fn: (props: WrapPoints[K], Original: (props: { flex?: number | undefined; }) => RucElement) => RucElement | null): void  // 包住 App 里的一个组件（point），交回新的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
-- before<K extends keyof Services>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
+- before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -220,12 +255,14 @@ export default function Home() {
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
+- __refusal(message: string | null): PermissionState | null
 - back(): void  // 退回上一页（关上面板）
 - close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.schedule(key: string, at: Date, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -235,8 +272,12 @@ export default function Home() {
 - media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
 - media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
 - image(ref: string | Picked): ImageRef
-- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
+location：用户此刻在哪（permissions 写 location）
+- location.here(): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean; }>  // 在哪栋楼附近
+- location.distance(to: string): Promise<{ place: { id: string; name: string; category: string; }; meters: number; minutes: number; } | null>  // 离校内一处多远、步行约几分钟
+- location.coordinates(): Promise<{ lng: number; lat: number; accuracy: number; }>  // 坐标（GCJ-02），accuracy 是误差半径（米）
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）
@@ -247,7 +288,18 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
-academic：考试、成绩、培养方案、全校开课
+agenda：RUCGo 的日程页：课、考试、预约、校历、用户自己添加的
+- agenda.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<{ events: AgendaItem[]; failed: string[]; }>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 31）
+- agenda.add(event: EventDraft): Promise<string>  // 返回新的一条的 id，要改、要移除就存下来
+- agenda.update(id: string, changes: Partial<EventDraft>): Promise<void>  // 没给的不改
+- agenda.remove(id: string): Promise<void>
+todos：RUCGo 的待办页，要交的作业也在里面
+- todos.list({ done }?: { done?: boolean | undefined; }): Promise<{ todos: TodoItem[]; failed: string[]; }>  // 默认只给没做完的，按截止排
+- todos.add(todo: TodoDraft): Promise<string>  // 返回新的一件的 id，要改、要移除就存下来
+- todos.update(id: string, changes: Partial<TodoDraft>): Promise<void>  // 没给的不改，due 给 null 是去掉截止
+- todos.complete(id: string, done?: boolean): Promise<void>  // done 给 false 是恢复成没做完
+- todos.remove(id: string): Promise<void>
+academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
 - academic.progress(): Promise<ProgramProgress>  // 研究生培养方案学分进度
@@ -289,7 +341,7 @@ hall：办事大厅
 repair：报修：network 网络、card 校园卡、billing 网费
 - repair.form(kind: RepairKind): Promise<RepairForm>  // 这张表要填什么
 - repair.submit(kind: RepairKind, values: Record<string, string | string[]>): Promise<void>  // 提交，提交后不能撤回
-- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'processing' | 'done' | 'returned' | 'canceled'; created: string; }[]>
+- repair.tickets(): Promise<{ id: string; kind: 'card' | 'network' | 'billing'; formNo: string; state: 'done' | 'processing' | 'returned' | 'canceled'; created: string; }[]>
 visitors：替访客预约入校
 - visitors.options(campus?: string | undefined): Promise<VisitorOptions>
 - visitors.past(): Promise<{ id: string; name: string; phone: string; idNumber: string; }[]>  // 以前约过的访客，phone、idNumber 只有末四位
@@ -319,8 +371,16 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - format.weekday(d: DateLike): string  // 星期：周三
 - by<T>(key: (x: T) => string | number | Date | null | undefined): (a: T, b: T) => number  // 排序用：list.sort(by((p) => p.deadline))
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
-- sms.error: ErrorCode | null  // 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'
+- sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
+mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
+- mail.list(options?: MailFilter & { unread?: boolean | undefined; days?: number | undefined; limit?: number | undefined; }): Promise<{ mails: Mail[]; failed: string[]; }>  // 新的在前
+- mail.get(id: string): Promise<MailContent>  // 读正文
+- mail.mark(ids: string | string[], changes: { read?: boolean | undefined; starred?: boolean | undefined; }): Promise<MailTidied>  // 标为已读或未读、加或去掉星标，没给的不动
+- mail.archive(ids: string | string[]): Promise<MailTidied>  // 移到「归档」，邮箱里没有这个文件夹的先建一个
+- mail.move(ids: string | string[], folder: string): Promise<MailTidied>  // 移到用户自己的文件夹，folder 是 folders() 给的 id，要和邮件在同一个邮箱
+- mail.trash(ids: string | string[]): Promise<MailTidied>  // 移到「已删除」，邮箱里没有这个文件夹的先建一个
+- mail.folders(): Promise<{ id: string; name: string; mailbox: string; }[]>  // 能移过去的文件夹
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 
@@ -335,6 +395,13 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- clock: Derived<number>  // 一直在走的秒数，从界面打开时算起
+- Derived: typeof Derived  // 算出来的会动的数（或颜色、文字）：跟着它的来源变，自己不能设
+- follow(value: number, move?: Move | undefined): MotionValue  // 跟着一个普通的数：value 变了就动过去，不直接跳
+- frame<A extends Record<string, Num>, R extends number | string>(inputs: A, fn: (values: { [K in keyof A]: number; }) => R): Derived<R extends number ? number : stri…  // 自己写每一帧怎么算
+- loop(seconds: number): Derived<number>  // 每 seconds 秒从 0 走到 1，反复：loop(2).map([0, 0.5, 1], [1, 1.1, 1]) 是一呼一吸
+- motion(initial: number): MotionValue  // 建一个会动的数，initial 是一开始的值
+- MotionValue: typeof MotionValue  // 会动的数，由 motion() 建
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
@@ -354,18 +421,20 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null
 - Box(props: { bg?: Tone | undefined; radius?: Radius | undefined; pad?: Gap | undefined; gap?: Gap | undefined; onPress?: Press | undefined; children?: Child; }): …
-- Text(props: { text?: string | number | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolean | undefined; strike?: boolean | un…
+- Text(props: { text?: string | number | Derived<number> | Derived<string> | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolea…
 - Icon(props: { name: IconName; size?: number | undefined; tone?: Tone | undefined; }): RucElement | null
 - Image(props: { src: string; height?: number | undefined; radius?: Radius | undefined; }): RucElement | null
 - Spacer(props: { size?: Gap | undefined; }): RucElement | null
-- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; children?: Child; }): RucElement | null
-- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）
-- Rect(props: Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius | undefined; }): RucElement | null  // 矩形
-- Circle(props: Outlined & { cx: number; cy: number; r: number; }): RucElement | null  // 圆，cx/cy 是圆心
-- Segment(props: Shape & { x1: number; y1: number; x2: number; y2: number; width?: number | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
-- Path(props: Outlined & { d: string; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
-- Label(props: Shape & { x: number; y: number; text: string | number; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | undefined; valign?: 'top' | 'm…  // 一段字
-- Picture(props: Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
+- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; scroll?: MotionValue | undefined; children?: Child; }): RucElement | null
+- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 手势
+- Motion(props: Moving & { from?: { x?: number | undefined; y?: number | undefined; scale?: number | undefined; scaleX?: number | undefined; scaleY?: number | undefine…  // 里面的东西怎么动
+- Layers(props: { align?: 'center' | 'stretch' | 'left' | 'right' | 'top' | 'bottom' | undefined; height?: number | undefined; children?: Child; }): RucElement | null  // 叠着放，后写的在上面
+- Rect(props: Outlined & { x: Num; y: Num; w: Num; h: Num; radius?: Num | Radius | undefined; }): RucElement | null  // 矩形
+- Circle(props: Outlined & { cx: Num; cy: Num; r: Num; }): RucElement | null  // 圆，cx/cy 是圆心
+- Segment(props: Shape & { x1: Num; y1: Num; x2: Num; y2: Num; width?: Num | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
+- Path(props: Outlined & { d: string | Derived<string>; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
+- Label(props: Shape & { x: Num; y: Num; text: string | number | Derived<number> | Derived<string>; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | …  // 一段字
+- Picture(props: Shape & { x: Num; y: Num; w: Num; h: Num; src: string; radius?: Num | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
 - VirtualList<T>(props: { items: T[]; renderItem: (item: T, i: number) => RucElement; }): RucElement  // 长列表：只画屏幕附近的行
 - Tile(props: TileProps): RucElement | null  // 磁贴的根
 - Line(props: { title: string; meta?: string | null | undefined; value?: string | null | undefined; }): RucElement | null  // 清单里的一行

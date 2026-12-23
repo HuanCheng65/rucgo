@@ -1,0 +1,10 @@
+{
+  "id": "flashcards",
+  "name": "单词卡",
+  "icon": "book",
+  "description": "点一下翻面，右滑记住了，左滑再看一遍",
+  "api": 2,
+  "uses": [],
+  "tile": false,
+  "exports": {}
+}

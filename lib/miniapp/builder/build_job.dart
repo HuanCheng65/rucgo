@@ -17,10 +17,11 @@ import '../../agent/intent_check.dart';
 import '../../agent/llm_client.dart' show LlmConfig;
 import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
+import '../../agent/loop_plugins.dart' show loopKernel;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
+import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
-import '../../plugins/agent_services.dart' show builtinAgentKernel;
 import '../../plugins/kernel.dart' show Blocked;
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
@@ -31,11 +32,13 @@ import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
 import '../engine.dart';
-import '../exports.dart' show miniAppExports;
+import '../../plugins/points.dart' show isPagePoint;
+import '../exports.dart' show loadMiniAppManifest, miniAppExports;
 import '../browser/web_devtool.dart';
 import '../studio/devtool.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
+import '../permissions.dart';
 import '../user_apps.dart';
 import 'builder.dart';
 import 'session.dart';
@@ -238,7 +241,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     if (auth == null) return null;
     Verdict verdict;
     try {
-      verdict = await (_builder?.session.kernel ?? builtinAgentKernel()).call(
+      verdict = await (_builder?.session.kernel ?? loopKernel()).call(
         agentAuthorize,
         AuthorizeRequest(
           session: auth,
@@ -261,7 +264,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
       case Denied(:final reason, :final fix):
         return '没做：核对认为用户的话没有授权这一步（$reason）。'
             '${fix == null ? '' : '改法：$fix。'}'
-            '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。';
+            '${action.instead ?? '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。'}';
       case ToCard():
         final c = confirming = WebConfirm(action);
         notifyListeners();
@@ -315,6 +318,11 @@ class BuildJob extends ChangeNotifier implements WebGate {
       ..onAdded = (event) => _writer.write(_log, event);
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
     b.workspace.studio.web = web;
+    // 装着的那一版已经换掉的页面，用户添加时同意过。
+    if (installed case final app?) {
+      final wraps = (await loadMiniAppManifest(app))?['wraps'] as List<Object?>?;
+      b.workspace.studio.replaced.addAll([...?wraps].whereType<String>().where(isPagePoint));
+    }
     _builder = b;
     return b;
   }();
@@ -555,12 +563,18 @@ class BuildJob extends ChangeNotifier implements WebGate {
       version: version,
       appJson: _json(saved['app.json'] ?? '{}'),
       bundle: code,
-      declared: (info['declared'] as Map?)?.cast<String, Object?>() ?? const {},
+      declared: {
+        ...?(info['declared'] as Map?)?.cast<String, Object?>(),
+        'reads': [...scanReads(await _sdk(), appSources(saved))],
+      },
       exports: (info['exports'] as Map?)?.cast<String, Object?>() ?? const {},
     );
   }
 
   InstallPlan? _plan;
+
+  static Future<String> _sdk() async =>
+      (jsonDecode(await rootBundle.loadString('assets/miniapp/sdk.json')) as Map)['rucgo.ts'] as String;
 
   /// 添加（新应用）或更新（已装上的）到 [plan]。
   Future<MiniAppManifest> install(InstallPlan plan) async {
@@ -646,7 +660,7 @@ class InstallPlan {
   final Map<String, Object?> declared;
   final Map<String, Object?> exports;
 
-  Set<String> get scopes => {...?(appJson['scopes'] as List<Object?>?)?.whereType<String>()};
+  DeclaredPermissions get permissions => DeclaredPermissions.of(appJson);
   bool get runsInBackground => declared['every'] is num;
 }
 
@@ -742,7 +756,7 @@ String buildErrorText(Object error) => error is StateError ? error.message : '$e
 final buildJobsProvider = Provider<BuildJobs>((ref) {
   final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
     final config = await ref.read(assistantConfigProvider.future);
-    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › Remi」里填写模型服务的 API Key');
+    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › 模型」里填写模型服务的 API Key');
     return AppBuilder.open(
       kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,

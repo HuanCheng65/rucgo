@@ -7,12 +7,14 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/location.dart';
+import '../../state/places.dart';
 import '../../state/saved_places.dart';
 import '../../state/smartcard.dart';
+import '../assistant/amap_settings_page.dart';
 import 'saved_place_page.dart';
 import 'settings_widgets.dart';
 
-/// 设置 › 位置：和位置有关的设置都在这里。系统权限、Remi 按距离排序、「此刻」步行时间。
+/// 设置 › 位置与地图：和位置有关的设置都在这里。系统权限、常用地点、高德地图、Remi 按距离排序、「此刻」步行时间。
 class LocationPage extends ConsumerStatefulWidget {
   const LocationPage({super.key});
 
@@ -94,6 +96,20 @@ class _LocationPageState extends ConsumerState<LocationPage> {
                 icon: SettingsCategoryIcon(color: context.colors.surfaceMuted, child: Icon(Icons.add_rounded, size: 20, color: context.colors.textPrimary)),
                 title: l10n.savedPlaceAdd,
                 onTap: () => push(const SavedPlacePage()),
+              ),
+            ],
+          ),
+          SettingsGroup(
+            label: l10n.mapServiceGroup,
+            footer: l10n.externalToolsNote,
+            children: [
+              SettingsTile(
+                title: l10n.amapTitle,
+                value: switch (ref.watch(amapKeyProvider)) {
+                  AsyncData(:final value) => value == null ? l10n.amapOff : l10n.amapOn,
+                  _ => null,
+                },
+                onTap: () => push(AmapSettingsPage(initial: ref.read(amapKeyProvider).value)),
               ),
             ],
           ),

@@ -26,8 +26,10 @@ import 'state/settings.dart';
 import 'widgets/widget_snapshot.dart';
 import 'debug/frame_recorder.dart';
 import 'miniapp/media_picker.dart';
+import 'miniapp/mail_undo.dart';
 import 'miniapp/page_opener.dart';
-import 'state/capabilities.dart' show mediaPicker, pageOpener;
+import 'state/capabilities.dart' show mailTidied, mediaPicker, pageOpener;
+import 'ui/intake/share_app.dart' show runShareApp;
 import 'ui/app_restart.dart';
 import 'ui/welcome/app_entry.dart';
 
@@ -72,6 +74,7 @@ Future<void> main() async {
   // 应用里的 page.open 从界面这一侧推页面（后台 isolate 里没有）。
   pageOpener = const MiniAppPages();
   mediaPicker = const MiniAppMediaPicker();
+  mailTidied = showMailTidied;
 
   // 仓库在外面只造一份：换身份时重建的是界面与 provider 的状态，仓库里该丢的东西
   // 由换身份那一步自己清掉（见 IdentitySwitch）。
@@ -118,6 +121,10 @@ Future<void> main() async {
     }
   });
 }
+
+/// 从别的应用分享过来时的入口，由安卓的 ShareActivity 起（见 ui/intake/share_app.dart）。
+@pragma('vm:entry-point')
+Future<void> shareMain() => runShareApp();
 
 /// 两套主题各造一次。每次 build 都新造的话，主题扩展是新对象、[ThemeData] 判为不
 /// 等，MaterialApp 就会在两份内容相同的主题之间放一遍过渡动画，期间每一帧整棵树

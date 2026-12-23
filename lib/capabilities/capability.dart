@@ -18,7 +18,7 @@ export '../actions/consequence.dart';
 
 /// 能力调用失败。错误码只用下面这几个，使用方据此分支；[message] 带上原文。
 class CapabilityError implements Exception {
-  const CapabilityError(this.code, [this.message = '']);
+  const CapabilityError(this.code, [this.message = '', this.permission]);
 
   /// 用户没登录或登录失效。
   static const notSignedIn = 'not_signed_in';
@@ -38,7 +38,10 @@ class CapabilityError implements Exception {
   /// 用户在确认卡或系统授权框上拒绝。
   static const declined = 'declined';
 
-  /// 调用方没声明这个权限，或用户收回了。
+  /// 用户没有允许这项权限（[permission] 是哪一项）。api 1 的应用不认识它，收到的是 [declined]。
+  static const notPermitted = 'not_permitted';
+
+  /// 调用方没声明这个权限。
   static const denied = 'denied';
 
   /// 调用太频。
@@ -56,7 +59,10 @@ class CapabilityError implements Exception {
   final String code;
   final String message;
 
-  Map<String, Object?> toJson() => {'code': code, 'message': message};
+  /// [notPermitted] 时是哪一项，如 `sms`、`school:lib.ruc.edu.cn`。
+  final String? permission;
+
+  Map<String, Object?> toJson() => {'code': code, 'message': message, 'permission': ?permission};
 
   @override
   String toString() => message.isEmpty ? code : '$code: $message';
@@ -87,6 +93,7 @@ class Capability {
     required this.scope,
     required this.description,
     required this.run,
+    this.ready,
     this.summarize,
     this.verb = '确定',
     this.destructive = false,
@@ -104,6 +111,9 @@ class Capability {
   final String description;
 
   final CapabilityRun run;
+
+  /// 问用户要权限之前先看这件事现在做不做得到，做不到就抛 [CapabilityError]：没有添加邮箱的人不该被问能不能读邮件。
+  final Future<void> Function()? ready;
 
   /// 办理类在确认卡上写的那句「要做什么」。可以先去学校系统取名字（不能信调用方给的说法）。
   final FutureOr<String> Function(Map<String, Object?> args)? summarize;
