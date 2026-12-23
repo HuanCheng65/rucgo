@@ -289,7 +289,7 @@ void main() {
       expect(find.text('每小时运行'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-install');
       await tester.tap(find.widgetWithText(InkWell, '添加').last);
-      await _until(tester, () => UserApps.installed.isNotEmpty);
+      await _until(tester, () => UserApps.installed.isNotEmpty && find.byType(MiniAppScreen).evaluate().isNotEmpty);
       await _settle(tester);
       final installed = UserApps.installed.single;
       // 添加后制作页退下，打开应用本身。
