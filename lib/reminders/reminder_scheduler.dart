@@ -258,6 +258,23 @@ class ReminderScheduler {
         return true;
       });
 
+  /// 后台取到了新作业（[moved] 是截止时间改了的）。返回值同 [notifyGrades]。
+  Future<bool> notifyHomework(List<HomeworkNotice> works, {required bool moved}) => _notify(
+      ReminderKind.homework, works, (l10n, now) => homeworkReminder(l10n, works: works, moved: moved, now: now));
+
+  /// 后台取到了新课件。返回值同 [notifyGrades]。
+  Future<bool> notifyCourseware(List<({String course, String name})> files) =>
+      _notify(ReminderKind.courseware, files, (l10n, now) => coursewareReminder(l10n, files: files, now: now));
+
+  Future<bool> _notify(ReminderKind kind, List<Object?> news, Reminder Function(L10n l10n, DateTime now) reminder) =>
+      _serial(kind, () async {
+        if (news.isEmpty || !settings.isOn(kind)) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await _deliver(reminder(l10n, _clock()), l10n);
+        return true;
+      });
+
   /// 后台取数撞上登录失效（[secondFactor] 为 true 是要二次身份验证）：发一条，当天
   /// 不再发。已排好的上课、预约提醒不动。
   Future<void> noticeSignIn({required bool secondFactor}) async {

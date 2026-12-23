@@ -35,7 +35,9 @@ class RemindersPage extends ConsumerWidget {
     final choices = ref.watch(reminderChoicesProvider);
     final notifier = ref.read(reminderChoicesProvider.notifier);
     final thresholds = ref.watch(reminderThresholdsProvider);
-    final graduate = ref.watch(shownReminderKindsProvider).contains(ReminderKind.grades);
+    final shown = ref.watch(shownReminderKindsProvider);
+    final graduate = shown.contains(ReminderKind.grades);
+    final obe = shown.contains(ReminderKind.homework);
     // 还在查时当作允许：查完没允许再显示那一段，免得一进来先闪一下。
     final allowed = ref.watch(notificationsAllowedProvider).value ?? true;
 
@@ -164,6 +166,19 @@ class RemindersPage extends ConsumerWidget {
                       value: choices.on[ReminderKind.grades]!,
                       onChanged: (v) => toggle(ReminderKind.grades, v),
                     ),
+                  if (obe) ...[
+                    SettingsSwitchTile(
+                      title: l10n.reminderHomework,
+                      subtitle: l10n.reminderHomeworkNote,
+                      value: choices.on[ReminderKind.homework]!,
+                      onChanged: (v) => toggle(ReminderKind.homework, v),
+                    ),
+                    SettingsSwitchTile(
+                      title: l10n.reminderCourseware,
+                      value: choices.on[ReminderKind.courseware]!,
+                      onChanged: (v) => toggle(ReminderKind.courseware, v),
+                    ),
+                  ],
                   SettingsSwitchTile(
                     title: l10n.reminderApplications,
                     value: choices.on[ReminderKind.applications]!,

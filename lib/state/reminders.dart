@@ -9,6 +9,7 @@ import '../reminders/reminder_thresholds.dart';
 import '../systems/portal/identity.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'obe.dart' show obeAccountProvider;
 import 'tasks.dart' show isTaskNoticeId;
 import 'today_tiles.dart';
 
@@ -40,12 +41,18 @@ class ReminderChoices {
 }
 
 /// 提醒页上有哪几类。新成绩只在后台取，后台只取得到研究生的成绩，本科生没有这一项。
-/// 身份还没读出来时也先不列它。
+/// 身份还没读出来时也先不列它。新作业、新课件来自 OBE，没登录 OBE 的不列。
 final shownReminderKindsProvider = Provider<List<ReminderKind>>((ref) {
   final graduate = ref.watch(accountProvider).value?.current.level == StudyLevel.graduate;
+  final obe = ref.watch(obeAccountProvider).value != null;
   return [
     for (final kind in ReminderKind.values)
-      if (kind != ReminderKind.grades || graduate) kind,
+      if (switch (kind) {
+        ReminderKind.grades => graduate,
+        ReminderKind.homework || ReminderKind.courseware => obe,
+        _ => true,
+      })
+        kind,
   ];
 }, name: 'shownReminderKinds');
 

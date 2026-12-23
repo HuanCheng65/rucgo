@@ -2800,5 +2800,15 @@
   "obeMarkSaid": "Marked as submitted",
   "obeUnmark": "Undo",
   "obeGroupNote": "OBE doesn't record submissions by teammates. If a teammate submitted this, mark it here.",
-  "courseDone": "{n} completed"
+  "courseDone": "{n} completed",
+  "reminderHomework": "New assignments",
+  "reminderHomeworkNote": "New assignments on OBE, or changed due dates",
+  "reminderCourseware": "New course materials",
+  "reminderHomeworkNew": "New assignment in {course}",
+  "reminderHomeworkMoved": "Due date changed in {course}",
+  "reminderHomeworkCount": "{n} new assignments",
+  "reminderHomeworkMovedCount": "{n} due dates changed",
+  "reminderHomeworkDue": "{title}, due {due}",
+  "reminderCoursewareNew": "New materials in {course}",
+  "reminderCoursewareCount": "{n} new course materials"
 }

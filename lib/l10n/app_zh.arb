@@ -3487,5 +3487,22 @@
   "obeUnmark": "撤销",
   "obeGroupNote": "平台不记录组员代交。小组作业由组员提交后，可在此标为已交。",
   "courseDone": "已完成 {n} 项",
-  "@courseDone": {"placeholders": {"n": {"type": "int"}}}
+  "@courseDone": {"placeholders": {"n": {"type": "int"}}},
+  "reminderHomework": "新作业",
+  "reminderHomeworkNote": "OBE 上布置了新作业，或截止时间有改动",
+  "reminderCourseware": "新课件",
+  "reminderHomeworkNew": "{course}有新作业",
+  "@reminderHomeworkNew": {"placeholders": {"course": {"type": "String"}}},
+  "reminderHomeworkMoved": "{course}的作业改了截止时间",
+  "@reminderHomeworkMoved": {"placeholders": {"course": {"type": "String"}}},
+  "reminderHomeworkCount": "{n} 项新作业",
+  "@reminderHomeworkCount": {"placeholders": {"n": {"type": "int"}}},
+  "reminderHomeworkMovedCount": "{n} 项作业改了截止时间",
+  "@reminderHomeworkMovedCount": {"placeholders": {"n": {"type": "int"}}},
+  "reminderHomeworkDue": "{title}，{due} 截止",
+  "@reminderHomeworkDue": {"placeholders": {"title": {"type": "String"}, "due": {"type": "String"}}},
+  "reminderCoursewareNew": "{course}有新课件",
+  "@reminderCoursewareNew": {"placeholders": {"course": {"type": "String"}}},
+  "reminderCoursewareCount": "{n} 份新课件",
+  "@reminderCoursewareCount": {"placeholders": {"n": {"type": "int"}}}
 }
