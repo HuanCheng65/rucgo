@@ -77,6 +77,14 @@ class UndergradTerm {
   /// 这学期的平均学分绩点，服务端算好给的（`pjxfjd`，字符串）。
   final String gpa;
 
+  /// 给人看的平均学分绩点；这学期没有计绩点的课（全是通过制）时为 null。那时服务端
+  /// 给的是 `0.00`，照写会让人以为绩点是零。
+  String? get shownGpa {
+    final text = gpa.trim();
+    if (text.isEmpty || (gradedCredits <= 0 && num.tryParse(text) == 0)) return null;
+    return text;
+  }
+
   /// 计入绩点的学分与学分绩点和（`sumxf`、`sumxfjd`）。全部学期的平均绩点由它们
   /// 合起来算，见 [UndergradTranscript.gpa]。
   final num gradedCredits;

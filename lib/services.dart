@@ -185,6 +185,9 @@ class AppServices {
     // [maintainChats] 在首帧之后做，不挡冷启动。后台只用任务对话，不动它。
     final chats = FileChatStore(Directory('$support/assistant/chats'));
 
+    final portal = PortalRepository(sessions, downloads, portalCache, accountCache,
+        avatars: Directory('$support/avatar'));
+
     return AppServices._(
       preferences: preferences,
       chats: chats,
@@ -192,8 +195,7 @@ class AppServices {
       sessions: sessions,
       downloads: downloads,
       support: support,
-      portal: PortalRepository(sessions, downloads, portalCache, accountCache,
-          avatars: Directory('$support/avatar')),
+      portal: portal,
       graduate: GraduateRepository(sessions, graduateCache, tintSlots: CoursePalette.count),
       smartcard: SmartcardRepository(sessions, ExchangeLog(smartcardLocal), photos),
       news: NewsRepository(sessions),
@@ -205,7 +207,8 @@ class AppServices {
       finance: FinanceRepository(sessions, financeCache),
       undergraduate: UndergraduateRepository(
           sessions, undergraduateCache,
-          tintSlots: CoursePalette.count),
+          tintSlots: CoursePalette.count,
+          studentCode: () async => (await portal.account()).currentCode),
       notifications: notifications,
       reminders: reminders,
       calendar: CalendarSync(port: DeviceCalendarPort(), prefs: preferences),

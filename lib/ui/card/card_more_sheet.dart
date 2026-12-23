@@ -149,7 +149,7 @@ class CardMoreSheet extends StatelessWidget {
                     icon: Icons.open_in_browser_rounded,
                     label: l10n.cardWebVersion,
                     onTap: () => go((host) =>
-                        openInApp(host, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider])),
+                        openInApp(host, smartcardEntry, l10n.tabCard, refresh: [cardAccountProvider, monthTradesProvider, monthlyBillProvider])),
                   ),
                 ]),
               ],

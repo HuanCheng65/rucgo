@@ -823,20 +823,13 @@ class BalanceTile extends ConsumerWidget {
         foreground: c.onCardSurface,
       );
     }
-    // 本月支出写在余额下面那行，与校园卡页流水上方的那个数同一个算法。一行高的
-    // 地方不够，不写。
-    final spent = extent.h >= 2
-        ? ref
-            .watch(monthTradesProvider((thisMonth(), TradeKind.all)))
-            .value
-            ?.where((trade) => trade.amount < 0)
-            .fold<int>(0, (sum, trade) => sum + trade.amount)
-        : null;
+    // 本月支出写在余额下面那行，与校园卡页、账单页是同一个数。一行高的地方不够，不写。
+    final spent = extent.h >= 2 ? ref.watch(monthlyBillProvider(billMonthKey(thisMonth()))).value?.total : null;
     return _figureTile(
       context,
       extent: extent,
       label: label,
-      detail: spent == null ? null : l10n.tileMonthSpent(yuanSign(spent)),
+      detail: spent == null ? null : l10n.tileMonthSpent(yuanSign(-spent)),
       color: c.cardSurface,
       foreground: c.onCardSurface,
       figure: (style) => Text(yuanSign(account.requireValue.balance), style: style),
