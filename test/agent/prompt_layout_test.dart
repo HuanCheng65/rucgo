@@ -129,6 +129,9 @@ void main() {
       expect(first['guide'], isNot(contains('附件由用户')));
       expect(_names(first['next_tools']), ['hall_submit']);
       final second = await _call(box, 'hall_fill', {'matter': id, 'fields': {'联系电话': '13800000000'}});
+      expect([for (final m in second['missing'] as List) (m as Map)['ask']], ['ask', 'ask'], reason: '缺两项时一次问全');
+      final third = await _call(box, 'hall_fill', {'matter': id, 'fields': {'办理事由': '办护照用'}});
+      expect(third['missing'], [containsPair('ask', 'ask_user')]);
       expect(second['guide'], isNull);
       expect(second['next_tools'], isNull);
     });

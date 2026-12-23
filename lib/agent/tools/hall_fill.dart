@@ -201,6 +201,7 @@ class HallFillTool extends AgentTool {
     // 须知与声明列在申请卡上，用户按「提交申请」即确认，这里不另放确认卡。只有助手要
     // 自己提交（hall_submit）而用户还没确认过这一份原文时，才另放一张挡住提交。
     await filling.refreshDeclared();
+    final alone = filling.missing.length + filling.missingTables.length == 1;
     return ToolOutput(
       data: {
         'matter': matter.name,
@@ -222,9 +223,10 @@ class HallFillTool extends AgentTool {
           if (before.keys.where((id) => !after.containsKey(id)).toList() case final hidden when hidden.isNotEmpty)
             'hidden': hidden,
         },
+        // 缺几项时都在回答里一次问全：ask_user 一次只问得了一项，其余的会漏掉。
         'missing': [
           for (final f in filling.missing)
-            {'id': f.id, 'name': f.label, 'ask': f.field.options.isNotEmpty || filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
+            {'id': f.id, 'name': f.label, 'ask': alone && filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
           for (final t in filling.missingTables) {'id': t.id, 'name': t.label, 'ask': 'ask'},
         ],
         if (attachments.isNotEmpty) 'attachments': [for (final a in attachments) _attachment(filling, a)],
@@ -296,7 +298,7 @@ String _guide(HallFilling filling, List<HallFillField> fields) {
 const _guideFields = '''
 - fields 按栏目 id 传值。文字直接写；单选和下拉写选项名称；多选传数组。
 - 选项的 reveals 是选择后新增的栏目，和其他缺少的内容一起问清。
-- missing 是未填的必填栏目。有选项的用 ask_user，其余在回答中问，也可以由用户在卡片上填写。problems 需要修正。
+- missing 是未填的必填栏目，也可以由用户在卡片上填写。ask 为 ask_user 时只缺这一项，用 ask_user 问；为 ask 时在回答中把缺少的一次问全。problems 需要修正。
 - 须知和声明由用户提交时确认，不用填写，也不用询问。''';
 
 const _guideFormats = '''

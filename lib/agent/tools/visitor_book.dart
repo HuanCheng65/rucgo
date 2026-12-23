@@ -115,7 +115,7 @@ class VisitorBookTool extends WriteTool {
     if (rawVisitors == null) {
       return NoAction(ToolOutput(data: {
         ...info,
-        'next': '以上是可选内容，没有预约。问清访客、日期和事由后再调用。',
+        'next': '以上是可选内容，没有预约。用户说过的直接采用，事由选意思最接近的一项；没有说过的先问，再传入 visitors 等参数预约。',
       }));
     }
     if (rawVisitors is! List) throw const ToolArgumentError('visitors 应是数组');

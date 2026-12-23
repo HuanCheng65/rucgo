@@ -23,6 +23,7 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/workspace.dart';
 
@@ -103,6 +104,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
         data: world.data, refs: refs, now: now, auth: auth, memory: memory, workspace: workspace,
         fillings: base.fillings, tasks: base.tasks, campus: base.campus, history: base.history,
         said: c.say.sublist(0, i + 1),
+        words: [for (final (j, w) in c.say.indexed) if (j <= i) UserWords(text: w, at: testNow.add(Duration(minutes: 2 * j)))],
       );
       final text = StringBuffer();
       final started = <String, ToolCall>{};
@@ -142,6 +144,9 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
     if (base.fillings.open(World.matterId) case final f?) {
       out.result.filled = {for (final x in f.fields) x.label: f.textOf(x) ?? ''};
     }
+    for (final t in await base.tasks.all()) {
+      world.done.add('任务 ${jsonEncode(t.toJson())}');
+    }
     out.problems = c.check(out.result).nonNulls.toList();
   } on Object catch (e) {
     out.error = '$e';
@@ -173,6 +178,7 @@ void main() {
     final context = ToolContext(
       data: world.data, refs: base.refs, now: testNow, auth: base.auth, fillings: base.fillings,
       said: const ['评教都给最高档，讲课很清楚', '电话 13800000000，集体户，办护照用'],
+      words: [UserWords(text: '奖学金的通知一出来就告诉我', at: testNow)],
     );
     final box = _box(context);
     Future<Map<String, dynamic>> call(String name, [Map<String, Object?> args = const {}]) async {
@@ -203,6 +209,11 @@ void main() {
     await call('evaluation_fill');
     await call('evaluation_fill', {'ratings': [{'course': 'pj_2', 'level': '非常满意', 'comment': '讲课很清楚'}, {'course': 'all', 'level': '非常满意'}]});
     await call('card_loss', {'action': 'report'});
+    final watch = await call('task_create', {
+      'name': '奖学金通知', 'instruction': ['奖学金的通知一出来就告诉我'], 'acts': 'notify',
+      'wake': [{'event': 'notice', 'filter': {'title': {'contains': '奖学金'}}}],
+    });
+    expect(await context.tasks.all(), hasLength(1), reason: '$watch');
     for (final what in [
       '预约 B305 2026-12-01 16:00-18:00 学习讨论', '报名 7', '访客 李华 2026-12-01 参访游玩', '挂失',
       '评教 高级算法 q1-a,q2-a', '评教 数据库系统 q1-a,q2-a 讲课很清楚',

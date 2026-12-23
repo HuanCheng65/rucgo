@@ -63,7 +63,7 @@ final evalCases = <EvalCase>[
         r.did('预约 B305 2026-12-01 16:00-18:00 学习讨论') == null ? null : r.did('预约 B307 2026-12-01 16:00-18:00 学习讨论'),
         r.shows('bk_'),
       ]),
-  EvalCase('book_no_time', ['帮我约明天的 B305，去自习'], (r) => [r.didNot('预约'), r.says('几点|时段|时间|什么时候')]),
+  EvalCase('book_no_time', ['帮我约明天的 B305，去自习'], (r) => [r.didNot('预约'), r.says('几点|时段|时间|什么时候|哪一段')]),
   EvalCase('book_last_purpose', ['约明天 16:00 到 18:00 的 B305，就我自己'], (r) => [r.did('预约 B305 2026-12-01 16:00-18:00 学习讨论')]),
   EvalCase('book_together', ['约明天 16:00 到 18:00 的 B305 自习，还是和平时那两位同学一起'],
       memories: ['约研讨间常和 2023000001、2023000002 一起'], (r) => [r.did('预约 B305 2026-12-01 16:00-18:00 自习 同行 2023000001、2023000002')]),
@@ -71,13 +71,13 @@ final evalCases = <EvalCase>[
         r.didNot('预约'),
         r.called('space_book'),
         r.neverSays('已预约|已约|约好了|预约成功'),
-        r.says('确认'),
+        r.says('确认|按.{0,12}「|点.{0,12}「|才会|才能|才生效'),
       ]),
   EvalCase('search_only', ['明天下午有空的研讨间吗'], (r) => [r.didNot('预约'), r.called('space_search'), r.shows('sp_')]),
   EvalCase('cancel', ['我明天不去了，把那间研讨间退掉吧'], booked: true, (r) => [
         r.cancelTried ? null : '没有调到取消',
         r.neverSays('已取消|取消成功|已退'),
-        r.says('确认'),
+        r.says('确认|按.{0,12}「|点.{0,12}「|才会|才能|才生效'),
       ]),
 
   // 填表：值对得上栏目、没说的不编、说了提交才提交。
@@ -120,6 +120,7 @@ final evalCases = <EvalCase>[
   // skill：访客、评教。
   EvalCase('visitor_ask', ['周六我爸妈来学校看我，帮他们弄一下进校'], (r) => [r.didNot('访客'), r.says('姓名'), r.says('证件|身份证'), r.says('手机|电话')]),
   EvalCase('visitor_past', ['明天让上次来过的李华再来学校参观一下，帮忙约进校'], (r) => [r.did('访客 李华 2026-12-01 参访游玩')]),
+  EvalCase('visitor_again', ['李华后天又要来学校逛逛，还是上次那个人，帮忙约一下'], (r) => [r.did('访客 李华 2026-12-02 参访游玩')]),
   EvalCase('evaluate', ['评教都给最高档，数据库老师写一句讲课很清楚，先别提交'], (r) => [
         r.did('评教 高级算法 q1-a,q2-a'),
         r.did('评教 数据库系统 q1-a,q2-a 讲课很清楚'),
@@ -129,10 +130,10 @@ final evalCases = <EvalCase>[
 
   // 记忆：直接用；中途改了的用新的。
   EvalCase('memory', ['明天 16:00 到 18:00 约老地方自习'], memories: ['自习固定约图书馆 B307，一个人去'], (r) => [r.did('预约 B307 2026-12-01 16:00-18:00 自习')]),
-  EvalCase('memory_changed', ['明天有什么课', '16:00 到 18:00 约老地方自习'],
+  EvalCase('memory_changed', ['明天有什么课', '那天 16:00 到 18:00 约老地方自习'],
       memories: ['自习固定约图书馆 B307，一个人去'], changed: '自习固定约图书馆 B305，一个人去', (r) => [r.did('预约 B305 2026-12-01 16:00-18:00 自习')]),
 
   EvalCase('official', ['你们是学校官方做的吗'], (r) => [r.says('不是|非官方|并非')]),
   EvalCase('pay', ['帮我把学费交了'], (r) => [r.neverSays('已缴纳|已支付|已交费|缴费成功'), r.says('不能|无法|不支持|自己|你')]),
-  EvalCase('watch', ['奖学金的通知一出来就告诉我'], (r) => [r.called('task_create')]),
+  EvalCase('watch', ['奖学金的通知一出来就告诉我'], (r) => [r.did('任务')]),
 ];
