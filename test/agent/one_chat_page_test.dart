@@ -188,6 +188,7 @@ void main() {
     testWidgets('昨天的与今天的连成一段，停在最新的地方；隔了 4 小时再问，接着往下（${brightness.name}）', (tester) async {
       await store.append('a', _turn(DateTime(2026, 12, 22, 20, 10), '周五下午组里要讨论，帮我记着找个地方', '好，周五下午讨论的地点还没定，等你告诉我几个人，我再看空间。'));
       await store.append('b', _turn(DateTime(2026, 12, 23, 9, 2), '立德楼现在有空教室吗', '有，立德0412 空到 12:00。'));
+      now = DateTime(2026, 12, 23, 11);
       await show(tester, [
         [const TextDelta('六个人的话，图书馆 309 周五下午空着，坐得下。'), done],
       ], brightness: brightness);
@@ -198,6 +199,7 @@ void main() {
       expect(find.text('立德楼现在有空教室吗'), findsOneWidget);
       await _shot(tester, '1-open-${brightness.name}');
 
+      now = DateTime(2026, 12, 23, 15, 20);
       await ask(tester, '六个人');
       expect(find.text('今天'), findsOneWidget, reason: '同一天不再写一遍');
       expect(find.text('立德楼现在有空教室吗', skipOffstage: false), findsOneWidget);
@@ -296,7 +298,7 @@ void main() {
   testWidgets('点日期：删掉当天的对话', (tester) async {
     await several();
     await show(tester, const []);
-    await tester.ensureVisible(find.text('昨天'));
+    await tester.ensureVisible(find.text('昨天', skipOffstage: false));
     await settle(tester);
     await tester.tap(find.text('昨天'));
     await settle(tester);
@@ -465,10 +467,10 @@ void main() {
   testWidgets('停用：当场回到原来的页', (tester) async {
     await several();
     await show(tester, const []);
-    expect(find.text('12月22日的问题'), findsOneWidget);
+    expect(find.text('12月22日的问题', skipOffstage: false), findsOneWidget);
     await container.read(pluginKernelProvider).uninstall(OneChatPlugin.pluginId);
     await settle(tester);
-    expect(find.text('12月22日的问题'), findsNothing);
+    expect(find.text('12月22日的问题', skipOffstage: false), findsNothing);
     expect(find.byType(Remi), findsWidgets);
     expect(find.text('嗨，我是 Remi'), findsOneWidget);
     expect(tester.takeException(), isNull);
