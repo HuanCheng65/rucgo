@@ -33,6 +33,7 @@ import '../plugins/switches.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
+import '../capabilities/general/conversations.dart';
 import '../capabilities/general/files.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
@@ -59,6 +60,7 @@ import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'location.dart' show locationSourceProvider;
 import 'places.dart';
+import 'plugins.dart' show pluginKernelProvider;
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
@@ -135,6 +137,7 @@ CapabilityRegistry appCapabilities({
       ...cardLossCapabilities(campus),
       ...evaluationCapabilities(campus),
       ...hallRevokeCapabilities(campus),
+      ...conversationCapabilities(() => campus.read(pluginKernelProvider)),
     ],
   ]);
 }

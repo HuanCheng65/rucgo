@@ -17,6 +17,7 @@ import '../miniapp/permissions.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/files.dart';
 import '../capabilities/general/store.dart';
+import '../agent/tools/mini_app_tools.dart' show alwaysTools;
 import '../plugins/action_services.dart';
 import '../plugins/agenda_services.dart';
 import '../plugins/agent_services.dart';
@@ -134,6 +135,7 @@ final warmHooksProvider = Provider<bool>((ref) => true, name: 'warmHooks');
 final miniAppHookCodecs = <String, JsHookCodec>{
   // 与 points.dart 的 miniAppHookServices 一致。
   agentPromptSession.name: agentPromptSessionJs,
+  agentPromptOpening.name: agentPromptOpeningJs,
   agentPromptTurn.name: agentPromptTurnJs,
   ...dataServiceCodecs,
   ...actionServiceCodecs,
@@ -237,9 +239,7 @@ class _MiniAppPlugins {
       final read = await loadMiniAppManifest(app);
       if (read == null) continue;
       final manifest = _permitted(app, read);
-      final wraps = manifest['wraps'] as List<Object?>? ?? const [];
-      final hooks = (manifest['hooks'] as List<Object?>? ?? const []).nonNulls;
-      if (wraps.isNotEmpty || hooks.isNotEmpty) want[app.id] = (app, manifest);
+      if (manifestChangesApp(manifest)) want[app.id] = (app, manifest);
     }
     for (final id in [..._installed.keys]) {
       final app = want[id]?.$1;
@@ -281,6 +281,7 @@ class _MiniAppPlugins {
     open: (app, context) => MiniAppHosts.open(app, ref.read(capabilityRegistryProvider), context),
     host: ref.read(jsHostProvider),
     points: miniAppWrapPoints,
+    tools: alwaysTools(miniAppSource(() => ref.read(capabilityRegistryProvider)), app, manifest),
     codecs: miniAppHookCodecs,
     // after / before 交给一直开着的那份；wrap 的按钮照通知按钮那样交（开着交界面那份，否则不出界面跑一遍）。
     send: (action) => action.startsWith('hook:')

@@ -17,12 +17,17 @@ import 'agent_services.dart';
 import 'data_services.dart';
 import 'details.dart';
 import 'points.dart';
+import 'replaceable.dart';
 import 'ui.dart';
 
 /// 具名的类型：名字 → (说明, 形状)。
 final pluginNamedTypes = <String, (String, Object?)>{
   'Lesson': ('日程页的一节课。color 是这门课的颜色，用在 <Box bg={lesson.color}>，里面的字自动用配套的字色。', lessonShape),
   'PromptInput': ('Remi 组提示时的输入。features 是开着的功能（名字对说明）。', promptInputShape),
+  'OpeningBlock': (
+    '对话开头的一段资料。facts 是里面的各项（编号对内容），写了的，变了只告诉 Remi 变的那几项；不写，整段重发一遍。',
+    openingBlockShape,
+  ),
   'PromptSection': ('Remi 提示里的一段。', promptSectionShape),
   'CourseMeeting': ('一门课每周的一次上课。', timetableMeetingShape),
   'TimetableCourse': ('课表里的一门课。', timetableCourseShape),
@@ -172,6 +177,16 @@ String pluginTypings() {
     b
       ..writeln('  /** ${s.describe} */')
       ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");
+  }
+  b
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/** replace 能整个代替的自带功能。 */')
+    ..writeln('export interface Replaceable {');
+  for (final p in openPlugins) {
+    b
+      ..writeln('  /** ${p.describe} */')
+      ..writeln("  '${p.id}': true;");
   }
   b.writeln('}');
   return b.toString();

@@ -16,6 +16,7 @@ import '../tool.dart';
 import '../views.dart';
 import '../../capabilities/general/exports.dart' show AppActionFailed, AppActions;
 import '../../capabilities/general/schema.dart';
+import '../../miniapp/apps.dart' show MiniAppManifest;
 
 export '../../capabilities/general/schema.dart' show schemaToJson, schemaToTs;
 
@@ -44,6 +45,19 @@ class MiniAppSource {
               AppActionTool(this, app, name, spec),
       ];
 }
+
+/// 应用给 Remi 的常驻动作（`action({ always: true })`），进工具列表。
+List<AgentTool> alwaysTools(MiniAppSource source, MiniAppManifest app, Map<String, Object?> manifest) => [
+  if (manifest['exports'] case final Map<String, Object?> exports)
+    for (final MapEntry(key: name, :value) in exports.entries)
+      if (value case {'kind': 'action', 'always': true})
+        AppActionTool(
+          source,
+          (id: app.id, name: app.name, exports: exports.cast<String, Map<String, Object?>>()),
+          name,
+          value.cast<String, Object?>(),
+        ),
+];
 
 /// 工具名：`app_<应用>_<名字>`，只留接口认的字符，最长 64。
 String appToolName(String app, String name) {

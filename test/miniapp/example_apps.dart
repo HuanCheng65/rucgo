@@ -163,12 +163,25 @@ const bookGuardApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 主题记忆：整个代替 Remi 自带的记忆，换成按主题写的文档。
+const notebookApp = MiniAppManifest(
+  id: 'notebook',
+  name: '主题记忆',
+  icon: Icons.menu_book,
+  scopes: {'store', 'can:conversations', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.conversations: (use: '查找以前聊过的内容', background: 'Remi 回答时查找以前的对话')},
+  bundlePath: 'test/fixtures/miniapps/notebook.js',
+  manifestPath: 'test/fixtures/miniapps/notebook.manifest.json',
+  changesApp: true,
+);
+
 /// 用户都允许了（包括在后台时）。测应用本身的用例用；测授权的自己设。
 Future<void> allowExamples() async {
   final dir = Directory.systemTemp.createTempSync('permissions');
   addTearDown(() => dir.deleteSync(recursive: true));
   AppPermissions.useRoot(dir);
-  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp]) {
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp]) {
     for (final p in app.purposes.keys) {
       await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
     }

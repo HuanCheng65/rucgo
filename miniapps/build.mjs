@@ -61,7 +61,7 @@ function inspect(bundle) {
   for (const [name, v] of Object.entries(ctx.__app ?? {})) {
     if (v?.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type.json };
     if (v?.kind === 'action') {
-      exports[name] = { kind: 'action', describe: v.describe, input: v.input.json, ...(v.output ? { output: v.output.json } : {}), consequence: v.consequence, replies: true };
+      exports[name] = { kind: 'action', describe: v.describe, input: v.input.json, ...(v.output ? { output: v.output.json } : {}), consequence: v.consequence, ...(v.always ? { always: true } : {}), replies: true };
     }
   }
   return { declared, exports };
@@ -118,6 +118,7 @@ for (const id of order) {
     ...(declared.every ? { every: declared.every } : {}),
     ...(declared.wraps?.length ? { wraps: [...new Set(declared.wraps)] } : {}),
     ...(declared.hooks?.length ? { hooks: declared.hooks } : {}),
+    ...(declared.replaces?.length ? { replaces: [...new Set(declared.replaces)] } : {}),
     exports,
   };
   writeFileSync(join(out, `${id}.manifest.json`), JSON.stringify(manifest, null, 2) + '\n');

@@ -1,20 +1,26 @@
 // 开放给迷你应用的包装点与服务：生成的 miniapps/sdk/points.ts 与 Dart 一致，样例数据、
 // 交给 JS 的编码都对得上 Dart 里写的形状。改了 Dart 那边：UPDATE_TYPES=1 跑这个测试重新生成。
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/plugins/hook_trial.dart' show actionSamples;
 import 'package:rucgo/plugins/agenda_services.dart';
 import 'package:rucgo/agent/campus/directory.dart';
+import 'package:rucgo/agent/opening.dart';
+import 'package:rucgo/agent/prompt.dart' show contextTag;
 import 'package:rucgo/capabilities/general/schema.dart';
 import 'package:rucgo/plugins/action_services.dart';
 import 'package:rucgo/plugins/agent_services.dart';
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/plugin_types.dart';
 import 'package:rucgo/plugins/points.dart';
+import 'package:rucgo/plugins/replaceable.dart';
 import 'package:rucgo/plugins/data_services.dart';
 import 'package:rucgo/plugins/js_plugin.dart' show JsCodec;
-import 'package:rucgo/state/plugins.dart' show miniAppHookCodecs;
+import 'package:rucgo/state/plugins.dart' show miniAppHookCodecs, pluginKernelProvider;
 import 'package:rucgo/state/smartcard.dart' show DormPower;
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
@@ -43,6 +49,28 @@ void main() {
     }
   });
 
+  test('开放给应用代替的自带插件，与它们自己声明的一致', () async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    final kernel = c.read(pluginKernelProvider);
+    await kernel.ready();
+    expect(
+      {for (final p in kernel.inspect()) if (p.plugin.trust == Trust.builtin && p.plugin.replaceableBy == Trust.user) p.plugin.id},
+      replaceablePlugins.keys.toSet(),
+    );
+  });
+
+  test('对话开头的资料：身份地点那一段不交给应用，应用也动不了', () {
+    const about = OpeningBlock(tag: contextTag, text: '本科生', facts: {});
+    const memory = OpeningBlock(tag: 'memory', text: 'mem_1 自习', facts: {'mem_1': OpeningFact('记忆', '自习')});
+    final sent = agentPromptOpeningJs.encodeResult([about, memory])! as List;
+    expect(jsonEncode(sent), isNot(contains('本科生')));
+    final back = agentPromptOpeningJs.decodeResult([...sent, {'tag': 'notes', 'text': '一'}], [about, memory]);
+    expect([for (final b in back) b.tag], [contextTag, 'memory', 'notes']);
+    expect(back[1], same(memory));
+    expect(() => agentPromptOpeningJs.decodeResult([{'tag': contextTag, 'text': '老师'}], [about]), throwsFormatException);
+  });
+
   test('试跑办理类用的假设内容合服务的形状，每一种都有', () {
     final samples = actionSamples();
     expect(samples.keys.toSet(), miniAppActionNames);
@@ -67,6 +95,10 @@ void main() {
     const parts = PromptParts(system: [PromptSection('a', '一')], tools: [], turn: [PromptSection('t', '二')]);
     final encoded = {
       agentPromptSession.name: (agentPromptSessionJs.encodeArgs(input), agentPromptSessionJs.encodeResult(parts)),
+      agentPromptOpening.name: (
+        agentPromptOpeningJs.encodeArgs(input),
+        agentPromptOpeningJs.encodeResult(const [OpeningBlock(tag: 'notes', text: '一', facts: {})]),
+      ),
       agentPromptTurn.name: (agentPromptTurnJs.encodeArgs(input), agentPromptTurnJs.encodeResult(parts.turn)),
       timetableData.name: _coded(timetableDataJs, term, table),
       scheduleData.name: _coded(scheduleDataJs, (from: day, to: day), [

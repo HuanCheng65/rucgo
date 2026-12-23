@@ -317,6 +317,9 @@ String identityName(StudyLevel? level) => switch (level) {
 String nowText(DateTime now, {int? week}) =>
     '${ymd(now)} ${weekdayName(now)} ${hm(now)}${week == null ? '' : '，第 $week 周'}';
 
+/// 身份、地点那一段的标签名。
+const contextTag = 'context';
+
 /// 对话开头的 `<context>`。[term] 是本学期，取不到（不在读、没缓存过课表）就不写那一行；
 /// [organization] 是当前身份的主属组织，学生写成学院，其他身份写成所在单位。[places] 是常用
 /// 地点（名字 → 在哪），[apps] 是给 Remi 开放了接口的已装应用，[services] 是接入的外部服务。
@@ -352,7 +355,7 @@ OpeningBlock contextBlock({
     );
   }
   return OpeningBlock(
-    tag: 'context',
+    tag: contextTag,
     text: [for (final l in lines) l.$2].join('\n'),
     facts: facts,
     unknown: {

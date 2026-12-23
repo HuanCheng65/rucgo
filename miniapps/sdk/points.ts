@@ -33,6 +33,20 @@ export interface PromptInput {
   features: Record<string, string>;
 }
 
+/** 对话开头的一段资料。facts 是里面的各项（编号对内容），写了的，变了只告诉 Remi 变的那几项；不写，整段重发一遍。 */
+export interface OpeningBlock {
+  /** 标签名，用小写字母、数字、下划线，不能重复，不能叫 context */
+  tag: string;
+  /** 标签里的内容 */
+  text: string;
+  facts?: Record<string, {
+    /** 告诉 Remi 变化时怎么叫它，如「记忆 自习」 */
+    label: string;
+    /** 现在的内容 */
+    value: string;
+  }>;
+}
+
 /** Remi 提示里的一段。 */
 export interface PromptSection {
   /** 这一段的编号，同一编号只出现一次 */
@@ -559,6 +573,8 @@ export interface Services {
     tools: string[];
     turn: PromptSection[];
   }];
+  /** 对话开头写一次的资料，每段用 tag 包着，如 <memory>。之后每一问再取一遍，变了的才告诉 Remi。很少变、Remi 随时要知道的放这里；每一问都变的用 agent.prompt.turn@1。 */
+  'agent.prompt.opening@1': [PromptInput, OpeningBlock[]];
   /** Remi 每一问附在用户话后面的几段（时间、刚到的消息之类）。 */
   'agent.prompt.turn@1': [PromptInput, PromptSection[]];
   /** 某个学期的课表。改了它，课表页、日程、上课提醒、小组件、系统日历、Remi 一起变。 */
@@ -684,4 +700,10 @@ export interface Actions {
   'action.hall.revoke@1': [{
     id: number;
   }, null];
+}
+
+/** replace 能整个代替的自带功能。 */
+export interface Replaceable {
+  /** Remi 的记忆：记住、查、删记忆的工具，对话开头的 <memory>，Remi 设置里「记忆」一组。代替它的应用用 action（always: true）给 Remi 工具，用 after('agent.prompt.opening@1') 放对话开头的内容，用 after('agent.prompt.session@1') 写怎么用。原来记下的内容留着，停用应用就回来。 */
+  'remi.memory': true;
 }

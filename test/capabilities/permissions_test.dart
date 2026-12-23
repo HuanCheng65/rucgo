@@ -14,7 +14,7 @@ const _public = {
   'spaces.rooms', 'spaces.slots', 'space.venues.list', 'space.types.list', 'space.dates.list', 'space.rooms.list',
   'space.form.get', 'notices.search', 'notices.get', 'places.search',
   // 应用自己的，或只是打开页面。
-  'page.open', 'plugin.return', 'store.', 'tile.', 'clock.', 'media.', 'app.publish', 'permission.', 'clipboard.', 'net.fetch',
+  'page.open', 'plugin.return', 'store.', 'files.', 'tile.', 'clock.', 'media.', 'app.publish', 'permission.', 'clipboard.', 'net.fetch',
 };
 
 void main() {

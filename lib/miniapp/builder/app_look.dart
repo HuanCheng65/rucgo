@@ -7,6 +7,8 @@ import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
 import '../../plugins/points.dart' show isPagePoint;
+import '../../plugins/replaceable.dart';
+import '../apps.dart' show hasAlwaysActions;
 import '../../capabilities/permissions.dart' show AppPermission;
 import '../permissions.dart' show changeReadOf, everyText;
 import '../render.dart' show miniIcon;
@@ -94,6 +96,7 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
   Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
     for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
   ];
+  final replaced = [...?(declared['replaces'] as List<Object?>?)?.whereType<String>()];
   final data = [...of('data.'), ...of('agenda.', (k) => k != 'provide')];
   final listed = of('agenda.', (k) => k == 'provide');
   final before = of('action.', (k) => k != 'after');
@@ -103,6 +106,7 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     for (final h in hooks) if (!const ['data.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
   ];
   return [
+    if (replaced.isNotEmpty) (Icons.swap_horiz, '代替：${{for (final r in replaced) replaceablePlugins[r]?.name ?? r}.join('、')}'),
     if (pages.isNotEmpty) (Icons.web_asset_outlined, '接管整个页面，原内容可能不再显示：${said(pages)}'),
     if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
     if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
@@ -110,9 +114,16 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可阻止办理：${said(before)}'),
     if (after.isNotEmpty) (Icons.task_alt, '办理后获取结果：${said(after)}'),
     if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
+    if (hasAlwaysActions(declared)) (Icons.build_outlined, '给 Remi 的常驻工具：${_always(declared).join('、')}'),
     if (other.isNotEmpty) (Icons.extension_outlined, said(other)),
   ];
 }
+
+Iterable<String> _always(Map<String, Object?> manifest) => [
+  for (final e in (manifest['exports']! as Map<Object?, Object?>).values.whereType<Map<Object?, Object?>>())
+    // 说明是写给 Remi 的，第一句是做什么。
+    if (e['kind'] == 'action' && e['always'] == true) '${e['describe']}'.split('。').first,
+];
 
 /// 改动了哪几处，只要名字。给了 [permission] 只要带着那项数据的。
 List<String> changedPlaces(Map<String, Object?> manifest, {AppPermission? permission}) {
@@ -191,6 +202,7 @@ const changeNames = {
   'page.hall.apply@1': '办事大厅申请表',
   'page.remi@1': 'Remi 对话',
   'agent.prompt.session@1': '系统提示与工具',
+  'agent.prompt.opening@1': '对话开头的资料',
   'agent.prompt.turn@1': '提问时附带的内容',
   'data.timetable@1': '课表',
   'data.schedule@1': '日程',

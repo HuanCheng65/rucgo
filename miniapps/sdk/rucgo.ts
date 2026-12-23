@@ -75,6 +75,7 @@ const declarations: {
   every?: number;
   wraps: string[];
   hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
+  replaces: string[];
 } = (g.__rucgoDeclarations = {
   sms: [],
   mail: [],
@@ -82,6 +83,7 @@ const declarations: {
   tile: false,
   wraps: [],
   hooks: [],
+  replaces: [],
 });
 
 /** 这一份只负责画 wrap（App 界面线程里那份，见 wrap()）：不办能力、不写数据。 */
@@ -319,7 +321,7 @@ export interface CapabilityError extends Error {
 
 /** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
 export type PermissionName =
-  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'location' | 'me' | 'notify' | 'ai';
+  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'location' | 'conversations' | 'me' | 'notify' | 'ai';
 
 export interface PermissionState {
   /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
@@ -808,6 +810,42 @@ export const location = {
 };
 
 /** 成长空间的一间房。 */
+export interface Conversation {
+  id: string;
+  title: string;
+  started: Date;
+  /** 最后一问的时间。 */
+  updated: Date;
+}
+
+export interface Exchange {
+  /** 哪一段对话。 */
+  conversation: string;
+  at: Date;
+  question: string;
+  answer: string;
+}
+
+const exchanges = async (p: Promise<any>): Promise<Exchange[]> => (await p).map((e: any) => ({ ...e, at: new Date(e.at) }));
+
+/**
+ * 用户与 Remi 以前的对话，只能读。permissions 写 conversations；在 Remi 用的动作、every 里读的，还要写 background。
+ */
+export const conversations = {
+  /** 各段对话，最近的在前。limit 最多 100，默认 20。 */
+  list: async (options: { limit?: number } = {}): Promise<Conversation[]> =>
+    ((await call('remi.conversations.list@1', options)) as any[]).map((c) => ({
+      ...c,
+      started: new Date(c.started),
+      updated: new Date(c.updated),
+    })),
+  /** 一段对话里的各问各答，按先后。 */
+  read: (id: string): Promise<Exchange[]> => exchanges(call('remi.conversations.read@1', { id })),
+  /** 几个词用空格分开，要出现在同一问里。最近的在前。 */
+  search: (query: string, options: { limit?: number } = {}): Promise<Exchange[]> =>
+    exchanges(call('remi.conversations.search@1', { query, ...options })),
+};
+
 export interface Room {
   id: number;
   name: string;
@@ -2249,6 +2287,8 @@ export function view<T>(get: () => T, options: { describe: string; type: Schema<
  * 对外公开的动作。别的应用、Remi 调它时，App 把这个应用叫起来（不出界面）跑 run，等它做完，把返回值交回去。
  * 有返回值的用 output 写明形状。做不成就抛错，写清原因：Remi 会照着告诉用户。要在 30 秒内做完。
  * consequence：local 只改本机（默认），write 改了别处的东西（调之前要用户确认）。
+ * always：Remi 平时要先查找才用得到应用的动作；写 true 就一直摆在它的工具里，每次提问都会占用一些字数，只给它
+ * 随时要用的（如记住一件事）。
  *
  *   export const markPicked = action(
  *     { describe: '将快递标为已取', input: s.object({ code: s.string('取件码') }), output: s.object({ left: s.number('还有几件待取') }) },
@@ -2265,15 +2305,16 @@ export interface Action<I, R = void> {
   readonly input: Schema<I>;
   readonly output?: Schema<R>;
   readonly consequence: 'local' | 'write';
+  readonly always?: boolean;
   readonly run: (input: I) => R | Promise<R>;
   (input: I): Promise<R>;
 }
 export function action<I, R = void>(
-  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' },
+  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write'; always?: boolean },
   run: (input: I) => R | Promise<R>,
 ): Action<I, R>;
 export function action<I>(
-  options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' },
+  options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write'; always?: boolean },
   run: (input: I) => void | Promise<void>,
 ): Action<I>;
 export function action(options: any, run: (input: any) => unknown): any {
@@ -2377,12 +2418,12 @@ export function remoteApp(id: string) {
 // ---------------------------------------------------------------- 改 App
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
-import type { WrapPoints, Places, Edits, Services, Lists, Actions } from './points.ts';
+import type { WrapPoints, Places, Edits, Services, Lists, Actions, Replaceable } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
   TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction,
   CourseDetail, ListedNotice, ActivityItem, BookingItem, CommunityBooking, ApplicationItem, RepairItem, VisitorItem, WrapPoints, Places,
-  Edits, Services, Lists, Actions,
+  Edits, Services, Lists, Actions, Replaceable,
 } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。往里放东西见 wrap。 */
@@ -2605,6 +2646,16 @@ export function before<K extends keyof Actions>(name: K, fn: (args: Actions[K][0
 export function before(name: string, fn: (args: any) => unknown): void {
   declarations.hooks.push({ kind: 'before', name });
   hooks.push((args) => fn(args));
+}
+
+/**
+ * 整个代替 App 自带的一项（能代替的见 points.ts 的 Replaceable）：启用这个应用以后，自带的那一套都不再起作用，
+ * 要它做的事由这个应用用 action、after、wrap 补上。它存着的内容留着，停用、删除这个应用，它就回来。
+ *
+ *   replace('remi.memory');
+ */
+export function replace(id: keyof Replaceable): void {
+  declarations.replaces.push(id);
 }
 
 class Stop extends Error {

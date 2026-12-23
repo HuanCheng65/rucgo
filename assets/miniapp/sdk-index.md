@@ -24,13 +24,14 @@
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; always?: boolean | undefined; }, r…
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; children?: Child; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints & string>(point: K, fn: (props: WrapPoints[K], Original: OriginalOf<K>) => Drawn): void  // 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
 - provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
 - before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- replace(id: 'remi.memory'): void  // 整个代替 App 自带的一项（能代替的见 points.ts 的 Replaceable）：启用这个应用以后，自带的那一套都不再起作用， 要它做的事由这个应用用 action、after、wrap 补上
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -46,6 +47,13 @@
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+files：这个应用自己的文件夹，存在本机
+- files.list(folder?: string | undefined): Promise<FileEntry[]>
+- files.read(path: string): Promise<string | null>  // 读文字
+- files.readBytes(path: string): Promise<Uint8Array<ArrayBufferLike> | null>
+- files.write(path: string, content: string | Uint8Array<ArrayBufferLike>): Promise<void>  // 写一个文件，已有的整个换掉
+- files.remove(path: string): Promise<void>  // 删掉一个文件或整个文件夹
+- files.search(query: string, options?: { folder?: string | undefined; limit?: number | undefined; }): Promise<{ path: string; line: number; text: string; }[]>  // 找字：几个词用空格分开，要同时出现在一行里
 notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -62,6 +70,10 @@ location：用户此刻在哪（permissions 写 location）
 - location.here(): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean; }>  // 在哪栋楼附近
 - location.distance(to: string): Promise<{ place: { id: string; name: string; category: string; }; meters: number; minutes: number; } | null>  // 离校内一处多远、步行约几分钟
 - location.coordinates(): Promise<{ lng: number; lat: number; accuracy: number; }>  // 坐标（GCJ-02），accuracy 是误差半径（米）
+conversations：用户与 Remi 以前的对话，只能读
+- conversations.list(options?: { limit?: number | undefined; }): Promise<Conversation[]>  // 各段对话，最近的在前
+- conversations.read(id: string): Promise<Exchange[]>  // 一段对话里的各问各答，按先后
+- conversations.search(query: string, options?: { limit?: number | undefined; }): Promise<Exchange[]>  // 几个词用空格分开，要出现在同一问里
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）

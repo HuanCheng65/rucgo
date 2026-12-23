@@ -168,6 +168,8 @@ void main() {
       await tap('权限管理');
       expect(find.text('1 个'), findsNWidgets(4));
       await shot('manager');
+      await tester.ensureVisible(find.text('学校网站'));
+      await tester.pumpAndSettle();
       await tap('学校网站');
       expect(find.text('pay.ruc.edu.cn'), findsOneWidget);
       await shot('who');

@@ -677,9 +677,10 @@ class AssistantChat extends Notifier<ChatState> {
     final settings = await ref.read(assistantConfigProvider.future);
     final config = settings.llm;
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
-    // 自带的插件都启动完：它们的设置要读出来，工具与提示才定得下来。
+    // 插件都启动完：自带的要读出设置，应用要装上（可能代替自带的一项），工具与提示才定得下来。
     final app = ref.read(pluginKernelProvider);
     await app.ready();
+    await pluginsSettled(app);
     final data = ref.read(assistantDataProvider)(mainCampus);
     StudyLevel? level;
     try {

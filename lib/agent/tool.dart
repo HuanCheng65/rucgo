@@ -756,7 +756,12 @@ class ToolBox implements ToolHost {
     if (call.name == findToolsName && codeRuntime != null) {
       final query = decodeArgs(call.arguments)?['query'];
       await _loadApps();
-      final found = findTools([for (final t in [...deferred, ..._apps]) t.spec], query is String ? query : null);
+      // 已经在工具列表里的（应用的常驻动作）不再列一遍。
+      final listed = {for (final t in tools) t.name};
+      final found = findTools([
+        for (final t in [...deferred, ..._apps])
+          if (!listed.contains(t.name)) t.spec,
+      ], query is String ? query : null);
       return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
     }
     if (_find(call.name) == null && call.name.startsWith('app_')) await _loadApps();

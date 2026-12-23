@@ -17,6 +17,8 @@ import '../miniapp/apps.dart';
 import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
 import '../miniapp/hosts.dart';
 import '../miniapp/wrap_taps.dart';
+import '../agent/tool.dart' show AgentTool;
+import 'agent_services.dart' show ToolOrder, agentTools;
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_page.dart';
@@ -105,6 +107,7 @@ class MiniAppPlugin extends Plugin {
     required this.points,
     required this.codecs,
     required this.send,
+    this.tools = const [],
     this.open,
   });
 
@@ -130,6 +133,9 @@ class MiniAppPlugin extends Plugin {
   /// 交给应用后台那份一个按钮编号（`wrap:…`、`hook:…`）。
   final Future<void> Function(String action) send;
 
+  /// 给 Remi 的常驻工具（`action({ always: true })`）。
+  final List<AgentTool> tools;
+
   /// 要一份开着的应用，画它接管的整页。为空（只测别的部分）时整页照旧。
   final OpenMiniApp? open;
 
@@ -138,6 +144,9 @@ class MiniAppPlugin extends Plugin {
 
   @override
   Trust get trust => Trust.user;
+
+  @override
+  Set<String> get replaces => {...?(manifest['replaces'] as List<Object?>?)?.whereType<String>()};
 
   List<String> get wraps => [...?(manifest['wraps'] as List<Object?>?)?.whereType<String>()];
 
@@ -150,9 +159,11 @@ class MiniAppPlugin extends Plugin {
   /// 编译时从代码里收出来的，内核只放行这些。
   @override
   Grants get grants => Grants(
-    provide: {for (final h in hooks) if (h.kind == 'provide') h.name},
+    provide: {for (final h in hooks) if (h.kind == 'provide') h.name, if (tools.isNotEmpty) agentTools.name},
     intercept: {for (final h in hooks) if (h.kind != 'provide') h.name},
-    wrap: {...wraps});
+    wrap: {...wraps},
+    replace: replaces,
+  );
 
   JsPlugin? _surface;
   StreamSubscription<(String, Map<String, Object?>)>? _changes;
@@ -173,6 +184,7 @@ class MiniAppPlugin extends Plugin {
   @override
   Future<void> setup(PluginScope scope) async {
     _kernel = scope.kernel;
+    if (tools.isNotEmpty) scope.contribute(agentTools, (_) => tools, order: ToolOrder.apps);
     final kept = <(Service, void Function())>[];
     for (final h in hooks) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));

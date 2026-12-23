@@ -557,6 +557,8 @@ String? backgroundTiming(Map<String, Object?> manifest, AppPermission permission
       _ => '状态变化时',
     };
   }
+  // 给 Remi 的常驻动作在用户问 Remi 时跑，应用多半没有打开。
+  if (permission == AppPermission.conversations && hasAlwaysActions(manifest)) return '向 Remi 提问时';
   final every = manifest['every'];
   if (every is! num || !every.isFinite || permission == AppPermission.sms) return null;
   final minutes = every.round();
@@ -752,6 +754,7 @@ String permissionName(PermissionNeed need) => switch (need.permission) {
   AppPermission.payments => '收支记录',
   AppPermission.records => '办事记录',
   AppPermission.location => '位置',
+  AppPermission.conversations => '与 Remi 的对话',
   AppPermission.me => '身份信息',
   AppPermission.apps => need.target == null ? '其他迷你应用' : miniAppByCaller('app:${need.target}')?.name ?? need.target!,
   AppPermission.school => need.target ?? '学校网站',
@@ -770,6 +773,7 @@ IconData permissionIcon(AppPermission p) => switch (p) {
   AppPermission.payments => Icons.receipt_long_outlined,
   AppPermission.records => Icons.assignment_outlined,
   AppPermission.location => Icons.location_on_outlined,
+  AppPermission.conversations => Icons.forum_outlined,
   AppPermission.me => Icons.badge_outlined,
   AppPermission.apps => Icons.extension_outlined,
   AppPermission.school => Icons.language,
@@ -837,9 +841,9 @@ String? permissionRange(PermissionNeed need) {
   }
 }
 
-/// 读短信、邮件、位置的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
+/// 读短信、邮件、位置、对话的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
 String? permissionNetwork(MiniAppManifest app, AppPermission p) {
-  if (!const {AppPermission.sms, AppPermission.mail, AppPermission.location}.contains(p)) return null;
+  if (!const {AppPermission.sms, AppPermission.mail, AppPermission.location, AppPermission.conversations}.contains(p)) return null;
   final hosts = {
     for (final s in app.scopes)
       if (s.startsWith('net:') || s.startsWith('school:')) s.substring(s.indexOf(':') + 1),
@@ -885,6 +889,7 @@ const rangeNames = {
   'todos': '未完成与已完成的待办',
   'grades': '成绩',
   'credits': '学分进度',
+  'chats': '以前问过的话与 Remi 的回答',
   'balance': '校园卡余额与状态',
   'power': '宿舍电量',
   'trades': '校园卡流水',

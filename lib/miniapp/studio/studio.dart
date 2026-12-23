@@ -9,6 +9,7 @@ import 'dart:convert';
 
 import '../../plugins/hook_trial.dart' show hookSpots;
 import '../../plugins/points.dart';
+import '../../plugins/replaceable.dart';
 import '../../plugins/ui.dart' show ItemPlace, ItemPoint, SlotPoint, WrapPoint, miniNodeFromJson, originalChanges, originalLooks;
 import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
@@ -222,6 +223,9 @@ class MiniStudio {
         problems.add('没有服务 ${h['name']}，after / before / provide 能用的有：${[...miniAppHookServices, ...miniAppActionNames].join('、')}');
       }
     }
+    for (final id in {...?(d['replaces'] as List<Object?>?)?.whereType<String>()}) {
+      if (!replaceablePlugins.containsKey(id)) problems.add('没有能代替的 $id，有：${replaceablePlugins.keys.join('、')}');
+    }
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];
     if (points.isEmpty) return '';
     for (final p in points) {
@@ -416,6 +420,7 @@ class MiniStudio {
     if (d['hooks'] case final List<Object?> h when h.isNotEmpty) {
       lines.add('改 App 的服务：${h.whereType<Map<String, Object?>>().map((x) => '${x['kind']} ${x['name']}').join('、')}');
     }
+    if (d['replaces'] case final List<Object?> r when r.isNotEmpty) lines.add('代替 App 自带的：${r.toSet().join('、')}');
     final ex = info['exports'] as Map<String, Object?>? ?? const {};
     if (ex.isNotEmpty) lines.add('对外接口：${ex.entries.map((e) => '${e.key}（${(e.value as Map?)?['kind']}）').join('、')}');
     if (lines.isEmpty) return;

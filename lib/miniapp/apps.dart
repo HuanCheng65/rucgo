@@ -76,7 +76,7 @@ class MiniAppManifest {
   final String? project;
   final int? version;
 
-  /// 这个应用改动 App（清单里有 wraps / hooks，见 lib/plugins/miniapp_plugin.dart）。
+  /// 这个应用改动 App（见 [manifestChangesApp]）。
   final bool changesApp;
 
   /// 照哪一版接口写的（app.json 的 api），见 capabilities/permissions.dart 的 [miniAppApi]。
@@ -90,6 +90,18 @@ class MiniAppManifest {
   String get caller => 'app:$id';
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
 }
+
+/// 清单里有给 Remi 的常驻动作（`action({ always: true })`）。
+bool hasAlwaysActions(Map<String, Object?> manifest) => switch (manifest['exports']) {
+  final Map<Object?, Object?> exports => exports.values.any((e) => e is Map && e['kind'] == 'action' && e['always'] == true),
+  _ => false,
+};
+
+/// 清单里有改动 App 的：wrap、after / before / provide、replace，或给 Remi 的常驻动作。装进插件内核的是
+/// 这些应用（lib/plugins/miniapp_plugin.dart）。
+bool manifestChangesApp(Map<String, Object?> manifest) =>
+    [for (final key in const ['wraps', 'hooks', 'replaces']) ...?(manifest[key] as List<Object?>?)?.nonNulls].isNotEmpty ||
+    hasAlwaysActions(manifest);
 
 /// 内置的迷你应用：没有（2026-12-12 Echo 定，应用都由用户自己做）。取快递、研讨间两个示例在
 /// miniapps/examples/，只给测试用。名单留着，以后要内置时往这里加。

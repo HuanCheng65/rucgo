@@ -72,6 +72,7 @@ class HookTrial {
 
   static final _codecs = <String, JsHookCodec>{
     agentPromptSession.name: agentPromptSessionJs,
+    agentPromptOpening.name: agentPromptOpeningJs,
     agentPromptTurn.name: agentPromptTurnJs,
     ...dataServiceCodecs,
     ...agendaServiceCodecs,
@@ -254,11 +255,15 @@ String _short(Object? value) {
   return text.length > 300 ? '${text.substring(0, 299)}…' : text;
 }
 
-/// 组提示的那两个不用用户的数据，也不把 Remi 的提示全文交出去。
+/// 组提示的那几个不用用户的数据，也不把 Remi 的提示全文交出去。
 final _samples = <String, Future<HookCase> Function()>{
   agentPromptTurn.name: () async => (kernel) async {
     await kernel.install(_Prompt());
     await kernel.call(agentPromptTurn, _promptInput());
+  },
+  agentPromptOpening.name: () async => (kernel) async {
+    await kernel.install(_Prompt());
+    await kernel.call(agentPromptOpening, _promptInput());
   },
   agentPromptSession.name: () async => (kernel) async {
     await kernel.install(_Prompt());
@@ -279,6 +284,7 @@ class _Prompt extends Plugin {
 
   @override
   void setup(PluginScope scope) => scope
+    ..provide(agentPromptOpening, (_) => const [])
     ..provide(agentPromptTurn, (_) => _turn)
     ..provide(agentPromptSession, (_) => const PromptParts(system: _turn, tools: [], turn: []));
 }

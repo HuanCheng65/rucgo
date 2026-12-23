@@ -31,6 +31,17 @@ void main() {
     ]);
   });
 
+  test('代替自带的一项、给 Remi 的常驻工具都列出', () {
+    final lines = changeLines({
+      'replaces': ['remi.memory'],
+      'exports': {
+        'read': {'kind': 'action', 'describe': '读一篇主题文档的全文', 'always': true},
+        'other': {'kind': 'action', 'describe': '平时要先找'},
+      },
+    });
+    expect([for (final (_, text) in lines) text], ['代替：Remi 的记忆', '给 Remi 的常驻工具：读一篇主题文档的全文']);
+  });
+
   test('什么都不改时不列；不认识的照原名列出', () {
     expect(changeLines(const {}), isEmpty);
     expect(changeLines(const {'wraps': ['new.thing@1']}).single.$2, contains('new.thing@1'));

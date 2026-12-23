@@ -65,7 +65,13 @@ String _toolName(AgentTool tool) => tool.name;
 
 /// 写进工具列表的工具。约定同 [agentPromptSession]：一段对话里逐字节不变，各插件给的
 /// 只能依赖自己的设置，变了用 [PluginScope.changed] 说一声。
-const agentTools = ListMethod<ToolsInput, AgentTool>('agent.tools@1', id: _toolName);
+///
+/// 应用给的（`action({ always: true })`）由 [MiniAppPlugin] 登记，叫 `app_<应用>_<名字>`，不会撞上别人的。
+const agentTools = ListMethod<ToolsInput, AgentTool>(
+  'agent.tools@1',
+  id: _toolName,
+  policy: ServicePolicy(provide: Trust.user, userIntercept: InterceptMode.none),
+);
 
 /// 不进工具列表的长尾工具：模型用 find_tools 查到说明，在 run_code 里调。
 const agentDeferredTools = ListMethod<ToolsInput, AgentTool>('agent.tools.deferred@1', id: _toolName);
@@ -79,6 +85,7 @@ abstract final class ToolOrder {
   static const workspace = 200;
   static const memory = 300;
   static const mail = 400;
+  static const apps = 500;
 }
 
 /// 组好的提示。不可变：插件改要用 [insertAfter] / [withTools] / [withTurn] 生成新的。
@@ -299,6 +306,44 @@ final agentPromptSessionJs = JsCodec<PromptInput, PromptParts>(
   },
 );
 
+/// `<context>` 里有身份、地点，不交给应用，应用也改不了它；别的段能加、改、去掉。
+final agentPromptOpeningJs = JsCodec<PromptInput, List<OpeningBlock>>(
+  method: agentPromptOpening,
+  encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
+  decodeArgs: (_, original) => original,
+  encodeResult: (l) => [
+    for (final b in l)
+      if (b.tag != contextTag) {'tag': b.tag, 'text': b.text},
+  ],
+  decodeResult: (json, inner) => [
+    for (final b in inner)
+      if (b.tag == contextTag) b,
+    for (final m in (json! as List<dynamic>).cast<Map<String, dynamic>>()) _openingBlock(m, inner),
+  ],
+);
+
+final _tag = RegExp(r'^[a-z][a-z0-9_-]{0,39}$');
+
+/// 没有写 facts 的整段算一项：变了就把新的整段告诉模型。
+OpeningBlock _openingBlock(Map<String, dynamic> m, List<OpeningBlock> inner) {
+  final tag = m['tag'] as String;
+  final text = m['text'] as String;
+  if (!_tag.hasMatch(tag) || tag == contextTag) throw FormatException('对话开头的一段不能叫 $tag：用小写字母、数字、下划线');
+  final same = inner.where((b) => b.tag == tag && b.text == text).firstOrNull;
+  if (same != null && m['facts'] == null) return same;
+  return OpeningBlock(
+    tag: tag,
+    text: text,
+    facts: switch (m['facts']) {
+      final Map<String, dynamic> facts => {
+        for (final MapEntry(:key, :value) in facts.entries)
+          key: OpeningFact((value as Map<String, dynamic>)['label'] as String, value['value'] as String),
+      },
+      _ => {'': OpeningFact('<$tag>', text)},
+    },
+  );
+}
+
 final agentPromptTurnJs = JsCodec<PromptInput, List<PromptSection>>(
   method: agentPromptTurn,
   encodeArgs: (i) => {'now': i.now.toIso8601String(), 'features': i.features},
@@ -336,6 +381,19 @@ const promptSectionShape = {
   'text': 'string',
 };
 
+const openingBlockShape = {
+  'tag': {'string': '标签名，用小写字母、数字、下划线，不能重复，不能叫 context'},
+  'text': {'string': '标签里的内容'},
+  'facts': {
+    'optional': {
+      'map': {
+        'label': {'string': '告诉 Remi 变化时怎么叫它，如「记忆 自习」'},
+        'value': {'string': '现在的内容'},
+      },
+    },
+  },
+};
+
 const _sections = {
   'list': {'ref': 'PromptSection'},
 };
@@ -349,6 +407,15 @@ const openServices = [
       'system': _sections,
       'tools': {'list': 'string'},
       'turn': _sections,
+    },
+  ),
+  ServiceType(
+    'agent.prompt.opening@1',
+    describe: '对话开头写一次的资料，每段用 tag 包着，如 <memory>。之后每一问再取一遍，变了的才告诉 Remi。'
+        '很少变、Remi 随时要知道的放这里；每一问都变的用 agent.prompt.turn@1。',
+    args: {'ref': 'PromptInput'},
+    result: {
+      'list': {'ref': 'OpeningBlock'},
     },
   ),
   ServiceType(

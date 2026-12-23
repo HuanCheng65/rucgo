@@ -40,6 +40,8 @@
 <app_model>
 一个应用通常就是一个 App.tsx：
 - 数据：stored('key', 初始值) 存在本机，深层响应式，直接改（list.push、obj.x = 1），用到它的界面、通知、磁贴自动更新。key 定了不要改，改了旧数据就找不到了。不用存盘的用 state(初始值)，写法一样：写在模块顶层是各页面共用的，写在组件里是这个组件自己的（如 const s = state({ text: '' })，改 s.text = v）。读到什么就依赖什么，没有依赖数组。
+- 一篇篇的长文字、图片这类整块的内容用 files 存成文件（files.write('topics/自习.md', text)、read、list、search），目录和开关放 stored。
+- 用户以前和 Remi 聊过的内容用 conversations 读（list、read、search），permissions 写 conversations。
 - 从数据算的值直接写表达式；很贵、又有好几处用的才用 computed(() => …)，调用 total() 取值。
 - 改数据就是普通函数。
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
@@ -83,6 +85,8 @@
   - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
+  - after('agent.prompt.opening@1', (blocks) => [...blocks, { tag: 'topics', text }]) 放每段对话开头要给 Remi 的资料，之后变了的才再告诉它：很少变、它随时要知道的（用户的饮食禁忌、常用的几个地址）放这里，不放进每一问。Remi 要自己读写的内容，导出 action 并写 always: true，它就一直有这个工具；其他动作不写，Remi 需要时自己会找。
+  - replace('remi.memory') 整个代替 App 自带的一项，能代替的见 /sdk/points.ts 的 Replaceable。只在用户明确要换掉那一项时用；换掉以后，原来由它做的事都要由应用补上，停用应用自带的就回来。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
   - provide('agenda.todos@1', () => 要列的几件) 把应用自己的事列进 RUCGo 的待办页，provide('agenda.events@1', ({ from, to }) => …) 列进日程页。由数据决定有没有：没取的快递列着，取了就不再返回、自动消失。同一件事每次给同一个 id，点开就是这个应用。只用 stored 算；要联网的先由 every 或界面取好存下。改别处列的用 after。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
@@ -253,13 +257,14 @@ export default function Home() {
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
-- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
+- action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; always?: boolean | undefined; }, r…
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
 - Original(props?: { flex?: number | undefined; children?: Child; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints & string>(point: K, fn: (props: WrapPoints[K], Original: OriginalOf<K>) => Drawn): void  // 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
 - provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失
 - before<K extends Exclude<keyof Services, keyof Lists>>(name: K, fn: (args: Services[K][0]) => Services[K][0] | Promise<Services[K][0]>): void  // App 的服务开始做之前，改它的参数：fn(参数) 返回改过的参数
+- replace(id: 'remi.memory'): void  // 整个代替 App 自带的一项（能代替的见 points.ts 的 Replaceable）：启用这个应用以后，自带的那一套都不再起作用， 要它做的事由这个应用用 action、after、wrap 补上
 - stop(reason: string, options?: { canContinue?: boolean | undefined; }): never  // 在 before 里拦下这件事，reason 给用户看
 - s.string(describe?: string | undefined): Schema<string>
 - s.number(describe?: string | undefined): Schema<number>
@@ -275,6 +280,13 @@ export default function Home() {
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+files：这个应用自己的文件夹，存在本机
+- files.list(folder?: string | undefined): Promise<FileEntry[]>
+- files.read(path: string): Promise<string | null>  // 读文字
+- files.readBytes(path: string): Promise<Uint8Array<ArrayBufferLike> | null>
+- files.write(path: string, content: string | Uint8Array<ArrayBufferLike>): Promise<void>  // 写一个文件，已有的整个换掉
+- files.remove(path: string): Promise<void>  // 删掉一个文件或整个文件夹
+- files.search(query: string, options?: { folder?: string | undefined; limit?: number | undefined; }): Promise<{ path: string; line: number; text: string; }[]>  // 找字：几个词用空格分开，要同时出现在一行里
 notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -291,6 +303,10 @@ location：用户此刻在哪（permissions 写 location）
 - location.here(): Promise<{ onCampus: boolean; place: NearbyPlace | null; nearby: NearbyPlace[]; precise: boolean; }>  // 在哪栋楼附近
 - location.distance(to: string): Promise<{ place: { id: string; name: string; category: string; }; meters: number; minutes: number; } | null>  // 离校内一处多远、步行约几分钟
 - location.coordinates(): Promise<{ lng: number; lat: number; accuracy: number; }>  // 坐标（GCJ-02），accuracy 是误差半径（米）
+conversations：用户与 Remi 以前的对话，只能读
+- conversations.list(options?: { limit?: number | undefined; }): Promise<Conversation[]>  // 各段对话，最近的在前
+- conversations.read(id: string): Promise<Exchange[]>  // 一段对话里的各问各答，按先后
+- conversations.search(query: string, options?: { limit?: number | undefined; }): Promise<Exchange[]>  // 几个词用空格分开，要出现在同一问里
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
 - spaces.slots(room: number, { from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<Slot[]>  // 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）

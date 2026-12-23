@@ -85,7 +85,8 @@ var __app = (() => {
     events: [],
     tile: false,
     wraps: [],
-    hooks: []
+    hooks: [],
+    replaces: []
   };
   var surface = g.__surface === true;
   function state(initial, site) {
