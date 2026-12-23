@@ -135,6 +135,7 @@ const earlyApp = MiniAppManifest(
   api: 2,
   bundlePath: 'test/fixtures/miniapps/early.js',
   manifestPath: 'test/fixtures/miniapps/early.manifest.json',
+  changesApp: true,
 );
 
 /// 餐费预算：整页换掉校园卡页。试接管 App 的整页用。

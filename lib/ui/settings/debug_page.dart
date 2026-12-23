@@ -28,6 +28,7 @@ import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
 import '../welcome/welcome_page.dart';
+import 'plugins_page.dart';
 import 'settings_widgets.dart';
 
 /// 排查问题用的两个工具。平时用不上，但出了问题要发给开发者的东西都在这里。
@@ -87,6 +88,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: '迷你应用组件目录',
                 onTap: () => push(const MiniAppDemoPage()),
+              ),
+              SettingsTile(
+                title: '插件',
+                onTap: () => push(const PluginsPage()),
               ),
               SettingsTile(
                 title: '写应用',

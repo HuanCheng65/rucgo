@@ -17,13 +17,17 @@ import 'calendar_services.dart' show calendarPluginPrefix;
 import 'reminder_services.dart' show reminderPluginPrefix;
 
 class ReplaceablePlugin {
-  const ReplaceablePlugin(this.id, {required this.name, required this.describe, this.chat = false, this.place = false});
+  const ReplaceablePlugin(this.id, {required this.name, required this.describe, this.chat = false, this.place = false, String? label})
+    : label = label ?? name;
 
   /// [Plugin.id]。
   final String id;
 
   /// 给用户看的叫法，接在「代替」后面。
   final String name;
+
+  /// 已经说了在哪一类里时的叫法：服务页一类里的「考试安排」。
+  final String label;
 
   /// 给写应用的人看的：它做什么，代替以后要自己补上什么。
   final String describe;
@@ -95,19 +99,20 @@ Iterable<ReplaceablePlugin> _places() sync* {
   final l10n = lookupL10n(const Locale('zh'));
   for (final f in builtinFeatures) {
     final name = f.label(l10n);
-    yield ReplaceablePlugin('$servicePluginPrefix${f.id}', name: '服务页的「$name」', describe: '服务页的图标「$name」。', place: true);
+    yield ReplaceablePlugin('$servicePluginPrefix${f.id}', name: '服务页的「$name」', label: name, describe: '服务页的图标「$name」。', place: true);
   }
   for (final t in builtinTiles.where(tileReplaceable)) {
     final name = t.label(l10n);
     yield ReplaceablePlugin(
       '$tilePluginPrefix${t.id}',
       name: '今天页的「$name」磁贴',
+      label: '$name磁贴',
       describe: '今天页的磁贴「$name」，最大 ${t.max.$1}×${t.max.$2}。',
       place: true,
     );
   }
   for (final t in builtinShellTabs) {
-    yield ReplaceablePlugin('$tabPluginPrefix${t.id}', name: '底栏的「${t.label}」', describe: '底栏的一格「${t.label}」。', place: true);
+    yield ReplaceablePlugin('$tabPluginPrefix${t.id}', name: '底栏的「${t.label}」', label: t.label, describe: '底栏的一格「${t.label}」。', place: true);
   }
 }
 
@@ -160,11 +165,12 @@ final replaceablePlugins = <String, ReplaceablePlugin>{
       ReplaceablePlugin(
         'remi.tools.$key',
         name: 'Remi 的「$name」工具',
+        label: '工具：$name',
         describe: 'Remi 的工具：$describe。',
         chat: key == 'build_app' || key.startsWith('mail_'),
       ),
     for (final MapEntry(:key, :value) in _skills.entries)
-      ReplaceablePlugin('remi.skills.$key', name: 'Remi 的「$value」做法说明', describe: 'Remi 的做法说明：$value。'),
+      ReplaceablePlugin('remi.skills.$key', name: 'Remi 的「$value」做法说明', label: '做法说明：$value', describe: 'Remi 的做法说明：$value。'),
     ..._places(),
     for (final MapEntry(:key, value: (name, describe)) in _sources.entries) ReplaceablePlugin(key, name: name, describe: describe),
     for (final MapEntry(key: kind, value: name) in _now.entries)

@@ -400,7 +400,7 @@ final builtinSettings = [
     },
     warns: (_) => _failedApps() > 0,
     open: _push(MiniAppsPage.new),
-    rows: (l10n, _) => _page([l10n.settingsMiniApps], MiniAppsPage.new, ['权限管理', '使用记录']),
+    rows: (l10n, _) => _page([l10n.settingsMiniApps], MiniAppsPage.new, ['权限管理', '使用记录', '应用的改动']),
   ),
   SettingsCategory(
     id: 'model',

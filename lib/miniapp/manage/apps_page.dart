@@ -13,6 +13,7 @@ import '../user_apps.dart';
 import 'app_page.dart';
 import 'manage_parts.dart';
 import 'permission_pages.dart';
+import 'places_page.dart';
 
 class MiniAppsPage extends StatelessWidget {
   const MiniAppsPage({super.key});
@@ -33,6 +34,11 @@ class MiniAppsPage extends StatelessWidget {
             icon: Icons.history,
             title: '使用记录',
             onTap: () => pushManage(context, const PermissionLogPage()),
+          ),
+          PermissionRow(
+            icon: Icons.dashboard_customize_outlined,
+            title: '应用的改动',
+            onTap: () => pushManage(context, const AppPlacesPage()),
           ),
         ],
       ),
