@@ -2591,5 +2591,7 @@
   "obeGone": "This assignment is no longer on OBE",
   "obeSubmit": "Submit on OBE",
   "obeOpenHomework": "View on OBE",
-  "agendaOpenObe": "View"
+  "agendaOpenObe": "View",
+  "obeGateway": "Off campus, verify your university account to use OBE",
+  "obeNeedsSignIn": "Sign in to OBE again"
 }

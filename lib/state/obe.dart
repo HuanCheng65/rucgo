@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:developer' show log;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -54,7 +55,7 @@ class ObeAccountNotifier extends AsyncNotifier<ObeAccount?> {
     final result = await ref.read(obeClientProvider).signIn(number, password);
     if (result == ObeSignIn.done) {
       await _save(ObeAccount(number: number, password: remember ? password : null));
-      ref.invalidate(obeContentProvider);
+      ref.read(_signInsProvider.notifier).bump();
     }
     return result;
   }
@@ -66,8 +67,18 @@ class ObeAccountNotifier extends AsyncNotifier<ObeAccount?> {
   Future<void> signOut() async {
     await ref.read(obeClientProvider).forget();
     await _save(null);
-    ref.invalidate(obeContentProvider);
+    ref.read(_signInsProvider.notifier).bump();
   }
+}
+
+/// 登录、退出 OBE 几次了。同一个学号重新登录以后，内容靠它重取：账号不能反过来去作废依赖它的内容。
+final _signInsProvider = NotifierProvider<_SignIns, int>(_SignIns.new, name: 'obeSignIns');
+
+class _SignIns extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
 }
 
 /// 退出 RUCGo 时删掉各个身份的账号。
@@ -86,6 +97,7 @@ final obeClientProvider = Provider<ObeClient>(
 final obeContentProvider = FutureProvider.autoDispose<List<ObeCourseContent>>(
   (ref) => ref.source(Sources.obe, () async {
     ref.watch(signInEpochProvider);
+    ref.watch(_signInsProvider);
     final number = await ref.watch(obeAccountProvider.selectAsync((a) => a?.number));
     if (number == null) return const [];
     final client = ref.watch(obeClientProvider);
@@ -103,9 +115,16 @@ final obeContentProvider = FutureProvider.autoDispose<List<ObeCourseContent>>(
 );
 
 Future<ObeCourseContent> _content(ObeClient client, ObeCourse course) async {
-  final (homeworks, documents, outline) =
-      await (client.homeworks(course.id), client.documents(course.id), client.outline(course.id)).wait;
-  return ObeCourseContent(course: course, homeworks: homeworks, documents: documents, outline: outline);
+  final homeworks = client.homeworks(course.id), documents = client.documents(course.id);
+  // 大纲只用来对课表，取不到时按名字对，不连累作业与课件。
+  final outline = client.outline(course.id).onError((error, stack) {
+    log('${course.name}的大纲没取到', name: 'obe', error: error, stackTrace: stack);
+    return '';
+  });
+  // 不用 `(…).wait`：它把错误包成一层，界面就认不出要登录、没网这几种。
+  await Future.wait([homeworks, documents]);
+  return ObeCourseContent(
+      course: course, homeworks: await homeworks, documents: await documents, outline: await outline);
 }
 
 /// 归到各门课名下以后的平台内容。课表还没取到时先按平台上的名字列，不等它。

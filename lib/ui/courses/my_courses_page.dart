@@ -35,6 +35,8 @@ class MyCoursesPage extends ConsumerWidget {
     final now = DateTime.now();
     final account = ref.watch(obeAccountProvider);
     final obe = ref.watch(obeContentProvider);
+    // 要重新登录的写在下面「课程平台」那一行。
+    final obeFailed = obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired;
     final obeWorks = ref.watch(obeWorksProvider).value ?? const <ObeWork>[];
     final works = openWorks(openHandins(book.value?.handins.values ?? const []), obeWorks, now);
     // 平台上有、课表里没有的课，排在课表的课后面。
@@ -61,10 +63,10 @@ class MyCoursesPage extends ConsumerWidget {
           RucSectionLabel(text: l10n.courseWorks, first: true),
           if (book.hasError)
             RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
-          else if (works.isEmpty)
+          else if (works.isEmpty && !obeFailed)
             // 读本机的一份，一两帧的事，读出来之前不说没有。
-            CourseNone(book.hasValue ? l10n.courseWorksEmpty : '')
-          else
+            CourseNone(book.hasValue && obe.hasValue ? l10n.courseWorksEmpty : '')
+          else if (works.isNotEmpty)
             CourseGroup(children: [
               for (final w in works)
                 CourseDueRow(
@@ -75,17 +77,7 @@ class MyCoursesPage extends ConsumerWidget {
                   onTap: () => unawaited(w.open(context)),
                 ),
             ]),
-          // 要重新登录的写在下面「课程平台」那一行。
-          if (obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired)
-            Padding(
-              padding: const EdgeInsets.only(left: pageInset + Gap.xs, right: pageInset - Gap.s),
-              child: Row(
-                children: [
-                  Expanded(child: Text(l10n.obeFailed, style: context.type.rowMeta)),
-                  RucTextButton(label: l10n.actionRetry, onPressed: () => ref.invalidate(obeContentProvider)),
-                ],
-              ),
-            ),
+          if (obeFailed) ObeProblem(error: obe.error!),
           RucSectionLabel(text: l10n.courseThisTerm),
           RucAsync(
             value: courses,

@@ -17,11 +17,13 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/identity.dart' show accountProvider;
+import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../../state/obe.dart';
 import '../../systems/obe/obe.dart';
 import '../../systems/public_downloads.dart';
 import '../agenda/agenda_format.dart';
 import '../assistant/assistant_model_page.dart' show SettingsInputRow;
+import '../async_view.dart' show signIn;
 import '../browser/browser.dart';
 import '../failure.dart';
 import '../format.dart';
@@ -104,7 +106,8 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
         _problem = (text: text, wrong: wrong);
       });
 
-  Future<void> _signIn() async {
+  /// [verified] 是刚过了学校网关的验证，再被拦就不再唤起一次。
+  Future<void> _signIn({bool verified = false}) async {
     final l10n = L10n.of(context);
     final number = _number.text.trim();
     if (number.isEmpty) return _say(l10n.obeNoNumber, wrong: false);
@@ -127,6 +130,15 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
           _say(l10n.obeInitial);
         case ObeSignIn.teacher:
           _say(l10n.obeTeacher);
+      }
+    } on SessionExpired catch (expired) {
+      // 校外要先过学校的 WebVPN 网关，网关要统一身份认证（常带二次验证）。这时密码还没有
+      // 交给 OBE，验证完再登录不算多试一次。
+      if (!mounted) return;
+      if (!verified && await signIn(context, ref, expired.system)) {
+        if (mounted) await _signIn(verified: true);
+      } else if (mounted) {
+        _say(l10n.obeGateway);
       }
     } on Object catch (error) {
       if (mounted) _say(l10n.obeSignInFailed(errorReason(l10n, error)));
@@ -254,7 +266,7 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
       return Scaffold(
         body: RucPage(title: '', large: false, children: [
           if (works.hasError && !works.isLoading)
-            RucFailure(error: works.error!, onRetry: () => ref.invalidate(obeContentProvider))
+            ObeProblem(error: works.error!)
           else if (works.hasValue)
             RucMessage(text: l10n.obeGone),
         ]),
@@ -314,6 +326,47 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
           const SizedBox(height: Gap.xl),
         ],
       ),
+    );
+  }
+}
+
+/// OBE 没取到：一行一句，带能做的事。
+class ObeProblem extends ConsumerWidget {
+  const ObeProblem({super.key, required this.error});
+
+  final Object error;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final (text, actions) = switch (error) {
+      ObeSignInRequired() => (
+          l10n.obeNeedsSignIn,
+          [RucTextButton(label: l10n.actionLogin, onPressed: () => unawaited(ObeSignInPage.open(context)))],
+        ),
+      SessionExpired(:final system) => (
+          l10n.obeGateway,
+          [RucTextButton(label: l10n.actionVerify, onPressed: () => unawaited(signIn(context, ref, system)))],
+        ),
+      _ => (
+          isOffline(error) ? l10n.stateOffline : l10n.obeFailed,
+          [
+            if (!isOffline(error))
+              RucTextButton(
+                label: l10n.actionCopyError,
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  await Clipboard.setData(ClipboardData(text: '$error'));
+                  messenger.showRucSnackBar(l10n.errorCopied);
+                },
+              ),
+            RucTextButton(label: l10n.actionRetry, onPressed: () => ref.invalidate(obeContentProvider)),
+          ],
+        ),
+    };
+    return Padding(
+      padding: const EdgeInsets.only(left: pageInset + Gap.xs, right: pageInset - Gap.s),
+      child: Row(children: [Expanded(child: Text(text, style: context.type.rowMeta)), ...actions]),
     );
   }
 }

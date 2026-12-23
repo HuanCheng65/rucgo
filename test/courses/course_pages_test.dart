@@ -6,6 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart' show webvpnSystem;
+import 'package:rucgo/net/http_client.dart' show SecondFactorRequired;
+import 'package:rucgo/net/webvpn.dart';
 import 'package:rucgo/courses/obe_match.dart';
 import 'package:rucgo/state/obe.dart';
 import 'package:rucgo/systems/obe/obe.dart';
@@ -285,6 +288,18 @@ void main() {
     expect(find.text('OBE 加载失败'), findsOneWidget);
     // 别的照常显示。
     expect(find.text('期末论文'), findsOneWidget);
+  });
+
+  testWidgets('在校外要先过学校的验证：说清楚，给去验证', (tester) async {
+    await _show(tester,
+        works: const [],
+        account: const ObeAccount(number: '2026000000'),
+        obeError: SecondFactorRequired(webvpnSystem, WebVpn.signIn, WebVpn.signIn));
+    expect(find.text('在校外使用 OBE，需先完成统一身份认证'), findsOneWidget);
+    expect(find.text('去验证'), findsOneWidget);
+    // 没取到时不说没有作业。
+    expect(find.text('暂无作业'), findsNothing);
+    await _shot(tester, 'obe-gateway');
   });
 
   testWidgets('邮箱连不上：说哪一个，可以重试', (tester) async {

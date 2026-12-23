@@ -3240,5 +3240,7 @@
   "obeGone": "OBE 上已没有这项作业",
   "obeSubmit": "前往 OBE 提交",
   "obeOpenHomework": "在 OBE 中查看",
-  "agendaOpenObe": "查看"
+  "agendaOpenObe": "查看",
+  "obeGateway": "在校外使用 OBE，需先完成统一身份认证",
+  "obeNeedsSignIn": "OBE 需要重新登录"
 }
