@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -24,12 +25,12 @@ import 'package:rucgo/state/mail_tasks.dart';
 import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/voice.dart';
-import 'package:rucgo/ui/mail/mail_html.dart';
 import 'package:rucgo/ui/mail/mail_people_field.dart';
 import 'package:rucgo/ui/mail/mail_tile.dart';
 import 'package:rucgo/ui/mail/mailbox_page.dart';
 
 import '../agent/scripted_model.dart';
+import '../support/fake_web.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart';
 import 'fake_mail.dart';
@@ -49,6 +50,28 @@ Future<void> _loadFonts() async {
   ]) {
     await (FontLoader(family)..addFont(file(path))).load();
   }
+}
+
+late FakeWeb _web;
+
+/// 等信打开、网页准备好。
+Future<void> _read(WidgetTester tester) async {
+  await _settle(tester);
+  _web.handlers['title']!([46]);
+  _web.handlers['ready']!(<dynamic>[]);
+  await _settle(tester);
+}
+
+/// 存整页的图：网页那一块用浏览器截好的 web-*.png。没有就只存网页，等下一遍。
+Future<void> _shotPage(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  File('$_shots/$name.json').writeAsStringSync(jsonEncode({'page': _web.page, 'scripts': _web.scripts}));
+  final png = File('$_shots/web-$name.png');
+  if (!png.existsSync()) return;
+  final picture = await tester.runAsync(() async => (await (await ui.instantiateImageCodec(png.readAsBytesSync())).getNextFrame()).image);
+  _web.show(picture!);
+  await tester.pump();
+  await _shot(tester, name);
 }
 
 Future<void> _shot(WidgetTester tester, String name) async {
@@ -196,6 +219,7 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
+  _web = FakeWeb()..install();
   final mail = client ?? _client();
   final stored = MemoryPrefs();
   if (prefs != null) await stored.setString(MailboxKeys.prefs, prefs.encode());
@@ -215,7 +239,6 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       if (post != null) unsubscribePostProvider.overrideWithValue(post),
       mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
       mailDeskProvider.overrideWith((ref) => deskOf(mail, accounts)),
-      mailHtmlViewProvider.overrideWithValue((html, _) => Container(height: 200, color: Colors.white, alignment: Alignment.center, child: const Text('网页'))),
     ],
     child: RepaintBoundary(
       key: _boundary,
@@ -498,35 +521,50 @@ void main() {
     final client = _client();
     await _show(tester, client: client, prefs: const MailPrefs(todo: true));
     await tester.tap(find.text('小组作业分工'));
-    await _settle(tester);
+    await _read(tester);
     expect(client.marks['ruc/INBOX/11']?.seen, isTrue);
     expect(find.text('回复全部'), findsOneWidget);
-    await tester.tap(find.text('发给我、陈同学'));
+    expect(_web.text, allOf(contains('小组作业分工'), contains('发给我、陈同学'), contains('数据汇总.xlsx'), contains('1.2 MB')));
+    expect(_web.settings.useHybridComposition, isFalse);
+    expect(_web.settings.incognito, isNot(true));
+    await _shotPage(tester, 'read-files');
+    double small() => tester
+        .widgetList<FadeTransition>(find.ancestor(of: find.text('小组作业分工').last, matching: find.byType(FadeTransition)))
+        .fold(1, (v, w) => v * w.opacity.value);
+    expect(small(), 0, reason: '大标题还在，顶栏不重复写');
+    _web.scroll(60);
+    await tester.pump();
+    expect(small(), 1);
+    _web.scroll(0);
     await _settle(tester);
-    await _shot(tester, 'read-files');
     await _back(tester);
     await _settle(tester);
 
     await tester.scrollUntilVisible(find.text('回复：请教论文实验的代码版本'), 200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('回复：请教论文实验的代码版本'));
-    await _settle(tester);
-    expect(find.text('我'), findsOneWidget, reason: '往来里自己发出的那封');
-    expect(find.textContaining('批大小改为'), findsOneWidget);
-    expect(find.text('显示引用内容'), findsOneWidget);
+    await _read(tester);
+    expect(_web.text, contains('我在复现论文的实验，想请教'), reason: '收着的那封写开头');
+    expect(_web.document.getElementById('card0')!.querySelector('.name')!.text, '我', reason: '往来里自己发出的那封');
+    expect(_web.text, allOf(contains('批大小改为'), contains('显示引用内容'), isNot(contains('张宇写道'))));
     expect(find.text('回复全部'), findsNothing);
-    await _shot(tester, 'read-thread');
+    await _shotPage(tester, 'read-thread');
+    _web.tap('请教');
+    await _settle(tester);
+    expect(_web.document.querySelectorAll('.card.open'), hasLength(2));
+    expect(_web.document.getElementById('body0')!.text, contains('表 3 用的是哪个版本'));
     await _back(tester);
     await _settle(tester);
 
     await tester.tap(find.text('车票预订成功').last);
-    await _settle(tester);
-    expect(find.text('网页'), findsOneWidget);
-    expect(find.text('加入日程'), findsOneWidget);
-    await _shot(tester, 'read-ticket');
-    await tester.tap(find.text('加入日程'));
+    await _read(tester);
+    final html = _web.document.querySelector('.mail')!.attributes['data-html']!;
+    expect(html, allOf(contains('你预订的车票已出票'), contains("default-src 'none'")));
+    expect(_web.text, contains('加入日程'));
+    await _shotPage(tester, 'read-ticket');
+    _web.tap('加入日程');
     await _settle(tester);
     expect(find.text('已加入日程'), findsOneWidget);
-    await _shot(tester, 'read-added');
+    expect(_web.text, isNot(contains('加入日程')), reason: '办完收走');
     await _end(tester);
   });
 

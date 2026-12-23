@@ -53,12 +53,13 @@ class RucPage extends StatefulWidget {
     this.children,
     this.slivers,
     this.scroller,
+    this.scrollerTitleHeight,
     this.bottomBar,
     this.mode,
     this.barChild,
   })  : assert((children != null ? 1 : 0) + (slivers != null ? 1 : 0) + (scroller != null ? 1 : 0) == 1,
             'children、slivers、scroller 只能给一个'),
-        assert(scroller == null || !large, '自己滚的内容没有大标题');
+        assert(scroller == null || !large || scrollerTitleHeight != null, '自己滚的内容要说大标题有多高');
 
   final String title;
   final bool large;
@@ -97,6 +98,9 @@ class RucPage extends StatefulWidget {
   /// 自己滚的一整块，代替列表，如公告正文的网页。铺满整屏，给顶栏与手势条的留白由它自己留；
   /// 滚动时发 [ScrollUpdateNotification] 与 [ScrollEndNotification]，顶栏才跟着让开。
   final Widget? scroller;
+
+  /// [scroller] 里自己画了大标题时，它连同上下留白的高度。顶栏的小标题在它滚走以后才出来。
+  final ValueListenable<double>? scrollerTitleHeight;
 
   /// 固定在底部、不跟着滚的一块，如提交按钮。手势条的留白归它，列表里不再留。
   final Widget? bottomBar;
@@ -141,8 +145,20 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   late final _bar = ScrollFollower(vsync: this, extent: barHeight);
 
   @override
+  void initState() {
+    super.initState();
+    widget.scrollerTitleHeight?.addListener(_onScrollerTitle);
+  }
+
+  void _onScrollerTitle() => _onLargeHeight(widget.scrollerTitleHeight!.value);
+
+  @override
   void didUpdateWidget(RucPage old) {
     super.didUpdateWidget(old);
+    if (old.scrollerTitleHeight != widget.scrollerTitleHeight) {
+      old.scrollerTitleHeight?.removeListener(_onScrollerTitle);
+      widget.scrollerTitleHeight?.addListener(_onScrollerTitle);
+    }
     if (old.large != widget.large || (old.pinned != null) != (widget.pinned != null)) {
       _syncScroll();
     }
@@ -150,6 +166,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    widget.scrollerTitleHeight?.removeListener(_onScrollerTitle);
     _pinnedHeight.dispose();
     _largeOpacity.dispose();
     _titleOpacity.dispose();

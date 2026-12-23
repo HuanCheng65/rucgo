@@ -30,6 +30,7 @@ import 'package:rucgo/ui/mail/mail_connect_page.dart';
 import 'package:rucgo/ui/mail/mail_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
+import '../support/fake_web.dart';
 import '../agent/fake_data.dart';
 import '../agent/scripted_model.dart';
 import '../support/reminders.dart';
@@ -218,6 +219,7 @@ void main() {
         [const TextDelta(_first), done],
         [const TextDelta('不知组会是否方便改到 16:00 以后？'), done],
       ]);
+      final web = FakeWeb()..install();
       await _show(
         tester,
         MailPage(mail: sampleMails.first.summary, quotes: const ['组会改到周四 14:00，地点明德主楼 0512。']),
@@ -225,7 +227,9 @@ void main() {
         client: client,
         brightness: brightness,
       );
-      await _shot(tester, 'mail$dark');
+      web.handlers['ready']!(<dynamic>[]);
+      await _settle(tester);
+      expect(web.document.querySelectorAll('mark').single.text, contains('明德主楼'), reason: '标出回答说的那一段');
       await tester.tap(find.text('回复'));
       await _settle(tester);
       expect(find.text('起草回复'), findsOneWidget);
@@ -309,13 +313,15 @@ void main() {
   });
 
   testWidgets('打不开邮件：说明原因，可以重试', (tester) async {
+    final web = FakeWeb()..install();
     final client = FakeMailClient()..failure = const MailUnreachable('imap.example.com');
     await _show(tester, MailPage(mail: sampleMails.first.summary), client: client);
-    expect(find.text('无法连接 imap.example.com'), findsOneWidget);
+    web.handlers['ready']!(<dynamic>[]);
+    expect(web.text, contains('无法连接 imap.example.com'));
     client.failure = null;
-    await tester.tap(find.text('重试'));
+    web.tap('重试');
     await _settle(tester);
-    expect(find.textContaining('明德主楼'), findsOneWidget);
+    expect(web.text, contains('明德主楼'));
     await tester.pumpWidget(const SizedBox());
   });
 }

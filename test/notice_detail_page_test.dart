@@ -1,14 +1,11 @@
-// ignore_for_file: depend_on_referenced_packages
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_inappwebview_platform_interface/flutter_inappwebview_platform_interface.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/portal.dart';
@@ -16,88 +13,12 @@ import 'package:rucgo/systems/json.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/ui/notices/notice_detail_page.dart';
 
+import 'support/fake_web.dart';
+
 /// 给了 NOTICE_SHOTS（一个文件夹）就把网页存成 notice*.html；里面已经有浏览器截好的
 /// web-*.png 时，拼上顶栏存成整页的图。
 final _shots = Platform.environment['NOTICE_SHOTS'];
 final _boundary = GlobalKey();
-
-/// 没有网页内核的替身：记下创建用的设置、网页的内容与执行过的脚本，滚动由测试来。
-class _Web extends InAppWebViewPlatform {
-  _Web({this.picture});
-
-  final ui.Image? picture;
-  late InAppWebViewSettings settings;
-  late String page;
-  late Function open;
-  late VoidCallback loaded;
-  late void Function(double y) scroll;
-  final scripts = <String>[];
-
-  @override
-  PlatformInAppWebViewWidget createPlatformInAppWebViewWidget(PlatformInAppWebViewWidgetCreationParams params) =>
-      _View(params, this);
-}
-
-class _View extends PlatformInAppWebViewWidget {
-  _View(super.params, this.web) : super.implementation();
-
-  final _Web web;
-
-  @override
-  Widget build(BuildContext context) => _Body(key: params.key, web: web, params: params);
-
-  @override
-  T controllerFromPlatform<T>(PlatformInAppWebViewController controller) =>
-      params.controllerFromPlatform!(controller) as T;
-
-  @override
-  void dispose() {}
-}
-
-class _Body extends StatefulWidget {
-  const _Body({super.key, required this.web, required this.params});
-
-  final _Web web;
-  final PlatformInAppWebViewWidgetCreationParams params;
-
-  @override
-  State<_Body> createState() => _BodyState();
-}
-
-class _BodyState extends State<_Body> {
-  @override
-  void initState() {
-    super.initState();
-    final _Body(:web, :params) = widget;
-    web
-      ..settings = params.initialSettings!
-      ..page = params.initialData!.data;
-    final controller = _Controller(web);
-    final outer = params.controllerFromPlatform?.call(controller) ?? controller;
-    params.onWebViewCreated?.call(outer);
-    web
-      ..loaded = (() => params.onLoadStop?.call(outer, null))
-      ..scroll = (y) => params.onScrollChanged?.call(outer, 0, (y * MediaQuery.devicePixelRatioOf(context)).round());
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.web.picture == null
-      ? const SizedBox.expand()
-      : RawImage(image: widget.web.picture, fit: BoxFit.fill);
-}
-
-class _Controller extends Fake with MockPlatformInterfaceMixin implements PlatformInAppWebViewController {
-  _Controller(this.web);
-
-  final _Web web;
-
-  @override
-  void addJavaScriptHandler({required String handlerName, required Function callback}) => web.open = callback;
-
-  @override
-  Future<dynamic> evaluateJavascript({required String source, ContentWorld? contentWorld}) async =>
-      web.scripts.add(source);
-}
 
 NoticeDetail _sample() => parseNoticeDetail(asJsonObject(File('test/fixtures/notice_detail.json').readAsStringSync()));
 
@@ -113,14 +34,14 @@ NoticeDetail _notice(String html, {List<String> files = const [], List<String> c
       attachments: [for (final name in files) NoticeAttachment(name: name, url: Uri.parse('https://example.com/x'))],
     );
 
-Future<_Web> _open(WidgetTester tester, NoticeDetail notice, {Brightness brightness = Brightness.light, ui.Image? picture}) async {
+Future<FakeWeb> _open(WidgetTester tester, NoticeDetail notice, {Brightness brightness = Brightness.light, ui.Image? picture}) async {
   tester.view
     ..physicalSize = const Size(780, 1688)
     ..devicePixelRatio = 2
     ..padding = const FakeViewPadding(top: 80, bottom: 40);
   addTearDown(tester.view.reset);
-  final web = _Web(picture: picture);
-  InAppWebViewPlatform.instance = web;
+  final web = FakeWeb(picture: picture);
+  web.install();
   await tester.pumpWidget(RepaintBoundary(
     key: _boundary,
     child: ProviderScope(
@@ -183,7 +104,7 @@ void main() {
     expect(web.page, contains('&lt;公告&gt;'));
     expect(web.page, contains('&lt;img src=x&gt;&amp;.pdf'));
     expect(web.page, contains('</td></tr></tbody></table></b></div></main>'));
-    web.open([9]);
+    web.handlers['openFile']!([9]);
     await tester.pump();
     expect(web.scripts, isEmpty);
   });

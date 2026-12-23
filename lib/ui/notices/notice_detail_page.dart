@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -10,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:html/parser.dart' as html;
 import 'package:open_filex/open_filex.dart';
 
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -24,6 +21,7 @@ import '../../systems/public_downloads.dart';
 import '../async_view.dart';
 import '../format.dart';
 import '../browser/browser.dart';
+import '../browser/web_scroller.dart';
 import '../intake/intake_actions.dart';
 import '../intake/intake_sheet.dart';
 
@@ -93,10 +91,7 @@ IntakeSource noticeSource(NoticeDetail detail) {
   );
 }
 
-/// 页眉、正文、附件排成一个网页，由网页自己滚。
-///
-/// 不把网页嵌在 App 的列表里：嵌进去要么内容多高就画多高，长文超过显卡能画的上限，也太占内存；
-/// 要么两边各滚各的再对齐，网页总慢一两帧，交接的地方会跳。整页只有一个东西在滚，就没有这些事。
+/// 页眉、正文、附件排成一个网页，由网页自己滚，见 [WebScroller]。
 class _Article extends ConsumerStatefulWidget {
   const _Article({super.key, required this.detail});
 
@@ -107,74 +102,14 @@ class _Article extends ConsumerStatefulWidget {
 }
 
 class _ArticleState extends ConsumerState<_Article> {
-  InAppWebViewController? _controller;
-  bool _shown = false;
-  EdgeInsets? _insets;
+  final _web = WebScrollerController();
 
   /// 正在下载的那些附件的下标。
   final _busy = <int>{};
 
-  double _y = 0;
-  final _fingers = <int>{};
-  Timer? _still;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final insets = _insetsOf(context);
-    if (_insets == insets) return;
-    final first = _insets == null;
-    _insets = insets;
-    if (!first) unawaited(_controller?.evaluateJavascript(source: "document.documentElement.style.cssText = '${_vars(insets)}'"));
-  }
-
-  @override
-  void dispose() {
-    _still?.cancel();
-    super.dispose();
-  }
-
-  // ---------------------------------------------------------------------------
-  // 告诉页面滚到了哪里，顶栏跟着让开
-  // ---------------------------------------------------------------------------
-
-  void _onScroll(double y) {
-    if (!mounted || y == _y) return;
-    final delta = y - _y;
-    _y = y;
-    ScrollUpdateNotification(metrics: _metrics, context: context, scrollDelta: delta).dispatch(context);
-    _settleSoon();
-  }
-
-  /// 网页不说什么时候停。手指离开、又有一会儿没动，就当停了。
-  void _settleSoon() {
-    _still?.cancel();
-    if (_fingers.isNotEmpty) return;
-    _still = Timer(const Duration(milliseconds: 120), () {
-      if (mounted) ScrollEndNotification(metrics: _metrics, context: context).dispatch(context);
-    });
-  }
-
-  ScrollMetrics get _metrics => FixedScrollMetrics(
-        minScrollExtent: 0,
-        maxScrollExtent: double.infinity,
-        pixels: _y,
-        viewportDimension: context.size?.height,
-        axisDirection: AxisDirection.down,
-        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      );
-
-  void _lift(PointerEvent event) {
-    _fingers.remove(event.pointer);
-    _settleSoon();
-  }
-
-  // ---------------------------------------------------------------------------
-  // 附件
-  // ---------------------------------------------------------------------------
-
-  void _mark(int index, {required bool busy}) => unawaited(
-      _controller?.evaluateJavascript(source: "document.querySelectorAll('.file')[$index].classList.toggle('busy', $busy)"));
+  void _mark(int index, {required bool busy}) =>
+      _web.run("document.querySelectorAll('.file')[$index].classList.toggle('busy', $busy)");
 
   Future<void> _openFile(int index) async {
     final attachment = widget.detail.attachments.elementAtOrNull(index);
@@ -220,82 +155,20 @@ class _ArticleState extends ConsumerState<_Article> {
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-        fit: StackFit.expand,
-        children: [
-          Listener(
-            onPointerDown: (event) => _fingers.add(event.pointer),
-            onPointerUp: _lift,
-            onPointerCancel: _lift,
-            child: InAppWebView(
-              initialData: InAppWebViewInitialData(
-                data: _document(context, widget.detail),
-                // 正文里的图片用的是相对地址，没有基地址就取不到；而且要落在门户
-                // 这个源上，请求才带得上会话 Cookie。
-                baseUrl: WebUri('https://my.ruc.edu.cn/'),
-              ),
-              initialSettings: InAppWebViewSettings(
-                // 用纹理合成，与内置浏览器一样：混合合成下滚动很卡，浮在上面的玻璃按钮也取不到
-                // 背后的内容。
-                useHybridComposition: false,
-                transparentBackground: true,
-                verticalScrollBarEnabled: false,
-                supportZoom: false,
-              ),
-              gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)},
-              onWebViewCreated: (controller) {
-                _controller = controller;
-                controller.addJavaScriptHandler(
-                  handlerName: _fileHandler,
-                  callback: (args) {
-                    unawaited(_openFile((args.first as num).toInt()));
-                    return null;
-                  },
-                );
-              },
-              onPageCommitVisible: (_, _) => _show(),
-              onLoadStop: (_, _) => _show(),
-              onScrollChanged: (_, _, y) => _onScroll(y / MediaQuery.devicePixelRatioOf(context)),
-              // 正文里的链接不在这一层跳走，另开一页，返回后正文还在。
-              shouldOverrideUrlLoading: (controller, action) async {
-                final url = action.request.url;
-                if (url == null) return NavigationActionPolicy.CANCEL;
-                await openInApp(
-                    context, Uri.parse(url.toString()), widget.detail.title);
-                return NavigationActionPolicy.CANCEL;
-              },
-            ),
-          ),
-          IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _shown ? 0 : 1,
-              duration: Motion.of(context, Motion.enter),
-              child: ColoredBox(
-                color: context.colors.background,
-                child: _shown ? null : const Center(child: RucDelayedSpinner(size: 22)),
-              ),
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) => WebScroller(
+        controller: _web,
+        document: (insets) => _document(context, widget.detail, insets),
+        // 正文里的图片用的是相对地址，没有基地址就取不到；而且要落在门户
+        // 这个源上，请求才带得上会话 Cookie。
+        baseUrl: 'https://my.ruc.edu.cn/',
+        settings: InAppWebViewSettings(),
+        handlers: {_fileHandler: (args) => unawaited(_openFile((args.first as num).toInt()))},
+        // 正文里的链接不在这一层跳走，另开一页，返回后正文还在。
+        onLink: (uri) => unawaited(openInApp(context, uri, widget.detail.title)),
       );
-
-  void _show() {
-    if (mounted && !_shown) setState(() => _shown = true);
-  }
 }
 
-String _hex(Color color) =>
-    '#${color.toARGB32().toRadixString(16).padLeft(8, '0').substring(2)}';
-
-/// 网页铺满整屏，上面让出状态栏与顶栏，下面让出手势条。
-EdgeInsets _insetsOf(BuildContext context) {
-  final padding = MediaQuery.paddingOf(context);
-  return EdgeInsets.only(top: padding.top + barHeight, bottom: padding.bottom + Gap.xxl);
-}
-
-String _vars(EdgeInsets insets) => '--top: ${insets.top}px; --bottom: ${insets.bottom}px';
-
-String _document(BuildContext context, NoticeDetail detail) {
+String _document(BuildContext context, NoticeDetail detail, String insets) {
   final l10n = L10n.of(context);
   final c = context.colors;
   final dark = Theme.of(context).brightness == Brightness.dark;
@@ -310,7 +183,7 @@ String _document(BuildContext context, NoticeDetail detail) {
   final files = rows.isEmpty
       ? ''
       : '<h2 class="label">${text(l10n.attachmentSection(rows.length))}</h2><div class="files">${rows.join()}</div>';
-  return '<!doctype html><html style="${_vars(_insetsOf(context))}"><head>'
+  return '<!doctype html><html style="$insets"><head>'
       '<meta charset="utf-8">'
       '<meta name="viewport" content="width=device-width,initial-scale=1">'
       '<style>${_stylesheet(context)}</style>'
@@ -319,7 +192,7 @@ String _document(BuildContext context, NoticeDetail detail) {
       '<span class="meta">${text(meta)}</span></header>'
       '<main>$content</main>'
       '$files'
-      '<script>${_normalize(dark: dark, foreground: _hex(c.textPrimary))}</script>'
+      '<script>${_normalize(dark: dark, foreground: cssColor(c.textPrimary))}</script>'
       '</body></html>';
 }
 
@@ -342,7 +215,7 @@ html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; padding: var(--top) 0 var(--bottom);
   font: 16px/1.8 system-ui, -apple-system, "Noto Sans CJK SC", sans-serif;
-  color: ${_hex(c.textPrimary)};
+  color: ${cssColor(c.textPrimary)};
   background: transparent;
   word-wrap: break-word;
   -webkit-tap-highlight-color: transparent;
@@ -354,46 +227,46 @@ header {
 .badge {
   flex: none; padding: 2px 5px; border-radius: ${Radii.mark}px;
   font: 500 11px/1.2 system-ui; letter-spacing: 0.2px;
-  color: ${_hex(c.brandOnMuted)}; background: ${_hex(c.brandMuted)};
+  color: ${cssColor(c.brandOnMuted)}; background: ${cssColor(c.brandMuted)};
 }
-.meta { white-space: pre-wrap; font-size: 13px; line-height: 1.3; color: ${_hex(c.textSecondary)}; }
+.meta { white-space: pre-wrap; font-size: 13px; line-height: 1.3; color: ${cssColor(c.textSecondary)}; }
 main { padding: ${Gap.l}px ${Gap.l}px ${Gap.xxl}px; overflow-x: auto; }
 .label {
   margin: 0; padding: ${Gap.xl}px ${pageInset}px ${Gap.s}px ${pageInset + Gap.xs}px;
-  font-size: 14px; font-weight: 500; line-height: 1.3; color: ${_hex(c.textSecondary)};
+  font-size: 14px; font-weight: 500; line-height: 1.3; color: ${cssColor(c.textSecondary)};
 }
 .files {
   margin: 0 ${pageInset}px; padding: ${Gap.s}px 0;
-  border-radius: ${Radii.card}px; overflow: hidden; background: ${_hex(c.surface)};
+  border-radius: ${Radii.card}px; overflow: hidden; background: ${cssColor(c.surface)};
 }
 .file {
   display: flex; align-items: center; gap: ${Gap.m}px; width: 100%;
   padding: ${Gap.m}px ${Gap.l + 2}px; border: 0; background: transparent;
   font-size: 15px; font-weight: 500; line-height: 1.45; text-align: left;
-  color: ${_hex(c.textPrimary)};
+  color: ${cssColor(c.textPrimary)};
 }
-.file:active { background: ${_hex(c.surfaceMuted)}; }
+.file:active { background: ${cssColor(c.surfaceMuted)}; }
 .file span {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
 }
 .file svg, .file i { flex: none; box-sizing: border-box; width: 20px; height: 20px; }
-.file svg { fill: ${_hex(c.textSecondary)}; }
+.file svg { fill: ${cssColor(c.textSecondary)}; }
 .file i {
-  display: none; border: 2px solid ${_hex(c.textSecondary)}; border-top-color: transparent;
+  display: none; border: 2px solid ${cssColor(c.textSecondary)}; border-top-color: transparent;
   border-radius: 50%; animation: spin 0.8s linear infinite;
 }
 .file.busy svg { display: none; }
 .file.busy i { display: block; }
 @keyframes spin { to { transform: rotate(1turn); } }
 p { margin: 0 0 0.9em; }
-a { color: ${_hex(c.brand)}; }
+a { color: ${cssColor(c.brand)}; }
 img { height: auto !important; }
 table {
   border-collapse: collapse; width: 100% !important;
   display: block; overflow-x: auto;
 }
-td, th { border: 1px solid ${_hex(c.border)}; padding: 6px 8px; }
+td, th { border: 1px solid ${cssColor(c.border)}; padding: 6px 8px; }
 ''';
 }
 
