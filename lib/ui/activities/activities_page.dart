@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/activities.dart';
 import '../../state/dependencies.dart';
 import '../../systems/activities/activities_repository.dart';
@@ -402,7 +404,7 @@ class ActivityCard extends StatelessWidget {
           : '${DateFormat.Hm(locale).format(begin)} – ${DateFormat.MMMd(locale).format(end)}',
       if (location.isNotEmpty) location,
     ].join(' · ');
-    return Opacity(
+    final card = Opacity(
       opacity: ended ? 0.55 : 1,
       child: Material(
         color: c.surface,
@@ -460,6 +462,11 @@ class ActivityCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return PluginWrap(
+      point: activityItem,
+      data: (id: id, name: name, begin: begin, end: end, location: location),
+      child: card,
     );
   }
 }

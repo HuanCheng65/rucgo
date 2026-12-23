@@ -424,7 +424,7 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenTodos():
         push(AppPages.todos(const TodosPage()));
       case OpenMail(:final mail):
-        push(const MailboxPage());
+        push(AppPages.mail(const MailboxPage()));
         if (mail != null) {
           unawaited(MailPage.open(context, MailSummary.fromJson(jsonDecode(mail) as Map<String, dynamic>)));
         }

@@ -15,6 +15,14 @@ export interface Lesson {
   fromPeriod: number;
   /** 到第几节 */
   toPeriod: number;
+  /** 是哪门课，同 timetable() 与 data.timetable@1 里课的 id，每周都一样；课表里没有这门课时没有 */
+  course?: string;
+  /** 课程代码 */
+  code?: string;
+  /** 哪一天的课，YYYY-MM-DD；认一节课用 course + date + fromPeriod */
+  date?: string;
+  /** 第几周 */
+  week?: number;
 }
 
 /** Remi 组提示时的输入。features 是开着的功能（名字对说明）。 */
@@ -149,6 +157,8 @@ export interface AgendaTodo {
   about: string[];
   /** 是重复的一件里的一次 */
   repeats: boolean;
+  /** 已经完成；没完成的不带 */
+  done?: boolean;
 }
 
 /** 一条日程。 */
@@ -191,6 +201,140 @@ export interface GivenEvent {
   allDay?: boolean;
   /** 地点 */
   place?: string;
+}
+
+/** 点开的一门课；从某一节课点开的带着那一节。 */
+export interface CourseDetail {
+  /** 课程名 */
+  name: string;
+  /** 课的编号，同 timetable() 里课的 id；课表里没有这门课时没有 */
+  course?: string;
+  /** 课程代码 */
+  code?: string;
+  /** 班级名，带班号 */
+  className?: string;
+  /** 老师，几位之间用顿号隔开 */
+  teachers: string;
+  /** 这一节的教室；从课程清单点开时没有 */
+  room?: string;
+  /** 点开的是哪一天的课，YYYY-MM-DD；从课程清单点开时没有 */
+  date?: string;
+  /** 那一天是第几周 */
+  week?: number;
+  /** 星期几，1 是星期一 */
+  weekday?: number;
+  /** 从第几节 */
+  fromPeriod?: number;
+  /** 到第几节 */
+  toPeriod?: number;
+}
+
+/** 一条学校通知。 */
+export interface ListedNotice {
+  /** 同 notices.search 的 id */
+  id: number;
+  title: string;
+  /** 发布部门 */
+  org: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  publishedAt: string;
+  pinned: boolean;
+  /** 用户看过 */
+  read: boolean;
+}
+
+/** 一个校园活动。 */
+export interface ActivityItem {
+  /** 同 activities.list 的 id */
+  id: number;
+  name: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  begin: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  end: string;
+  /** 没有时是空的 */
+  location: string;
+}
+
+/** 图书馆、教室等的一条预约，同 bookings.list。 */
+export interface BookingItem {
+  id: string;
+  room: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** HH:mm */
+  from: string;
+  /** HH:mm */
+  to: string;
+  /** 还没用掉、没取消 */
+  active: boolean;
+  /** 学校给的原话 */
+  status: string;
+  /** 签到状态，学校给的原话 */
+  sign: string;
+}
+
+/** 成长空间的一条预约，同 spaces.mine。 */
+export interface CommunityBooking {
+  id: number;
+  /** 房间编号 */
+  room: number;
+  name: string;
+  address: string;
+  periods: {
+    date: string;
+    start: string;
+    end: string;
+  }[];
+  /** 时段，学校给的原话 */
+  text: string;
+  /** 学校给的原话 */
+  status: string;
+  cancellable: boolean;
+}
+
+/** 办事大厅的一条申请，同 hall.applications。 */
+export interface ApplicationItem {
+  id: number;
+  name: string;
+  /** 还在办 */
+  ongoing: boolean;
+  /** 学校给的原话 */
+  status: string;
+  /** 当前环节 */
+  node?: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  created: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  finished?: string;
+  /** 还能撤回 */
+  revocable: boolean;
+}
+
+/** 一单报修，同 repair.list。 */
+export interface RepairItem {
+  id: string;
+  kind: "network" | "card" | "billing";
+  formNo: string;
+  state: "processing" | "done" | "returned" | "canceled";
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  created: string;
+}
+
+/** 一条访客预约，不含访客电话。 */
+export interface VisitorItem {
+  id: string;
+  /** 访客姓名 */
+  name: string;
+  purpose: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  start: string;
+  /** YYYY-MM-DDTHH:mm:ss 本地时间 */
+  end: string;
+  /** pending、valid、arrived、expired 等 */
+  status: string;
+  campus: string;
+  gates: string;
 }
 
 /** 约的或取消的是哪一处空间、哪几段时间。 */
@@ -248,6 +392,50 @@ export interface WrapPoints {
     /** 和别的考试撞了 */
     conflict: boolean;
   };
+  /** 日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，加的东西要放得下。 */
+  'agenda.block@1': AgendaEvent;
+  /** 按天看日程时，课以外的一条（考试、预约、自己添加的日程、全天的）。 */
+  'agenda.event@1': AgendaEvent;
+  /** 一件待办，待办页、日程页与各处详情里共用。 */
+  'agenda.todo@1': AgendaTodo;
+  /** 学校通知列表里的一条。 */
+  'notices.item@1': ListedNotice;
+  /** 活动列表里的一张卡。 */
+  'activities.item@1': ActivityItem;
+  /** 「我的预约」里的一条（图书馆、教室等）。 */
+  'bookings.item@1': BookingItem;
+  /** 成长空间预约记录里的一条。 */
+  'spaces.item@1': CommunityBooking;
+  /** 「我的申请」里的一条。 */
+  'hall.application@1': ApplicationItem;
+  /** 报修页的一单。没办完的是高度固定的卡片，加的东西要放得下。 */
+  'repair.ticket@1': RepairItem;
+  /** 访客预约里的一条。 */
+  'visitor.booking@1': VisitorItem;
+  /** 课程详情里的空位：点课表上的一节课、课程清单里的一门课都会打开。 */
+  'timetable.course.detail@1': CourseDetail;
+  /** 日程详情里的空位（考试、预约、自己添加的日程；课的见 timetable.course.detail@1）。 */
+  'agenda.event.detail@1': AgendaEvent;
+  /** 待办详情里的空位。只有用户自己的待办有详情，学校系统与应用列的点开是对应的页面。 */
+  'agenda.todo.detail@1': AgendaTodo;
+  /** 成绩页点开一门课，展开的那几行下面的空位。 */
+  'grades.course.detail@1': GradeItem;
+  /** 一条学校通知里，正文上方的空位。全文用 notices.get。 */
+  'notices.detail@1': {
+    id: number;
+    title: string;
+    /** 发布部门 */
+    org: string;
+    publishedAt: string;
+  };
+  /** 活动详情页里的空位，在时间地点下面。 */
+  'activities.detail@1': ActivityItem;
+  /** 一条申请的详情页里的空位，在处理记录上面。 */
+  'hall.application.detail@1': ApplicationItem;
+  /** 一单报修的详情页里的空位，在进度下面。 */
+  'repair.ticket.detail@1': RepairItem;
+  /** 访客预约详情里的空位。 */
+  'visitor.booking.detail@1': VisitorItem;
   /** 今天页。 */
   'page.today@1': null;
   /** 服务页。 */
@@ -256,6 +444,10 @@ export interface WrapPoints {
   'page.timetable@1': null;
   /** 待办页。 */
   'page.todos@1': null;
+  /** 我的课程页。 */
+  'page.myCourses@1': null;
+  /** 邮件页（收件箱）。 */
+  'page.mail@1': null;
   /** 成绩页。 */
   'page.grades@1': null;
   /** 考试安排页。 */

@@ -114,6 +114,18 @@ const newslettersApp = MiniAppManifest(
   events: {'mail'},
 );
 
+/// 缺勤记录：往课程详情的空位里加一行，点开是应用自己的页面；课表的格子上标出缺过几次。
+const absencesApp = MiniAppManifest(
+  id: 'absences',
+  name: '缺勤记录',
+  icon: Icons.event_busy,
+  scopes: {'store', 'api:2'},
+  api: 2,
+  bundlePath: 'test/fixtures/miniapps/absences.js',
+  manifestPath: 'test/fixtures/miniapps/absences.manifest.json',
+  changesApp: true,
+);
+
 /// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
 const earlyApp = MiniAppManifest(
   id: 'early',

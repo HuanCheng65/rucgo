@@ -299,6 +299,7 @@ Map<String, Object?> timetableJson(Timetable t) => {
       'courses': [
         for (final c in t.courses)
           {
+            'id': c.classCode,
             'code': c.courseCode,
             'name': c.courseName,
             'className': c.className,

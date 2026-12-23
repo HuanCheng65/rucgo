@@ -10,6 +10,8 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../intake/intake.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../mail/mail_text.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
@@ -132,6 +134,7 @@ class _ArticleState extends State<_Article> {
             ],
           ),
         ),
+        PluginSlot(point: noticeDetail, data: detail),
         SizedBox(
           height: _contentHeight,
           child: InAppWebView(

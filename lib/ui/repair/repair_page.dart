@@ -8,6 +8,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../plugins/points.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
@@ -128,7 +130,7 @@ class _OpenTicketsState extends State<_OpenTickets> {
     if (tickets.length == 1) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: pageInset),
-        child: _OpenCard(ticket: tickets.single),
+        child: PluginWrap(point: repairItem, data: tickets.single, child: _OpenCard(ticket: tickets.single)),
       );
     }
     return LayoutBuilder(builder: (context, constraints) {
@@ -151,7 +153,7 @@ class _OpenTicketsState extends State<_OpenTickets> {
               onPageChanged: (i) => setState(() => _page = i),
               itemBuilder: (context, i) => Padding(
                 padding: EdgeInsets.only(left: i == 0 ? pageInset : 0, right: Gap.s),
-                child: _OpenCard(ticket: tickets[i]),
+                child: PluginWrap(point: repairItem, data: tickets[i], child: _OpenCard(ticket: tickets[i])),
               ),
             ),
           ),
@@ -403,7 +405,7 @@ class _Mine extends StatelessWidget {
     final l10n = L10n.of(context);
     final rows = <Widget>[
       for (final MapEntry(key: kind, value: values) in drafts.entries) _DraftRow(kind: kind, values: values),
-      for (final t in tickets) _TicketRow(ticket: t),
+      for (final t in tickets) PluginWrap(point: repairItem, rowInset: Gap.l, data: t, child: _TicketRow(ticket: t)),
     ];
     if (rows.isEmpty) return RucMessage(text: l10n.repairMineEmpty);
     return Column(

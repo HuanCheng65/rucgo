@@ -9,6 +9,8 @@ import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../net/http_client.dart';
 import '../../plugins/points.dart';
 import '../../state/campus_actions.dart';
@@ -524,26 +526,31 @@ class ReserveOrdersPage extends ConsumerWidget {
               RucGroupedItem(
                 first: i == 0,
                 last: i == orders.length - 1,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(o.resourceName, style: t.rowTitle.copyWith(color: c.textPrimary)),
-                            const SizedBox(height: 2),
-                            Text(
-                              [o.periodText, o.statusText].where((s) => s.isNotEmpty).join(' · '),
-                              style: t.rowMeta.copyWith(color: c.textSecondary),
-                            ),
-                          ],
+                child: PluginWrap(
+                  point: communityItem,
+                  rowInset: Gap.l,
+                  data: o,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.s, Gap.m),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(o.resourceName, style: t.rowTitle.copyWith(color: c.textPrimary)),
+                              const SizedBox(height: 2),
+                              Text(
+                                [o.periodText, o.statusText].where((s) => s.isNotEmpty).join(' · '),
+                                style: t.rowMeta.copyWith(color: c.textSecondary),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (o.cancellable)
-                        RucTextButton(label: l10n.reserveCancel, onPressed: () => _cancel(context, ref, o)),
-                    ],
+                        if (o.cancellable)
+                          RucTextButton(label: l10n.reserveCancel, onPressed: () => _cancel(context, ref, o)),
+                      ],
+                    ),
                   ),
                 ),
               ),

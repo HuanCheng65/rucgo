@@ -145,6 +145,12 @@ class MiniAppHost extends ChangeNotifier {
   /// 用户点了这个应用通知上的按钮。
   void action(String id) => _send(('action', id));
 
+  /// 用户点了应用放在 App 页面里的按钮（见 wrap_taps.dart）。
+  void tap(String id) {
+    _tappedAt = DateTime.now();
+    action(id);
+  }
+
   /// 检查模式：应用顶层声明了什么（渠道、短信条件、磁贴、定时）、对外接口有哪些。
   /// 写应用时检查用；出错或已关时给空表。
   Future<Map<String, Object?>> inspect() {

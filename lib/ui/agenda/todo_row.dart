@@ -12,6 +12,8 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../miniapp/apps.dart' show miniAppByCaller;
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
@@ -70,7 +72,14 @@ class _TodoRowState extends ConsumerState<TodoRow> {
       changeAgenda(context, ref, [HideItem(widget.todo.id)], said: L10n.of(context).todoHidden));
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PluginWrap(
+    point: todoItem,
+    rowInset: TodoTick.width,
+    data: widget.todo,
+    child: _body(context),
+  );
+
+  Widget _body(BuildContext context) {
     final todo = widget.todo;
     final can = todo.can;
     if (!can.contains(AgendaCan.hide)) return _row(context, null);

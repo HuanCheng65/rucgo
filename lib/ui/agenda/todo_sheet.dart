@@ -10,6 +10,8 @@ import '../../design/components.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
@@ -194,6 +196,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
               onTap: () => _finish(SkipTodo(_todo.id), settledText(l10n, _todo, skipped: true)),
             ),
         ]),
+        PluginSlot(point: todoDetail, data: shown),
         if (quote != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),

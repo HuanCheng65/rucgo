@@ -75,6 +75,7 @@ Map<String, Object?> todoJson(AgendaTodo t) => {
   'due': dueJson(t.due),
   'about': [for (final l in t.about) l.title],
   'repeats': t.repeats,
+  if (t.done) 'done': true,
 };
 
 Map<String, Object?> eventJson(AgendaEvent e) => {
@@ -221,6 +222,7 @@ const agendaTodoShape = {
   'due': _due,
   'about': {'list': 'string'},
   'repeats': {'boolean': '是重复的一件里的一次'},
+  'done': {'optional': {'boolean': '已经完成；没完成的不带'}},
 };
 
 const agendaEventShape = {

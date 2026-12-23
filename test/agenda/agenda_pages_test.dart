@@ -7,6 +7,13 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/capabilities/capability.dart';
+import 'package:rucgo/capabilities/general/store.dart';
+import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/miniapp/apps.dart';
+import 'package:rucgo/miniapp/exports.dart';
+import 'package:rucgo/miniapp/hosts.dart';
+import 'package:rucgo/plugins/miniapp_plugin.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/results.dart';
@@ -28,6 +35,7 @@ import 'package:rucgo/agenda/book.dart';
 import 'package:rucgo/agenda/repeat.dart';
 import 'package:rucgo/agenda/school.dart';
 import 'package:rucgo/calendar/calendar_sync.dart';
+import 'package:rucgo/design/components.dart' show RucListRow;
 import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -73,7 +81,7 @@ import 'package:rucgo/ui/repair/repair_detail_page.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 import '../agent/scripted_model.dart';
-import '../miniapp/example_apps.dart' show loansApp;
+import '../miniapp/example_apps.dart' show absencesApp, loansApp;
 import '../support/calendar.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart' show FakeRecorder, MemorySecrets;
@@ -535,6 +543,90 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     }
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
+  });
+
+  testWidgets('缺勤记录：课程详情里加一行，点开是应用自己的页面，记下后格子上标出，删除先确认', (tester) async {
+    final kernel = Kernel();
+    final host = JsHost();
+    var store = <String, Object?>{};
+    Capability cap(String name, Object? Function(String caller, Map<String, Object?> a) run) => Capability(
+        name: name, version: 1, consequence: Consequence.read, scope: 'store', description: '', run: (c, a) async => run(c.id, a));
+    final registry = CapabilityRegistry([
+      cap('store.get', (_, a) => store[a['key']]),
+      cap('store.set', (caller, a) {
+        store = {...store, a['key']! as String: a['value']};
+        CallerStores.changes.add((caller, store));
+        return null;
+      }),
+    ]);
+    addTearDown(() {
+      MiniAppHosts.stopAll();
+      host.dispose();
+    });
+    await tester.runAsync(() async => kernel.install(MiniAppPlugin(
+          app: absencesApp,
+          manifest: (await loadMiniAppManifest(absencesApp))!,
+          code: () => loadMiniAppCode(absencesApp),
+          snapshot: () async => store,
+          host: host,
+          points: miniAppWrapPoints,
+          codecs: const {},
+          send: (_) async => fail('有界面时不走后台'),
+          open: (app, context) => MiniAppHosts.open(app, registry, context),
+        )));
+    await _show(tester, const TimetablePage(), kernel: kernel);
+
+    Future<void> run(bool Function() ok, String reason) async {
+      for (var i = 0; i < 200 && !ok(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(ok(), isTrue, reason: reason);
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    bool see(String text) => find.textContaining(text).evaluate().isNotEmpty;
+
+    await tester.tap(find.text('数据库系统').first);
+    await tester.pumpAndSettle();
+    expect(see('0 次'), isTrue);
+    await _shot(tester, 'absences-detail');
+    await tester.tap(find.text('缺勤'));
+    await run(() => see('暂无缺勤记录'), '应用的页面压在课程详情上');
+    await _shot(tester, 'absences-page');
+    await tester.tap(find.textContaining('记录 '));
+    await run(() => !see('暂无缺勤记录'), '记下了一条');
+    expect((store['absences']! as List).single, containsPair('name', '数据库系统'));
+    await _shot(tester, 'absences-added');
+
+    // 退回去：详情里跟着变，应用的那份放掉。
+    await tester.binding.handlePopRoute();
+    await run(() => see('1 次'), '课程详情里的次数跟着变');
+    await _shot(tester, 'absences-after');
+
+    // 再点开，删除要确认。
+    await tester.tap(find.text('缺勤'));
+    await run(() => see('缺勤记录'), '再次打开');
+    await tester.tap(find.byType(RucListRow).last);
+    await run(() => see('删除缺勤记录'), '应用的确认框');
+    await _shot(tester, 'absences-confirm');
+    await tester.tap(find.text('删除'));
+    await run(() => see('暂无缺勤记录'), '删掉了');
+    expect(store['absences'], isEmpty);
+    await tester.tap(find.textContaining('记录 '));
+    await run(() => !see('暂无缺勤记录'), '再记一条');
+    await tester.binding.handlePopRoute();
+    await run(() => see('1 次'), '');
+
+    // 关掉详情，格子上标着。
+    await tester.tapAt(const Offset(195, 20));
+    await run(() => !see('教学班'), '');
+    expect(see('缺 1 次'), isTrue);
+    await _shot(tester, 'absences-grid');
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
   });
 
   testWidgets('课程详情里直接加待办，截止是下次课前', (tester) async {

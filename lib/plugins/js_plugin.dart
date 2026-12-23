@@ -25,6 +25,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show BuildContext;
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import 'kernel.dart';
@@ -219,7 +220,9 @@ class JsWrapper {
 
   /// 插件树里的按钮被点了：[props] 是画这棵树时的数据，[handler] 是树里第几个处理函数。
   /// 插件没接（[JsPlugin.onWrapEvent] 为空）就什么都不做。
-  void event(Object? props, int handler, Object? value) => plugin.onWrapEvent?.call(point, props, handler, value);
+  /// [context] 是按钮所在的那处界面。
+  void event(BuildContext context, Object? props, int handler, Object? value) =>
+      plugin.onWrapEvent?.call(context, point, props, handler, value);
 
   /// 算出 [props] 这份数据的界面树。插件已挪到后台、处理函数是异步的，返回 null（画原样）；
   /// 出错或超时抛出（调用方报给内核，同样画原样）。
@@ -295,7 +298,7 @@ class JsPlugin extends Plugin {
   final int memoryLimit;
 
   /// 包出来的界面上点了按钮（见 [JsWrapper.event]）。迷你应用把它交给后台那份去跑。
-  final void Function(String point, Object? props, int handler, Object? value)? onWrapEvent;
+  final void Function(BuildContext context, String point, Object? props, int handler, Object? value)? onWrapEvent;
 
   final _wrappers = <String, JsWrapper>{};
 

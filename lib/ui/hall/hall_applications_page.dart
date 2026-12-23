@@ -5,6 +5,8 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
@@ -62,19 +64,24 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
                     RucGroupedItem(
                       first: i == 0,
                       last: i == applications.length - 1,
-                      child: RucListRow(
-                        title: a.name,
-                        meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
-                        marked: _updated.contains(a.watchKey),
-                        trailing: RucStatusTag(
-                          label: a.statusText,
-                          tone: a.ongoing
-                              ? context.colors.warning
-                              : a.finished != null
-                                  ? context.colors.positive
-                                  : null,
+                      child: PluginWrap(
+                        point: applicationItem,
+                        rowInset: Gap.l,
+                        data: a,
+                        child: RucListRow(
+                          title: a.name,
+                          meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
+                          marked: _updated.contains(a.watchKey),
+                          trailing: RucStatusTag(
+                            label: a.statusText,
+                            tone: a.ongoing
+                                ? context.colors.warning
+                                : a.finished != null
+                                    ? context.colors.positive
+                                    : null,
+                          ),
+                          onTap: () => _open(context, a),
                         ),
-                        onTap: () => _open(context, a),
                       ),
                     ),
                   // 取满一页说明可能还有更早的；更早的申请极少再看，交给网页。
@@ -137,6 +144,7 @@ class HallApplicationPage extends ConsumerWidget {
               last: i == fields.length - 1,
               child: RucFieldRow(label: label, value: value),
             ),
+          PluginSlot(point: applicationDetail, data: a),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
             child: RucButton(

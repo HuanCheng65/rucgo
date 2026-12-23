@@ -1,4 +1,5 @@
 import '../../plugins/points.dart';
+import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import 'dart:async';
 import 'dart:developer' show log;
@@ -656,16 +657,18 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         _ => e.kind == EventKind.course ? palette[e.title.hashCode % palette.length] : null,
       },
       lessonOf: (e) => lessonOfEvent(e, timetable, classes[e.series?.substring(courseId('').length)]),
-      onEvent: (e) => showRucSheet<void>(
-        context: context,
-        builder: (_) => EventSheet(
-          event: e,
-          more: switch (classes[e.series?.substring(courseId('').length)]) {
-            final course? when e.kind == EventKind.course => courseFacts(L10n.of(context), timetable, course),
-            _ => const [],
-          },
-        ),
-      ),
+      onEvent: (e) {
+        final course = e.kind == EventKind.course ? classes[e.series?.substring(courseId('').length)] : null;
+        final lesson = lessonOfEvent(e, timetable, course);
+        showRucSheet<void>(
+          context: context,
+          builder: (_) => EventSheet(
+            event: e,
+            more: course == null ? const [] : courseFacts(L10n.of(context), timetable, course),
+            course: course == null && lesson == null ? null : courseProps(course, lesson),
+          ),
+        );
+      },
       onTodo: (todo) => todo.can.contains(AgendaCan.edit)
           ? unawaited(TodoSheet.open(context, todo))
           : unawaited(openAgendaItem(context, todo)),
@@ -738,7 +741,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     showRucSheet<void>(
       context: context,
       builder: (_) => _CourseSheet(
-          timetable: _shown!.timetable, course: course, meeting: meeting),
+          timetable: _shown!.timetable, course: course, meeting: meeting, week: _week),
     );
   }
 }
@@ -1515,9 +1518,10 @@ class TimetableGrid extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: 1.5),
                     child: SizedBox(
                       height: height,
-                      child: wrapLesson(
-                        timetableBlock,
+                      child: wrapEvent(
+                        event,
                         planned.lessonOf(event),
+                        block: true,
                         _Block(
                           place: event.place ?? '',
                           title: event.title,
@@ -1539,7 +1543,7 @@ class TimetableGrid extends StatelessWidget {
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
               child: PluginWrap(
                 point: timetableBlock,
-                data: lessonProps(meeting, timetable.courseOf(meeting)),
+                data: lessonProps(meeting, timetable.courseOf(meeting), week: week),
                 child: _Block(
                   place: meeting.room,
                   title: timetable.courseOf(meeting).courseName,
@@ -1705,13 +1709,31 @@ class TimetableGrid extends StatelessWidget {
 }
 
 /// 交给插件的一节课。
-LessonProps lessonProps(Meeting m, CourseTask course) => LessonProps(
+LessonProps lessonProps(Meeting m, CourseTask course, {required int week}) => LessonProps(
       name: course.courseName,
       room: m.room,
       teachers: course.teachers,
       weekday: m.weekday,
       fromPeriod: m.fromPeriod,
       toPeriod: m.toPeriod,
+      course: course.classCode,
+      code: course.courseCode.isEmpty ? null : course.courseCode,
+      week: week,
+    );
+
+/// 课程详情里的空位拿到的：哪门课，从某一节点开的带上那一节（[lesson]）。
+CourseProps courseProps(CourseTask? course, LessonProps? lesson) => CourseProps(
+      name: course?.courseName ?? lesson!.name,
+      course: course?.classCode,
+      code: course == null || course.courseCode.isEmpty ? null : course.courseCode,
+      className: course?.className,
+      teachers: course?.teachers ?? lesson!.teachers,
+      room: lesson?.room,
+      date: lesson?.date,
+      week: lesson?.week,
+      weekday: lesson?.weekday,
+      fromPeriod: lesson?.fromPeriod,
+      toPeriod: lesson?.toPeriod,
     );
 
 /// 日程里的一节课交给插件的样子，与 [lessonProps] 一致。[course] 是课表里的那门，门户有、课表里没有的为 null。
@@ -1731,6 +1753,10 @@ LessonProps? lessonOfEvent(AgendaEvent e, Timetable timetable, CourseTask? cours
     weekday: e.start.weekday,
     fromPeriod: periods.first,
     toPeriod: periods.last,
+    course: course?.classCode,
+    code: course == null || course.courseCode.isEmpty ? null : course.courseCode,
+    date: dateOf(e.start),
+    week: timetable.weekOf(e.start),
   );
 }
 
@@ -1900,7 +1926,7 @@ class TimetableDayView extends StatelessWidget {
           for (final meeting in meetings) ...[
             PluginWrap(
               point: timetableLesson,
-              data: lessonProps(meeting, timetable.courseOf(meeting)),
+              data: lessonProps(meeting, timetable.courseOf(meeting), week: week),
               child: _Lesson(
                 meeting: meeting,
                 course: timetable.courseOf(meeting),
@@ -2090,10 +2116,12 @@ class _CourseSheet extends StatelessWidget {
     required this.timetable,
     required this.course,
     required this.meeting,
+    required this.week,
   });
 
   final Timetable timetable;
   final CourseTask course;
+  final int week;
 
   /// 从表上点进来时带着那一块，从清单点进来时没有。带着的时候多说一句这一块是
   /// 星期几第几节——同一门课一周可能不止一块。
@@ -2127,6 +2155,10 @@ class _CourseSheet extends StatelessWidget {
       title: course.courseName,
       children: [
         if (when.isNotEmpty) RucSheetGroup(children: when),
+        PluginSlot(
+          point: courseDetail,
+          data: courseProps(course, block == null ? null : lessonProps(block, course, week: week)),
+        ),
         TodosAbout(link: AgendaLink(to: courseId(course.className), title: course.courseName)),
         if (about.isNotEmpty) RucSheetGroup(children: about),
       ],

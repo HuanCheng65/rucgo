@@ -77,6 +77,8 @@ class MiniAppLease {
   /// 那时用户仍在用它。
   static bool _onThisTab(BuildContext context, ModalRoute<Object?> route) {
     final top = route.subtreeContext;
+    // 点了 App 页面里的按钮的，认的就是整页。
+    if (context == top) return true;
     var on = true;
     context.visitAncestorElements((e) {
       if (e == top) return false;

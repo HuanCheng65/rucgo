@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../net/http_client.dart';
 import '../../state/booking.dart';
 import '../../state/campus_actions.dart';
@@ -52,10 +54,15 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
                         RucGroupedItem(
                           first: i == 0,
                           last: i == records.length - 1,
-                          child: _Row(
-                            record: record,
-                            busy: _cancelling == record.id,
-                            onCancel: () => _confirmCancel(record),
+                          child: PluginWrap(
+                            point: bookingItem,
+                            rowInset: Gap.l + 2,
+                            data: record,
+                            child: _Row(
+                              record: record,
+                              busy: _cancelling == record.id,
+                              onCancel: () => _confirmCancel(record),
+                            ),
                           ),
                         ),
                     ],

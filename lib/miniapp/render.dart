@@ -49,6 +49,7 @@ class MiniRenderer {
     this.bottomInset = 0,
     this.media,
     this.original,
+    this.rowInset,
     MiniMotions? motions,
   }) : motions = motions ?? MiniMotions(still: true);
 
@@ -57,6 +58,9 @@ class MiniRenderer {
 
   /// 插件包住原生组件时（见 lib/plugins/ui.dart），`Original` 节点画成它。
   final Widget Function(MiniNode n)? original;
+
+  /// `Original` 是列表里的一行时，行里的字离左边多远；和它竖着排在一起的小块照这个对齐。
+  final double? rowInset;
 
   /// 把事件交给 JS。
   final MiniEventSink send;
@@ -83,6 +87,80 @@ class MiniRenderer {
   Widget build(MiniNode n) => _cache[n] ??= _NodeView(n, this, key: _key(n));
 
   List<Widget> children(MiniNode n) => [for (final c in n.children) build(c)];
+
+  /// 放进 App 空位里的一块（见 plugins/ui.dart 的 SlotPoint）：行自成一组，分组照所在的面板或页面画，
+  /// 积木留出边距。
+  Widget pieces(MiniNode root, {required bool sheet}) {
+    final items = [
+      for (final c in root.type == 'Pieces' ? root.children : [root])
+        if (c.type != 'Empty') c,
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    Widget group(String? title, List<MiniNode> kids) => sheet
+        ? RucSheetGroup(
+            label: title,
+            children: [
+              for (final k in kids)
+                _isBlock(k)
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                        child: _At(place: _Place.nested, child: build(k)),
+                      )
+                    : _At(place: _Place.card, child: build(k)),
+            ],
+          )
+        : Padding(
+            padding: const EdgeInsets.only(top: Gap.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [for (final (i, k) in kids.indexed) _item(k, i == 0, i == kids.length - 1, this)],
+            ),
+          );
+    final out = <Widget>[];
+    var rows = <MiniNode>[];
+    void flush() {
+      if (rows.isEmpty) return;
+      out.add(group(null, rows));
+      rows = [];
+    }
+
+    for (final n in items) {
+      if (n.type == 'Row') {
+        rows.add(n);
+        continue;
+      }
+      flush();
+      if (!sheet) {
+        out.add(_pageChild(n));
+      } else if (n.type == 'Section' && n.handler('onMove') == null) {
+        final kids = [for (final k in n.children) if (k.type != 'Empty') k];
+        if (kids.isNotEmpty) out.add(group(n.str('title'), kids));
+      } else {
+        out.add(Padding(
+          padding: const EdgeInsets.only(bottom: Gap.m),
+          child: _At(place: _Place.nested, child: build(n)),
+        ));
+      }
+    }
+    flush();
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: out);
+  }
+
+  /// 放进一张卡片里的空位：行照卡片里的行画，别的留出边距。
+  Widget inCard(MiniNode root) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final n in root.type == 'Pieces' ? root.children : [root])
+            if (n.type == 'Row')
+              _At(place: _Place.card, child: build(n))
+            else if (n.type != 'Empty')
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                child: _At(place: _Place.nested, child: build(n)),
+              ),
+        ],
+      );
 
   static Key? _key(MiniNode n) => switch (n.key) {
         null => null,
@@ -556,6 +634,13 @@ class _NodeView extends StatelessWidget {
       // ---- 语义组件 ----
       case 'Section':
         return _Section(n, r);
+      // wrap 交回并排的几个（<>…</>）。
+      case 'Pieces':
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: r.children(n),
+        );
       case 'Row':
         final value = n.str('value');
         final valueText = value == null
@@ -2021,6 +2106,7 @@ class _Stack extends StatelessWidget {
       _ => false,
     };
     final gap = miniGap(n.str('gap'));
+    final inset = !row && n.children.any((k) => k.type == 'Original') ? r.rowInset : null;
     final kids = [
       for (final k in n.children)
         if (k.type == 'Spacer' && k.str('size') == null)
@@ -2038,6 +2124,11 @@ class _Stack extends StatelessWidget {
         // 不撑满宽度的按钮按字的宽，自己带左右留白。
         else if (k.type == 'Button' && (row || const {'start', 'center', 'end'}.contains(n.str('align'))))
           _At(place: _Place.inline, child: r.build(k))
+        else if (inset != null && k.type != 'Original' && k.type != 'Row')
+          Padding(
+            padding: EdgeInsets.fromLTRB(inset, 0, Gap.l, identical(k, n.children.last) ? Gap.m : 0),
+            child: r.build(k),
+          )
         else
           r.build(k),
     ];

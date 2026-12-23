@@ -6,6 +6,8 @@ import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
 import '../async_view.dart';
@@ -40,6 +42,7 @@ class RepairDetailPage extends ConsumerWidget {
           padding: const EdgeInsets.only(bottom: Gap.xxl),
           children: [
             _Progress(detail: detail),
+            PluginSlot(point: repairDetail, data: detail.ticket),
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
               child: Text(l10n.repairFilled, style: context.type.label),

@@ -5,7 +5,8 @@
 ///   跑 after / before，以及 wrap 里按钮的处理函数。只有它写数据。
 /// - 界面线程这份只画 wrap：载入同一份代码，`__surface` 为真，能力都不办；stored 读的是
 ///   存储的快照，后台那份每存一次推过来。wrap 是纯函数，按钮点了把（包装点、数据、第几个
-///   处理函数）交给后台那份，它照同样的数据重画一遍、找到那个函数跑。
+///   处理函数）交给开着的那份，它照同样的数据重画一遍、找到那个函数跑；函数里 open、confirm 的
+///   显示在用户正看着的页面上（见 miniapp/wrap_taps.dart）。
 library;
 
 import 'dart:async';
@@ -15,6 +16,7 @@ import '../capabilities/general/store.dart';
 import '../miniapp/apps.dart';
 import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
 import '../miniapp/hosts.dart';
+import '../miniapp/wrap_taps.dart';
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_page.dart';
@@ -227,8 +229,12 @@ class MiniAppPlugin extends Plugin {
       memoryLimit: 32 << 20,
       // 与后台那份一样有 URL、TextDecoder、DOMParser 这些：应用顶层用到时才载得进来。
       env: const JsEnv(webApis: miniAppWebApis, install: installMiniAppHost),
-      onWrapEvent: (point, props, handler, value) =>
-          unawaited(send('wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}')),
+      onWrapEvent: (context, point, props, handler, value) {
+        final action = 'wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}';
+        // 应用起不来：和它在别处出错一样报给内核。
+        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at)))
+            .catchError((Object e) => _kernel?.reportFailure(this, e)));
+      },
     );
     try {
       await surface.setup(scope);

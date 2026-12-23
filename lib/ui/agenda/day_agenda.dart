@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../agenda/agenda.dart';
 import '../../agenda/repeat.dart';
+import '../../plugins/details.dart';
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
 import '../../design/menu.dart';
@@ -86,8 +87,8 @@ class DayAgenda extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: Gap.m - 2),
         child: Opacity(
           opacity: e.end.isAfter(now) ? 1 : 0.5,
-          child: wrapLesson(
-            timetableLesson,
+          child: wrapEvent(
+            e,
             lessonOf(e),
             _EventBlock(event: e, day: day, tint: tintOf(e), onTap: () => onEvent(e)),
           ),
@@ -95,9 +96,11 @@ class DayAgenda extends StatelessWidget {
       );
 }
 
-/// 一节课让插件包一层；[lesson] 为 null（别的日程）时原样。
-Widget wrapLesson(WrapPoint<LessonProps> point, LessonProps? lesson, Widget child) =>
-    lesson == null ? child : PluginWrap(point: point, data: lesson, child: child);
+/// 日程里的一条让插件包一层。[lesson] 是一节课时交给插件的样子；别的日程、对不上节次的课为 null，照日程交。
+/// [block] 是周网格上的一块，否则是按天看的一条。
+Widget wrapEvent(AgendaEvent event, LessonProps? lesson, Widget child, {bool block = false}) => lesson == null
+    ? PluginWrap(point: block ? agendaBlock : agendaEvent, data: event, child: child)
+    : PluginWrap(point: block ? timetableBlock : timetableLesson, data: lesson, child: child);
 
 class _EventBlock extends StatelessWidget {
   const _EventBlock({required this.event, required this.day, required this.tint, required this.onTap});

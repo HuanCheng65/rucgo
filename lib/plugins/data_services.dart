@@ -127,9 +127,8 @@ Map<String, Object?> timetableDataJson(Timetable t) {
   return {
     ...json,
     'courses': [
-      for (final (i, c) in _list(json['courses']).indexed)
+      for (final c in _list(json['courses']))
         {
-          'id': t.courses[i].classCode,
           ...c,
           'meetings': [
             for (final (n, m) in _list(c['meetings']).indexed) {'id': '$n', ...m},

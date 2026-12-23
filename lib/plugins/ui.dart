@@ -34,6 +34,41 @@ class WrapPoint<D> {
   final Object? type;
 }
 
+/// 页面里的一个空位：几个应用都往里放时依次排开，谁也不会挡掉谁。
+///
+/// 每个应用拿到的 Original 都是空的，交回 null 就什么都不放。
+class SlotPoint<D> extends WrapPoint<D> {
+  const SlotPoint(super.name, {required super.toJson, super.describe, super.type, this.place = SlotPlace.bare});
+
+  final SlotPlace place;
+}
+
+/// 空位在哪：决定应用交回的行、分组、按钮照哪种样子画，左右与上下留多少。
+enum SlotPlace {
+  /// 位置自己留好了边。
+  bare,
+
+  /// 底部面板里，与面板的分组同一种样子。
+  sheet,
+
+  /// 页面里，与页面的分组同一种样子。
+  page,
+
+  /// 一张卡片里面，接在原来的内容下面。
+  card,
+}
+
+/// 页面里放一个空位。
+class PluginSlot<D> extends StatelessWidget {
+  const PluginSlot({super.key, required this.point, required this.data});
+
+  final SlotPoint<D> point;
+  final D data;
+
+  @override
+  Widget build(BuildContext context) => PluginWrap(point: point, data: data, child: const SizedBox.shrink());
+}
+
 /// App 的一个整页。名字是 `page.<编号>@1`，编号与服务页的功能、`page.open` 的一致。
 ///
 /// 页面都经 [of] 打开，插件可以整页替换或包住。迷你应用接管页面时，那一页是活的应用界面（有
@@ -155,12 +190,15 @@ class _PluginScope extends InheritedNotifier<_KernelNotifier> {
 
 /// 放在可包装组件外面：没有插件包它时原样返回 [child]。
 class PluginWrap<D> extends StatelessWidget {
-  const PluginWrap({super.key, required this.point, required this.data, required this.child, this.controller});
+  const PluginWrap({super.key, required this.point, required this.data, required this.child, this.controller, this.rowInset});
 
   final WrapPoint<D> point;
   final D data;
   final Widget child;
   final ScrollController? controller;
+
+  /// 包的是列表里的一行时，行里的字从左边多远开始：应用加在它上面、下面的小块照这个对齐。
+  final double? rowInset;
 
   @override
   Widget build(BuildContext context) {
@@ -170,15 +208,19 @@ class PluginWrap<D> extends StatelessWidget {
     if (wrappers.isEmpty) return child;
     Object? json;
     var w = child;
+    final slot = switch (point) { final SlotPoint<D> p => p.place, _ => null };
+    // 空位里几个应用各放各的，最后依次排开。
+    final filled = <Widget>[];
     // 先装的在外层：从最里面一层往外包。
     for (final (plugin, wrapper) in wrappers.reversed) {
-      final inner = w;
+      final inner = slot == null ? w : child;
+      Widget? made;
       try {
         switch (wrapper) {
           case final WidgetWrapper<D> f:
-            w = f(context, data, inner);
+            made = f(context, data, inner);
           case final LiveWrapper live:
-            w = live.build(
+            made = live.build(
               json ??= point.toJson(data),
               inner,
               controller: controller,
@@ -188,14 +230,20 @@ class PluginWrap<D> extends StatelessWidget {
             final tree = js.render(json ??= point.toJson(data));
             if (tree is Map) {
               final props = json;
-              w = _JsTree(tree: tree, original: inner, send: (h, [v]) => js.event(props, h, v));
+              made = _JsTree(tree: tree, original: inner, slot: slot, rowInset: rowInset, send: (h, [v]) => js.event(context, props, h, v));
             }
         }
       } on Object catch (e) {
         // 停用会改内核，放到这一帧之后。
         scheduleMicrotask(() => kernel.reportFailure(plugin, e));
-        w = inner;
+        continue;
       }
+      if (made == null) continue;
+      slot == null ? w = made : filled.insert(0, made);
+    }
+    if (filled.length == 1) return filled.single;
+    if (filled.isNotEmpty) {
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: filled);
     }
     return w;
   }
@@ -203,11 +251,13 @@ class PluginWrap<D> extends StatelessWidget {
 
 /// 把插件交回的树画出来。同一棵树（记住的结果是同一个对象）只转换一次。
 class _JsTree extends StatefulWidget {
-  const _JsTree({required this.tree, required this.original, required this.send});
+  const _JsTree({required this.tree, required this.original, required this.send, this.slot, this.rowInset});
 
   final Map<dynamic, dynamic> tree;
   final Widget original;
   final MiniEventSink send;
+  final SlotPlace? slot;
+  final double? rowInset;
 
   @override
   State<_JsTree> createState() => _JsTreeState();
@@ -226,7 +276,17 @@ class _JsTreeState extends State<_JsTree> {
   @override
   Widget build(BuildContext context) {
     final root = _nodes[widget.tree] ??= miniNodeFromJson(widget.tree);
-    return MiniRenderer(send: widget.send, original: (_) => widget.original, motions: _motions).build(root);
+    final renderer = MiniRenderer(
+      send: widget.send,
+      original: (_) => widget.original,
+      rowInset: widget.rowInset,
+      motions: _motions,
+    );
+    return switch (widget.slot) {
+      null || SlotPlace.bare => renderer.build(root),
+      SlotPlace.card => renderer.inCard(root),
+      final slot => renderer.pieces(root, sheet: slot == SlotPlace.sheet),
+    };
   }
 }
 

@@ -5,6 +5,8 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/portal.dart';
 import '../../systems/portal/notice.dart';
 import '../async_view.dart';
@@ -189,13 +191,18 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
             return RucGroupedItem(
               first: index == 0,
               last: index == items.length - 1 && items.length >= first.total,
-              child: RucListRow(
-                title: notice.title,
-                meta: l10n.noticeMeta(
-                    notice.org, formatMoment(l10n, notice.publishedAt)),
-                badge: notice.pinned ? l10n.noticePinned : null,
-                marked: !notice.read,
-                onTap: () => openNotice(context, notice),
+              child: PluginWrap(
+                point: noticeItem,
+                rowInset: Gap.l,
+                data: notice,
+                child: RucListRow(
+                  title: notice.title,
+                  meta: l10n.noticeMeta(
+                      notice.org, formatMoment(l10n, notice.publishedAt)),
+                  badge: notice.pinned ? l10n.noticePinned : null,
+                  marked: !notice.read,
+                  onTap: () => openNotice(context, notice),
+                ),
               ),
             );
           }

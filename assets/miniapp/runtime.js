@@ -821,7 +821,8 @@
   // 那一处（here）。
   var roots = { app: newRoot('app') };
   var here = roots.app;
-  var pages = {};
+  // 用户点了应用放在 App 页面里的按钮：open、confirm 落在这一处，它自己什么都不画。
+  var pages = { wrap: function () { return null; } };
 
   function newRoot(name) { return { name: name, inst: null, stack: [], dialogs: [], toasts: [] }; }
   function redraw(r) { if (r.inst) markDirty(r.inst); }
@@ -1650,6 +1651,8 @@
     propsOf: propsOf,
     open: open,
     page: function (name, C) { pages[name] = C; },
+    // 接下来 open、confirm 这些落在哪一处；那处没有在显示就照旧。
+    at: function (name) { var r = roots[name]; if (r && r.inst) here = r; },
     sheet: sheet,
     back: back,
     close: close,

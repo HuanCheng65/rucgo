@@ -1,0 +1,8 @@
+{
+  "id": "absences",
+  "name": "缺勤记录",
+  "icon": "event_busy",
+  "description": "在课程详情里记录缺勤，课表上标出缺过几次",
+  "api": 2,
+  "scopes": ["store"]
+}

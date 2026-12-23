@@ -11,6 +11,8 @@ import '../../design/dialogs.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import 'agenda_actions.dart';
@@ -23,10 +25,13 @@ import 'todos_about.dart';
 ///
 /// [more] 是只有调用方知道的几行（课程的周次、代码），排在待办下面。
 class EventSheet extends ConsumerWidget {
-  const EventSheet({super.key, required this.event, this.more = const []});
+  const EventSheet({super.key, required this.event, this.more = const [], this.course});
 
   final AgendaEvent event;
   final List<Widget> more;
+
+  /// 是一节课时交给插件的样子。
+  final CourseProps? course;
 
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = L10n.of(context);
@@ -77,6 +82,10 @@ class EventSheet extends ConsumerWidget {
       title: event.title,
       children: [
         RucSheetGroup(children: [for (final (label, value) in facts) RucSheetFact(label: label, value: value)]),
+        if (course case final course?)
+          PluginSlot(point: courseDetail, data: course)
+        else
+          PluginSlot(point: eventDetail, data: event),
         if (event.kind != EventKind.calendar)
           TodosAbout(
             // 从某一节课来关联的，记成那门课：单独一节课的编号会变。

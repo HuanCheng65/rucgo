@@ -783,8 +783,8 @@ var __app = (() => {
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
     if (!fn) return null;
-    const [tree] = expandWrap(fn(props, Original), handlers);
-    return tree;
+    const trees = expandWrap(fn(props, Original), handlers);
+    return trees.length > 1 ? { t: "Pieces", p: {}, c: trees } : trees[0];
   }
   function expandWrap(el, handlers) {
     if (el == null || el === false || el === true) return [];
@@ -833,6 +833,7 @@ var __app = (() => {
     const nl = id.indexOf("\n");
     const point = id.slice("wrap:".length, nl);
     const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+    rt.at?.("wrap");
     const handlers = [];
     renderWrap(point, props, handlers);
     const fn = handlers[handler];

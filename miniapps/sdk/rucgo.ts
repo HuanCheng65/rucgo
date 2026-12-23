@@ -43,6 +43,7 @@ interface Runtime {
   open(page: Function, props?: object): Promise<unknown>;
   sheet(page: Function, props?: object): Promise<unknown>;
   page(point: string, component: Function): void;
+  at?(surface: string): void;
   back(): void;
   close(value?: unknown): void;
   dialog(spec: { title?: string; message: string; confirm: string; cancel?: string; destructive?: boolean }): Promise<boolean>;
@@ -2309,7 +2310,8 @@ export function remoteApp(id: string) {
 import type { WrapPoints, Services, Lists, Actions } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
-  TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction, WrapPoints, Services, Lists,
+  TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction,
+  CourseDetail, ListedNotice, ActivityItem, BookingItem, CommunityBooking, ApplicationItem, RepairItem, VisitorItem, WrapPoints, Services, Lists,
   Actions,
 } from './points.ts';
 
@@ -2325,9 +2327,15 @@ const wraps = new Map<string, (props: any, original: typeof Original) => JSX.Ele
  * stored）一变就重画。
  *
  * 画是在 App 的界面线程里算的，每次滚动、重建都可能再算：只读数据、算界面，不要在里面改数据、
- * 调能力、取「此刻」。按钮（onPress 等）照常写，点了会交给应用在后台跑，那里改数据、调能力都行。
+ * 调能力、取「此刻」。按钮（onPress 等）照常写，和应用自己界面里的一样：改数据、调能力、open、sheet、confirm、
+ * toast 都行，打开的页面压在用户正看着的那一页上。
  *
  *   wrap('timetable.block@1', (lesson, Original) => <Stack><Original />{early(lesson) && <Badge text="早八" />}</Stack>)
+ *
+ * 名字以 .detail@1 结尾的是详情里的空位：在 App 原有内容之外加几行（Row）、一组（Section）、几个按钮，没有要加的
+ * 交回 null。
+ *
+ *   wrap('timetable.course.detail@1', (c) => <Row title="缺勤" value={`${absent(c)} 次`} onPress={() => open(Absence, { course: c.course })} />)
  *
  * 名字以 page. 开头的是 App 的整页：交回一个 <Page> 就整页换掉，<Original /> 是原来那一整页。整页和
  * 应用自己的页面一样写，state、resource、open、调能力都行；应用里只开着一份，stored 是同一份。
@@ -2349,8 +2357,8 @@ export function wrap<K extends keyof WrapPoints>(
 function renderWrap(point: string, props: unknown, handlers: Function[]): unknown {
   const fn = wraps.get(point);
   if (!fn) return null;
-  const [tree] = expandWrap(fn(props, Original), handlers);
-  return tree;
+  const trees = expandWrap(fn(props, Original), handlers);
+  return trees.length > 1 ? { t: 'Pieces', p: {}, c: trees } : trees[0];
 }
 
 function expandWrap(el: any, handlers: Function[]): any[] {
@@ -2407,6 +2415,7 @@ function replayWrap(id: string) {
   const nl = id.indexOf('\n');
   const point = id.slice('wrap:'.length, nl);
   const { props, handler, value } = JSON.parse(id.slice(nl + 1));
+  rt.at?.('wrap');
   const handlers: Function[] = [];
   renderWrap(point, props, handlers);
   const fn = handlers[handler];

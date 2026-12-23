@@ -6,9 +6,10 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../plugins/blocks.dart';
 import '../../plugins/points.dart';
-import '../../plugins/ui.dart';
 import '../../state/grade_watch.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
@@ -249,12 +250,14 @@ class _UndergradTerm extends StatelessWidget {
             last: i == term.courses.length - 1,
             child: PluginWrap(
               point: gradeBlock,
+              rowInset: Gap.l + 2,
               data: (term: term.name, course: course),
               child: _CourseRow(
                 title: course.name.trim(),
                 meta: l10n.gradesRowMeta(
                     course.category, credits(course.credits.toDouble())),
                 score: course.score,
+                data: (term: term.name, course: course),
                 details: [
                   (l10n.gradeTeacher, course.teacher),
                   (l10n.gradeDepartment, course.department),
@@ -306,8 +309,9 @@ class _TermGrades extends StatelessWidget {
             last: i == grades.length - 1,
             child: PluginWrap(
               point: gradeBlock,
+              rowInset: Gap.l + 2,
               data: (term: term.name, course: grade),
-              child: _GradeRow(grade: grade),
+              child: _GradeRow(grade: grade, term: term.name),
             ),
           ),
       ],
@@ -316,9 +320,10 @@ class _TermGrades extends StatelessWidget {
 }
 
 class _GradeRow extends StatelessWidget {
-  const _GradeRow({required this.grade});
+  const _GradeRow({required this.grade, required this.term});
 
   final Grade grade;
+  final String term;
 
   @override
   Widget build(BuildContext context) {
@@ -327,6 +332,7 @@ class _GradeRow extends StatelessWidget {
       title: grade.course,
       meta: l10n.gradesRowMeta(grade.category, credits(grade.credits)),
       score: grade.score,
+      data: (term: term, course: grade),
       failed: !grade.passed,
       details: [
         (l10n.gradeTeacher, grade.teacher),
@@ -347,6 +353,7 @@ class _CourseRow extends StatefulWidget {
     required this.meta,
     required this.score,
     required this.details,
+    required this.data,
     this.failed = false,
   });
 
@@ -354,6 +361,7 @@ class _CourseRow extends StatefulWidget {
   final String meta;
   final String score;
   final List<(String, String)> details;
+  final GradeProps data;
 
   /// 没及格：成绩用人大红，这一页上唯一要人停下来看的东西。
   final bool failed;
@@ -374,7 +382,7 @@ class _CourseRowState extends State<_CourseRow> {
         if (value.trim().isNotEmpty) (label, value.trim()),
     ];
 
-    return InkWell(
+    final row = InkWell(
       onTap: details.isEmpty ? null : () => setState(() => _open = !_open),
       child: Padding(
         padding:
@@ -428,6 +436,13 @@ class _CourseRowState extends State<_CourseRow> {
           ],
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        RucExpand(open: _open, builder: (_) => PluginSlot(point: gradeDetail, data: widget.data)),
+      ],
     );
   }
 }
