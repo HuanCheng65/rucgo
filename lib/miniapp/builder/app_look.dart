@@ -76,6 +76,7 @@ const _eventTimes = {
   'application': '办事大厅申请状态变化时',
   'repair': '报修状态变化时',
   'todo': '添加的待办完成或移除时',
+  'mail': '收到新邮件时',
 };
 
 /// 「对 RUCGo 的改动」：按清单里的 wraps（包装点）与 hooks（服务）。

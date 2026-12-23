@@ -17,10 +17,11 @@ import '../permission_dialog.dart' show PermissionFacts;
 import '../permissions.dart';
 import '../user_apps.dart';
 import 'app_care.dart';
+import 'mail_permission.dart';
 import 'manage_parts.dart';
 
 /// 一个应用的一项权限。
-class AppPermissionPage extends StatelessWidget {
+class AppPermissionPage extends ConsumerWidget {
   const AppPermissionPage({super.key, required this.id, required this.permission});
 
   final String id;
@@ -29,43 +30,36 @@ class AppPermissionPage extends StatelessWidget {
   final String permission;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final app = allMiniApps.where((a) => a.id == id).firstOrNull;
     final asked = PermissionNeed.ofKey(permission);
     if (app == null || asked == null) return const Scaffold();
+    // 读取邮件、整理邮件分开选，放在同一页。
+    final mail = asked.permission == AppPermission.mail || asked.permission == AppPermission.mailManage;
+    // 整理记录在页面下方：一打开就读，免得滚到那里才出现、把后面的顶下去。
+    if (mail) ref.watch(mailTidiesProvider(app.caller));
     return ManagePage(
-      title: permissionName(asked),
-      header: Padding(
-        padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.l),
-        child: Row(
-          spacing: Gap.s,
-          children: [
-            manageIcon(app, 24, faded: false),
-            Text(app.name, style: context.type.body.copyWith(color: context.colors.textSecondary)),
-          ],
-        ),
-      ),
+      title: mail ? permissionName(const PermissionNeed(AppPermission.mail)) : permissionName(asked),
+      header: AppLine(app: app),
       builder: (context, manifests) {
         final manifest = manifests[app.caller] ?? const <String, Object?>{};
-        final n = appNeeds(app, manifest).where((n) => n.need.key == permission).firstOrNull;
-        final purpose = app.purposes[asked.permission]?.use;
-        final range = permissionRange(n?.need ?? asked);
-        final timing = n != null && n.declared ? backgroundTiming(manifest, asked.permission) : null;
-        final facts = [
-          if (purpose != null) ('用途', purpose),
-          if (asked.permission == AppPermission.ai) ('费用', '计入你的模型账户'),
-          if (n != null && !n.declared) ('改动', changedPlaces(manifest, permission: asked.permission).join('、')),
-          if (range != null) ('范围', range),
-          if (timing != null && !asked.permission.action) ('后台', '$timing读取'),
+        final needs = [
+          for (final n in appNeeds(app, manifest))
+            if (mail
+                ? n.need.permission == AppPermission.mail || n.need.permission == AppPermission.mailManage
+                : n.need.key == permission)
+              n,
         ];
         final uses = [
           for (final u in AppPermissions.uses)
-            if (u.app == app.caller && u.key == permission) u,
+            if (u.app == app.caller && (mail ? PermissionNeed.ofKey(u.key)?.permission.name.startsWith('mail') ?? false : u.key == permission))
+              u,
         ];
         return [
-          if (n != null)
+          for (final (i, n) in needs.indexed)
             SettingsGroup(
-              first: true,
+              first: i == 0,
+              label: mail ? permissionAction(n.need) : null,
               children: n.two
                   ? [
                       SettingsSwitchTile(
@@ -84,15 +78,19 @@ class AppPermissionPage extends StatelessWidget {
                         ),
                     ],
             ),
-          if (facts.isNotEmpty)
-            SettingsGroup(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(Gap.l),
-                  child: PermissionFacts(facts: facts, spacing: Gap.m),
-                ),
-              ],
-            ),
+          if (mail) MailboxChoices(app: app),
+          for (final need in needs.isEmpty ? [asked] : [for (final n in needs) n.need])
+            if (_facts(app, manifest, need, needs) case final facts when facts.isNotEmpty)
+              SettingsGroup(
+                label: needs.length > 1 ? permissionAction(need) : null,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(Gap.l),
+                    child: PermissionFacts(facts: facts, spacing: Gap.m),
+                  ),
+                ],
+              ),
+          if (mail) MailTidyRows(app: app, most: 5),
           if (uses.isNotEmpty)
             SettingsGroup(
               label: '最近 7 天',
@@ -100,6 +98,7 @@ class AppPermissionPage extends StatelessWidget {
                 for (final u in uses.take(20))
                   SettingsTile(
                     title: '${dayName(u.at)} ${clockTime(u.at)}',
+                    subtitle: needs.length > 1 ? permissionAction(PermissionNeed.ofKey(u.key)!) : null,
                     trailing: u.background ? Text('后台', style: context.type.rowMeta) : null,
                   ),
               ],
@@ -107,6 +106,22 @@ class AppPermissionPage extends StatelessWidget {
         ];
       },
     );
+  }
+
+  /// 用途、范围这几行。
+  static List<(String, String)> _facts(
+      MiniAppManifest app, Map<String, Object?> manifest, PermissionNeed need, List<AppNeed> needs) {
+    final p = need.permission;
+    final declared = needs.where((n) => n.need.key == need.key).firstOrNull?.declared;
+    final timing = declared == true ? backgroundTiming(manifest, p) : null;
+    return [
+      if (app.purposes[p]?.use case final purpose?) ('用途', purpose),
+      if (p == AppPermission.ai) ('费用', '计入你的模型账户'),
+      if (declared == false) ('改动', changedPlaces(manifest, permission: p).join('、')),
+      if (permissionRange(need) case final range?) ('范围', range),
+      if (permissionNetwork(app, p) case final network?) ('联网', network),
+      if (timing != null && !p.action) ('后台', '$timing${p == AppPermission.mailManage ? '整理' : '读取'}'),
+    ];
   }
 
   void _set(BuildContext context, AppNeed n, PermissionLevel level) {
@@ -141,7 +156,7 @@ class PermissionManagerPage extends StatelessWidget {
         SettingsGroup(
           first: true,
           label: '个人数据',
-          children: [for (final p in AppPermission.values) if (!p.action) row(p)],
+          children: [for (final p in AppPermission.values) if (!p.action && p != AppPermission.mailManage) row(p)],
         ),
         SettingsGroup(label: '功能', children: [for (final p in AppPermission.values) if (p.action) row(p)]),
       ];

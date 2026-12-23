@@ -121,11 +121,11 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
             SettingsGroup(
               label: '权限',
               children: [
-                for (final n in needs)
+                for (final (n, status) in permissionRows(needs))
                   PermissionRow(
                     icon: permissionIcon(n.need.permission),
                     title: permissionName(n.need),
-                    value: permissionStatus(n),
+                    value: status,
                     onTap: () => pushManage(context, AppPermissionPage(id: app.id, permission: n.need.key)),
                   ),
               ],

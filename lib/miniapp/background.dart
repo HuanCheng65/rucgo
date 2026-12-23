@@ -150,6 +150,15 @@ class _BackgroundCaller implements PermissionHolder {
   @override
   Future<PermissionStatus> request(PermissionNeed need) async => _gate.status(need);
 
+  @override
+  bool get visible => false;
+
+  @override
+  bool get justTapped => false;
+
+  @override
+  Set<String> get closedMailboxes => AppPermissions.closedMailboxes(app.caller);
+
   final MiniAppManifest app;
 
   @override

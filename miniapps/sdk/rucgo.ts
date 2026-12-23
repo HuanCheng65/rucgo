@@ -68,6 +68,7 @@ export { s, type Schema, type Infer } from './schema.ts';
 const declarations: {
   channels?: unknown;
   sms: string[][];
+  mail: MailFilter[];
   events: string[];
   tile: boolean;
   every?: number;
@@ -75,6 +76,7 @@ const declarations: {
   hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
 } = (g.__rucgoDeclarations = {
   sms: [],
+  mail: [],
   events: [],
   tile: false,
   wraps: [],
@@ -316,7 +318,7 @@ export interface CapabilityError extends Error {
 
 /** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
 export type PermissionName =
-  | 'sms' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
+  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
 
 export interface PermissionState {
   /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
@@ -429,7 +431,7 @@ export type AppPage =
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
   | 'notices' | 'mail' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
-  | 'spaces.room' | 'spaces.application' | 'hall.apply';
+  | 'spaces.room' | 'spaces.application' | 'hall.apply' | 'mail.compose';
 
 /**
  * 打开 RUCGo 的一个页面（要声明 pages）。只能在用户正看着这个应用时调，比如按钮的 onPress 里；
@@ -439,6 +441,8 @@ export type AppPage =
  *   openPage('spaces.application', { room, id })         约好后要交的申请表（id 是 spaces.book 返回的）
  *   openPage('hall.apply', { matter, values })           办事大厅某个事项的申请表（matter 是 hall.search 的 id）；
  *                                                        values 按栏目名预填，如 { 事由: '…' }，由用户核对后自己提交
+ *   openPage('mail.compose', { to, cc, subject, text })  写邮件，已填好这些（to、cc 是地址或地址的数组，都可以不给），
+ *                                                        由用户改完自己按「发送」；应用不能发邮件
  */
 export const openPage = (to: AppPage, params?: Record<string, unknown>): Promise<void> =>
   call('page.open@1', { to, params });
@@ -1604,6 +1608,91 @@ async function scanOnce() {
   }
 }
 
+// ---------------------------------------------------------------- 邮件
+
+/** 收件箱里的一封邮件。 */
+export interface Mail {
+  /** 只给这个应用用；邮件移出收件箱以后就失效。 */
+  id: string;
+  /** 收信的邮箱地址。 */
+  mailbox: string;
+  from: { name: string; address: string };
+  title: string;
+  at: string;
+  unread: boolean;
+  starred: boolean;
+  /** 有附件。 */
+  files: boolean;
+  /** 能退订的订阅邮件。 */
+  subscription: boolean;
+}
+
+export interface MailContent extends Omit<Mail, 'subscription' | 'files'> {
+  /** 纯文字正文。 */
+  text: string;
+  to: { name: string; address: string }[];
+  cc: { name: string; address: string }[];
+  /** size 是字节数。只有名字与大小，读不到附件的内容。 */
+  files: { name: string; size: number | null }[];
+}
+
+/** 只要一部分邮件：发件人的名字或地址含 from 里任一个词，标题含 title 里任一个词。授权时也给用户看这几个词。 */
+export interface MailFilter {
+  from?: string | string[];
+  title?: string | string[];
+}
+
+/** done 是办了几封；skipped 是没动的编号：已经不在收件箱里，或用户恢复过、这次又不是用户点按钮要的。 */
+export interface MailTidied {
+  done: number;
+  skipped: string[];
+}
+
+const mailState = rt.reactive({ turn: 0 }).proxy;
+// 用户撤销了整理、来了新邮件、改了权限都会叫醒：用 resource 读的列表重取。
+rt.onWake(() => {
+  mailState.turn++;
+});
+
+const tidyMail = (name: string, ids: string | string[], more?: object): Promise<MailTidied> =>
+  call(name, { ids, ...more }).then((r) => {
+    if (r?.changed) mailState.turn++;
+    return { done: r?.done ?? 0, skipped: r?.skipped ?? [] };
+  });
+
+/**
+ * 用户在 RUCGo 里添加的邮箱，只有收件箱里的。读取要在 permissions 里写 mail，整理要另写 mailManage（也要写 mail），
+ * 用户分别允许，并能选哪几个邮箱可用。没有添加邮箱时报 not_available，不会弹窗问。
+ *
+ * 整理不用再问用户：做完 RUCGo 会提示「已删除 3 封」并提供撤销，后台做的用户在权限页里能看到、能恢复。所以不要自己
+ * 再 confirm、再 toast。整理后用 resource 读的列表会自己重取。
+ * 用户恢复过的邮件，只有用户再点按钮时才会移走。不能彻底删除，不能发邮件（写好交给 openPage('mail.compose')）。
+ * 有新邮件用 on('mail', …)，不要用 every 反复取。
+ */
+export const mail = {
+  /**
+   * 新的在前。days 看最近几天（默认 30，最多 365），limit 默认 50、最多 200。failed 是没取到的邮箱地址。
+   * 只要一部分的写上 from、title：授权范围也只写这一部分，用户更容易同意。
+   */
+  list: (options: MailFilter & { unread?: boolean; days?: number; limit?: number } = {}): Promise<{ mails: Mail[]; failed: string[] }> => {
+    void mailState.turn;
+    return call('mail.messages.list@1', options);
+  },
+  /** 读正文。不会标为已读。 */
+  get: (id: string): Promise<MailContent> => call('mail.messages.get@1', { id }),
+  /** 标为已读或未读、加或去掉星标，没给的不动。以下几个一次最多 100 封。 */
+  mark: (ids: string | string[], changes: { read?: boolean; starred?: boolean }): Promise<MailTidied> =>
+    tidyMail('mail.messages.mark@1', ids, changes),
+  /** 移到「归档」，邮箱里没有这个文件夹的先建一个。 */
+  archive: (ids: string | string[]): Promise<MailTidied> => tidyMail('mail.messages.move@1', ids),
+  /** 移到用户自己的文件夹，folder 是 folders() 给的 id，要和邮件在同一个邮箱。 */
+  move: (ids: string | string[], folder: string): Promise<MailTidied> => tidyMail('mail.messages.move@1', ids, { folder }),
+  /** 移到「已删除」，邮箱里没有这个文件夹的先建一个。 */
+  trash: (ids: string | string[]): Promise<MailTidied> => tidyMail('mail.messages.trash@1', ids),
+  /** 能移过去的文件夹。 */
+  folders: (): Promise<{ id: string; name: string; mailbox: string }[]> => call('mail.folders.list@1'),
+};
+
 // ---------------------------------------------------------------- 事件与读数
 
 /** 一笔新的校园卡流水。amount 单位分，支出为负。at 是交易时刻，foundAt 是 App 发现它的时刻。 */
@@ -1680,7 +1769,17 @@ export interface TodoEvent {
   status: 'done' | 'open' | 'removed';
 }
 
+/** 收件箱里新来的一封。约 15 分钟看一次，夜里 0–6 点不看。 */
+export interface MailEvent extends Omit<Mail, 'id'> {
+  id: number;
+  foundAt: string;
+  /** mail.get、mail.archive 这些用的编号。 */
+  mailId: string;
+}
+
 export interface Events {
+  /** permissions 写 mail，并写 background。要整理的再写 mailManage 和它的 background。筛选同 mail.list：{ from, title }。 */
+  mail: MailEvent;
   /** permissions 写 todos。 */
   todo: TodoEvent;
   /** permissions 写 payments。 */
@@ -1716,6 +1815,7 @@ const eventCapability: Record<string, string> = {
   application: 'hall.applications.events@1',
   repair: 'repair.tickets.events@1',
   todo: 'agenda.todos.events@1',
+  mail: 'mail.messages.events@1',
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
@@ -1733,19 +1833,21 @@ let eventsScanning = false;
  *   on('grade', null, (g) => …)                     // 出了新成绩（g.was 为 null）或成绩改了
  *   on('repair', { status: 'done' }, (r) => …)
  *   on('todo', { status: 'done' }, (t) => …)        // 用户勾选了这个应用添加的待办
+ *   on('mail', { from: '教务处' }, (m) => …)         // 新邮件，m.mailId 给 mail.get 用
  *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
  *
  * handle 可以是 async 的：等它做完才算交过；出错只记日志，不再重交。
  */
 export function on<K extends keyof Events>(
   kind: K,
-  filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null,
+  filter: K extends 'sms' ? SmsFilter : (K extends 'mail' ? MailFilter : EventFilter<Events[K]>) | null,
   handle: (event: Events[K]) => unknown,
 ): void {
   if (kind === 'sms') return sms.on(filter as SmsFilter, handle as (m: Sms) => void);
   if (!(kind in eventCapability)) throw new Error(`没有 ${String(kind)} 这类事件`);
   eventListeners.push({ kind, filter: filter ?? null, key: `${kind}${JSON.stringify(filter ?? {})}`, handle });
   declarations.events.push(kind);
+  if (kind === 'mail') declarations.mail.push((filter ?? {}) as MailFilter);
 }
 
 rt.onWake(() => (eventsStarted = false));
@@ -1768,7 +1870,7 @@ async function scanEvents() {
 async function scanListener(l: (typeof eventListeners)[number]) {
   const name = eventCapability[l.kind];
   if (!(l.key in eventCursors)) {
-    eventCursors[l.key] = (await call(name, {})).latest;
+    eventCursors[l.key] = (await call(name, { filter: l.filter ?? undefined })).latest;
     return;
   }
   for (;;) {

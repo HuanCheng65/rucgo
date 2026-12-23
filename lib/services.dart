@@ -30,6 +30,7 @@ import 'agent/memory.dart';
 import 'state/agenda_book.dart';
 import 'state/handin.dart';
 import 'state/obe_book.dart';
+import 'state/mail_tidy.dart' show forgetAppMail, forgetAppMailProvider;
 import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider, mailWatchSchedulerProvider;
 import 'background/mail_watch.dart' show scheduleMailWatch;
 import 'state/assistant.dart' show assistantMemoryProvider;
@@ -257,6 +258,7 @@ class AppServices {
         obeStoreProvider.overrideWithValue(obe),
         mailStoreProvider.overrideWithValue(mails),
         mailWatchSchedulerProvider.overrideWithValue(scheduleMailWatch),
+        forgetAppMailProvider.overrideWithValue(forgetAppMail),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),

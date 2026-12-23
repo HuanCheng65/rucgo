@@ -46,10 +46,11 @@
 - 发通知前要先请求授权，见下面的权限。notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
-- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair' | 'todo', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了，用户勾选了应用添加的待办时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
+- on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair' | 'todo' | 'mail', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了，用户勾选了应用添加的待办，收到新邮件时调（App 没开着也会叫醒应用，约两小时比一次，新邮件约 15 分钟一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
 - 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。permissions 写 ai 和用途；第一次调用时 App 会问用户，不允许时 e.code 是 not_permitted。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
+- 邮件用 mail：list、get 读（permissions 写 mail），mark、archive、move、trash 整理（permissions 再写 mailManage）。只要某些发件人、某些标题的写进筛选，不要读全部再自己筛；只看标题就够的不要读正文。整理不用问用户，做完 RUCGo 会给撤销；删除只是移到「已删除」。应用不能发邮件，写好用 openPage('mail.compose', { to, subject, text }) 交给用户改完自己发。
 - 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
 - 用户的数据要用户允许：第一次用到时 App 弹窗问，你直接调就行，Promise 等用户选完再继续，不用先请求。app.json 的 permissions 给每一项写用途，弹窗上原样显示：
   - 用途写这个应用拿它做什么，动词开头，不超过 16 个字，不带句号：「整理取件码，按驿站分组」。不写「用于提供服务」「需要此权限」。
@@ -226,7 +227,7 @@ export default function Home() {
 - permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
-- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
+- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : (K extends 'mail' ? MailFilter : EventFilter<Events[K]>) | null, handle: (event: Events…  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
@@ -363,6 +364,14 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
 - sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
+mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
+- mail.list(options?: MailFilter & { unread?: boolean | undefined; days?: number | undefined; limit?: number | undefined; }): Promise<{ mails: Mail[]; failed: string[]; }>  // 新的在前
+- mail.get(id: string): Promise<MailContent>  // 读正文
+- mail.mark(ids: string | string[], changes: { read?: boolean | undefined; starred?: boolean | undefined; }): Promise<MailTidied>  // 标为已读或未读、加或去掉星标，没给的不动
+- mail.archive(ids: string | string[]): Promise<MailTidied>  // 移到「归档」，邮箱里没有这个文件夹的先建一个
+- mail.move(ids: string | string[], folder: string): Promise<MailTidied>  // 移到用户自己的文件夹，folder 是 folders() 给的 id，要和邮件在同一个邮箱
+- mail.trash(ids: string | string[]): Promise<MailTidied>  // 移到「已删除」，邮箱里没有这个文件夹的先建一个
+- mail.folders(): Promise<{ id: string; name: string; mailbox: string; }[]>  // 能移过去的文件夹
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 

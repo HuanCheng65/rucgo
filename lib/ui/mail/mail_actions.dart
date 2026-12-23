@@ -25,14 +25,15 @@ String mailErrorText(L10n l10n, Object error) => error is MailFailure ? mailFail
 
 /// 打开写信页写 [draft]，写完按了发送退回来，用提示条接着说；撤销就回到写信页。
 ///
-/// 没发就离开的，草稿已经存下，说一声，可以删掉。
-Future<void> composeMail(BuildContext context, MailDraft draft, {String? ask}) => _compose(
+/// 没发就离开的，草稿已经存下，说一声，可以删掉。[prepared] 是打开前已替用户写好的：没改就离开也要说。
+Future<void> composeMail(BuildContext context, MailDraft draft, {String? ask, bool prepared = false}) => _compose(
       Navigator.of(context),
       ScaffoldMessenger.of(context),
       L10n.of(context),
       ProviderScope.containerOf(context, listen: false),
       draft,
       ask: ask,
+      prepared: prepared,
     );
 
 Future<void> _compose(
@@ -42,11 +43,12 @@ Future<void> _compose(
   ProviderContainer container,
   MailDraft draft, {
   String? ask,
+  bool prepared = false,
 }) async {
   if (draft.editable) {
     final revision = draft.revision;
     if (!await MailComposePage.openOn(navigator, draft, ask: ask)) {
-      if (draft.revision == revision || draft.untouched || !messenger.mounted) return;
+      if ((draft.revision == revision && !prepared) || draft.untouched || !messenger.mounted) return;
       messenger.showRucSnackBar(
         l10n.mailDraftSaved,
         replace: true,

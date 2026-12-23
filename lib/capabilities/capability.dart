@@ -93,6 +93,7 @@ class Capability {
     required this.scope,
     required this.description,
     required this.run,
+    this.ready,
     this.summarize,
     this.verb = '确定',
     this.destructive = false,
@@ -110,6 +111,9 @@ class Capability {
   final String description;
 
   final CapabilityRun run;
+
+  /// 问用户要权限之前先看这件事现在做不做得到，做不到就抛 [CapabilityError]：没有添加邮箱的人不该被问能不能读邮件。
+  final Future<void> Function()? ready;
 
   /// 办理类在确认卡上写的那句「要做什么」。可以先去学校系统取名字（不能信调用方给的说法）。
   final FutureOr<String> Function(Map<String, Object?> args)? summarize;

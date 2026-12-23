@@ -47,6 +47,7 @@ class CapabilityRegistry {
     if (undeclared(capability, need, caller.scopes) case final problem?) {
       throw CapabilityError(CapabilityError.denied, problem);
     }
+    await capability.ready?.call();
     if (need != null && caller is PermissionHolder && !await caller.permit(need)) return null;
     if (capability.consequence.needsConfirm) {
       final summary = await capability.summarize?.call(map) ?? capability.description;

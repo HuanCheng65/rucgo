@@ -65,6 +65,9 @@ abstract final class EventKinds {
   /// 迷你应用添加的待办被完成、恢复、移除。每个应用只读得到自己添加的那些。
   static const todo = 'todo';
 
+  /// 新邮件。由后台查新邮件的那一处写（background/mail_watch.dart），应用只读得到用户允许的邮箱里的。
+  static const mail = 'mail';
+
   static const all = {cardTrade, notice, grade, booking, application, repair};
 }
 
@@ -236,6 +239,20 @@ class EventLog {
     }
     return (events: events, latest: latest);
   }
+
+  /// 去掉 [kind] 里满足 [test] 的，编号照旧往下排。
+  Future<void> removeWhere(String kind, bool Function(Map<String, Object?> data) test) => _serial(() async {
+        final f = await _file('events', kind);
+        final old = await _read(f);
+        if (old == null) return;
+        await _write(f, {
+          ...old,
+          'items': [
+            for (final j in (old['items'] as List?) ?? const [])
+              if (!test(((j as Map)['data'] as Map).cast<String, Object?>())) j,
+          ],
+        });
+      });
 
   /// 这一类现在的最大编号。
   Future<int> latest(String kind) async => (await after(kind, null)).latest;

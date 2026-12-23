@@ -346,8 +346,17 @@ abstract interface class MailClient {
   /// 改 [uids] 的标记，没给的不动。
   Future<void> mark(MailAccount account, String folder, List<int> uids, {bool? seen, bool? flagged, bool? answered});
 
-  /// 移到 [target]。
-  Future<void> move(MailAccount account, String folder, List<int> uids, String target);
+  /// 移到 [target]，返回各封在那边的新编号；服务器没说的不在里面。
+  Future<Map<int, int>> move(MailAccount account, String folder, List<int> uids, String target);
+
+  /// [folder] 里编号为 [uids] 的几封，标记是最新的。已经不在的没有。
+  Future<List<MailSummary>> pick(MailAccount account, String folder, List<int> uids);
+
+  /// [folder] 里 Message-ID 为 [messageId] 的编号。
+  Future<List<int>> locate(MailAccount account, String folder, String messageId);
+
+  /// 建一个顶层文件夹 [name]，已经有同名的就是那一个。
+  Future<MailFolder> createFolder(MailAccount account, String name);
 
   /// 从服务器上彻底删掉，找不回来。
   Future<void> erase(MailAccount account, String folder, List<int> uids);

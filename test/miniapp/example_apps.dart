@@ -98,6 +98,22 @@ const loansApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 订阅归档：按发件人归档、删除订阅邮件，选中的发件人来信后在后台归档。
+const newslettersApp = MiniAppManifest(
+  id: 'newsletters',
+  name: '订阅归档',
+  icon: Icons.mark_email_read_outlined,
+  scopes: {'store', 'can:mail', 'can:mailManage', 'api:2'},
+  api: 2,
+  purposes: {
+    AppPermission.mail: (use: '按发件人列出订阅邮件', background: '认出要归档的订阅邮件'),
+    AppPermission.mailManage: (use: '归档和删除订阅邮件', background: '归档选中发件人的邮件'),
+  },
+  bundlePath: 'test/fixtures/miniapps/newsletters.js',
+  manifestPath: 'test/fixtures/miniapps/newsletters.manifest.json',
+  events: {'mail'},
+);
+
 /// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
 const earlyApp = MiniAppManifest(
   id: 'early',

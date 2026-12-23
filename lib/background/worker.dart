@@ -35,6 +35,7 @@ import '../state/capabilities.dart';
 import '../state/dependencies.dart';
 import '../state/plugins.dart' show warmHooksProvider;
 import '../state/mail.dart' show MailKeys;
+import '../state/mail_tidy.dart' show mailTidyStore;
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
 import 'isolate_lock.dart';
@@ -152,12 +153,18 @@ Future<void> _watchMail() async {
   final text = await systemSecretStore.read(MailKeys.accounts);
   if (text == null || text.isEmpty) return;
   final preferences = await openPreferences();
+  if (UserApps.installed.isEmpty) await UserApps.load();
+  final accounts = [for (final a in jsonDecode(text) as List<dynamic>) MailAccount.fromJson(a as Map<String, dynamic>)];
   final client = EnoughMailClient();
   final port = await LocalNotifications.open();
+  var arrived = false;
   try {
-    await watchMail(
+    arrived = await watchMail(
       client: client,
-      accounts: [for (final a in jsonDecode(text) as List<dynamic>) MailAccount.fromJson(a as Map<String, dynamic>)],
+      accounts: accounts,
+      log: appEventLog,
+      forApps: mailboxesForApps(accounts),
+      restored: await mailTidyStore.restored(),
       preferences: preferences,
       port: port,
       l10n: notificationL10n(switch (preferences.getString(SettingKeys.locale)) {
@@ -169,6 +176,7 @@ Future<void> _watchMail() async {
     client.disconnectAll();
     await port.dispose();
   }
+  if (arrived) await wakeMiniApps(scope: '$eventWake${EventKinds.mail}');
 }
 
 Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,

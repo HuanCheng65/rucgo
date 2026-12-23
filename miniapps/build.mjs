@@ -112,6 +112,7 @@ for (const id of order) {
     uses: deps(id),
     ...(declared.channels ? { channels: declared.channels } : {}),
     ...(declared.sms.length ? { sms: { contains: [...new Set(declared.sms.flat())] } } : {}),
+    ...(declared.mail?.length ? { mail: declared.mail } : {}),
     ...(declared.events?.length ? { events: [...new Set(declared.events)] } : {}),
     tile: declared.tile,
     ...(declared.every ? { every: declared.every } : {}),

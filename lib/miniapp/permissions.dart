@@ -42,7 +42,11 @@ class PermissionGrant {
 
   /// 同意过的范围够不够这次用。
   bool covers(Set<String> asked) =>
-      range == null || range!.contains(PermissionNeed.everything) || range!.containsAll(asked);
+      range == null ||
+      range!.contains(PermissionNeed.everything) ||
+      asked.every(
+        (a) => range!.contains(a) || (range!.contains(PermissionNeed.inbox) && (a.startsWith('from=') || a.startsWith('title='))),
+      );
 }
 
 /// 一次使用。
@@ -57,7 +61,7 @@ class PermissionUse {
 }
 
 class _AppRecord {
-  const _AppRecord({this.grants = const {}, this.used, this.keep = false, this.reclaimed = false});
+  const _AppRecord({this.grants = const {}, this.used, this.keep = false, this.reclaimed = false, this.closed = const {}});
 
   final Map<String, PermissionGrant> grants;
 
@@ -70,11 +74,15 @@ class _AppRecord {
   /// 收回过，用户还没再打开它。
   final bool reclaimed;
 
-  _AppRecord copyWith({Map<String, PermissionGrant>? grants, DateTime? used, bool? keep, bool? reclaimed}) => _AppRecord(
+  /// 用户不让它用的邮箱。存不让的：以后添加的邮箱默认能用。
+  final Set<String> closed;
+
+  _AppRecord copyWith({Map<String, PermissionGrant>? grants, DateTime? used, bool? keep, bool? reclaimed, Set<String>? closed}) => _AppRecord(
     grants: grants ?? this.grants,
     used: used ?? this.used,
     keep: keep ?? this.keep,
     reclaimed: reclaimed ?? this.reclaimed,
+    closed: closed ?? this.closed,
   );
 
   Map<String, Object?> toJson() => {
@@ -85,6 +93,7 @@ class _AppRecord {
     'used': ?used?.toIso8601String().substring(0, 10),
     if (keep) 'keep': true,
     if (reclaimed) 'reclaimed': true,
+    if (closed.isNotEmpty) 'closedMailboxes': closed.toList(),
   };
 
   static _AppRecord fromJson(Map<String, Object?> j) => _AppRecord(
@@ -98,6 +107,7 @@ class _AppRecord {
     used: DateTime.tryParse('${j['used']}'),
     keep: j['keep'] == true,
     reclaimed: j['reclaimed'] == true,
+    closed: {...?(j['closedMailboxes'] as List<Object?>?)?.whereType<String>()},
   );
 }
 
@@ -212,6 +222,10 @@ abstract final class AppPermissions {
   static Map<String, PermissionGrant> grantsOf(String app) => _apps[app]?.grants ?? const {};
   static bool keeps(String app) => _apps[app]?.keep ?? false;
   static bool reclaimed(String app) => _apps[app]?.reclaimed ?? false;
+  static Set<String> closedMailboxes(String app) => _apps[app]?.closed ?? const {};
+
+  static Future<void> setMailbox(String app, String account, bool open) =>
+      _change(app, (r) => r.copyWith(closed: open ? ({...r.closed}..remove(account)) : {...r.closed, account}));
 
   static Future<void> set(String app, String key, PermissionLevel level, {Set<String>? range}) => _change(
     app,
@@ -380,6 +394,11 @@ class PermissionGate {
   void left() => _once.clear();
 
   bool _allowed(PermissionNeed need) {
+    // 不让读邮件的，也不能动邮件。
+    if (need.permission == AppPermission.mailManage &&
+        AppPermissions.grant(app.caller, AppPermission.mail.id)?.level == PermissionLevel.denied) {
+      return false;
+    }
     if (_once[need.key] case final range? when inUse() && PermissionGrant(PermissionLevel.ask, range: range).covers(need.range)) {
       return true;
     }
@@ -394,6 +413,10 @@ class PermissionGate {
 
   /// 现在可以主动问吗：没问过、每次询问、或范围比同意过的大。
   bool _unasked(PermissionNeed need) {
+    if (need.permission == AppPermission.mailManage &&
+        AppPermissions.grant(app.caller, AppPermission.mail.id)?.level == PermissionLevel.denied) {
+      return false;
+    }
     final grant = AppPermissions.grant(app.caller, need.key);
     return switch (grant?.level) {
       null || PermissionLevel.ask => true,
@@ -496,6 +519,9 @@ Set<String> declaredRange(Map<String, Object?> manifest, AppPermission permissio
     };
   }
   return {
+    if (permission == AppPermission.mail)
+      for (final filter in (manifest['mail'] as List<Object?>? ?? const []).whereType<Map<Object?, Object?>>())
+        ...MailFilter.of(filter).range,
     for (final name in (manifest['reads'] as List<Object?>? ?? const []).whereType<String>())
       if (permissionOf(name) == permission) ?rangeOf(name),
   };
@@ -509,14 +535,18 @@ const eventReads = {
   'application': AppPermission.records,
   'repair': AppPermission.records,
   'todo': AppPermission.todos,
+  'mail': AppPermission.mail,
 };
 
 /// 它会在什么时候在后台读这一项；不会为空。
 String? backgroundTiming(Map<String, Object?> manifest, AppPermission permission) {
   if (permission == AppPermission.sms && (manifest['sms'] as List<Object?>? ?? const []).isNotEmpty) return '收到新短信时';
   final events = (manifest['events'] as List<Object?>? ?? const []).whereType<String>();
+  // 来了新邮件就整理的，两项都在这时用。
+  if (permission == AppPermission.mailManage && events.contains('mail')) return '收到新邮件时';
   if (events.any((e) => eventReads[e] == permission)) {
     return switch (permission) {
+      AppPermission.mail => '收到新邮件时',
       AppPermission.payments => '有新流水时',
       AppPermission.grades => '有新成绩时',
       _ => '状态变化时',
@@ -554,7 +584,7 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
     String? member;
     for (final line in object[2]!.split('\n')) {
       member = RegExp(r'^  (?:async )?(\w+)').firstMatch(line)?[1] ?? member;
-      final name = RegExp("call\\('([\\w.]+)@").firstMatch(line)?[1];
+      final name = RegExp("(?:call|tidyMail)\\('([\\w.]+)@").firstMatch(line)?[1];
       if (member != null && name != null) functions.putIfAbsent('${object[1]}.$member', () => name);
     }
   }
@@ -571,6 +601,7 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
       ('application', 'hall.applications.events'),
       ('repair', 'repair.tickets.events'),
       ('todo', 'agenda.todos.events'),
+      ('mail', 'mail.messages.events'),
     ])
       if (code.contains(RegExp('\\bon\\(\\s*[\'"]${RegExp.escape(event)}[\'"]'))) name,
   };
@@ -685,6 +716,8 @@ bool undeclaredPermission(MiniAppManifest app, AppPermission p) =>
 /// 权限的名字。
 String permissionName(PermissionNeed need) => switch (need.permission) {
   AppPermission.sms => '短信',
+  AppPermission.mail => '邮件',
+  AppPermission.mailManage => '整理邮件',
   AppPermission.schedule => '日程',
   AppPermission.todos => '待办',
   AppPermission.grades => '成绩',
@@ -701,6 +734,7 @@ String permissionName(PermissionNeed need) => switch (need.permission) {
 /// 权限在列表里的图标。
 IconData permissionIcon(AppPermission p) => switch (p) {
   AppPermission.sms => Icons.sms_outlined,
+  AppPermission.mail || AppPermission.mailManage => Icons.mail_outline,
   AppPermission.schedule => Icons.calendar_today_outlined,
   AppPermission.todos => Icons.task_alt,
   AppPermission.grades => Icons.school_outlined,
@@ -738,6 +772,7 @@ String permissionAction(PermissionNeed need) => switch (need.permission) {
   AppPermission.school => '以你的身份访问 ${permissionName(need)}',
   AppPermission.notify => '发送通知',
   AppPermission.ai => '使用你设置的模型',
+  AppPermission.mailManage => '整理邮件',
   _ when need.range.contains(PermissionNeed.add) =>
     '${need.range.length > 1 ? '读取和添加' : '添加'}${permissionName(need)}',
   _ => '读取${permissionName(need)}',
@@ -751,6 +786,14 @@ String? permissionRange(PermissionNeed need) {
       return need.range.contains(PermissionNeed.everything)
           ? '全部短信'
           : '含${need.range.map((w) => '「$w」').join()}的短信';
+    case AppPermission.mail:
+      if (need.range.isEmpty) return null;
+      List<String> words(String key) => [for (final r in need.range) if (r.startsWith(key)) '「${r.substring(key.length)}」'];
+      final from = words('from='), title = words('title=');
+      final which = need.range.contains(PermissionNeed.inbox) || (from.isEmpty && title.isEmpty)
+          ? '收件箱的全部邮件'
+          : '${[if (from.isNotEmpty) '发件人含${from.join()}', if (title.isNotEmpty) '标题含${title.join()}'].join('或')}的邮件';
+      return '$which，${need.range.contains(PermissionNeed.mailBody) ? '标题与正文' : '标题'}';
     case AppPermission.school:
       return '登录后可查看和提交的内容';
     case AppPermission.me:
@@ -761,8 +804,47 @@ String? permissionRange(PermissionNeed need) {
   }
 }
 
+/// 读短信、邮件的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
+String? permissionNetwork(MiniAppManifest app, AppPermission p) {
+  if (p != AppPermission.sms && p != AppPermission.mail) return null;
+  final hosts = {
+    for (final s in app.scopes)
+      if (s.startsWith('net:') || s.startsWith('school:')) s.substring(s.indexOf(':') + 1),
+  }.toList()..sort();
+  final model = app.purposes.containsKey(AppPermission.ai) || app.scopes.contains('ai');
+  if (hosts.isEmpty && !model) return null;
+  return [
+    if (hosts.isNotEmpty) '会访问 ${hosts.join('、')}',
+    if (model) '会使用你设置的模型',
+  ].join('，');
+}
+
+/// 应用页上一项权限一行：读取与整理邮件合成一行。返回要列的与右边写的状态。
+List<(AppNeed, String)> permissionRows(List<AppNeed> needs) {
+  final manage = needs.where((n) => n.need.permission == AppPermission.mailManage).firstOrNull;
+  return [
+    for (final n in needs)
+      if (n.need.permission == AppPermission.mail && manage != null)
+        (
+          n,
+          n.level == manage.level
+              ? permissionStatus(n)
+              : n.allowed && manage.allowed
+              ? '允许'
+              : n.allowed || manage.allowed
+              ? '部分允许'
+              : permissionStatus(n),
+        )
+      else if (n.need.permission != AppPermission.mailManage)
+        (n, permissionStatus(n)),
+  ];
+}
+
 /// [PermissionNeed.range] 里的名字怎么叫。
 const rangeNames = {
+  'mark': '标为已读、加星标',
+  'move': '归档和移动',
+  'trash': '移到「已删除」',
   'timetable': '课表',
   'exams': '考试安排',
   'events': '课程、考试、会议与个人日程',

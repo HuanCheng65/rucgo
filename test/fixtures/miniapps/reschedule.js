@@ -32,6 +32,7 @@ var __app = (() => {
   var call = (name, args) => rt.call(name, args);
   var declarations = g.__rucgoDeclarations = {
     sms: [],
+    mail: [],
     events: [],
     tile: false,
     wraps: [],
@@ -446,6 +447,10 @@ var __app = (() => {
       }
     }
   }
+  var mailState = rt.reactive({ turn: 0 }).proxy;
+  rt.onWake(() => {
+    mailState.turn++;
+  });
   var eventCapability = {
     "card.trade": "card.trades.events@1",
     notice: "notices.events@1",
@@ -453,7 +458,8 @@ var __app = (() => {
     booking: "space.bookings.events@1",
     application: "hall.applications.events@1",
     repair: "repair.tickets.events@1",
-    todo: "agenda.todos.events@1"
+    todo: "agenda.todos.events@1",
+    mail: "mail.messages.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -477,7 +483,7 @@ var __app = (() => {
   async function scanListener(l) {
     const name = eventCapability[l.kind];
     if (!(l.key in eventCursors)) {
-      eventCursors[l.key] = (await call(name, {})).latest;
+      eventCursors[l.key] = (await call(name, { filter: l.filter ?? void 0 })).latest;
       return;
     }
     for (; ; ) {

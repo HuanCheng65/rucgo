@@ -32,6 +32,7 @@ import 'obe.dart' show forgetObeAccounts;
 import 'obe_book.dart' show ObeStore, obeStoreProvider;
 import 'assistant_config.dart' show SecretStore, secretStoreProvider;
 import 'mail.dart' show forgetMail;
+import 'mail_tidy.dart' show forgetAppMailProvider;
 import 'mailbox.dart' show MailStore, mailStoreProvider;
 import 'assistant.dart' show assistantMemoryProvider;
 import 'chat_history.dart' show chatStoreProvider;
@@ -100,6 +101,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     handins: ref.watch(handinStoreProvider),
     obe: ref.watch(obeStoreProvider),
     mails: ref.watch(mailStoreProvider),
+    forgetAppMail: ref.watch(forgetAppMailProvider),
     secrets: ref.watch(secretStoreProvider),
   ),
   name: 'identitySwitch',
@@ -135,6 +137,7 @@ class IdentitySwitch {
     required this.handins,
     required this.obe,
     required this.mails,
+    required this.forgetAppMail,
     required this.secrets,
   });
 
@@ -166,6 +169,9 @@ class IdentitySwitch {
 
   /// 接进来的邮箱（授权码与草稿在 [secrets] 里）与存下的邮件：是这个人的，退出时删掉。
   final MailStore mails;
+
+  /// 删掉迷你应用整理邮件的记录、给它们的新邮件。
+  final Future<void> Function() forgetAppMail;
 
   /// 助手记下的事与对话记录。是这个人的，退出时删掉；换身份（同一个人的另一个学号）
   /// 不删。
@@ -219,6 +225,7 @@ class IdentitySwitch {
     await obe.clear();
     await forgetObeAccounts(secrets);
     await forgetMail(secrets, mails, preferences);
+    await forgetAppMail();
     await forgetAuthorization(preferences);
     await authLog.clear();
     await tasks.clear();

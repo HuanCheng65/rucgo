@@ -14,6 +14,8 @@ const miniAppApi = 2;
 
 enum AppPermission {
   sms('sms'),
+  mail('mail'),
+  mailManage('mailManage'),
   schedule('schedule'),
   todos('todos'),
   grades('grades'),
@@ -58,6 +60,10 @@ class PermissionNeed {
   /// 日程、待办里的：添加，与修改自己添加的。
   static const add = 'add';
 
+  /// 邮件：标题（连同发件人、时间）与正文分开；[inbox] 是收件箱里的全部，只读一部分的写成
+  /// 「from=词」「title=词」（见 [MailFilter]）。
+  static const mailTitle = 'title', mailBody = 'body', inbox = 'inbox';
+
   /// 存用户选择的键。
   String get key => target == null ? permission.id : '${permission.id}:$target';
 
@@ -70,8 +76,50 @@ class PermissionNeed {
   PermissionNeed withRange(Set<String> range) => PermissionNeed(permission, target: target, range: range);
 }
 
+/// 应用只要一部分邮件：发件人（名字或地址）含 [from] 里任一个词，且标题含 [title] 里任一个词。
+class MailFilter {
+  const MailFilter({this.from = const [], this.title = const []});
+
+  /// [args] 里的 from、title，一个词或几个词；写得不对抛 [CapabilityError]。
+  factory MailFilter.of(Map<Object?, Object?>? args) {
+    List<String> words(String key) => switch (args?[key]) {
+      null => const [],
+      final String word when word.trim().isNotEmpty => [word.trim()],
+      final List<Object?> list when list.isNotEmpty && list.every((w) => w is String && w.trim().isNotEmpty) => [
+        for (final w in list) (w as String).trim(),
+      ],
+      _ => throw CapabilityError(CapabilityError.invalid, '$key 要是一个词或几个词的数组'),
+    };
+    return MailFilter(from: words('from'), title: words('title'));
+  }
+
+  final List<String> from;
+  final List<String> title;
+
+  static bool _has(List<String> words, String text) {
+    final lower = text.toLowerCase();
+    return words.isEmpty || words.any((w) => lower.contains(w.toLowerCase()));
+  }
+
+  bool matches({required String from, required String title}) => _has(this.from, from) && _has(this.title, title);
+
+  /// 权限范围里怎么记。两样都限了的只记发件人：读到的都在它里面。
+  Set<String> get range => from.isNotEmpty
+      ? {for (final w in from) 'from=$w'}
+      : title.isNotEmpty
+      ? {for (final w in title) 'title=$w'}
+      : const {PermissionNeed.inbox};
+}
+
 /// 能力归哪一项权限，与它读的是什么。读用户数据的能力都要在这里（test/capabilities/permissions_test.dart 查）。
 const _reads = <String, (AppPermission, String)>{
+  'mail.messages.list': (AppPermission.mail, PermissionNeed.mailTitle),
+  'mail.messages.events': (AppPermission.mail, PermissionNeed.mailTitle),
+  'mail.messages.get': (AppPermission.mail, PermissionNeed.mailBody),
+  'mail.messages.mark': (AppPermission.mailManage, 'mark'),
+  'mail.messages.move': (AppPermission.mailManage, 'move'),
+  'mail.folders.list': (AppPermission.mailManage, 'move'),
+  'mail.messages.trash': (AppPermission.mailManage, 'trash'),
   'academic.timetable.get': (AppPermission.schedule, 'timetable'),
   'academic.exams.list': (AppPermission.schedule, 'exams'),
   'calendar.events.list': (AppPermission.schedule, 'events'),
@@ -148,6 +196,16 @@ PermissionNeed? permissionNeed(String name, Map<String, Object?> args, Set<Strin
       },
     ),
     AppPermission.apps => PermissionNeed(permission, target: '${args['app']}'),
+    AppPermission.mail => PermissionNeed(
+      permission,
+      range: {
+        _reads[name]!.$2,
+        // 读正文只认列表、事件里给过的邮件，不另外扩大范围。
+        if (name == 'mail.messages.list') ...MailFilter.of(args).range,
+        if (name == 'mail.messages.events')
+          ...MailFilter.of(switch (args['filter']) { final Map<Object?, Object?> f => f, _ => null }).range,
+      },
+    ),
     _ => PermissionNeed(permission, range: {?_reads[name]?.$2}),
   };
 }
@@ -220,6 +278,15 @@ abstract interface class PermissionHolder implements CapabilityCaller {
 
   /// 应用请 App 再问一次。拒绝过的，只有用户刚点了应用里的按钮才弹窗。
   Future<PermissionStatus> request(PermissionNeed need);
+
+  /// 用户正在用它。
+  bool get visible;
+
+  /// 用户刚点了应用里的按钮，这次调用是用户要的。
+  bool get justTapped;
+
+  /// 用户不让它用的邮箱（`MailAccount.id`）。
+  Set<String> get closedMailboxes;
 }
 
 /// [status] 是 granted、denied 或 unasked。

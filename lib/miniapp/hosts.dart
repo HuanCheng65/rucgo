@@ -69,10 +69,21 @@ class MiniAppLease {
   Route<Object?>? get _shown {
     final c = context();
     if (c == null || !c.mounted) return null;
-    // 底栏上没在看的那一格不算。
-    if (!TickerMode.valuesOf(c).enabled) return null;
     final route = ModalRoute.of(c);
-    return route != null && MiniPages.showing(route) ? route : null;
+    return route != null && MiniPages.showing(route) && _onThisTab(c, route) ? route : null;
+  }
+
+  /// 底栏上没在看的那一格不算。只看 [route] 里面的 TickerMode：应用自己的下一页盖上来时，整个 [route] 也会停表，
+  /// 那时用户仍在用它。
+  static bool _onThisTab(BuildContext context, ModalRoute<Object?> route) {
+    final top = route.subtreeContext;
+    var on = true;
+    context.visitAncestorElements((e) {
+      if (e == top) return false;
+      if (e.widget case TickerMode(enabled: false)) on = false;
+      return on;
+    });
+    return on;
   }
 }
 
@@ -271,6 +282,15 @@ class _Caller implements PermissionHolder {
 
   @override
   Future<PermissionStatus> request(PermissionNeed need) => _entry.gate.request(need);
+
+  @override
+  bool get visible => _entry.gate.inUse();
+
+  @override
+  bool get justTapped => _entry.ready?.justTapped ?? false;
+
+  @override
+  Set<String> get closedMailboxes => AppPermissions.closedMailboxes(app.caller);
 
   @override
   Future<bool> confirm(Capability capability, String summary) async {

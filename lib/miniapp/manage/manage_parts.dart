@@ -82,6 +82,25 @@ class PermissionRow extends StatelessWidget {
   );
 }
 
+/// 标题下面写是哪个应用。
+class AppLine extends StatelessWidget {
+  const AppLine({super.key, required this.app});
+
+  final MiniAppManifest app;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.l),
+    child: Row(
+      spacing: Gap.s,
+      children: [
+        manageIcon(app, 24, faded: false),
+        Text(app.name, style: context.type.body.copyWith(color: context.colors.textSecondary)),
+      ],
+    ),
+  );
+}
+
 /// 图标加一句话，不能点。
 class ManageLine extends StatelessWidget {
   const ManageLine({super.key, required this.icon, required this.text});

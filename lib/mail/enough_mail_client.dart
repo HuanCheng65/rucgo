@@ -381,17 +381,67 @@ class EnoughMailClient implements MailClient {
       });
 
   @override
-  Future<void> move(MailAccount account, String folder, List<int> uids, String target) => _run(account, (client) async {
-        if (uids.isEmpty) return;
+  Future<Map<int, int>> move(MailAccount account, String folder, List<int> uids, String target) =>
+      _run(account, (client) async {
+        if (uids.isEmpty) return const {};
         await client.selectMailboxByPath(folder);
         final all = em.MessageSequence.fromIds(uids, isUid: true);
         if (client.serverInfo.supportsMove) {
-          await client.uidMove(all, targetMailboxPath: target);
-          return;
+          return _placed(await client.uidMove(all, targetMailboxPath: target));
         }
-        await client.uidCopy(all, targetMailboxPath: target);
+        final copied = await client.uidCopy(all, targetMailboxPath: target);
         await _erase(client, all);
+        return _placed(copied);
       });
+
+  /// 服务器答复的新旧编号对照（COPYUID，RFC 4315）。
+  static Map<int, int> _placed(em.GenericImapResult result) {
+    final code = result.responseCodeCopyUid;
+    final from = code?.originalSequence?.toList() ?? const [], to = code?.targetSequence.toList() ?? const [];
+    return from.length == to.length ? Map.fromIterables(from, to) : const {};
+  }
+
+  @override
+  Future<List<MailSummary>> pick(MailAccount account, String folder, List<int> uids) => _run(account, (client) async {
+        if (uids.isEmpty) return const [];
+        await client.selectMailboxByPath(folder);
+        final result = await client.uidFetchMessages(
+            em.MessageSequence.fromIds(uids, isUid: true), '(UID ENVELOPE FLAGS INTERNALDATE)');
+        return [for (final m in result.messages) if (m.uid case final uid?) _summary(account, folder, uid, m)];
+      });
+
+  @override
+  Future<List<int>> locate(MailAccount account, String folder, String messageId) => _run(account, (client) async {
+        await client.selectMailboxByPath(folder);
+        return _withId(client, messageId);
+      });
+
+  static Future<List<int>> _withId(em.ImapClient client, String messageId) async =>
+      (await client.uidSearchMessages(searchCriteria: 'HEADER Message-ID "${messageId.replaceAll(RegExp(r'["\\\r\n]'), '')}"'))
+          .matchingSequence
+          ?.toList() ??
+      const [];
+
+  @override
+  Future<MailFolder> createFolder(MailAccount account, String name) async {
+    MailFolder? same(List<MailFolder> all) => all.where((f) => f.name == name && !f.isInbox).firstOrNull;
+    final before = await folders(account);
+    if (same(before) case final folder?) return folder;
+    await _run(account, (client) async {
+      // 有的服务器把用户的文件夹都放在收件箱下面，照它已有的来。
+      final inner = 'INBOX${client.serverInfo.pathSeparator ?? '/'}';
+      final others = [for (final f in before) if (!f.isInbox) f];
+      final nested = others.isNotEmpty && others.every((f) => f.path.toUpperCase().startsWith(inner));
+      try {
+        await client.createMailbox(nested ? '$inner$name' : name);
+      } on em.ImapException catch (error) {
+        if (_dropped(_firstLine(error.message))) rethrow;
+        // 建成了、库却没认出来的也会报错：下面以服务器列出来的为准。
+        debugPrint('建文件夹：$error');
+      }
+    });
+    return same(await folders(account)) ?? (throw MailRefused('邮箱服务器不允许新建文件夹「$name」'));
+  }
 
   @override
   Future<void> erase(MailAccount account, String folder, List<int> uids) => _run(account, (client) async {
@@ -412,12 +462,12 @@ class EnoughMailClient implements MailClient {
     final message = mail == null ? null : await _build(mail, draft: true);
     await _run(account, (client) async {
       await client.selectMailboxByPath(folder);
-      final old = (await client.uidSearchMessages(searchCriteria: 'HEADER Message-ID "$messageId"')).matchingSequence;
+      final old = await _withId(client, messageId);
       if (message != null) {
         await client.appendMessage(message, flags: [em.MessageFlags.draft, em.MessageFlags.seen], targetMailboxPath: folder);
       }
       // 先存新的再删旧的：中途断了多一份，不会一份都没有。
-      if (old != null && old.isNotEmpty) await _erase(client, em.MessageSequence.fromIds(old.toList(), isUid: true));
+      if (old.isNotEmpty) await _erase(client, em.MessageSequence.fromIds(old, isUid: true));
     });
   }
 

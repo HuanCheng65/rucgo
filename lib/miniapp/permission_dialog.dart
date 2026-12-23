@@ -23,6 +23,7 @@ Future<PermissionAnswer?> showPermissionDialog(BuildContext context, PermissionQ
         if (background && timing != null) ('时机', timing),
         if (!background && need.permission == AppPermission.ai) ('费用', '计入你的模型账户'),
         if (!background) if (permissionRange(need) case final range?) ('范围', range),
+        if (!background) if (permissionNetwork(app, need.permission) case final network?) ('联网', network),
       ],
     ),
     vertical: need.permission.levels,

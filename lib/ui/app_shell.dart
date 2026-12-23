@@ -24,6 +24,10 @@ import '../l10n/l10n.dart';
 import '../plugins/points.dart';
 import '../plugins/ui.dart';
 import '../mail/mail_client.dart' show MailSummary;
+import '../mail/mail_tidy.dart' show MailTidyStore;
+import '../miniapp/permissions.dart' show AppPermissions;
+import '../miniapp/user_apps.dart' show UserApps;
+import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
 import 'agenda/todos_page.dart';
 import '../state/handin.dart' show handinBookProvider;
@@ -207,6 +211,8 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.read(sourceLedgerProvider.notifier).revalidate();
           // App 没开着时后台跑过的迷你应用可能交了新磁贴。
           ref.invalidate(miniAppTileProvider);
+          // 应用在后台整理过的邮件，管理页上要看得到。
+          MailTidyStore.changes.value++;
           // 自动任务也可能改了待办与日程。读不出时页面上自有说明。
           if (ref.read(agendaBookProvider.exists)) {
             ref.read(agendaBookProvider.notifier).reread().ignore();
@@ -229,12 +235,9 @@ class _AppShellState extends ConsumerState<AppShell>
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
     // 就弹面板。
-    // 邮箱增减时，后台查新邮件跟着登记或撤掉。
-    ref.listenManual(mailAccountsProvider, fireImmediately: true, (_, next) {
-      if (next.value case final accounts?) {
-        ref.read(mailWatchSchedulerProvider)(ref.read(mailPrefsProvider), accounts).ignore();
-      }
-    });
+    // 邮箱增减、等新邮件的迷你应用变了时，后台查新邮件跟着登记或撤掉。
+    ref.listenManual(mailAccountsProvider, fireImmediately: true, (_, _) => _scheduleMailWatch());
+    _mailApps.addListener(_scheduleMailWatch);
     ref.listenManual(updateProvider, (_, next) {
       // 上面压着别的页面或面板（正填着表、正在问通知权限）时不打断；明天再查到再说。
       if (next case UpdateAvailable(announce: true)
@@ -291,8 +294,17 @@ class _AppShellState extends ConsumerState<AppShell>
 
   late final _benchDriver = _ShellBenchDriver(this);
 
+  static final _mailApps = Listenable.merge([UserApps.changes, PluginSwitches.changes, AppPermissions.changes]);
+
+  void _scheduleMailWatch() {
+    if (ref.read(mailAccountsProvider).value case final accounts?) {
+      ref.read(mailWatchSchedulerProvider)(ref.read(mailPrefsProvider), accounts).ignore();
+    }
+  }
+
   @override
   void dispose() {
+    _mailApps.removeListener(_scheduleMailWatch);
     DebugRender.premiumGlass.removeListener(_onDebugRender);
     DebugRender.frostGhost.removeListener(_onDebugRender);
     DebugRender.premiumLens.removeListener(_onDebugRender);

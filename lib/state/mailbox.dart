@@ -510,6 +510,18 @@ class Mailbox extends Notifier<MailboxState> {
     await Future.wait([for (final l in [..._leaves]) l.commit().onError<MailFailure>((_, _) {})]);
   }
 
+  /// 应用在 [account] 里整理过：[paths] 里取到过的文件夹再取一次，新建的文件夹补进来。
+  Future<void> reread(String account, Set<String> paths) async {
+    if (state.folders.containsKey(account) && !paths.every((p) => state.foldersOf(account).any((f) => f.path == p))) {
+      unawaited(_folders.remove(account));
+      await _loadFolders(account);
+    }
+    await Future.wait([
+      for (final id in [...state.boxes.keys])
+        if (id.account == account && paths.contains(id.path)) _load(id),
+    ]);
+  }
+
   /// 刚发出、刚存了草稿：那个文件夹再取一次。
   Future<void> touch(String account, MailRole role) async {
     final folder = state.folder(account, role);

@@ -16,7 +16,7 @@
 - permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
-- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
+- on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : (K extends 'mail' ? MailFilter : EventFilter<Events[K]>) | null, handle: (event: Events…  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
 - history(name: ReadingName, { days }?: { days?: number | undefined; }): Promise<{ at: string; value: number; }[]>  // 最近 days 天（默认 30，最多 180）的读数，按时间排
 - channels(spec: Record<string, { name: string; kind: ChannelKind; }>): void  // 声明这个应用的通知渠道
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
@@ -153,6 +153,14 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
 - sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
+mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
+- mail.list(options?: MailFilter & { unread?: boolean | undefined; days?: number | undefined; limit?: number | undefined; }): Promise<{ mails: Mail[]; failed: string[]; }>  // 新的在前
+- mail.get(id: string): Promise<MailContent>  // 读正文
+- mail.mark(ids: string | string[], changes: { read?: boolean | undefined; starred?: boolean | undefined; }): Promise<MailTidied>  // 标为已读或未读、加或去掉星标，没给的不动
+- mail.archive(ids: string | string[]): Promise<MailTidied>  // 移到「归档」，邮箱里没有这个文件夹的先建一个
+- mail.move(ids: string | string[], folder: string): Promise<MailTidied>  // 移到用户自己的文件夹，folder 是 folders() 给的 id，要和邮件在同一个邮箱
+- mail.trash(ids: string | string[]): Promise<MailTidied>  // 移到「已删除」，邮箱里没有这个文件夹的先建一个
+- mail.folders(): Promise<{ id: string; name: string; mailbox: string; }[]>  // 能移过去的文件夹
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）
 

@@ -84,6 +84,10 @@ class MailFolder {
 
   bool get isInbox => path.toUpperCase() == 'INBOX';
 
+  /// 放归档邮件的那个。各家叫法不同，按名字认。
+  bool get isArchive =>
+      role == MailRole.other && const {'归档', '已归档', '归档邮件', 'archive', 'archives'}.contains(name.trim().toLowerCase());
+
   Map<String, Object?> toJson() => {'path': path, 'name': name, if (role != MailRole.other) 'role': role.name};
 
   @override

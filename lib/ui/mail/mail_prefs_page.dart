@@ -10,6 +10,8 @@ import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
 import '../../state/mail.dart';
 import '../../state/mailbox.dart';
+import '../../capabilities/permissions.dart' show AppPermission;
+import '../../miniapp/manage/permission_pages.dart' show PermissionAppsPage;
 import '../assistant/remi_mail_page.dart';
 import '../settings/reminders_page.dart';
 import '../settings/settings_widgets.dart';
@@ -144,6 +146,10 @@ class _MailPrefsPageState extends ConsumerState<MailPrefsPage> {
                   title: l10n.assistantName,
                   value: remiMailValue(l10n, accounts),
                   onTap: () => push(const RemiMailPage()),
+                ),
+                SettingsTile(
+                  title: l10n.settingsMiniApps,
+                  onTap: () => push(const PermissionAppsPage(permission: AppPermission.mail)),
                 ),
               ],
             ),

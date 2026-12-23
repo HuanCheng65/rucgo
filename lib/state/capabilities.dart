@@ -18,6 +18,7 @@ import '../capabilities/campus/common.dart';
 import '../capabilities/campus/evaluation.dart';
 import '../capabilities/campus/hall_revoke.dart';
 import '../capabilities/campus/life.dart';
+import '../capabilities/campus/mail.dart';
 import '../capabilities/campus/places.dart';
 import '../capabilities/campus/repairs.dart';
 import '../capabilities/campus/spaces.dart';
@@ -116,6 +117,7 @@ CapabilityRegistry appCapabilities({
     if (campus != null) ...[
       ...academicCapabilities(campus),
       ...agendaCapabilities(campus, appEventLog),
+      ...mailCapabilities(campus, appEventLog, root, tidied: () => mailTidied),
       ...cardCapabilities(campus),
       ...lifeCapabilities(campus),
       ...bookingCapabilities(campus),
@@ -134,6 +136,9 @@ PageOpener? pageOpener;
 
 /// 同上，选图（见 miniapp/media_picker.dart）。
 MediaPicker? mediaPicker;
+
+/// 同上，应用整理了邮件后给用户一条能撤销的提示（见 miniapp/mail_undo.dart）。
+MailTidied? mailTidied;
 
 /// 迷你应用选过的图，与能力层写的是同一处。
 final miniAppMedia = MediaStore(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities'));

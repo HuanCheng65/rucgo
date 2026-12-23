@@ -14,6 +14,7 @@ import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../plugins/switches.dart';
 import '../../state/capabilities.dart';
+import '../../state/mail_tidy.dart';
 import '../../state/today_tiles.dart';
 import '../apps.dart';
 import '../builder/build_job.dart';
@@ -73,6 +74,11 @@ Future<void> deleteUserApp(CapabilityRegistry registry, MiniAppManifest app) asy
     await miniAppMedia.clear(app.caller);
   } on Object catch (e) {
     debugPrint('清应用的图失败：$e');
+  }
+  try {
+    await mailTidyStore.clear(app: app.caller);
+  } on Object catch (e) {
+    debugPrint('清邮件整理记录失败：$e');
   }
   await UserApps.remove(app.id);
 }

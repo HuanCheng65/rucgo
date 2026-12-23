@@ -43,6 +43,7 @@ const pageTargets = {
   'hall.apply': '办事大厅一个事项的申请表，params.matter 是 hall.matters.search 的 id；'
       'params.values 可以按栏目名预先填上几栏（文字、数字写原文，选项写选项的名字，日期写 YYYY-MM-DD 或 YYYY-MM-DD HH:mm），'
       '认不出的栏跳过，由用户核对后自己提交',
+  'mail.compose': '写邮件，params.to、params.cc（地址或地址的数组）、params.subject、params.text 预先填好，都可以不给，由用户自己发送',
 };
 
 /// App 界面那一侧：怎么开。界面没起来（后台）时没有。
