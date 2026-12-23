@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
-import '../../agenda/book.dart';
 import '../../agenda/quick_due.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
@@ -18,12 +19,18 @@ import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/evaluation.dart';
 import '../../state/obe.dart' show obeContentProvider;
+import '../../state/voice.dart';
+import '../../voice/voice_session.dart';
+import '../assistant/assistant_settings_page.dart';
+import '../assistant/composer.dart';
+import '../assistant/fade_in_text.dart';
+import '../assistant/voice_widgets.dart';
 import '../failure.dart';
 import '../intake/intake_actions.dart';
-import 'agenda_actions.dart';
-import 'agenda_format.dart';
+import '../intake/intake_sheet.dart' show IntakeSource;
 import 'source_notes.dart';
 import 'todo_row.dart';
+import 'todo_tidy.dart';
 
 /// 待办：按截止分成今天、本周、以后、无截止，过了期的在今天里。做完的收在最后，底部直接
 /// 添加。
@@ -34,44 +41,127 @@ class TodosPage extends ConsumerStatefulWidget {
   ConsumerState<TodosPage> createState() => _TodosPageState();
 }
 
-class _TodosPageState extends ConsumerState<TodosPage> {
-  final _text = TextEditingController();
+class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateMixin, WidgetsBindingObserver {
+  final _text = FadeInTextController();
+  final _focus = FocusNode();
   bool _showDone = false;
+
+  late final VoiceSession _voice = ref.read(voiceSessionProvider);
+  late final _meter = VoiceMeter(this, _voice);
+  late final Ticker _fade = createTicker(_onFade);
+
+  /// 剪贴板里有文字。只问有没有，点了「粘贴」才读。
+  bool _pasteable = false;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _voice.addListener(_onVoice);
+    _focus.addListener(_checkClipboard);
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _voice.removeListener(_onVoice);
+    if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();
+    _meter.dispose();
+    _fade.dispose();
     _text.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  /// 点掉过的那句不再认，改了字才重新认。
-  String? _plain;
-
-  /// 输入里写的截止。「下次课前」要写出是哪门课才算得出。
-  ({String title, TodoDue due, AgendaLink? course})? _quick(List<AgendaEvent> ahead) {
-    final text = _text.text.trim();
-    if (text.isEmpty || text == _plain) return null;
-    final now = DateTime.now();
-    final quick = quickDue(text, now);
-    if (quick == null) return null;
-    if (quick.due case final due?) return (title: quick.title, due: due, course: null);
-    final names = {
-      for (final e in ahead)
-        if (e.kind == EventKind.course && text.contains(e.title)) e.title,
-    }.toList()
-      ..sort((a, b) => b.length - a.length);
-    final course = names.isEmpty ? null : findCourse(names.first, ahead);
-    final due = course == null ? null : TodoDue.anchored(DueAnchor(to: course.to, after: now), ahead);
-    return due == null ? null : (title: quick.title, due: due, course: course);
+  /// 去别的应用复制了再回来。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _checkClipboard();
   }
 
-  Future<void> _add(({String title, TodoDue due, AgendaLink? course})? quick) async {
+  Future<void> _checkClipboard() async {
+    final has = _focus.hasFocus && await Clipboard.hasStrings();
+    if (mounted && has != _pasteable) setState(() => _pasteable = has);
+  }
+
+  Future<void> _paste() async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      messenger.showRucSnackBar(l10n.todoClipboardEmpty, replace: true);
+      return;
+    }
+    _fill(text);
+  }
+
+  void _fill(String text) =>
+      _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+
+  /// 撤销了添加，把写的放回去；已经在写别的就不动。
+  void _restore(String text) {
+    if (mounted && _text.text.trim().isEmpty) _fill(text);
+  }
+
+  /// 像好几件的打开面板核对，一件的直接进列表再整理。没设模型的都照原样添加。
+  Future<void> _send() async {
     final text = _text.text.trim();
-    if (text.isEmpty) return;
-    final done = await changeAgenda(context, ref, [
-      quick == null ? AddTodo(text) : AddTodo(quick.title, due: quick.due, about: [?quick.course]),
-    ]);
-    if (done != null && mounted) setState(_text.clear);
+    if (text.isEmpty || _sending) return;
+    _sending = true;
+    try {
+      if (looksLikeSeveral(text) && await canTidy(ref)) {
+        if (!mounted) return;
+        final count = await intake(context, IntakeSource.text(text), onUndone: () => _restore(text));
+        if (count > 0 && mounted) _text.clear();
+        return;
+      }
+      if (!mounted) return;
+      final ahead = ref.read(agendaAheadProvider).value ?? const <AgendaEvent>[];
+      final done = await addTodoText(context, ref, text, ahead: ahead, onUndone: () => _restore(text));
+      if (done && mounted) _text.clear();
+    } finally {
+      _sending = false;
+    }
+  }
+
+  /// 说的话填进输入框，接着改或直接添加。
+  void _onVoice() {
+    if (!mounted || !_voice.hasTranscript || ModalRoute.of(context)?.isCurrent == false) return;
+    final text = _voice.takeTranscript()!;
+    final animate = !Motion.reduced(context);
+    _text.fadeIn(text, animate: animate);
+    _fade.stop();
+    if (animate) {
+      _fade.start();
+    } else {
+      _focus.requestFocus();
+    }
+  }
+
+  void _onFade(Duration elapsed) {
+    _text.advance(elapsed);
+    if (_text.fading) return;
+    _fade.stop();
+    _focus.requestFocus();
+  }
+
+  static const _system = MethodChannel('rucgo/system');
+
+  void _onHintAction(VoiceHint hint) {
+    switch (hint) {
+      case VoiceFailedHint():
+        _voice.retry();
+      case VoicePermissionHint():
+        _voice.dismissHint();
+        _system.invokeMethod<void>('openAppSettings');
+      case VoiceNotConfiguredHint():
+        _voice.dismissHint();
+        AssistantSettingsPage.open(context);
+      case _:
+        break;
+    }
   }
 
   @override
@@ -80,9 +170,8 @@ class _TodosPageState extends ConsumerState<TodosPage> {
     final todos = ref.watch(agendaTodosProvider);
     final book = ref.watch(agendaBookProvider);
     final today = dateOf(DateTime.now());
-    // 写到「课前」才要知道往后的课。
-    final quick = _quick(
-        _text.text.contains('课') ? ref.watch(agendaAheadProvider).value ?? const [] : const []);
+    // 写「下次课前」要知道往后的课，先让它取着。
+    ref.watch(agendaAheadProvider);
     final sunday = addDays(mondayOf(today), 6);
     final groups = <String, List<AgendaTodo>>{};
     for (final todo in todos.open) {
@@ -112,9 +201,18 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           ],
         );
 
-    return Scaffold(
+    final theme = Theme.of(context);
+    return Theme(
+      // 提示条停在输入条上面，不挡着接着写。
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(
+          insetPadding: const EdgeInsets.fromLTRB(pageInset, Gap.xs, pageInset, _barGap * 2 + composerMinHeight),
+        ),
+      ),
+      child: Scaffold(
       // 学校来源的待办长按有菜单。
-      body: RucMenuFocus(child: RucPage(
+      body: Stack(children: [
+        RucMenuFocus(child: RucPage(
         title: l10n.todosTitle,
         onRefresh: () async {
           ref.invalidate(evaluationBatchesProvider);
@@ -122,15 +220,27 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           ref.invalidate(obeContentProvider);
           await ref.read(evaluationReminderProvider.future).then<void>((_) {}, onError: (_) {});
         },
-        bottomBar: _AddBar(
-          controller: _text,
-          enabled: !book.hasError,
-          onChanged: () => setState(() {}),
-          due: quick == null ? null : dueText(l10n, quick.due, DateTime.now()),
-          onDropDue: () => setState(() => _plain = _text.text.trim()),
-          onAdd: () => _add(quick),
-          onPaste: () => intakeClipboard(context),
-          onImages: () => intakeImages(context),
+        bottomBar: IgnorePointer(
+          ignoring: book.hasError,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset, vertical: _barGap),
+            child: AssistantComposer(
+              flat: true,
+              hint: l10n.todoAdd,
+              sendLabel: l10n.todoAdd,
+              controller: _text,
+              focus: _focus,
+              busy: false,
+              onSend: (_) => unawaited(_send()),
+              onStop: () {},
+              voice: _voice,
+              meter: _meter,
+              extras: [
+                if (_pasteable) _BarButton(icon: Icons.content_paste_rounded, label: l10n.todoPaste, onTap: _paste),
+                _BarButton(icon: Icons.image_outlined, label: l10n.intakePhoto, onTap: () => intakeImages(context)),
+              ],
+            ),
+          ),
         ),
         children: [
           if (book.hasError)
@@ -161,6 +271,22 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           ],
         ],
       )),
+        Positioned(
+          left: pageInset,
+          right: pageInset,
+          bottom: MediaQuery.paddingOf(context).bottom + _barGap + composerMinHeight + Gap.l,
+          child: Center(
+            child: ListenableBuilder(
+              listenable: _voice,
+              builder: (context, _) => VoiceHintPill(
+                hint: _voice.origin == VoiceOrigin.composer ? _voice.hint : null,
+                onAction: _onHintAction,
+              ),
+            ),
+          ),
+        ),
+      ]),
+      ),
     );
   }
 }
@@ -203,100 +329,22 @@ class _DoneHeader extends StatelessWidget {
   }
 }
 
-/// 底部的输入条。
-class _AddBar extends StatelessWidget {
-  const _AddBar({required this.controller, required this.enabled, required this.onChanged, required this.due, required this.onDropDue, required this.onAdd, required this.onPaste, required this.onImages});
+/// 输入条上下留多少。
+const _barGap = Gap.s;
 
-  final TextEditingController controller;
-  final bool enabled;
-  final VoidCallback onChanged;
+/// 输入条空着时麦克风左边的一颗钮。
+class _BarButton extends StatelessWidget {
+  const _BarButton({required this.icon, required this.label, required this.onTap});
 
-  /// 认出来的截止，点一下就不要。
-  final String? due;
-  final VoidCallback onDropDue;
-  final Future<void> Function() onAdd;
-  final Future<void> Function() onPaste;
-  final Future<void> Function() onImages;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final filled = controller.text.trim().isNotEmpty;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.s),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
-        decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.field)),
-        padding: const EdgeInsets.only(left: Gap.l, right: Gap.xs),
-        child: Row(
-          children: [
-            Expanded(
-              child: RucTextField.inline(
-                controller: controller,
-                enabled: enabled,
-                hint: l10n.todoAdd,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) => onChanged(),
-                onSubmitted: (_) => unawaited(onAdd()),
-              ),
-            ),
-            if (due case final due? when filled)
-              Semantics(
-                button: true,
-                label: l10n.todoDueDrop(due),
-                excludeSemantics: true,
-                child: InkWell(
-                  onTap: onDropDue,
-                  customBorder: rucShape(Radii.inner),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: Gap.m),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(due, style: context.type.rowMeta.copyWith(color: c.brand)),
-                        const SizedBox(width: Gap.xs),
-                        Icon(Icons.close_rounded, size: 14, color: c.textTertiary),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            RucSwitcher(
-              fast: true,
-              alignment: Alignment.center,
-              child: filled
-                  ? IconButton.filled(
-                      key: const ValueKey('add'),
-                      onPressed: onAdd,
-                      tooltip: l10n.todoAdd,
-                      style: IconButton.styleFrom(
-                        backgroundColor: c.textPrimary,
-                        foregroundColor: c.surface,
-                        fixedSize: const Size(44, 44),
-                      ),
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 22),
-                    )
-                  : Row(
-                      key: const ValueKey('intake'),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final (icon, label, onTap) in [
-                          (Icons.image_outlined, l10n.intakePhoto, onImages),
-                          (Icons.content_paste_rounded, l10n.todoPaste, onPaste),
-                        ])
-                          IconButton(
-                            onPressed: enabled ? onTap : null,
-                            tooltip: label,
-                            style: IconButton.styleFrom(fixedSize: const Size(44, 44)),
-                            icon: Icon(icon, size: 22, color: c.textPrimary),
-                          ),
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => IconButton(
+        onPressed: onTap,
+        tooltip: label,
+        style: IconButton.styleFrom(fixedSize: const Size(44, 44), tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+        icon: Icon(icon, size: 24, color: context.colors.textPrimary),
+      );
 }

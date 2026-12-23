@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' show ImageSource;
 
 import '../../agenda/agenda.dart';
@@ -19,6 +20,19 @@ Future<void> showAddSheet(BuildContext context, {AgendaLink? course}) async {
     builder: (sheet) => _AddSheet(onPick: (next) => Navigator.of(sheet).pop(next), page: context, course: course),
   );
   if (next != null && context.mounted) await next();
+}
+
+/// 剪贴板里的文字。
+Future<void> _paste(BuildContext context, AgendaLink? course) async {
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+  if (!context.mounted) return;
+  if (text.isEmpty) {
+    messenger.showRucSnackBar(l10n.todoClipboardEmpty, replace: true);
+    return;
+  }
+  await intake(context, IntakeSource.text(text), course: course);
 }
 
 class _AddSheet extends StatefulWidget {
@@ -62,7 +76,7 @@ class _AddSheetState extends State<_AddSheet> {
           spacing: Gap.s,
           children: [
             for (final (icon, label, go) in [
-              (Icons.content_paste_rounded, l10n.todoPaste, () => intakeClipboard(widget.page, course: course)),
+              (Icons.content_paste_rounded, l10n.todoPaste, () => _paste(widget.page, course)),
               (
                 Icons.image_outlined,
                 l10n.courseAddGallery,

@@ -250,8 +250,8 @@ void main() {
           card: _FakeCard(dorm: _myDorm()), brightness: brightness);
 
       expect(find.text('¥4.30'), findsOneWidget);
-      // 本月支出由流水里的支出相加：样本四笔里三笔是支出。
-      expect(find.text('−¥24.86'), findsOneWidget);
+      // 本月支出取账单的合计，与点进去的账单页是同一个数。
+      expect(find.text('−¥65.55'), findsOneWidget);
       expect(find.text('知行1浴室'), findsOneWidget);
     });
   }

@@ -94,7 +94,15 @@ class _BillPageState extends ConsumerState<BillPage> {
           child: _Tile(
             child: _Trend(
               months: overview.months,
-              totals: overview.totals,
+              // 近半年是另一个接口给的，与账单可能差几分钱：选中的这个月以账单为准。
+              totals: [
+                for (final total in overview.totals)
+                  if (total.month != month) total,
+                if (bill.value case final bill?)
+                  MonthlyTotal(month: month, amount: bill.total)
+                else
+                  ...overview.totals.where((total) => total.month == month),
+              ],
               selected: month,
               onSelect: _select,
             ),

@@ -94,6 +94,15 @@ void main() {
     expect(find.text('评教'), findsNothing);
   });
 
+  testWidgets('「我的」只有一枚「新建」时，读屏的范围就是那一枚', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _show(tester);
+    final node = tester.getSemantics(find.text('新建'));
+    expect(node.label, '新建');
+    expect(node.rect.width, lessThan(100));
+    handle.dispose();
+  });
+
   testWidgets('搜索先列名字对得上的应用', (tester) async {
     await _show(tester);
 
