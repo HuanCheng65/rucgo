@@ -1,0 +1,74 @@
+"""邮件翻译提示词的对比：四种做法各译一遍 mails.json，核对格式，再两两盲评。
+
+环境变量 RUCGO_LLM_BASE_URL、RUCGO_LLM_KEY、RUCGO_LLM_MODEL；JUDGE_MODEL 是评分用的模型，OUT 是输出目录。
+"""
+import json, os, re, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor as Pool
+here = os.path.dirname(os.path.abspath(__file__))
+E = os.environ
+BASE, KEY, MODEL = E['RUCGO_LLM_BASE_URL'].rstrip('/'), E['RUCGO_LLM_KEY'], E['RUCGO_LLM_MODEL']
+JUDGE = E.get('JUDGE_MODEL', 'deepseek-v4-pro')
+OUT = E.get('OUT', 'out'); os.makedirs(OUT, exist_ok=True)
+SYSTEM = open(here + '/prompt.md', encoding='utf-8').read().replace('{target}', '简体中文')
+PLAIN = '把 <mail> 里的邮件翻译成简体中文。每个 <p id="…"> 是一段，按原样的 <p id="…">译文</p> 输出，保留 <x1> 这类标记，只输出译文。'
+AGAIN = '再译一遍，让它更好。对照原文检查有没有漏译、错译，读起来不像中文的句子重写。按同样的格式输出整封。'
+
+def chat(messages, model=MODEL, think=None):
+    body = {'model': model, 'messages': messages, 'thinking': {'type': 'enabled' if think else 'disabled'}}
+    if think: body['reasoning_effort'] = think
+    for n in range(4):
+        t = time.time()
+        try:
+            r = urllib.request.Request(BASE + '/chat/completions', json.dumps(body).encode(), {'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'})
+            d = json.load(urllib.request.urlopen(r, timeout=400))
+            return d['choices'][0]['message']['content'], {'s': round(time.time() - t, 1), 'in': d['usage']['prompt_tokens'], 'out': d['usage']['completion_tokens']}
+        except Exception as e:
+            err = e; time.sleep(3 * (n + 1))
+    raise err
+
+def source(m): return '\n'.join(f'<p id="{i}">{p}</p>' for i, p in enumerate(m['p']))
+def user(m): return f"<context>\n{m['context']}\n</context>\n<mail>\n{source(m)}\n</mail>"
+def check(m, text):
+    got = dict(re.findall(r'<p id="(\d+)">(.*?)</p>', text, re.S)); bad = []
+    if list(got) != [str(i) for i in range(len(m['p']))]: bad.append('段落对不上：' + ','.join(got))
+    for i, p in enumerate(m['p']):
+        tags = lambda s: sorted(re.findall(r'</?x\d+/?>', s))
+        if tags(p) != tags(got.get(str(i), '')): bad.append(f'第 {i} 段标记对不上')
+    return bad
+def translate(m, how):
+    base = [{'role': 'system', 'content': PLAIN if how == 'plain' else SYSTEM}, {'role': 'user', 'content': user(m)}]
+    text, u = chat(base, think='low' if how == 'think' else None)
+    if how == 'again':
+        text, v = chat(base + [{'role': 'assistant', 'content': text}, {'role': 'user', 'content': AGAIN}])
+        u = {k: round(u[k] + v[k], 1) for k in u}
+    return {'text': text, 'use': u, 'bad': check(m, text)}
+def judge(m, a, b):
+    q = f'''下面是一封邮件和两份简体中文译文。你是资深译审，判断哪一份更好。先看准确（错译、漏译、语气强弱、数字与条件），再看中文是否自然、语气是否得体、术语是否统一。
+<原文>\n{source(m)}\n</原文>\n<译文甲>\n{a}\n</译文甲>\n<译文乙>\n{b}\n</译文乙>
+只输出 JSON：{{"winner":"甲|乙|平","errors_a":["甲里确实译错或漏译的地方"],"errors_b":["乙里的"],"why":"一句话"}}'''
+    t, _ = chat([{'role': 'user', 'content': q}], JUDGE, 'high')
+    return json.loads(re.search(r'\{.*\}', t, re.S)[0])
+
+mails = json.load(open(here + '/mails.json', encoding='utf-8'))
+HOWS = ['plain', 'prompt', 'think', 'again']
+with Pool(8) as pool:
+    done = {(m['id'], h): pool.submit(translate, m, h) for m in mails for h in HOWS}
+    res = {k: f.result() for k, f in done.items()}
+    json.dump({'/'.join(k): v for k, v in res.items()}, open(OUT + '/translations.json', 'w'), ensure_ascii=False, indent=1)
+    jobs = []
+    for m in mails:
+        for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')]:
+            for a, b in [(x, y), (y, x)]:
+                jobs.append((m['id'], a, b, pool.submit(judge, m, res[m['id'], a]['text'], res[m['id'], b]['text'])))
+    votes = []
+    for i, a, b, f in jobs:
+        try: v = f.result()
+        except Exception as e: v = {'winner': '出错', 'why': str(e)}
+        votes.append({'mail': i, 'a': a, 'b': b, 'won': {'甲': a, '乙': b}.get(v['winner'], v['winner']), **v})
+json.dump(votes, open(OUT + '/votes.json', 'w'), ensure_ascii=False, indent=1)
+for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')]:
+    w = [v['won'] for v in votes if {v['a'], v['b']} == {x, y}]
+    print(f'{x} 对 {y}：', {k: w.count(k) for k in sorted(set(w))})
+for h in HOWS:
+    r = [res[m['id'], h] for m in mails]
+    print(h, '平均', round(sum(x['use']['s'] for x in r) / len(r), 1), '秒，输入', sum(x['use']['in'] for x in r), '输出', sum(x['use']['out'] for x in r), '格式问题', [x['bad'] for x in r if x['bad']])
