@@ -10,6 +10,7 @@ library;
 import '../agenda/agenda.dart';
 import '../agenda/repeat.dart' show addDays, dateOf;
 import '../capabilities/campus/common.dart' show local, ymd;
+import 'hook_trial.dart' show AskedData;
 import 'js_list_codec.dart';
 import 'js_plugin.dart' show JsHookCodec;
 import 'kernel.dart';
@@ -30,6 +31,11 @@ const agendaEventList =
 
 /// App 自己的那些：汇总好了当参数传进来。
 class BuiltinAgendaPlugin extends Plugin {
+  BuiltinAgendaPlugin({this.asked});
+
+  /// 记下每次的输入，试跑应用的改动用。
+  final AskedData? asked;
+
   @override
   String get id => 'builtin.agenda';
 
@@ -38,8 +44,14 @@ class BuiltinAgendaPlugin extends Plugin {
 
   @override
   void setup(PluginScope scope) => scope
-    ..contribute(agendaTodoList, (todos) => todos)
-    ..contribute(agendaEventList, (request) => request.events);
+    ..contribute(agendaTodoList, (todos) {
+      asked?.list(agendaTodoList, agendaTodoJs, todos);
+      return todos;
+    })
+    ..contribute(agendaEventList, (request) {
+      asked?.list(agendaEventList, agendaEventJs, request);
+      return request.events;
+    });
 }
 
 final agendaTodoJs = JsListCodec<List<AgendaTodo>, AgendaTodo>(

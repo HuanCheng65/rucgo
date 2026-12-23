@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../../plugins/hook_trial.dart' show hookSpots;
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart' show miniNodeFromJson;
 import '../../workspace/workspace.dart';
@@ -148,6 +149,7 @@ class MiniStudio {
       if (root != null) problems.addAll(miniTreeProblems(root));
       final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
       final wrapped = await _tryWraps(host, info, problems);
+      final hooked = await _tryHooks(host, info, problems);
       switch (await typing) {
         case final List<TypeProblem> types:
           problems.insertAll(0, [for (final t in types.take(30)) '类型错误 $t']);
@@ -170,6 +172,7 @@ class MiniStudio {
       _blocked(b);
       b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
       if (wrapped.isNotEmpty) b.writeln('\n$wrapped'.trimRight());
+      if (hooked.isNotEmpty) b.writeln('\n$hooked'.trimRight());
       if (problems.isEmpty && devtool != null) {
         await devtool!.open(code);
         b.writeln('\n预览已换成这一版，从首页开始；rucgo ui 看能点的编号。');
@@ -178,6 +181,30 @@ class MiniStudio {
     } finally {
       host.dispose();
     }
+  }
+
+  /// after / before / provide 各跑一次，出错算问题。交回各处的结果。
+  Future<String> _tryHooks(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
+    final spots = hookSpots(info['declared'] as Map<String, Object?>? ?? const {});
+    if (spots.isEmpty || problems.isNotEmpty) return '';
+    final trial = _sandbox.trial(host)..real = devtool?.hookInput;
+    final b = StringBuffer();
+    await _sandbox.keepingStore(() async {
+      for (final h in spots) {
+        final r = await trial.run(h);
+        final name = '${h.kind} ${h.name}';
+        if (r.error case final e?) {
+          problems.add('$name 试跑出错：${cleanMiniStack(e)}');
+        } else {
+          b.writeln('$name 试跑：\n${r.text}');
+        }
+      }
+      await host.whenIdle(timeout: const Duration(seconds: 3));
+    });
+    if (b.isNotEmpty) {
+      b.writeln('（这里应用还没有存过数据。要看有数据时的结果：先在预览里添加，再 rucgo hook <服务名>。）');
+    }
+    return b.toString();
   }
 
   /// 改 App 的部分：包装点、服务名对不对；每个 wrap 拿样例数据画一遍，出错、画的时候改了数据都

@@ -13,6 +13,9 @@ import 'dart:convert';
 import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/hook_trial.dart' show HookTrial;
+import '../../plugins/miniapp_plugin.dart' show MiniAppHookCalls;
+import '../engine.dart' show MiniAppHost;
 
 class StudioSandbox {
   StudioSandbox(this.registry, {required this.appId});
@@ -49,6 +52,27 @@ class StudioSandbox {
 
   late final _caller = _StudioCaller(appId, {for (final c in registry.all) c.scope});
 
+  /// 在 [host] 里试跑应用的 after / before / provide。
+  HookTrial trial(MiniAppHost host) => HookTrial(
+    app: appId,
+    call: (index, args, result) => MiniAppHookCalls.call(
+      _caller.id,
+      (call) => host.action('hook:$index\n${jsonEncode({'call': call, 'args': args, 'result': result})}'),
+    ),
+  );
+
+  /// 跑 [body]，跑完把试跑存下的数据恢复成之前的：试跑 after 时应用可能记下一件假设的事。
+  Future<T> keepingStore<T>(Future<T> Function() body) async {
+    final before = _copy(_store)! as Map;
+    try {
+      return await body();
+    } finally {
+      _store
+        ..clear()
+        ..addAll(before.cast<String, Object?>());
+    }
+  }
+
   Future<Object?> call(String name, Object? args) async {
     final map = switch (args) {
       final Map<Object?, Object?> m => m.cast<String, Object?>(),
@@ -69,6 +93,9 @@ class StudioSandbox {
         return null;
       case 'store.keys':
         return [..._store.keys];
+      case 'plugin.return':
+        MiniAppHookCalls.answer(_caller.id, (map['call']! as num).toInt(), map['ok'] == true, map['value']);
+        return null;
       case 'clock.wake':
         // 试跑不排真的叫醒。
         return null;

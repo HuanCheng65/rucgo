@@ -22,12 +22,14 @@ import '../../agent/tools/build_app.dart' show AppBuildStarter;
 import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/hook_trial.dart' show HookCase;
 import '../../plugins/kernel.dart' show Blocked;
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
 import '../../state/chat_log.dart';
 import '../../state/chat_log_writer.dart';
+import '../../state/hook_inputs.dart' show realHookInput;
 import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
 import '../apps.dart';
@@ -316,7 +318,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
       ..log = _log
       ..todos = todos
       ..onAdded = (event) => _writer.write(_log, event);
-    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this);
+    b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this)..hookInput = _jobs.hookInput;
     b.workspace.studio.web = web;
     // 装着的那一版已经换掉的页面，用户添加时同意过。
     if (installed case final app?) {
@@ -681,7 +683,10 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorization});
+  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput});
+
+  /// 试跑 after / provide 用的真实数据（见 state/hook_inputs.dart）。为空时说没有数据。
+  final Future<HookCase?> Function(String service)? hookInput;
 
   /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
   final Future<AuthSession> Function()? authorization;
@@ -770,7 +775,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
-  }, authorization: () async {
+  }, hookInput: (service) => realHookInput(ref.container, service), authorization: () async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm;
     return AuthSession(
       store: ProviderAuthStore(ref),

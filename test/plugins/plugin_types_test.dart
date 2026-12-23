@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agenda/agenda.dart';
+import 'package:rucgo/plugins/hook_trial.dart' show actionSamples;
 import 'package:rucgo/plugins/agenda_services.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/capabilities/general/schema.dart';
@@ -39,6 +40,16 @@ void main() {
           expect(shapeError(resolveShape(p.type), sample, p.name), isNull);
         }
       }
+    }
+  });
+
+  test('试跑办理类用的假设内容合服务的形状，每一种都有', () {
+    final samples = actionSamples();
+    expect(samples.keys.toSet(), miniAppActionNames);
+    for (final a in openActions) {
+      final (args, result) = samples[a.name]!;
+      expect(shapeError(resolveShape(a.args), args, '${a.name} 参数'), isNull);
+      if (a.result != null) expect(shapeError(resolveShape(a.result), result, '${a.name} 结果'), isNull);
     }
   });
 

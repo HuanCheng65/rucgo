@@ -20,6 +20,7 @@ import '../systems/graduate/timetable.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/transcript.dart';
+import 'hook_trial.dart' show AskedData;
 import 'js_plugin.dart';
 import 'kernel.dart';
 
@@ -70,6 +71,11 @@ const gradesData = DataService<void, GradesData>('data.grades@1', policy: _polic
 
 /// App 自带的实现：学校给什么就是什么。
 class SchoolDataPlugin extends Plugin {
+  SchoolDataPlugin({this.asked});
+
+  /// 记下每次的输入，试跑应用的改动用。
+  final AskedData? asked;
+
   @override
   String get id => 'builtin.data';
 
@@ -77,13 +83,18 @@ class SchoolDataPlugin extends Plugin {
   Trust get trust => Trust.builtin;
 
   @override
-  void setup(PluginScope scope) => scope
-    ..provide(timetableData, (r) => r.school)
-    ..provide(scheduleData, (r) => r.school)
-    ..provide(cardAccountData, (r) => r.school)
-    ..provide(cardTradesData, (r) => r.school)
-    ..provide(dormPowerData, (r) => r.school)
-    ..provide(gradesData, (r) => r.school);
+  void setup(PluginScope scope) {
+    void provide<A, T>(DataService<A, T> service) => scope.provide(service, (r) {
+      asked?.data(service, r);
+      return r.school;
+    });
+    provide(timetableData);
+    provide(scheduleData);
+    provide(cardAccountData);
+    provide(cardTradesData);
+    provide(dormPowerData);
+    provide(gradesData);
+  }
 }
 
 // ---------------------------------------------------------------------------
