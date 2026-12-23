@@ -220,7 +220,7 @@ class _MailPageState extends ConsumerState<MailPage> {
           final people = replyAllTargets(latest.summary, accounts ?? const [], replyTarget(latest.summary));
           return people.to.length + people.cc.length > 1;
         })();
-    final task = ref.watch(mailTaskViewsProvider).where((v) => _mails.any((m) => m.key == v.task.mail.key)).toList();
+    final task = ref.watch(mailTaskViewsProvider).where((v) => v.task.mails.any((t) => _mails.any((m) => m.key == t.key))).toList();
     final answers = [for (final v in task) ...v.answers];
     const bar = MailBar.height + Gap.l;
     final chips = latest != null && answers.isNotEmpty ? 44 + Gap.s : 0.0;
