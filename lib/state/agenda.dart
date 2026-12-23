@@ -27,6 +27,7 @@ import 'booking.dart';
 import 'evaluation.dart';
 import 'finance.dart';
 import 'handin.dart' show handinTodoSource;
+import 'obe.dart' show obeContentProvider, obeTodoSource;
 import 'portal.dart';
 import 'repair.dart';
 import 'settings.dart';
@@ -170,7 +171,7 @@ class TodoSource {
   const TodoSource({
     required this.id,
     required this.todos,
-    this.local = false,
+    this.stored,
     this.failed,
     this.retry,
     this.settle,
@@ -183,9 +184,9 @@ class TodoSource {
   /// 全部待办，做完的也在里面。办完就该消失的（评教）直接不给出。
   final ProviderListenable<AsyncValue<List<AgendaTodo>>> todos;
 
-  /// 存在本机、读它不联网。截止前的提醒只排这样的：后台随时读得到，不会因为一次取不到就
-  /// 把排好的撤掉。
-  final bool local;
+  /// 存在本机的一份，读它不联网；本来就存在本机的与 [todos] 是同一个。截止前的提醒只照它
+  /// 排：后台随时读得到，不会因为一次取不到就把排好的撤掉。没有就不提醒。
+  final ProviderListenable<AsyncValue<List<AgendaTodo>>>? stored;
 
   /// 取不到时说的话与怎么重试。[failed] 为 null 时不说。
   final String Function(L10n l10n)? failed;
@@ -221,6 +222,7 @@ final todoSourcesProvider = Provider<List<TodoSource>>(
       retry: (container) => container.invalidate(repairTicketsProvider),
     ),
     handinTodoSource,
+    obeTodoSource,
   ],
   name: 'todoSources',
 );
@@ -250,6 +252,7 @@ final _repairTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>(
 Future<void> refreshTodoSources(WidgetRef ref) async {
   ref.invalidate(evaluationBatchesProvider);
   ref.invalidate(evaluationRoundProvider);
+  ref.invalidate(obeContentProvider);
   final repairs = ref.read(repairSubmittedProvider);
   if (repairs) ref.invalidate(repairTicketsProvider);
   Future<void> settled(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
@@ -282,7 +285,7 @@ final storedAgendaProvider = Provider<AsyncValue<StoredAgenda>>((ref) {
   final term = ref.watch(storedTermProvider);
   final others = [
     for (final s in ref.watch(todoSourcesProvider))
-      if (s.local) ref.watch(s.todos),
+      if (s.stored case final stored?) ref.watch(stored),
   ];
   bool reading(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
   if (reading(term) || others.any(reading)) return const AsyncLoading();
@@ -314,7 +317,7 @@ Future<void> keepStoredAgenda(ProviderContainer container) async {
 class AgendaTodos {
   const AgendaTodos({required this.open, required this.done, required this.sources});
 
-  /// 没做完的，截止早的在前，没有截止的在后。
+  /// 没做完的，截止早的在前，没有截止的在后，最后是 [AgendaTodo.lapsed]。
   final List<AgendaTodo> open;
 
   /// 做完的，刚做完的在前。
@@ -377,6 +380,7 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   // 截止相同的保持添加的次序。
   final order = {for (final (i, t) in open.indexed) t.id: i};
   open.sort((a, b) {
+    if (a.lapsed != b.lapsed) return a.lapsed ? 1 : -1;
     final (x, y) = (a.due?.deadline, b.due?.deadline);
     final byDue = x == null || y == null ? (x == null ? 1 : 0) - (y == null ? 1 : 0) : x.compareTo(y);
     return byDue != 0 ? byDue : order[a.id]!.compareTo(order[b.id]!);

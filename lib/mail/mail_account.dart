@@ -40,22 +40,51 @@ enum MailRange {
       };
 }
 
+/// 文件夹的用途。各家的叫法不同（「已发送」「Sent Messages」），按用途认才能几个邮箱放在一起看。
+enum MailRole {
+  inbox,
+  drafts,
+  sent,
+  junk,
+  trash,
+
+  /// 用户自己建的、与没有固定用途的。
+  other;
+
+  /// 服务器没标用途时按名字猜。
+  static MailRole guess(String path, String name) {
+    if (path.toUpperCase() == 'INBOX') return inbox;
+    final n = name.trim().toLowerCase();
+    return switch (n) {
+      '草稿' || '草稿箱' || 'drafts' || 'draft' => drafts,
+      '已发送' || '已发送邮件' || '发件箱' || 'sent' || 'sent messages' || 'sent items' || 'sent mail' => sent,
+      '垃圾邮件' || '垃圾箱' || 'junk' || 'junk e-mail' || 'spam' => junk,
+      '已删除' || '已删除邮件' || 'trash' || 'deleted messages' || 'deleted items' => trash,
+      _ => other,
+    };
+  }
+}
+
 /// 邮箱里的一个文件夹。[path] 是服务器上的完整路径，[name] 是显示名。
 @immutable
 class MailFolder {
-  const MailFolder({required this.path, required this.name});
+  const MailFolder({required this.path, required this.name, this.role = MailRole.other});
 
-  factory MailFolder.fromJson(Map<String, dynamic> json) =>
-      MailFolder(path: json['path'] as String, name: json['name'] as String);
+  factory MailFolder.fromJson(Map<String, dynamic> json) => MailFolder(
+        path: json['path'] as String,
+        name: json['name'] as String,
+        role: MailRole.values.asNameMap()[json['role']] ?? MailRole.guess(json['path'] as String, json['name'] as String),
+      );
 
-  static const inbox = MailFolder(path: 'INBOX', name: 'INBOX');
+  static const inbox = MailFolder(path: 'INBOX', name: 'INBOX', role: MailRole.inbox);
 
   final String path;
   final String name;
+  final MailRole role;
 
   bool get isInbox => path.toUpperCase() == 'INBOX';
 
-  Map<String, Object?> toJson() => {'path': path, 'name': name};
+  Map<String, Object?> toJson() => {'path': path, 'name': name, if (role != MailRole.other) 'role': role.name};
 
   @override
   bool operator ==(Object other) => other is MailFolder && other.path == path;

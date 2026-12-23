@@ -1,0 +1,355 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../design/components.dart';
+import '../../design/menu.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../state/assistant_config.dart';
+import '../../state/mail_tasks.dart';
+import '../../state/mailbox.dart';
+import '../assistant/assistant_settings_page.dart';
+import 'mail_page.dart';
+import 'mail_task_kinds.dart';
+import 'mail_tile.dart';
+
+const _width = 252.0;
+const _height = 148.0;
+const _gap = 10.0;
+
+/// 收件箱顶上的「待处理」：横着滑的几张卡片，一张一件事。没有事时什么也不占。
+class MailTaskStrip extends ConsumerWidget {
+  const MailTaskStrip({super.key, required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final views = ref.watch(mailTaskViewsProvider);
+    final on = ref.watch(mailPrefsProvider.select((p) => p.todo)) ?? false;
+    final failed = on && ref.watch(mailTasksProvider.select((t) => t.value?.error)) != null;
+    final open = views.isNotEmpty || failed;
+    return RucExpand(
+      open: open,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.only(bottom: Gap.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+              child: Row(
+                children: [
+                  Text(l10n.mailTasks, style: context.type.label),
+                  if (views.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    RucRollingNumber(value: views.length, style: context.type.label.copyWith(color: context.colors.textTertiary)),
+                  ],
+                ],
+              ),
+            ),
+            if (views.isNotEmpty)
+              SizedBox(
+                // 字号调大时跟着长高，不裁字。
+                height: math.max(_height, MediaQuery.textScalerOf(context).scale(_height * 0.72) + _height * 0.28),
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  clipBehavior: Clip.none,
+                  physics: const _Snap(parent: BouncingScrollPhysics()),
+                  padding: const EdgeInsets.only(left: pageInset, right: pageInset - _gap),
+                  children: [for (final v in views) _Card(key: ValueKey(v.task.id), view: v)],
+                ),
+              ),
+            if (failed)
+              Padding(
+                padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, views.isEmpty ? 0 : Gap.s, pageInset, 0),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(l10n.mailTasksFailed, style: context.type.body)),
+                    RucTextButton(label: l10n.mailRetry, onPressed: onRetry),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 松手后停在整张卡片上。
+class _Snap extends ScrollPhysics {
+  const _Snap({super.parent});
+
+  @override
+  _Snap applyTo(ScrollPhysics? ancestor) => _Snap(parent: buildParent(ancestor));
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    if (position.outOfRange) return super.createBallisticSimulation(position, velocity);
+    const step = _width + _gap;
+    var page = position.pixels / step;
+    // 轻轻一甩走一张，用力的多走几张。
+    page = velocity.abs() < 120 ? page.roundToDouble() : (page + velocity / 2600 + (velocity > 0 ? 0.5 : -0.5)).roundToDouble();
+    final target = (page * step).clamp(position.minScrollExtent, position.maxScrollExtent);
+    if ((target - position.pixels).abs() < 0.5) return null;
+    return ScrollSpringSimulation(
+      SpringDescription.withDampingRatio(mass: 1, stiffness: 170, ratio: 1),
+      position.pixels,
+      target,
+      velocity,
+      tolerance: toleranceFor(position),
+    );
+  }
+
+  @override
+  bool get allowImplicitScrolling => false;
+}
+
+class _Card extends ConsumerStatefulWidget {
+  const _Card({super.key, required this.view});
+
+  final MailTaskView view;
+
+  @override
+  ConsumerState<_Card> createState() => _CardState();
+}
+
+class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixin {
+  late final _out = AnimationController(vsync: this, duration: Motion.enter);
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _out.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final done = await runMailTask(context, widget.view);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (done) await _leave(() => ref.read(mailTasksProvider.notifier).change(widget.view.task.id, (t) => t.copyWith(done: true)));
+  }
+
+  /// 收窄、淡出，后面的跟上来。
+  Future<void> _leave(FutureOr<void> Function() then) async {
+    if (!Motion.reduced(context)) await _out.forward();
+    await then();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final MailTaskView(:task, :urgent) = widget.view;
+    final card = RucLongPressMenu(
+      semanticLabel: task.found.title,
+      groups: () => [
+        [
+          RucMenuItem(
+            icon: Icons.visibility_off_outlined,
+            label: l10n.mailTaskHide,
+            onTap: () => unawaited(_leave(() => hideMailTask(this.context, task))),
+          ),
+        ],
+      ],
+      builder: (context, open) => RucPressScale(
+        scale: 0.98,
+        child: Material(
+          color: c.surface,
+          shape: rucShape(Radii.card),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => MailPage.open(context, task.mail),
+            onLongPress: open,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.m, Gap.m),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      MailAvatar(person: task.mail.from, size: 24),
+                      const SizedBox(width: Gap.s),
+                      Expanded(
+                        child: Text(task.mail.from.label, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Gap.s),
+                  Expanded(
+                    child: Text(
+                      task.found.title,
+                      style: t.barTitle.copyWith(height: 1.35),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          widget.view.when?.call(l10n) ?? '',
+                          style: t.rowMeta.copyWith(
+                            color: urgent ? c.brand : null,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: Gap.s),
+                      MailPill(label: widget.view.action(l10n), busy: _busy, onTap: _run),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return FadeTransition(
+      opacity: ReverseAnimation(CurvedAnimation(parent: _out, curve: const Interval(0, 0.6))),
+      child: SizeTransition(
+        axis: Axis.horizontal,
+        alignment: Alignment.centerLeft,
+        sizeFactor: ReverseAnimation(CurvedAnimation(parent: _out, curve: Motion.enterCurve)),
+        child: Padding(padding: const EdgeInsets.only(right: _gap), child: SizedBox(width: _width, child: card)),
+      ),
+    );
+  }
+}
+
+/// 卡片与横条里的小按钮。
+class MailPill extends StatelessWidget {
+  const MailPill({super.key, required this.label, required this.onTap, this.busy = false, this.onMuted = false});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool busy;
+
+  /// 放在浅灰底上，按钮就用白底。
+  final bool onMuted;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      button: true,
+      child: RucPressScale(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: busy ? null : onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 36, minWidth: 60),
+                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+                decoration: ShapeDecoration(color: onMuted ? c.surface : c.surfaceMuted, shape: const StadiumBorder()),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      AnimatedOpacity(
+                        opacity: busy ? 0 : 1,
+                        duration: Motion.press,
+                        child: Text(label, style: context.type.button),
+                      ),
+                      if (busy) const RucDelayedSpinner(size: 16),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 问要不要列出待处理的邮件。只问一次，以后在邮件设置里改。
+class MailTaskAsk extends ConsumerWidget {
+  const MailTaskAsk({super.key, required this.onStart});
+
+  final VoidCallback onStart;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    // 没有配好模型的不问：开了也做不了。
+    final ready = ref.watch(assistantConfigProvider).value?.llm.complete ?? false;
+    final asked = ref.watch(mailPrefsProvider.select((p) => p.todo)) != null;
+    final prefs = ref.read(mailPrefsProvider.notifier);
+    return RucExpand(
+      open: ready && !asked,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.xl),
+        child: Material(
+          color: context.colors.surface,
+          shape: rucShape(Radii.card),
+          child: Padding(
+            padding: const EdgeInsets.all(Gap.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(l10n.mailTasksAsk, style: context.type.barTitle),
+                const SizedBox(height: Gap.xs),
+                Text(l10n.mailTasksAskBody, style: context.type.body),
+                const SizedBox(height: Gap.l),
+                Row(
+                  children: [
+                    Expanded(
+                      child: RucButton(
+                        label: l10n.mailTasksOff,
+                        muted: true,
+                        onPressed: () => prefs.change((p) => p.copyWith(todo: false)),
+                      ),
+                    ),
+                    const SizedBox(width: Gap.s),
+                    Expanded(
+                      child: RucButton(
+                        label: l10n.mailTasksOn,
+                        primary: true,
+                        onPressed: () {
+                          prefs.change((p) => p.copyWith(todo: true));
+                          onStart();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 开关「列出待处理的邮件」。没有配好模型就带去配置，不开。
+Future<void> setMailTasks(BuildContext context, WidgetRef ref, bool on) async {
+  if (on && !(ref.read(assistantConfigProvider).value?.llm.complete ?? false)) {
+    unawaited(AssistantSettingsPage.open(context));
+    return;
+  }
+  ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(todo: on));
+  if (!on) await ref.read(mailTasksProvider.notifier).forget();
+}

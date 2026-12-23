@@ -80,7 +80,7 @@ TileLevel evaluationLevel(Watch watch, TileConfig config) {
 
 /// 待办：今天截止的和过了期的就提醒，两小时内到点的算紧急。
 TileLevel todosLevel(Watch watch, TileConfig config) {
-  final due = watch(agendaTodosProvider).open.firstOrNull?.due;
+  final due = watch(agendaTodosProvider).open.where((t) => !t.lapsed).firstOrNull?.due;
   if (due == null) return TileLevel.calm;
   final now = DateTime.now();
   if (daysBetween(now, due.date) > 0) return TileLevel.calm;

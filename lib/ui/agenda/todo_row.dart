@@ -96,7 +96,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
     final (:due, :rule) = todo.done
         ? (due: null, rule: null)
         : repeat == null
-            ? (due: dueText(l10n, todo.due, now), rule: null)
+            ? (due: todo.lapsed ? l10n.todoLapsed(dueText(l10n, todo.due, now)!) : dueText(l10n, todo.due, now), rule: null)
             : repeatingDueText(l10n, repeat, todo.due, now, term: ref.watch(agendaTermProvider));
     final course = widget.showCourse && !todo.done
         ? todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull?.title
@@ -119,7 +119,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
             child: Icon(
               switch (todo.source) {
                 AgendaSource.evaluation => Icons.rate_review_outlined,
-                AgendaSource.handin => Icons.description_outlined,
+                AgendaSource.handin || AgendaSource.obe => Icons.description_outlined,
                 AgendaSource.fees => Icons.receipt_long_outlined,
                 AgendaSource.repair => Icons.build_outlined,
                 _ => Icons.school_outlined,
@@ -131,7 +131,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
         Expanded(
           child: InkWell(
             // 办完的学校事项没有可看的；交过的作业能看交了什么。
-            onTap: todo.done && todo.source != AgendaSource.handin ? null : open,
+            onTap: todo.done && !const {AgendaSource.handin, AgendaSource.obe}.contains(todo.source) ? null : open,
             onLongPress: onLongPress,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: TodoTick.height),
@@ -168,7 +168,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                       Text.rich(
                         TextSpan(children: [
                           if (course != null) TextSpan(text: due == null && rule == null ? course : '$course，'),
-                          if (due != null) TextSpan(text: due, style: TextStyle(color: dueColor(c, todo.due, now))),
+                          if (due != null) TextSpan(text: due, style: TextStyle(color: todoDueColor(c, todo, now))),
                           if (rule != null) TextSpan(text: due == null ? rule : '，$rule'),
                         ]),
                         style: t.rowMeta.copyWith(color: c.textSecondary),

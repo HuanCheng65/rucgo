@@ -174,7 +174,9 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
     final groups = <String, List<AgendaTodo>>{};
     for (final todo in todos.open) {
       final day = todo.due?.date;
-      final name = day == null
+      final name = todo.lapsed
+          ? l10n.courseOverdue
+          : day == null
           ? l10n.todoGroupNone
           : !day.isAfter(today)
               ? l10n.todoGroupToday

@@ -85,6 +85,10 @@ abstract final class Sources {
   /// 只管隔多久去财务系统看一次，取到的在 `finance.dart` 的 financeProvider 里。
   static const feesCheck = Source('feesCheck', Duration(hours: 6));
 
+  // 我的课程
+  static const courseMails = Source('courseMails', Duration(minutes: 15));
+  static const obe = Source('obe', Duration(minutes: 30));
+
   // 场地
   static const reservations = Source('myReservations', Duration(minutes: 15), staleIsWorse: true);
   static const roomTerm = Source('roomTerm', Duration(days: 1));
