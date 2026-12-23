@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:html/parser.dart' as html;
-import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/mail_translate.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/mail/mail_client.dart';

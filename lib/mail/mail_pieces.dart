@@ -277,9 +277,8 @@ MailParts mailParts(MailMessage message, {bool whole = false}) {
   final paragraphs = joinWrapped(message.text, message.plain);
   final quoted = whole ? '' : splitQuoted(message.text).quoted;
   if (quoted.isEmpty) return MailParts(pieces: pieces, text: cut(paragraphs));
-  final rest = quoted.split('\n').length;
-  final lines = message.text.split('\n');
-  final from = lines.length - rest;
+  final lines = [for (final p in paragraphs) ...p];
+  final from = lines.length - quoted.split('\n').where((l) => l.trim().isNotEmpty).length;
   // 断行接错了也不能把引用接进正文。
   final before = <List<String>>[];
   final after = <List<String>>[];
