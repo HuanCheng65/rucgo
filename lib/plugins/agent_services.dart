@@ -194,7 +194,7 @@ class MailToolsPlugin extends Plugin {
       scope.contribute(agentTools, (input) => input.mail ? mailTools : const [], order: ToolOrder.mail);
 }
 
-/// App 自带的三种 Agent。
+/// App 自带的几种 Agent。
 class ProfilesPlugin extends Plugin {
   @override
   String get id => 'builtin.profiles';
@@ -206,12 +206,16 @@ class ProfilesPlugin extends Plugin {
   static const task = 'task';
   static const build = 'build';
 
+  /// 插件到点时单独问的一次（见 triggers.dart）：工具、提示由插件给，不接着谁的对话。
+  static const background = 'background';
+
   @override
   void setup(PluginScope scope) => scope.contribute(
     agentProfiles,
     (_) => [
       AgentProfile(id: chat, plugins: () => [ConversationToolsPlugin.chat(), MailToolsPlugin()]),
       AgentProfile(id: task, plugins: () => [ConversationToolsPlugin.task()]),
+      AgentProfile(id: background, plugins: () => const []),
       // 工具、提示与压缩后补回的现状跟着项目走，由制作会话自己带（见 `BuildSession`）。
       AgentProfile(
         id: build,

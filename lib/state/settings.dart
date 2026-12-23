@@ -20,6 +20,7 @@ import 'mailbox.dart' show MailboxKeys;
 import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
 import 'tasks.dart' show TaskKeys;
+import 'triggers.dart' show triggersKey;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
 import 'today_settings.dart' show TodaySettingsKeys;
@@ -134,6 +135,7 @@ abstract final class SettingKeys {
     ...VoiceKeys.all,
     ...RepairKeys.all,
     ...TaskKeys.all,
+    triggersKey,
     visitorUsedKey,
     ...UsageKeys.all,
     ...TodaySettingsKeys.all,

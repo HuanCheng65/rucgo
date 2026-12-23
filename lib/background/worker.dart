@@ -98,10 +98,15 @@ Future<void> scheduleMiniAppClock(String caller, DateTime at) => Workmanager().r
 ///
 /// WorkManager 的一次性任务不是精确闹钟：系统打盹（Doze）时会推到下一个维护窗口，
 /// 晚几分钟到十几分钟都可能。只通知的不走这里，提前排给系统的通知是准的。
-Future<void> scheduleTaskWake(DateTime at) {
+Future<void> scheduleTaskWake(DateTime at) => _scheduleWake('task-wake', at);
+
+/// 同 [scheduleTaskWake]，给插件登记的到点要做的事（见 state/triggers.dart）。
+Future<void> scheduleTriggerWake(DateTime at) => _scheduleWake('trigger-wake', at);
+
+Future<void> _scheduleWake(String name, DateTime at) {
   final raw = at.difference(DateTime.now());
   return Workmanager().registerOneOffTask(
-    'task-wake',
+    name,
     _task,
     initialDelay: raw.isNegative ? Duration.zero : raw,
     constraints: Constraints(networkType: NetworkType.connected),
@@ -135,15 +140,20 @@ void backgroundDispatcher() {
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     DartPluginRegistrant.ensureInitialized();
     final preferences = await openPreferences();
-    DateTime? wake;
-    final outcome = await _run(preferences, wakeAt: (at) async => wake = at);
+    DateTime? taskWake, triggerWake;
+    final outcome = await _run(
+      preferences,
+      wakeAt: (at) async => taskWake = at,
+      triggerWakeAt: (at) async => triggerWake = at,
+    );
     // 交给前台的那次由前台自己记。
     if (outcome != RefreshOutcome.handedOff) {
       await RefreshRecord(DateTime.now(), outcome).write(preferences);
     }
     // 叫醒放到最后才登记：这一次可能正是上一个叫醒，同名替换会连正在跑的这一个一起
     // 撤掉。每一遍算的都是全部任务里最早的下一次，取最后算的那个。
-    if (wake case final at? when at.isAfter(DateTime.now())) await scheduleTaskWake(at);
+    if (taskWake case final at? when at.isAfter(DateTime.now())) await scheduleTaskWake(at);
+    if (triggerWake case final at? when at.isAfter(DateTime.now())) await scheduleTriggerWake(at);
     return true;
   });
 }
@@ -180,17 +190,16 @@ Future<void> _watchMail() async {
 }
 
 Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
-    {required Future<void> Function(DateTime at) wakeAt}) async {
+    {required Future<void> Function(DateTime at) wakeAt, required Future<void> Function(DateTime at) triggerWakeAt}) async {
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (DateTime.now().hour < 6) return RefreshOutcome.night;
   if (await ForegroundRefresh.handOff()) return RefreshOutcome.handedOff;
   // 和迷你应用的后台叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
-  return withIsolateLock(cookieLock, () => _refresh(preferences, wakeAt: wakeAt));
+  return withIsolateLock(cookieLock, () => _refresh(preferences, wakeAt: wakeAt, triggerWakeAt: triggerWakeAt));
 }
 
 Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
-    {required Future<void> Function(DateTime at) wakeAt}) async {
-
+    {required Future<void> Function(DateTime at) wakeAt, required Future<void> Function(DateTime at) triggerWakeAt}) async {
   final userAgent = preferences.getString(SettingKeys.userAgent);
   if (userAgent == null) return RefreshOutcome.noUserAgent;
   final services = await AppServices.open(
@@ -210,7 +219,7 @@ Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
       WidgetSnapshotObserver(track: jobs.add),
       EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
     ],
-    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt), warmHooksProvider.overrideWithValue(false)],
+    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt), triggerWakeProvider.overrideWithValue(triggerWakeAt), warmHooksProvider.overrideWithValue(false)],
   );
   try {
     // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。
