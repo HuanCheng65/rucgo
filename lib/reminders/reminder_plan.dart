@@ -20,7 +20,7 @@ import '../ui/card/card_format.dart';
 import '../ui/repair/repair_common.dart';
 
 /// 几类提醒。上课、预约、活动、考试、自己添加的日程、待办截止按时刻排成闹钟；余额、电量在取到数据时越过阈值
-/// 就发；新成绩、申请有结果在后台取到时发。
+/// 就发；新成绩、申请有结果、新作业、新课件在后台取到时发。
 ///
 /// 只往后加：编号段按序号算，改了顺序，已经排好的闹钟就认不出是哪一类了。
 enum ReminderKind {
@@ -33,7 +33,9 @@ enum ReminderKind {
   applications,
   exams,
   events,
-  todos;
+  todos,
+  homework,
+  courseware;
 
   /// 按时刻提醒的那几类。考试等排在阈值类之后（只能往后加），所以逐个列出，不按序号
   /// 划界。
@@ -45,21 +47,25 @@ enum ReminderKind {
         ReminderKind.events ||
         ReminderKind.todos =>
           true,
-        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications => false,
+        ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
+        ReminderKind.homework || ReminderKind.courseware => false,
       };
 
   /// 这一类的通知编号从这里起。按编号段认类：取消一类时只取消这一段里的。
   ///
   /// 前八类各占十万个。900000 是 [signInNoticeId]，1000000 起归迷你应用（见
-  /// `capabilities/general/notify.dart`），后加的两类挤在两者之间，各占四万个。
+  /// `capabilities/general/notify.dart`），后加的几类挤在两者之间。
   int get idBase => switch (this) {
         ReminderKind.events => 910000,
         ReminderKind.todos => 950000,
+        ReminderKind.homework => 990000,
+        ReminderKind.courseware => 995000,
         _ => (index + 1) * 100000,
       };
 
   int get _idCount => switch (this) {
         ReminderKind.events || ReminderKind.todos => 40000,
+        ReminderKind.homework || ReminderKind.courseware => 5000,
         _ => 100000,
       };
 
@@ -102,6 +108,8 @@ sealed class ReminderTarget {
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
         ['todos'] => const OpenTodos(),
+        ['courses'] => const OpenCourses(),
+        ['courses', final String homework] => OpenCourses(homework),
         ['mail'] => const OpenMail(),
         ['mail', final String mail] => OpenMail(mail),
         ['modelSettings'] => const OpenModelSettings(),
@@ -130,6 +138,16 @@ class OpenTodos extends ReminderTarget {
 
   @override
   List<Object> get _parts => ['todos'];
+}
+
+/// 「我的课程」，或 OBE 上的一项作业（[homework] 是 `ObeWork.id`）。
+class OpenCourses extends ReminderTarget {
+  const OpenCourses([this.homework]);
+
+  final String? homework;
+
+  @override
+  List<Object> get _parts => ['courses', ?homework];
 }
 
 /// 邮箱，或其中一封。[mail] 是那封邮件的信封（`MailSummary.toJson` 的 JSON），没有就打开收件箱。
@@ -676,6 +694,45 @@ Reminder repairsReminder(L10n l10n, {required List<RepairTicket> tickets, requir
           : [for (final t in tickets) repairFormTitle(l10n, t.kind)].join(l10n.listSeparator),
       target: const OpenRepairs(),
     );
+
+/// 通知里说的一项作业：编号（`ObeWork.id`）、哪门课、标题、截止。
+typedef HomeworkNotice = ({String id, String course, String title, DateTime? due});
+
+/// 新布置的作业，或截止时间改了的（[moved]）。一项时写课程、标题与截止，点开就是那项；几项合成
+/// 一条，点开去「我的课程」。
+Reminder homeworkReminder(L10n l10n, {required List<HomeworkNotice> works, required bool moved, required DateTime now}) {
+  final only = works.length == 1 ? works.single : null;
+  final due = only?.due;
+  final when = due == null ? null : l10n.agendaDayTime(dayText(l10n, dateOf(due), now), _clock(due));
+  return Reminder(
+    // 两种各占一个位置，互不顶掉；隔一阵又来一项的，也不顶掉没看的那条。
+    id: ReminderKind.homework.idBase + (works.map((w) => w.id).join().hashCode & 0x7ff) * 2 + (moved ? 1 : 0),
+    kind: ReminderKind.homework,
+    at: now,
+    title: only == null
+        ? (moved ? l10n.reminderHomeworkMovedCount(works.length) : l10n.reminderHomeworkCount(works.length))
+        : (moved ? l10n.reminderHomeworkMoved(only.course) : l10n.reminderHomeworkNew(only.course)),
+    body: only == null
+        ? [for (final w in works) w.title].join(l10n.listSeparator)
+        : when == null
+            ? only.title
+            : l10n.reminderHomeworkDue(only.title, when),
+    target: OpenCourses(only?.id),
+  );
+}
+
+/// 新课件：一门课的写课程名，几门课的写份数，正文列文件名。
+Reminder coursewareReminder(L10n l10n, {required List<({String course, String name})> files, required DateTime now}) {
+  final courses = {for (final f in files) f.course};
+  return Reminder(
+    id: ReminderKind.courseware.idBase,
+    kind: ReminderKind.courseware,
+    at: now,
+    title: courses.length == 1 ? l10n.reminderCoursewareNew(courses.single) : l10n.reminderCoursewareCount(files.length),
+    body: [for (final f in files) f.name].join(l10n.listSeparator),
+    target: const OpenCourses(),
+  );
+}
 
 /// 后台取数时登录失效或要二次验证。只用一个编号：两种情况不会同时在。
 const signInNoticeId = 900000;

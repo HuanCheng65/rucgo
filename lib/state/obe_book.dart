@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -67,14 +68,19 @@ class ObeBookController extends AsyncNotifier<ObeBook> {
   @override
   Future<ObeBook> build() => ref.watch(obeStoreProvider).read();
 
-  /// 一个接一个地改：先存盘、再改界面上的，存不下去就抛。
+  /// 回到前台时重读一遍：后台可能查过。
+  Future<void> reread() => edit((book) => book);
+
+  /// 一个接一个地改：先存盘、再改界面上的，存不下去就抛。每次从盘上的改起，因为后台取数在
+  /// 另一份容器里也会改。
   Future<void> edit(ObeBook Function(ObeBook book) change) {
     final done = _tail.then((_) async {
-      final old = await future;
+      final shown = await future;
+      final old = await ref.read(obeStoreProvider).read();
       final next = change(old);
-      if (identical(next, old)) return;
-      await ref.read(obeStoreProvider).write(next);
-      if (ref.mounted) state = AsyncData(next);
+      if (!identical(next, old)) await ref.read(obeStoreProvider).write(next);
+      // 与手上的一样就不动，免得看着它的都重算一遍。
+      if (ref.mounted && jsonEncode(next.toJson()) != jsonEncode(shown.toJson())) state = AsyncData(next);
     });
     _tail = done.then((_) {}, onError: (Object _) {});
     return done;

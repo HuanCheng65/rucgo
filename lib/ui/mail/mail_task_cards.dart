@@ -123,6 +123,7 @@ class _Card extends ConsumerStatefulWidget {
 
 class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixin {
   late final _out = AnimationController(vsync: this, duration: Motion.enter);
+  late final _widthFactor = ReverseAnimation(CurvedAnimation(parent: _out, curve: Motion.enterCurve));
   bool _busy = false;
 
   @override
@@ -221,14 +222,27 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
     );
     return FadeTransition(
       opacity: ReverseAnimation(CurvedAnimation(parent: _out, curve: const Interval(0, 0.6))),
-      child: SizeTransition(
-        axis: Axis.horizontal,
-        alignment: Alignment.centerLeft,
-        sizeFactor: ReverseAnimation(CurvedAnimation(parent: _out, curve: Motion.enterCurve)),
+      child: AnimatedBuilder(
+        animation: _widthFactor,
+        builder: (context, child) => ClipRect(
+          clipper: const _RightEdge(),
+          child: Align(alignment: Alignment.centerLeft, widthFactor: _widthFactor.value, child: child),
+        ),
         child: Padding(padding: const EdgeInsets.only(right: _gap), child: SizedBox(width: _width, child: card)),
       ),
     );
   }
+}
+
+/// 收窄时只裁右边。长按时卡片会放大一点，四边都裁就把边和圆角切掉了。
+class _RightEdge extends CustomClipper<Rect> {
+  const _RightEdge();
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(-_gap, -_gap, size.width, size.height + _gap);
+
+  @override
+  bool shouldReclip(_RightEdge old) => false;
 }
 
 /// 卡片与横条里的小按钮。

@@ -31,6 +31,9 @@ import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
 import 'agenda/todos_page.dart';
 import '../state/handin.dart' show handinBookProvider;
+import '../state/obe_book.dart' show obeBookProvider;
+import 'courses/my_courses_page.dart';
+import 'courses/obe_pages.dart';
 import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
 import '../state/mail.dart' show mailAccountsProvider;
@@ -219,6 +222,9 @@ class _AppShellState extends ConsumerState<AppShell>
           }
           if (ref.read(handinBookProvider.exists)) {
             ref.read(handinBookProvider.notifier).reread().ignore();
+          }
+          if (ref.read(obeBookProvider.exists)) {
+            ref.read(obeBookProvider.notifier).reread().ignore();
           }
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
@@ -421,6 +427,9 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
       case OpenRemi():
         _openAssistant();
+      case OpenCourses(:final homework):
+        push(const MyCoursesPage());
+        if (homework != null) unawaited(ObeHomeworkPage.open(context, homework));
       case OpenTodos():
         push(AppPages.todos(const TodosPage()));
       case OpenMail(:final mail):

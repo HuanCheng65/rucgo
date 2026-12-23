@@ -18,7 +18,8 @@ class MailFileCard extends StatelessWidget {
   /// 放在白底上用浅灰底。
   final bool muted;
 
-  static ({Color color, String text}) _look(String name) {
+  /// 图标用什么颜色、写什么字。
+  static ({Color color, String text}) look(String name) {
     final dot = name.lastIndexOf('.');
     final ext = dot < 0 ? '' : name.substring(dot + 1).toUpperCase();
     final color = switch (ext) {
@@ -37,7 +38,7 @@ class MailFileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final look = _look(name);
+    final look = MailFileCard.look(name);
     return Material(
       color: muted ? c.surfaceMuted : c.surface,
       shape: rucShape(Radii.control),

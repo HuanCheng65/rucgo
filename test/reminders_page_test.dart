@@ -11,10 +11,14 @@ import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/ui/settings/reminders_page.dart';
 
+import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/systems/obe/obe.dart';
+import 'package:rucgo/ui/settings/settings_widgets.dart';
+
 import 'support/reminders.dart';
 
 void main() {
-  Future<ReminderScheduler> show(WidgetTester tester, FakeNotifications port, MemoryPrefs prefs) async {
+  Future<ReminderScheduler> show(WidgetTester tester, FakeNotifications port, MemoryPrefs prefs, {ObeAccount? obe}) async {
     tester.view.physicalSize = const Size(390 * 3, 1100 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -25,6 +29,7 @@ void main() {
         preferencesProvider.overrideWithValue(prefs),
         reminderSchedulerProvider.overrideWithValue(scheduler),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
+        obeAccountProvider.overrideWithBuild((ref, _) async => obe),
       ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
@@ -60,6 +65,17 @@ void main() {
     expect(find.text('自动任务'), findsOneWidget);
     expect(find.text('申请有结果'), findsOneWidget);
     expect(find.text('通知未开启'), findsNothing);
+    // 没登录 OBE 的没有这两项。
+    expect(find.text('新作业'), findsNothing);
+  });
+
+  testWidgets('登录了 OBE：新作业默认开，新课件默认关', (tester) async {
+    await show(tester, FakeNotifications(), MemoryPrefs(), obe: const ObeAccount(number: '1'));
+    bool on(String title) => tester
+        .widget<Switch>(find.descendant(
+            of: find.ancestor(of: find.text(title), matching: find.byType(SettingsSwitchTile)), matching: find.byType(Switch)))
+        .value;
+    expect((on('新作业'), on('新课件')), (true, false));
   });
 
   testWidgets('关掉自动任务的通知：撤掉已排的任务通知，别的提醒不动；「上课期间不通知」只存一份', (tester) async {

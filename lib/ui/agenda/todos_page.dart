@@ -17,6 +17,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
+import '../../state/obe_news.dart' show obeSeenProvider;
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
@@ -166,6 +167,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final todos = ref.watch(agendaTodosProvider);
+    ref.watch(obeSeenProvider);
     final book = ref.watch(agendaBookProvider);
     final today = dateOf(DateTime.now());
     // 写「下次课前」要知道往后的课，先让它取着。

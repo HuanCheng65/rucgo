@@ -8,7 +8,9 @@ import 'package:rucgo/plugins/js_plugin.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/ui.dart';
+import 'package:rucgo/state/agenda_book.dart';
 import 'package:rucgo/state/booking.dart';
+import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/reserve.dart';
 import 'package:rucgo/state/visitor.dart';
@@ -21,6 +23,8 @@ import 'package:rucgo/ui/booking/my_reservations_page.dart';
 import 'package:rucgo/ui/hall/reserve_pages.dart';
 import 'package:rucgo/ui/notices/notice_detail_page.dart';
 import 'package:rucgo/ui/visitor/visitor_page.dart';
+
+import '../support/reminders.dart' show MemoryAgendaStore, MemoryPrefs;
 
 final _day = DateTime.now().add(const Duration(days: 1));
 
@@ -49,6 +53,8 @@ void main() {
       ProviderScope(
         retry: (_, _) => null,
         overrides: [
+          preferencesProvider.overrideWithValue(MemoryPrefs()),
+          agendaStoreProvider.overrideWithValue(MemoryAgendaStore()),
           visitorBookingsProvider.overrideWith(
             (ref) async => [
               VisitorBooking(
@@ -148,7 +154,7 @@ void main() {
     expect(find.text('应用 研讨室 A'), findsOneWidget);
   });
 
-  testWidgets('通知正文上方', (tester) async {
+  testWidgets('通知正文页的底部', (tester) async {
     await show(tester, const NoticeDetailPage(id: 5, title: '放假安排'), {
       'a': slot('notices.detail@1', "'应用 ' + d.title"),
     });

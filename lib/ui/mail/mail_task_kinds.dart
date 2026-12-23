@@ -197,7 +197,7 @@ Future<bool> runMailTask(BuildContext context, MailTaskView view, {MailMessage? 
   }
 }
 
-/// 不再显示这一件，可以撤销。
+/// 把这一件移出待处理，可以撤销。
 void hideMailTask(BuildContext context, MailTask task) {
   final l10n = L10n.of(context);
   final tasks = ProviderScope.containerOf(context, listen: false).read(mailTasksProvider.notifier);

@@ -88,7 +88,12 @@ String cleanHtml(String source) {
   for (final e in doc.querySelectorAll('img').toList()) {
     if (isTrackingImage(e)) e.remove();
   }
-  final styles = [for (final s in doc.querySelectorAll('style')) '<style>${s.text}</style>'].join();
+  // 页面里它多高 iframe 就多高，按窗口高度算的尺寸会越撑越高。
+  String unscreened(String css) => css.replaceAll(RegExp(r'\b[\d.]+[sld]?vh\b', caseSensitive: false), 'auto');
+  for (final e in doc.querySelectorAll('[style*="vh"]')) {
+    e.attributes['style'] = unscreened(e.attributes['style']!);
+  }
+  final styles = [for (final s in doc.querySelectorAll('style')) '<style>${unscreened(s.text)}</style>'].join();
   final body = doc.body;
   final attributes = [
     for (final name in const ['style', 'bgcolor'])

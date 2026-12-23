@@ -65,6 +65,10 @@ class PluginSlot<D> extends StatelessWidget {
   final SlotPoint<D> point;
   final D data;
 
+  /// 有没有应用往 [point] 里放东西：空着也要占地方的页面用，没有时不留。
+  static bool used(BuildContext context, SlotPoint<Object?> point) =>
+      context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel.wrappers(point.name).isNotEmpty ?? false;
+
   @override
   Widget build(BuildContext context) => PluginWrap(point: point, data: data, child: const SizedBox.shrink());
 }

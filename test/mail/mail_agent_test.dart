@@ -9,7 +9,7 @@ import 'package:rucgo/agent/tools/mail.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
 import 'package:rucgo/mail/mail_desk.dart';
-import 'package:rucgo/ui/mail/mail_page.dart' show citedParagraphs;
+import 'package:rucgo/ui/mail/mail_web.dart' show citedParagraphs;
 
 import '../agent/fake_data.dart';
 import '../agent/scripted_model.dart';

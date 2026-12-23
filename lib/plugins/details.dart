@@ -212,7 +212,7 @@ const noticeDetail = SlotPoint<NoticeDetail>(
   place: SlotPlace.page,
   toJson: _notice,
   type: {'id': 'number', 'title': 'string', 'org': {'string': '发布部门'}, 'publishedAt': 'string'},
-  describe: '一条学校通知里，正文上方的空位。全文用 notices.get。',
+  describe: '一条学校通知的正文页，固定在底部的空位，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。',
 );
 
 const activityDetail = SlotPoint<ActivityProps>(

@@ -14,6 +14,7 @@ import '../../l10n/l10n.dart';
 import '../../state/handin.dart';
 import '../../state/my_courses.dart';
 import '../../state/obe.dart';
+import '../../state/obe_news.dart' show obeSeenProvider;
 import '../../systems/obe/obe.dart';
 import '../async_view.dart';
 import '../failure.dart';
@@ -44,6 +45,7 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
     final now = DateTime.now();
     final account = ref.watch(obeAccountProvider);
     final obe = ref.watch(obeContentProvider);
+    ref.watch(obeSeenProvider);
     // 要重新登录的写在下面「课程平台」那一行。
     final obeFailed = obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired;
     final obeWorks = ref.watch(obeWorksProvider).value ?? const <ObeWork>[];

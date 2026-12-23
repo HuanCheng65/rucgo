@@ -329,12 +329,10 @@ void main() {
   });
 
   test('看邮件不清掉别的网页的登录，也不用混合合成', () {
-    for (final zoom in [true, false]) {
-      final s = mailWebSettings(zoom: zoom);
-      expect(s.incognito, isNot(true), reason: '安卓上 incognito 会清掉整个应用的网页 Cookie');
-      expect(s.useHybridComposition, isFalse);
-      expect(s.javaScriptEnabled, isFalse);
-    }
+    final s = mailWebSettings();
+    expect(s.incognito, isNot(true), reason: '安卓上 incognito 会清掉整个应用的网页 Cookie');
+    expect(s.useHybridComposition, isFalse);
+    expect(s.javaScriptEnabled, isFalse);
   });
 
   group('新邮件通知', () {

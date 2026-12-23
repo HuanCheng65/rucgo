@@ -19,6 +19,7 @@ import '../../state/agenda.dart';
 import '../../state/handin.dart';
 import '../../state/my_courses.dart';
 import '../../state/obe.dart';
+import '../../state/obe_news.dart' show obeSeenProvider;
 import '../agenda/agenda_format.dart';
 import '../agenda/todo_sheet.dart';
 import '../failure.dart';
@@ -73,6 +74,7 @@ class _CoursePageState extends ConsumerState<CoursePage> {
     final l10n = L10n.of(context);
     final now = DateTime.now();
     final book = ref.watch(handinBookProvider);
+    ref.watch(obeSeenProvider);
     final handins = [for (final h in book.value?.handins.values ?? const <Handin>[]) if (_course.owns(h.course)) h];
     final open = openHandins(handins);
     final sent = [for (final h in handins) if (h.done) h]
