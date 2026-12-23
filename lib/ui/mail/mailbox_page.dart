@@ -34,14 +34,27 @@ import 'mail_tile.dart';
 
 /// 邮箱。从服务页进来，几个邮箱合在一起，按时间排。
 class MailboxPage extends ConsumerStatefulWidget {
-  const MailboxPage({super.key});
+  const MailboxPage({super.key})
+      : subscriptions = false,
+        account = null;
+
+  /// 收件箱里收成一行的订阅，点进来是同一种列表。
+  const MailboxPage.subscriptions({super.key, this.account}) : subscriptions = true;
+
+  final bool subscriptions;
+  final String? account;
+
+  static Future<void> openSubscriptions(BuildContext context, {String? account}) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => MailboxPage.subscriptions(account: account)));
 
   @override
   ConsumerState<MailboxPage> createState() => _MailboxPageState();
 }
 
 class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProviderStateMixin {
-  MailPlace _place = MailPlace.inbox;
+  late MailPlace _place = MailPlace(account: widget.account);
+
+  bool get _subscriptions => widget.subscriptions;
 
   /// 选中的几段往来，按 [MailThread.key]。为空而 [_selecting] 为真是刚从菜单里开始选。
   final _selected = <String>{};
@@ -54,7 +67,9 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_refresh()));
+    _lifecycle = AppLifecycleListener(onResume: _subscriptions ? null : () => unawaited(_refresh()));
+    // 从收件箱进来的，邮件已经取好了。
+    if (_subscriptions) return;
     unawaited(_open());
     unawaited(ref.read(replyDraftsProvider).retry());
   }
@@ -153,8 +168,14 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
     final view = ref.watch(mailViewProvider(_place));
     final prefs = ref.watch(mailPrefsProvider);
     final now = ref.read(assistantClockProvider)();
-    final inbox = _place == MailPlace(account: _place.account);
-    final sections = sectionsOf(view.threads, now, fold: prefs.fold && inbox ? prefs.subscribed : null);
+    final inbox = !_subscriptions && _place == MailPlace(account: _place.account);
+    final threads = _subscriptions ? [for (final t in view.threads) if (prefs.subscribed(t.latest)) t] : view.threads;
+    final unread = _subscriptions
+        ? threads.where((t) => t.unread).length
+        : inbox
+            ? view.unread
+            : 0;
+    final sections = sectionsOf(threads, now, fold: prefs.fold && inbox ? prefs.subscribed : null);
     final shown = [for (final s in sections) ...s.threads];
     final account = accounts?.where((a) => a.id == _place.account).firstOrNull;
     final where = account != null
@@ -162,7 +183,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
         : accounts?.length == 1
             ? mailAccountName(l10n, accounts!.first)
             : l10n.mailAllAccounts;
-    final title = mailPlaceName(l10n, _place, state);
+    final title = _subscriptions ? l10n.mailSubscriptions : mailPlaceName(l10n, _place, state);
     final media = MediaQuery.of(context);
     const floating = 56 + Gap.l;
 
@@ -173,12 +194,17 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
       },
       child: Scaffold(
         floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
-        floatingActionButton: AnimatedScale(
-          scale: _selecting ? 0 : 1,
-          duration: Motion.of(context, _selecting ? Motion.exit : Motion.enter),
-          curve: _selecting ? Motion.exitCurve : Motion.enterCurve,
-          child: _WriteButton(label: l10n.mailWrite, onTap: () => unawaited(writeMail(context, account: _place.account))),
-        ),
+        floatingActionButton: _subscriptions
+            ? null
+            : AnimatedScale(
+                scale: _selecting ? 0 : 1,
+                duration: Motion.of(context, _selecting ? Motion.exit : Motion.enter),
+                curve: _selecting ? Motion.exitCurve : Motion.enterCurve,
+                child: _WriteButton(
+                  label: l10n.mailWrite,
+                  onTap: () => unawaited(writeMail(context, account: _place.account)),
+                ),
+              ),
         body: RucMenuFocus(
           child: Stack(
             children: [
@@ -187,18 +213,20 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                   data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + floating + Gap.l)),
                   child: RucPage(
                     title: title,
-                    largeTitle: _Title(
-                      title: title,
-                      onTap: _selecting ? null : () => unawaited(MailPlacesSheet.open(context, _place, _go)),
-                    ),
+                    largeTitle: _subscriptions
+                        ? null
+                        : _Title(
+                            title: title,
+                            onTap: _selecting ? null : () => unawaited(MailPlacesSheet.open(context, _place, _go)),
+                          ),
                     header: Padding(
                       padding: const EdgeInsets.only(top: 2),
                       child: RucSwitcher(
                         fast: true,
                         alignment: Alignment.centerLeft,
                         child: Text(
-                          key: ValueKey((where, inbox ? view.unread : 0)),
-                          inbox && view.unread > 0 ? l10n.mailUnread(where, view.unread) : where,
+                          key: ValueKey((where, unread)),
+                          unread > 0 ? l10n.mailUnread(where, unread) : where,
                           style: context.type.body,
                         ),
                       ),
@@ -224,11 +252,12 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                             ],
                           ),
                     actions: [
-                      RucBarAction(
-                        icon: Icons.search_rounded,
-                        tooltip: l10n.mailSearch,
-                        onPressed: () => unawaited(MailSearchPage.open(context, account: _place.account)),
-                      ),
+                      if (!_subscriptions)
+                        RucBarAction(
+                          icon: Icons.search_rounded,
+                          tooltip: l10n.mailSearch,
+                          onPressed: () => unawaited(MailSearchPage.open(context, account: _place.account)),
+                        ),
                       RucMenu(
                         semanticLabel: l10n.mailMore,
                         groups: [
@@ -238,19 +267,26 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                               label: l10n.mailSelect,
                               onTap: () => setState(() => _selecting = true),
                             ),
-                            if (view.threads.any((t) => t.unread))
+                            if (threads.any((t) => t.unread))
                               RucMenuItem(
                                 icon: Icons.drafts_outlined,
                                 label: l10n.mailReadAll,
-                                onTap: () => unawaited(markMail(context, mailsHere(view.threads), seen: true)),
+                                onTap: () => unawaited(markMail(context, mailsHere(threads), seen: true)),
                               ),
                           ],
                           [
-                            RucMenuItem(
-                              icon: Icons.settings_outlined,
-                              label: l10n.mailPrefs,
-                              onTap: () => unawaited(MailPrefsPage.open(context)),
-                            ),
+                            if (_subscriptions)
+                              RucMenuItem(
+                                icon: Icons.layers_outlined,
+                                label: l10n.mailSubscriptionsManage,
+                                onTap: () => unawaited(MailSubscriptionsPage.open(context, account: _place.account)),
+                              )
+                            else
+                              RucMenuItem(
+                                icon: Icons.settings_outlined,
+                                label: l10n.mailPrefs,
+                                onTap: () => unawaited(MailPrefsPage.open(context)),
+                              ),
                           ],
                         ],
                         triggerBuilder: (context, toggle) =>
@@ -272,6 +308,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                         opacity: CurvedAnimation(parent: _fade, curve: Motion.enterCurve),
                         sliver: _list(context, view, sections, now),
                       ),
+                      if (_subscriptions) SliverToBoxAdapter(child: MailOlder(place: _place)),
                     ],
                   ),
                 ),
@@ -355,12 +392,15 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
 
   Widget _list(BuildContext context, MailView view, List<MailSection> sections, DateTime now) {
     final l10n = L10n.of(context);
-    if (view.threads.isEmpty) {
+    if (sections.isEmpty) {
       // 出错的在上面说了，这里不再说没有邮件。
       final failed = ref.watch(mailFailuresProvider(_place)).isNotEmpty;
       return SliverToBoxAdapter(
         child: view.loaded
-            ? RucMessage(icon: Icons.inbox_outlined, text: l10n.mailEmpty)
+            ? RucMessage(
+                icon: _subscriptions ? Icons.layers_outlined : Icons.inbox_outlined,
+                text: _subscriptions ? l10n.mailSubscriptionsEmpty : l10n.mailEmpty,
+              )
             : failed
                 ? const SizedBox.shrink()
                 : RucMessage.loading(),
@@ -408,11 +448,12 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
         child: _FoldRow(
           latest: s.folded.first.latest,
           now: now,
-          onTap: _selecting ? null : () => unawaited(MailSubscriptionsPage.open(context, account: _place.account)),
+          onTap: _selecting ? null : () => unawaited(MailboxPage.openSubscriptions(context, account: _place.account)),
         ),
       ));
     }
-    if (view.more) rows.add(_More(key: ValueKey('more ${view.threads.length}'), onShown: _more));
+    // 订阅只是收件箱里的几封，滚到底就接着取会把整个邮箱都取下来，由用户自己点。
+    if (view.more && !_subscriptions) rows.add(_More(key: ValueKey('more ${view.threads.length}'), onShown: _more));
     return SliverList(
       delegate: SliverChildBuilderDelegate(
         (context, i) => rows[i],

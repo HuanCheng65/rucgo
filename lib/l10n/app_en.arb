@@ -2478,6 +2478,7 @@
   "mailOlder": "Find older mail",
   "mailSubscriptionLatest": "{from}: {subject}",
   "mailSubscriptions": "Subscriptions",
+  "mailSubscriptionsManage": "Manage subscriptions",
   "mailCount": "{n}",
   "mailWrite": "Compose",
   "mailSearch": "Search",

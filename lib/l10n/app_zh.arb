@@ -3102,6 +3102,7 @@
   "mailSubscriptionLatest": "{from}：{subject}",
   "@mailSubscriptionLatest": {"placeholders": {"from": {"type": "String"}, "subject": {"type": "String"}}},
   "mailSubscriptions": "订阅",
+  "mailSubscriptionsManage": "管理订阅",
   "mailCount": "{n} 封",
   "@mailCount": {"placeholders": {"n": {"type": "int"}}},
   "mailWrite": "写邮件",

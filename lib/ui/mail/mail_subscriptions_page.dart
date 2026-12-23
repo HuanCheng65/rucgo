@@ -128,7 +128,7 @@ class _LeaveState extends State<_Leave> {
   }
 }
 
-/// 订阅。每个发件方一行，最近来信的在前。
+/// 管理订阅。每个发件方一行，最近来信的在前。
 class MailSubscriptionsPage extends ConsumerStatefulWidget {
   const MailSubscriptionsPage({super.key, this.account});
 
@@ -152,7 +152,7 @@ class _MailSubscriptionsPageState extends ConsumerState<MailSubscriptionsPage> {
     final box = ref.read(mailboxProvider.notifier);
     return Scaffold(
       body: RucPage(
-        title: l10n.mailSubscriptions,
+        title: l10n.mailSubscriptionsManage,
         onRefresh: () => box.refresh(_place),
         slivers: [
           if (senders.isEmpty)
@@ -166,7 +166,7 @@ class _MailSubscriptionsPageState extends ConsumerState<MailSubscriptionsPage> {
               child: _SenderRow(sender: senders[i], now: now),
             ),
           ),
-          SliverToBoxAdapter(child: _Older(place: _place)),
+          SliverToBoxAdapter(child: MailOlder(place: _place)),
         ],
       ),
     );
@@ -240,16 +240,16 @@ class _SenderRow extends StatelessWidget {
 }
 
 /// 收件箱取到哪里，这里就列到哪里；要更早的由用户自己点，不一路把整个邮箱取下来。
-class _Older extends ConsumerStatefulWidget {
-  const _Older({required this.place});
+class MailOlder extends ConsumerStatefulWidget {
+  const MailOlder({super.key, required this.place});
 
   final MailPlace place;
 
   @override
-  ConsumerState<_Older> createState() => _OlderState();
+  ConsumerState<MailOlder> createState() => _MailOlderState();
 }
 
-class _OlderState extends ConsumerState<_Older> {
+class _MailOlderState extends ConsumerState<MailOlder> {
   bool _busy = false;
 
   Future<void> _tap() async {
@@ -383,7 +383,7 @@ class MailSenderPage extends ConsumerWidget {
           ),
           if (threads.isEmpty)
             SliverToBoxAdapter(child: RucMessage(icon: Icons.layers_outlined, text: l10n.mailEmpty)),
-          SliverToBoxAdapter(child: _Older(place: MailPlace(account: sender.latest.account))),
+          SliverToBoxAdapter(child: MailOlder(place: MailPlace(account: sender.latest.account))),
         ],
       ),
     );

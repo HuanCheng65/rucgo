@@ -320,7 +320,7 @@ void main() {
     await _end(tester);
   });
 
-  testWidgets('订阅：收件箱里一行，另开一页按发件方排；退订先确认，成了能删掉以前的', (tester) async {
+  testWidgets('订阅：收件箱里一行，点进去是邮件列表；管理订阅里退订先确认，成了能删掉以前的', (tester) async {
     final asked = <Uri>[];
     UnsubscribeFailure? failure;
     final mails = [
@@ -336,7 +336,24 @@ void main() {
     expect(find.text('上周推荐阅读'), findsNothing);
     await tester.tap(find.text('订阅'));
     await _settle(tester);
-    expect(find.text('示例周刊'), findsOneWidget);
+    expect(find.text('本周推荐阅读'), findsWidgets);
+    expect(find.text('上周推荐阅读'), findsWidgets);
+    expect(find.text('退订'), findsNothing);
+    expect(find.text('小组作业分工'), findsNothing);
+    await _shot(tester, 'subs-list');
+
+    await tester.longPress(find.text('十二月书单').first);
+    await _settle(tester);
+    expect(find.text('全选'), findsOneWidget);
+    await _shot(tester, 'subs-select');
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await _settle(tester);
+
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+    await _settle(tester);
+    await _shot(tester, 'subs-menu');
+    await tester.tap(find.text('管理订阅'));
+    await _settle(tester);
     expect(find.text('退订'), findsNWidgets(3));
     await _shot(tester, 'subs');
 
@@ -383,6 +400,9 @@ void main() {
     await tester.tap(find.text('移回收件箱'));
     await _settle(tester);
     expect(find.text('示例书店'), findsNothing);
+    await _back(tester);
+    await _settle(tester);
+    expect(find.text('十二月书单'), findsNothing);
     await _back(tester);
     await _settle(tester);
     await tester.scrollUntilVisible(find.text('十二月书单'), 200, scrollable: find.byType(Scrollable).first);
