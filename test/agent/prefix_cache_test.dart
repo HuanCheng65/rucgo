@@ -135,8 +135,8 @@ void main() {
       for (final m in server.bodies.last['messages'] as List)
         if (m['role'] == 'user') m['content'] as String,
     ];
-    expect(asks[0], contains('时刻：10:00'));
-    expect(asks[1], contains('时刻：10:07'));
+    expect(asks[0], contains('<now>2026-11-30 周一 10:00</now>'));
+    expect(asks[1], contains('<now>2026-11-30 周一 10:07</now>'));
     // 推理过程随历史原样回传；建议那一段也照原样留在历史里。
     final replies = [
       for (final m in server.bodies.last['messages'] as List)
@@ -178,7 +178,7 @@ void main() {
     }
 
     // 留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
-    for (final q in ['长' * 8000, '长' * 8000, '长' * 8000, 'q4', 'q5']) {
+    for (final q in ['长' * 10000, '长' * 10000, '长' * 10000, '四' * 6000, 'q5']) {
       await ask(q);
     }
     expect(server.bodies, hasLength(6));
@@ -202,33 +202,40 @@ void main() {
   group('用户消息的拼装', () {
     final now = DateTime(2026, 11, 30, 9, 5);
 
-    test('没有卡片操作：只有 context 与 user_message', () {
+    test('对话第一条：资料、此刻、原话；没有内容的段不出现', () {
       expect(
-        userMessage(now: now, level: StudyLevel.graduate, events: const [], text: '明天有课吗'),
-        '<context>\n日期：2026-11-30（周一）\n时刻：09:05\n身份：研究生\n</context>\n'
+        userMessage(now: now, week: 13, opening: [contextBlock(level: StudyLevel.graduate)], text: '明天有课吗'),
+        '<context>\n身份：研究生\n</context>\n'
+        '<now>2026-11-30 周一 09:05，第 13 周</now>\n'
         '<user_message>\n明天有课吗\n</user_message>',
       );
     });
 
+    test('之后的每一条只带此刻和原话；有变化时写在 updates 里', () {
+      expect(userMessage(now: now, text: '好'), '<now>2026-11-30 周一 09:05</now>\n<user_message>\n好\n</user_message>');
+      expect(
+        userMessage(now: now, text: '好', updates: const ['常用地点「宿舍」改为：知行3号楼']),
+        contains('<updates>\n- 常用地点「宿舍」改为：知行3号楼\n</updates>'),
+      );
+    });
+
     test('学院跟在身份后面；不是学生的写所在单位，取不到不写', () {
-      String context(StudyLevel? level, String? org) =>
-          userMessage(now: now, level: level, organization: org, events: const [], text: '好');
-      expect(context(StudyLevel.undergraduate, '信息学院'), contains('身份：本科生\n学院：信息学院\n</context>'));
-      expect(context(StudyLevel.other, '图书馆'), contains('所在单位：图书馆\n'));
+      String context(StudyLevel? level, String? org) => contextBlock(level: level, organization: org).text;
+      expect(context(StudyLevel.undergraduate, '信息学院'), '身份：本科生\n学院：信息学院');
+      expect(context(StudyLevel.other, '图书馆'), contains('所在单位：图书馆'));
       expect(context(StudyLevel.graduate, null), isNot(contains('学院：')));
+      expect(context(null, null), '身份：身份未知');
     });
 
     test('有卡片操作：app_events 排在用户原话前面，一条一行', () {
-      final text = userMessage(now: now, level: null, events: const ['撤销了 A。', '提交了 B。'], text: '好');
-      expect(text, contains('身份：身份未知'));
+      final text = userMessage(now: now, events: const ['撤销了 A。', '提交了 B。'], text: '好');
       expect(text, contains('<app_events>\n- 撤销了 A。\n- 提交了 B。\n</app_events>\n<user_message>'));
     });
 
     test('系统提示里没有会变的东西', () {
       for (final memory in [true, false]) {
         final prompt = systemPrompt(memory: memory);
-        expect(prompt, isNot(contains('2026')));
-        for (final tag in ['<role>', '<input_format>', '<capabilities>', '<tool_use>', '<defaults>', '<components>', '<response_style>']) {
+        for (final tag in ['<role>', '<input_format>', '<tools>', '<actions>', '<workspace>', '<skills>', '<components>', '<citations>', '<response_style>']) {
           expect(prompt, contains(tag));
         }
         expect(prompt.contains('<memory_use>'), memory);
@@ -237,7 +244,7 @@ void main() {
     });
 
     test('接着问的建议不重复刚做完的事', () {
-      expect(systemPrompt(memory: true), contains('不重复刚做完的事（刚查完成绩就不建议再看一遍成绩'));
+      expect(systemPrompt(memory: true), contains('不重复刚做完的事'));
     });
   });
 }

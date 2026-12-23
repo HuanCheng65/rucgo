@@ -76,17 +76,45 @@ class SiteDirectory {
 
   SiteEntry? operator [](String id) => _byId[id];
 
-  /// 写进工具说明的简版：每个单位一行，按文件里的顺序。工具说明是请求前缀的一部分，同
+  /// 写进工具说明的简版：每个单位一行，只有编号、名称和别名（管什么由 [inCharge] 按问题给），按文件里的顺序。工具说明是请求前缀的一部分，同
   /// 一份目录每次生成的字节都一样。
   String get brief => [
-        for (final e in entries) '${e.id} ${e.name}${e.aka.isEmpty ? '' : '（${e.aka.take(3).join('、')}）'}：${e.does}',
+        for (final e in entries) '${e.id} ${e.name}${e.aka.isEmpty ? '' : '（${e.aka.take(3).join('、')}）'}',
       ].join('\n');
+
+  /// 可能负责 [query] 这件事的单位，最像的在前，至多 [limit] 个。按名称、别名、常见事项和职责
+  /// 里的字面匹配；一个词都对不上的不给。
+  List<SiteEntry> inCharge(String query, {int limit = 3}) {
+    final words = {for (final w in query.toLowerCase().split(RegExp(r'\s+'))) if (w.runes.length > 1) w};
+    bool either(String a, String b) => a.contains(b) || (a.runes.length > 1 && b.contains(a));
+    int score(SiteEntry e) {
+      var s = 0;
+      for (final w in words) {
+        final names = [e.name, ...e.aka].map((n) => n.toLowerCase());
+        final topics = e.topics.map((t) => t.toLowerCase());
+        if (names.any((n) => either(n, w))) s += 4;
+        if (topics.contains(w)) {
+          s += 4;
+        } else if (topics.any((t) => either(t, w))) {
+          s += 3;
+        }
+        if (e.does.toLowerCase().contains(w)) s += 1;
+      }
+      return s;
+    }
+
+    final ranked = [
+      for (final (i, e) in entries.indexed)
+        if (score(e) case final s when s > 0) (e, s, i),
+    ]..sort((a, b) => a.$2 != b.$2 ? b.$2.compareTo(a.$2) : a.$3.compareTo(b.$3));
+    return [for (final (e, _, _) in ranked.take(limit)) e];
+  }
 
   /// 读 `目录:<id>` 时给的详细条目。
   String detail(SiteEntry e) {
     final search = e.siteIds.isNotEmpty
         ? '可以站内搜索 campus_search(site: "${e.id}")'
-        : '不在全站搜索里，翻通知列表或栏目页';
+        : '不在全站搜索中，查看通知列表或栏目页';
     return [
       '${e.name} · ${e.kind} · ${e.home}',
       if (e.aka.isNotEmpty) '也叫：${e.aka.join('、')}',

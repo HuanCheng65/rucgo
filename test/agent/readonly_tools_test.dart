@@ -164,7 +164,7 @@ void main() {
       );
       final result = json(out);
       expect(result['month_trades']['spent'], '23.50');
-      expect((result['missing'] as List).single['what'], contains('按类别'));
+      expect((result['unavailable'] as List).single['what'], contains('按类别'));
     });
   });
 
@@ -266,7 +266,7 @@ void main() {
       );
       final result = json(out);
       expect([for (final c in result['courses'] as List) c['teacher']], ['李四']);
-      expect(result['more'], isTrue);
+      expect(result['more'], contains('还有更多'));
       expect(result['filtered'], contains('其余几页还没看'));
     });
 
@@ -421,7 +421,7 @@ void main() {
         contextWith(FakeData(onCanteens: (campus) async => throw StateError('$campus'), traffic: () async => const [])),
       );
       final result = json(out);
-      expect((result['missing'] as List).single['what'], '食堂人数');
+      expect((result['unavailable'] as List).single['what'], '食堂人数');
       expect(out.missing, {DataKind.crowdPlaces});
     });
   });

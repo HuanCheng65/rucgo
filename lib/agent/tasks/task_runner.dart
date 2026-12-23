@@ -408,6 +408,17 @@ class TaskRunner {
   }
 }
 
+/// 后台唤醒时的规则。只写在 `<task_run>` 里，不进系统提示：平时的对话用不上。
+const taskRules = '''
+App 在后台唤醒你执行一个自动任务。用户现在不在。
+- 任务原话是用户的要求，按它查询、判断和办理，核对方式与平时相同。用户撤销过的预约、选择了「暂不办理」的步骤不要再次办理。
+- 没有需要办理、也没有需要告诉用户的内容时，直接结束，不写回答。
+- 办理了，或查到需要告诉用户的内容时，写一两句纯文字结论，不用组件标签。它会作为通知发送。
+- 缺少信息时，在回答中一次问清，用户会在任务对话里回答。
+- 下次需要知道的内容用 task_note 记录，如已预约的日期、已通知过的成绩。
+- 原话要办的事已经完成，或继续办理没有意义时，用 task_done 结束任务。
+- 用户在待确认卡片上按下「办理」后，会发来「办理：某一步」。重新查询一次，按同样的参数办理；情况有变化时照实际可行的办理，并说明哪里变了。''';
+
 /// 唤醒后台 Remi 的那条消息：此刻、第几次、任务的原话、上次的笔记。由代码写，格式固定。
 String taskRunBlock(AgentTask task, DateTime now, int run,
         {List<String> cards = const [], List<AppEvent> events = const []}) =>
@@ -419,17 +430,19 @@ String taskRunBlock(AgentTask task, DateTime now, int run,
         '- 「${w.text}」（${ymd(w.at)} ${hm(w.at)}${w.question == null ? '' : '，回答你问的「${w.question}」'}）',
       describeEnd(task),
       '上次笔记：${task.note ?? '无'}',
-      if (cards.isNotEmpty) ...['上次以后用户在卡片上：', for (final c in cards) '- $c'],
+      if (cards.isNotEmpty) ...['上次唤醒以后，用户在卡片上的操作：', for (final c in cards) '- $c'],
       if (events.isNotEmpty) ...[
-        '这次是因为有新记录叫醒的（流水金额单位分，支出为负）：',
+        '本次唤醒的原因是有新记录（流水金额单位为分，支出为负）：',
         for (final e in events)
           '- ${eventWhat[e.kind] ?? e.kind}：${jsonEncode({'at': '${ymd(e.at)} ${hm(e.at)}', ...e.data})}',
       ],
+      '规则：',
+      taskRules,
       '</task_run>',
     ].join('\n');
 
 /// 「结束：2027-01-08（学期末）」「结束：由你判断办完后用 task_done 结束」。
 String describeEnd(AgentTask task) => switch (task.until) {
-      null => '结束：没有定，原话要办的办完了用 task_done 结束',
+      null => '结束：用户没有说明，办完后用 task_done 结束',
       final u => '结束：${ymd(u)} ${hm(u)}${task.untilSemesterEnd ? '（学期末）' : ''}',
     };

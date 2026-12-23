@@ -21,12 +21,12 @@ class CardLossTool extends WriteTool {
 
   @override
   String get returns =>
-      '{done: boolean, status?: string, note?, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
+      '{$actionReturns, card_status?: string, result?: string, view?: string}';
 
   @override
-  String get description => '校园卡挂失或解挂。用户说「卡丢了，帮我挂失」时 action 为 report；说「卡找到了，解挂」时为 cancel。'
-      'action（用户给）：只按用户的原话定，用户只是问卡的状态时不要调用（状态用 card_overview 查）。'
-      '已经是那个状态的不会重复办，结果会说明。是否要用户先确认由 App 决定：done 为 true 是已办（卡上能撤回）；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+  String get description => '''
+挂失或解挂校园卡。action 传 report 挂失，cancel 解挂。
+用户要求挂失或解挂时使用。用户只说卡找不到了、没有要求挂失时，先询问是否挂失；询问卡的状态用 card_overview。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -55,9 +55,9 @@ class CardLossTool extends WriteTool {
       checkCardLoss(holder, cancel: unloss);
     } on ActionRefused catch (e) {
       return NoAction(ToolOutput(data: {
-        'done': false,
-        'status': holder.status,
-        'note': '${e.message}，不用再办。',
+        'status': 'done',
+        'card_status': holder.status,
+        'note': '${e.message}，不用再办理。',
       }));
     }
     final tail = tailOf(holder.serial);
@@ -93,7 +93,7 @@ class CardLossTool extends WriteTool {
         items: {id: ActionResultItem(card)},
         cards: [card],
         data: {
-          'done': true,
+          'status': 'done',
           'result': unloss ? '已解挂，卡可以正常使用。' : '已挂失，这张卡暂时不能消费。',
           'view': viewLine(ViewLayout.group, [id]),
         },
@@ -110,8 +110,7 @@ class CardLossTool extends WriteTool {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'done': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「${unloss ? '解挂' : '挂失'}」后才会办理。不要说已经办好。',
+            ...waiting(unloss ? '解挂' : '挂失'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );

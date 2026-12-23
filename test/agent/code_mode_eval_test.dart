@@ -248,10 +248,10 @@ class _UseHost implements ToolHost {
   ({String question, List<String> options})? readAsk(ToolCall call) => inner.readAsk(call);
 }
 
-/// 改成对照组的提示：把「在 run_code 里调」换成「用 use_tool 调」。
+/// 改成对照组的提示：把「在 run_code 中调」换成「用 use_tool 调」。
 String _usePrompt(String system) => system
-    .replaceAll('在 run_code 里用 tools.名字(参数) 调用', '用 use_tool 调用')
-    .replaceAll('在 run_code 里', '用 use_tool ');
+    .replaceAll('在 run_code 中用 tools.名字(参数) 调用', '用 use_tool 调用')
+    .replaceAll('在 run_code 中', '用 use_tool ');
 
 typedef _Step = ({String name, String args, bool ok, bool inner, String result});
 
@@ -308,7 +308,7 @@ Future<_Outcome> _run(LlmClient client, _Case c, String mode, int round) async {
   if (mode == 'use') system = _usePrompt(system);
   final history = [
     ChatMessage.system(system),
-    ChatMessage.user(userMessage(now: testNow, level: StudyLevel.graduate, events: const [], text: c.say)),
+    ChatMessage.user(userMessage(now: testNow, opening: [contextBlock(level: StudyLevel.graduate)], text: c.say)),
   ];
   final loop = AgentLoop(model: client, tools: host, maxRounds: 12);
   final started = <String, ToolCall>{};
@@ -430,7 +430,7 @@ void main() {
     expect([for (final s in host.specs) s.name], isNot(contains(runCodeName)));
     final run = await host.run(ToolCall(id: 'u', name: _useToolName, arguments: jsonEncode({'name': 'crowd_now', 'input': {}})));
     expect(run.failure, isNull, reason: run.content);
-    expect(_usePrompt(systemPrompt(memory: false)), isNot(contains('run_code 里')));
+    expect(_usePrompt(systemPrompt(memory: false)), isNot(contains('run_code')));
   });
 
   test('评测', () async {

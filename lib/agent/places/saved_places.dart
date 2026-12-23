@@ -7,7 +7,7 @@
 /// - 备注：楼层、房间号这类，给人看、Remi 说话时用，不参与算路线。
 ///
 /// 宿舍那一项不存地点：始终跟着校园卡里绑定的电费房间走，见 [SavedPlace.dormId]。只存
-/// 在本机。Remi 只看到名字、地点名与备注（[savedPlacesLine]），坐标留在本机，只在规划
+/// 在本机。Remi 只看到名字、地点名与备注（[savedPlacesFacts]），坐标留在本机，只在规划
 /// 路线时发给高德。
 library;
 
@@ -167,11 +167,11 @@ SavedPlace? findSaved(Iterable<SavedPlace> places, String text) {
   return null;
 }
 
-/// 给模型看的一行：「宿舍：知行3号楼（532）；实验室：立德楼（7 层）」。没有为空。
-String? savedPlacesLine(Iterable<SavedPlace> places) {
-  final parts = [
-    for (final p in places)
-      if (p.spot case final spot?) '${p.label}：${spot.name}${p.note == null || p.note!.isEmpty ? '' : '（${p.note}）'}',
-  ];
-  return parts.isEmpty ? null : parts.join('；');
-}
+/// 给模型看的常用地点：名字 → 在哪，如「宿舍 → 知行3号楼（532）」。
+Map<String, String> savedPlacesFacts(Iterable<SavedPlace> places) => {
+      for (final p in places)
+        if (p.spot case final spot?) p.label: placeFact(spot.name, p.note),
+    };
+
+/// 一个常用地点在哪的写法。
+String placeFact(String name, String? note) => '$name${note == null || note.isEmpty ? '' : '（$note）'}';

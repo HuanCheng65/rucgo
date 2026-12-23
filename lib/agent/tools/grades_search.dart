@@ -13,21 +13,19 @@ class GradesSearchTool extends AgentTool {
   String get name => 'grades_search';
 
   @override
-  String get description => '查成绩与绩点。问「成绩出了吗」「这学期绩点多少」「某门课考了多少」时用。'
-      'term 是学期代码，写法同 <context> 里的本学期：学年加序号，1 秋季学期或研究生第一学期，2 春季学期或研究生第二学期，3 寒假，4 国际小学期（如 2026-2027-1）。'
-      '不给就是本学期，本学期还没有成绩时如实返回 0 门；不在读时是最近一个有成绩的学期。'
-      '结果里的 term 就是学期代码，要查别的学期时照抄；个别学期换不成代码，term 为 null，这时 term 给它的 term_name。'
-      'term 给「全部」返回所有学期的汇总（每学期的门数、学分、绩点），不列逐门成绩。'
-      'course 是课程名里的关键字，给了就在所有学期里找这门课。'
-      '本学期的结果带 pending：本学期课表里有、还没登分的课；只按它说哪些课还没出成绩。'
-      '本科生的平均学分绩点照学校系统的算法给出；研究生系统只给逐门的绩点，没有平均绩点，不要自己计算。';
+  String get description => '''
+查询成绩和绩点。不传参数时返回本学期。
+- course：课程名关键字，在所有学期中查找。
+- term：学期代码。传「全部」时返回各学期的门数、学分和绩点汇总，不列单科成绩。
+- 结果中的 pending 是本学期尚未公布成绩的课程，判断「还有哪些没出」只以它为准。
+- 研究生系统不提供平均绩点，不要自行计算。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
           'term': {'type': 'string', 'description': '学期代码，如 2026-2027-1；没有代码的学期给 term_name；或「全部」'},
-          'course': {'type': 'string', 'description': '课程名里的关键字'},
+          'course': {'type': 'string', 'description': '课程名里的关键词'},
         },
       };
 
@@ -119,7 +117,7 @@ class GradesSearchTool extends AgentTool {
           'matches': hits,
           if (hits.isEmpty) 'note': '所有学期里都没有名字含「$course」的课',
           'withheld': ?withheld,
-          if (missing.isNotEmpty) 'missing': missing,
+          if (missing.isNotEmpty) 'unavailable': missing,
         },
         counts: {DataKind.grades: hits.length},
       );
@@ -140,7 +138,7 @@ class GradesSearchTool extends AgentTool {
               },
           ],
           'withheld': ?withheld,
-          if (missing.isNotEmpty) 'missing': missing,
+          if (missing.isNotEmpty) 'unavailable': missing,
         },
         counts: {DataKind.grades: terms.fold(0, (sum, t) => sum + t.rows.length)},
       );
@@ -163,7 +161,7 @@ class GradesSearchTool extends AgentTool {
         'terms': const [],
         'note': '学校系统里还没有任何成绩',
         'withheld': ?withheld,
-        if (missing.isNotEmpty) 'missing': missing,
+        if (missing.isNotEmpty) 'unavailable': missing,
       });
     }
 
@@ -201,7 +199,7 @@ class GradesSearchTool extends AgentTool {
         'pending': ?pending,
         'note': ?note,
         'withheld': ?withheld,
-        if (missing.isNotEmpty) 'missing': missing,
+        if (missing.isNotEmpty) 'unavailable': missing,
       },
       counts: {DataKind.grades: picked.rows.length},
       cards: [

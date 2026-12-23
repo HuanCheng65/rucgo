@@ -31,8 +31,10 @@ import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart' show CheckRecord;
 import '../agent/llm_client.dart';
 import '../agent/mail_draft.dart';
+import '../agent/loop_plugins.dart' show CompactionPlugin;
 import '../agent/mcp/mcp.dart' show McpServer;
-import '../agent/places/saved_places.dart' show savedPlacesLine;
+import '../agent/places/saved_places.dart' show placeFact, savedPlacesFacts;
+import '../agent/opening.dart';
 import '../agent/prompt.dart';
 import '../agent/repair_filling.dart';
 import '../agent/results.dart';
@@ -47,6 +49,7 @@ import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../plugins/agent_services.dart';
+import '../plugins/builtin/memory_plugin.dart' show memoryFact, memoryTag;
 import '../plugins/kernel.dart' show Kernel;
 import '../systems/portal/identity.dart' show StudyLevel;
 import 'assistant_config.dart';
@@ -602,8 +605,68 @@ class AssistantChat extends Notifier<ChatState> {
     _appKernel = app;
     final log = AgentLog(log: () => _log, add: _add, now: _now);
     return _agent = task == null
-        ? AgentConversation.open(app, ProfilesPlugin.chat, extra: [ConversationLogPlugin(log)])
-        : openTask(app, log);
+        ? AgentConversation.open(app, ProfilesPlugin.chat, extra: [ConversationLogPlugin(log), _compaction()])
+        : openTask(app, log, extra: [_compaction()]);
+  }
+
+  /// 已经写给模型的开头资料，换对话时换新的；重新打开的旧对话从头写一份。
+  ToldOpening _told = ToldOpening();
+
+  /// 现取一份开头资料，每一问更新。
+  Future<List<OpeningBlock>> Function()? _resources;
+
+  /// 正在答的这一问自己就带着完整的开头资料。
+  bool _openingAsked = false;
+
+  /// 压缩会去掉对话的第一条，写在那里的资料跟着没了：在摘要后面重写一份最新的。这一问自己
+  /// 带着的，压缩时原样留下，不重复写。
+  CompactionPlugin _compaction() => CompactionPlugin(
+        id: 'builtin.compaction.chat',
+        compaction: Compaction(
+          appendix: () async => _openingAsked ? null : [for (final b in await _resources?.call() ?? const <OpeningBlock>[]) b.block].join('\n'),
+        ),
+      );
+
+  /// 常用地点，只给名字与地点名，坐标留在本机。取不到为空。
+  Future<Map<String, String>?> _placeFacts() async {
+    try {
+      return savedPlacesFacts(await ref.read(resolvedPlacesProvider.future));
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 给 Remi 开放了接口的已装应用。读不出来为空。
+  Future<List<String>?> _appNames() async {
+    try {
+      return [for (final a in await miniAppSource(() => ref.read(capabilityRegistryProvider)).apps()) a.name];
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 用户接入、开着的外部服务。清单还没读出来为空。
+  List<String>? _serviceNames() => switch (ref.read(mcpServersProvider).value) {
+        final List<McpServer> servers => [for (final s in servers) if (s.enabled) s.name],
+        null => null,
+      };
+
+  /// 模型自己刚改过的资料：它已经知道，不再当成变化告诉它。
+  void _ownChange(ToolCall call, ToolRun run) {
+    final data = run.output?.data;
+    if (data is! Map<String, Object?>) return;
+    switch (call.name) {
+      case 'memory_save':
+        if ((data['saved'], data['text']) case (final String id, final String text)) {
+          _told.own(memoryTag, id, memoryFact(id, text));
+        }
+      case 'memory_delete':
+        if (data['deleted'] case final String id) _told.own(memoryTag, id, null);
+      case 'place_save':
+        if ((data['saved'], data['place']) case (final String label, final String place)) {
+          _told.own('context', 'place:$label', OpeningFact('常用地点「$label」', placeFact(place, data['note'] as String?)));
+        }
+    }
   }
 
   void _closeKernel() {
@@ -741,29 +804,45 @@ class AssistantChat extends Notifier<ChatState> {
           )
         : null;
     final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
+    // 对话开头的资料只写一次，之后只说变化（见 agent/opening.dart）。
+    Future<List<OpeningBlock>> resources() async => [
+          contextBlock(
+            level: level,
+            organization: organization,
+            term: term,
+            places: await _placeFacts(),
+            apps: task == null ? await _appNames() : const [],
+            services: task == null ? _serviceNames() : const [],
+          ),
+          if (task == null) ...await kernel.call(agentPromptOpening, input),
+        ];
+    _resources = resources;
+    final (:opening, :updates) = _told.next(await resources(), closed: {if (!memoryOn) memoryTag});
     final ChatMessage message;
     if (answering != null) {
+      // 回答可能隔天才来：带上此刻，「明天」才换算得对。
       message = ChatMessage.tool(
         callId: answering,
-        content: encodeToolResult({'answer': question, if (events.isNotEmpty) 'app_events': events}),
+        content: encodeToolResult({
+          'answer': question,
+          'now': nowText(now, week: term?.week),
+          if (opening.isNotEmpty) 'context': [for (final b in opening) b.block].join('\n'),
+          if (updates.isNotEmpty) 'updates': updates,
+          if (events.isNotEmpty) 'app_events': events,
+        }),
       );
+      _openingAsked = false;
     } else {
-      // 常用地点只给名字与地点名，坐标留在本机。取不到（没绑宿舍、电费没取到）就不写。
-      String? places;
-      try {
-        places = savedPlacesLine(await ref.read(resolvedPlacesProvider.future));
-      } on Object {
-        places = null;
-      }
       message = ChatMessage.user(userMessage(
-          now: now,
-          level: level,
-          organization: organization,
-          events: events,
-          text: question,
-          term: term,
-          places: places,
-          blocks: [for (final b in turnBlocks) b.text]));
+        now: now,
+        week: term?.week,
+        opening: opening,
+        updates: updates,
+        blocks: [for (final b in turnBlocks) b.text],
+        events: events,
+        text: question,
+      ));
+      _openingAsked = opening.isNotEmpty;
     }
     if (!identical(asking, _log)) return;
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。
@@ -862,6 +941,7 @@ class AssistantChat extends Notifier<ChatState> {
   void _apply(AgentEvent event) {
     if (event case StepFinished(:final callId, :final run)) {
       _hook(run);
+      if (_stepOf(callId) case final step?) _ownChange(step.call, run);
       if (run.output != null && _changesMemory(callId)) ref.invalidate(memoryEntriesProvider);
     }
     _recorder.apply(event, retryable: (call) => _box!.retryable(call));
@@ -877,11 +957,13 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
-  bool _changesMemory(String callId) => switch (state.turns.last) {
-        ReplyTurn(:final steps) =>
-          steps.any((s) => s.id == callId && (s.topic is MemorySaveTopic || s.topic is MemoryDeleteTopic)),
-        _ => false,
+  StepView? _stepOf(String callId) => switch (state.turns.last) {
+        ReplyTurn(:final steps) => steps.where((s) => s.id == callId).firstOrNull,
+        _ => null,
       };
+
+  bool _changesMemory(String callId) =>
+      switch (_stepOf(callId)?.topic) { MemorySaveTopic() || MemoryDeleteTopic() => true, _ => false };
 
   /// 记一条：任务对话进任务记录，主对话进对话记录（这段对话记的话）。写不进去不能挡住
   /// 回答，但也不能当没发生：交给 Zone 的错误处理报出来。
@@ -1048,6 +1130,9 @@ class AssistantChat extends Notifier<ChatState> {
       }
     }
     _closeKernel();
+    _told = ToldOpening();
+    _resources = null;
+    _openingAsked = false;
     _refs = RefTable();
     _campus = CampusSession();
     _box = null;

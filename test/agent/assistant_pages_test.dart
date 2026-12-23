@@ -206,7 +206,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       // 本学期与第几周写在这一问的 <context> 里。
-      expect(model.requests.first.last.content, contains('本学期：2026-2027-1（2026-2027学年秋季学期），第 13 周'));
+      expect(model.requests.first.last.content, contains('本学期：2026-2027-1（2026-2027学年秋季学期）'));
       expect(find.text('数据结构'), findsOneWidget);
       // 还没出的课写在给模型的结果里，由模型在正文里说；只读的结果卡不再自动接在回答下面。
       expect(model.requests[1].last.content, contains('操作系统'));
@@ -270,7 +270,7 @@ void main() {
       expect(find.text('¥86.40'), findsOneWidget);
       // 系统提示只随身份能开的功能变；今天的日期与身份在这一问的 <context> 里。
       expect(model.requests.first.first.content, startsWith(systemPrompt(memory: true).substring(0, 200)));
-      expect(model.requests.first.first.content, contains('服务页里的一项功能'));
+      expect(model.requests.first.first.content, contains('服务页中的功能：'));
       expect(model.requests.first.last.content, contains('身份：本科生'));
       // 点过程行展开每一步的摘要。
       await tester.tap(find.text('查询校园卡'));

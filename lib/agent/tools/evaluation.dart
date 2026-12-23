@@ -51,13 +51,10 @@ class EvaluationFillTool extends AgentTool {
       '不给 ratings（只看）：{batch, last_day, courses: {id: string /* pj_ */, course, teacher, status, score?}[], levels?: string[], view?, note?}；给了：{saved: string[], not_saved?, missing?, next}';
 
   @override
-  String get description => '期末评教。不给 ratings 时列出这一批要评的课（编号 pj_）、各门评到哪了、可选的档位（levels）。'
-      'ratings（用户给）：每项是 {"course": "pj_…" 或 "all", "level": 档位, "comment": 评语}。'
-      'level 取 levels 之一，各道单选题都选这一档；只能按用户的原话定（「都给满分」「都非常满意」取最高档），用户没说怎么评的课不要给，用 ask_user 问。'
-      'comment 只写用户的原话，用户没说就不给；有必填的填空题而用户没给评语时，结果会写在 missing 里。'
-      'course 为 all 时是所有还没保存的课。已保存的课要改时带 overwrite 为 true，只在用户要求改时这样做。'
-      '这一步只保存、不提交，保存后还能改；用户要提交时用 evaluation_submit。'
-      '要求各项不能都选同一档、或有必答的多选题的，助手填不了，结果会说明，那时请用户在评教页里填。';
+  String get description => '''
+查询待评课程，或填写评教并保存为草稿，不提交。不传 ratings 时返回课程、状态和可选档位。
+- ratings：每项包括 course（pj_ 编号或 "all"）、level 和可选的 comment。comment 必须是用户的原话。
+- overwrite：用户要求修改已保存的课程时传 true。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -75,7 +72,7 @@ class EvaluationFillTool extends AgentTool {
               'required': ['course', 'level'],
             },
           },
-          'overwrite': {'type': 'boolean', 'description': '改已保存的课，只在用户要求改时给 true'},
+          'overwrite': {'type': 'boolean', 'description': '改已保存的课，只在用户要求改时传 true'},
         },
       };
 
@@ -125,6 +122,12 @@ class EvaluationFillTool extends AgentTool {
     final saved = <String>[];
     final skipped = <String>[];
     final missing = <String>[];
+    // 单独指定的课不算在 all 里，先写后写都一样：否则 all 会盖掉它的档位和评语。
+    final named = {
+      for (final raw in ratings)
+        if (raw is Map && raw['course'] is String && raw['course'] != 'all')
+          context.refs.get<EvaluationRef>(raw['course'] as String, '待评的课').course.id,
+    };
     for (final (i, raw) in ratings.indexed) {
       if (raw is! Map) throw ToolArgumentError('ratings 第 ${i + 1} 项应是对象');
       final r = ToolArgs(Map<String, dynamic>.from(raw));
@@ -135,7 +138,7 @@ class EvaluationFillTool extends AgentTool {
         throw ToolArgumentError('评语「$comment」不是用户的原话：评语只能照抄用户说的，用户没说就不给。');
       }
       final courses = target == 'all'
-          ? [for (final c in round.courses) if (!c.saved && !c.submitted) c]
+          ? [for (final c in round.courses) if (!c.saved && !c.submitted && !named.contains(c.id)) c]
           : [context.refs.get<EvaluationRef>(target, '待评的课').course];
       for (final course in courses) {
         final label = evaluationLabel(course);
@@ -214,7 +217,7 @@ class EvaluationFillTool extends AgentTool {
         'saved': saved,
         if (skipped.isNotEmpty) 'not_saved': skipped,
         if (missing.isNotEmpty) 'missing': missing,
-        'next': '保存的只是草稿，还没有提交，保存后还能改；用户要提交时用 evaluation_submit。',
+        'next': '已保存为草稿，尚未提交，仍可修改。用户要求提交时用 evaluation_submit。',
       },
     );
   }
@@ -241,19 +244,19 @@ class EvaluationSubmitTool extends WriteTool {
   String get name => 'evaluation_submit';
 
   @override
-  String get description => '提交已保存的评教。用户明确要求提交时才调用；用户只说评一下、填一下的，只用 evaluation_fill 保存。'
-      'courses（用户给）：要提交的 pj_ 编号；不给是这一批所有已保存、未提交的课。提交后不能再改。'
-      '是否要用户先确认由 App 决定：submitted 为 true 是已提交；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+  String get description => '''
+提交已保存的评教，提交后不能修改。用户明确要求提交时使用。
+- courses：pj_ 编号；不传时提交所有已保存的课程。''';
 
   @override
   String get returns =>
-      '{submitted: boolean, courses?: string[], view?, waiting_for_user?: string /* 放到了待确认卡片上 */, not_authorized?: string, how_to_pass?: string, out_of_scope?, not_saved?, already_submitted?, note?}';
+      '{$actionReturns, courses?: string[], out_of_scope?: string, not_saved?: string[], already_submitted?: string[], view?: string}';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'courses': {'type': 'array', 'items': {'type': 'string'}, 'description': 'pj_ 编号；不给是所有已保存的'},
+          'courses': {'type': 'array', 'items': {'type': 'string'}, 'description': 'pj_ 编号；不传时是所有已保存的'},
         },
       };
 
@@ -289,14 +292,14 @@ class EvaluationSubmitTool extends WriteTool {
     final data = context.data;
     final batch = await _openBatch(context);
     if (batch.name != batchName) {
-      return NoAction(ToolOutput(data: {'submitted': false, 'out_of_scope': '开着的是「${batch.name}」'}));
+      return NoAction(ToolOutput(data: {'status': 'incomplete', 'out_of_scope': '开着的是「${batch.name}」'}));
     }
     if (!await data.evaluationWindowOpen(batch)) throw const ToolUnavailable('评教系统此刻不收提交（不在提交时间内）。');
     final round = await data.evaluationRound(batch);
     if (courses.isEmpty) return _step(context, batch, round.submittable);
     final missing = [for (final name in courses) if (!round.courses.any((c) => c.name == name)) name];
     if (missing.isNotEmpty) {
-      return NoAction(ToolOutput(data: {'submitted': false, 'out_of_scope': '这一批里没有 ${missing.join('、')}'}));
+      return NoAction(ToolOutput(data: {'status': 'incomplete', 'out_of_scope': '这一批里没有 ${missing.join('、')}'}));
     }
     return _step(context, batch, [for (final c in round.courses) if (courses.contains(c.name)) c]);
   }
@@ -307,8 +310,8 @@ class EvaluationSubmitTool extends WriteTool {
     final done = [for (final c in targets) if (c.submitted) evaluationLabel(c)];
     if (targets.isEmpty || unsaved.isNotEmpty || done.isNotEmpty) {
       return NoAction(ToolOutput(data: {
-        'submitted': false,
-        if (targets.isEmpty) 'note': '没有已保存、待提交的课。先用 evaluation_fill 按用户的话保存。',
+        'status': 'incomplete',
+        if (targets.isEmpty) 'next': '没有已保存、待提交的课程。先用 evaluation_fill 按用户的话保存。',
         if (unsaved.isNotEmpty) 'not_saved': unsaved,
         if (done.isNotEmpty) 'already_submitted': done,
       }));
@@ -331,7 +334,7 @@ class EvaluationSubmitTool extends WriteTool {
       return ToolOutput(
         items: {id: ActionResultItem(card)},
         cards: [card],
-        data: {'submitted': true, 'courses': [for (final c in targets) evaluationLabel(c)], 'view': viewLine(ViewLayout.group, [id])},
+        data: {'status': 'done', 'courses': [for (final c in targets) evaluationLabel(c)], 'view': viewLine(ViewLayout.group, [id])},
       );
     }
 
@@ -352,8 +355,7 @@ class EvaluationSubmitTool extends WriteTool {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'submitted': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「提交评教」后才会提交。不要说已经提交。',
+            ...waiting('提交评教'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );

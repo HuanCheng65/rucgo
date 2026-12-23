@@ -13,6 +13,9 @@ class HallSearchTool extends AgentTool {
 
   static const maxResults = 6;
 
+  /// 默认写法（view）里放几条。
+  static const viewCount = 3;
+
   /// 指南摘要的长度。
   static const guideLength = 300;
 
@@ -22,17 +25,20 @@ class HallSearchTool extends AgentTool {
   String get name => 'hall_search';
 
   @override
-  String get description => '在网上办事大厅里找办事事项，返回能否在 App 内办理和办事指南摘要。'
-      '问「怎么开在读证明」「成绩单去哪办」「请假怎么申请」时用。query 是事项名称里的关键字，越短越好，如「在读证明」「成绩单」「请假」。'
-      '报修（校园网、校园卡、缴费的故障）的 query 写「报修」，结果里会列出报修单。'
-      '每个事项有编号 m_1、m_2……。用户要办理时：能代填的（how 里写着可以用 hall_fill 代填）用 hall_fill 按用户的话填写；'
-      '代填不了的，在回答里用 <open refs="m_…"/> 放事项页，由用户自己办理。';
+  String get description => '''
+在网上办事大厅查找事项，返回办理方式和指南摘要。
+- query：事项名称中的关键字，越短越好，如「在读证明」「请假」。校园网、校园卡、缴费故障传「报修」。
+how 注明可以用 hall_fill 填写的，用它填写；其他事项在回答中放 <open refs="m_…"/>，由用户办理。''';
+
+  @override
+  Iterable<String> leadsTo(ToolOutput output) =>
+      [if (output.data case {'matters': final List found} when found.any((m) => '${(m as Map)['how']}'.contains('hall_fill'))) 'hall_fill'];
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'query': {'type': 'string', 'description': '事项名称里的关键字'},
+          'query': {'type': 'string', 'description': '事项名称里的关键词'},
         },
         'required': ['query'],
       };
@@ -61,7 +67,7 @@ class HallSearchTool extends AgentTool {
           'id': context.refs.put('m', 'repair:${form.id}', RepairMatterRef(form)),
           'name': form.name,
           'departments': form.department,
-          'how': '报修单，可以用 hall_fill 代填',
+          'how': '报修单，可以用 hall_fill 填写',
         });
       } on Object catch (error) {
         missing.add(failureEntry('报修表', error));
@@ -82,19 +88,20 @@ class HallSearchTool extends AgentTool {
               'guide': ?_guide(m),
             },
         ],
-        if (hits.isEmpty && repairs.isEmpty) 'note': '没有找到名称相近的事项。可以换一个更短的关键字再查。',
-        if (missing.isNotEmpty) 'missing': missing.take(1).toList(),
+        if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids.take(viewCount).toList()),
+        if (hits.isEmpty && repairs.isEmpty) 'note': '没有找到名称相近的事项。可以换更短的关键词再查。',
+        if (missing.isNotEmpty) 'unavailable': missing.take(1).toList(),
       },
       counts: {DataKind.matters: hits.length + repairs.length},
     );
   }
 
   static String _how(HallMatter m) => switch (m) {
-        HallFormMatter(pcOnly: true) => '只能在电脑端网页办理',
-        HallFormMatter() => '可在 App 内填写提交，也可以用 hall_fill 代填',
+        HallFormMatter(pcOnly: true) => '只能在电脑上的网页办理',
+        HallFormMatter() => '可以用 hall_fill 填写，用户也可以在 App 中自己填写',
         HallReserveMatter() => '可在 App 内预约',
         HallLinkMatter(reserveHallId: int()) => '可在 App 内预约',
-        HallLinkMatter(topicId: int()) => '是一个专题，内含多个事项，可在 App 内打开',
+        HallLinkMatter(topicId: int()) => '专题，包含多个事项，可在 App 内打开',
         HallLinkMatter(entry: null) => '没有在线办理入口，按指南线下办理',
         HallLinkMatter(campusOnly: true) => '在网页中办理，需要校园网',
         HallLinkMatter() => '在网页中办理',

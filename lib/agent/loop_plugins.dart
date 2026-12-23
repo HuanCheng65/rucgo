@@ -351,7 +351,7 @@ class SpillPlugin extends _Builtin {
     } on Object {
       // 存不下（工作区起不来、满了）：照旧截断。
       return run.replacing(encodeToolResult({
-        'truncated': '结果有 ${run.content.length} 字，只交回前 $spillLimit 字。',
+        'note': '结果共 ${run.content.length} 字，只返回前 $spillLimit 字。',
         'head': run.content.substring(0, spillLimit),
       }));
     }
@@ -359,7 +359,7 @@ class SpillPlugin extends _Builtin {
       'saved': path,
       'chars': run.content.length,
       'head': run.content.substring(0, spillHead),
-      'next': '结果太长，全文存在 saved。用 read 分段读，或在 bash 里用 grep、jq 找要的部分。',
+      'next': '结果过长，全文保存在 saved。用 read 分段读取，或在 bash 中用 grep、jq 查找。',
     }));
   }
 }

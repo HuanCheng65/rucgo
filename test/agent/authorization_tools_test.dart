@@ -97,8 +97,8 @@ void main() {
     final context = contextWith(bookingData(), auth: store);
     final run = await book(context, testAuthSession(store));
     final out = _json(run);
-    expect(out['booked'], false);
-    expect(out['waiting_for_user'], contains('按「预约」后才会预约'));
+    expect(out['status'], 'waiting');
+    expect(out['note'], contains('按「预约」后才会办理'));
     expect(calls, isEmpty);
     expect(run.auth, isNull, reason: '按办理方式做成卡片，不是拦下');
     final pending = (run.output!.cards.single as PendingBookingCard).booking;
@@ -137,7 +137,7 @@ void main() {
     final model = ScriptedCheckModel(['是']);
     final context = contextWith(bookingData(), auth: store);
     final run = await book(context, testAuthSession(store, model: model));
-    expect(_json(run)['booked'], true);
+    expect(_json(run)['status'], 'done');
     expect(calls, ['book B301 14-16']);
     expect(
       model.requests.single.last.content,
@@ -153,9 +153,9 @@ void main() {
     final run = await book(context, testAuthSession(store, model: model), to: '17:00');
     final out = _json(run);
     expect(calls, isEmpty);
-    expect(out['not_authorized'], contains('用户说两小时，这一步是三小时'));
+    expect(out['status'], 'denied');
+    expect(out['reason'], contains('用户说两小时，这一步是三小时'));
     expect(out['how_to_pass'], '改成两小时以内');
-    expect(out['next'], contains('ask_user'));
     expect(run.auth?.kind, AuthNoteKind.denied);
     expect(run.failure, isNull);
   });
@@ -164,7 +164,7 @@ void main() {
     final store = MemoryAuthStore();
     final context = contextWith(bookingData(), auth: store);
     final run = await book(context, testAuthSession(store, model: ScriptedCheckModel([Exception('连接超时')])));
-    expect(_json(run)['authorization'], contains('没能完成核对'));
+    expect(_json(run)['note'], allOf(contains('没能完成核对'), contains('按「预约」')));
     expect(run.output!.cards.single, isA<PendingBookingCard>());
     expect(run.auth?.kind, AuthNoteKind.checkFailed);
     expect(run.auth?.detail, contains('连接超时'));
@@ -200,7 +200,7 @@ void main() {
     context.refs.put('bk', 'x', RoomRecord(_reservation('a')));
     final run = await ToolBox([const BookingCancelTool()], context: context, authorization: testAuthSession(store))
         .run(const ToolCall(id: 'c', name: 'booking_cancel', arguments: '{"booking":"bk_1"}'));
-    expect(_json(run)['cancelled'], true);
+    expect(_json(run)['status'], 'done');
     expect(calls, ['cancel a']);
     expect((run.output!.cards.single as CancelBookingCard).cancellation.state, CancellationState.cancelled);
   });
@@ -269,14 +269,14 @@ void main() {
 
       // 声明没确认、助手自己要提交：不提交，另放一张确认卡挡住。
       final held = await call('hall_submit', {'matter': ref});
-      expect(_json(held)['not_submitted'], contains('确认这个事项的须知与本人声明'));
+      expect(_json(held)['next'], contains('同意须知和本人声明'));
       final declaration = held.output!.cards.whereType<DeclarationCard>().single.declaration;
       await declaration.confirm();
       expect((await store.read()).declared(354, declaration.record.digest), isTrue);
 
       // 第一次提交：预览卡，不核对。
       final first = await call('hall_submit', {'matter': ref});
-      expect(_json(first)['waiting_for_user'], contains('按「提交申请」才会提交'));
+      expect(_json(first)['note'], contains('按「提交申请」后才会办理'));
       expect(submits, 0);
       expect(model.requests, isEmpty);
       final filling = first.output!.cards.whereType<HallFillCard>().single.filling;
@@ -295,8 +295,8 @@ void main() {
       final refill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000001'}});
       refill.output!.cards.whereType<HallFillCard>().single.filling.onActed = (a) => fail('直接提交不该记成按卡片：${a.modelNote}');
       final second = await call('hall_submit', {'matter': ref});
-      expect(_json(second)['submitted'], true, reason: second.content);
-      expect(_json(second)['receipt'], contains('已提交'));
+      expect(_json(second)['status'], 'done', reason: second.content);
+      expect(_json(second)['note'], contains('已提交'));
       expect(submits, 2);
       expect(
         model.requests.single.last.content,
@@ -332,7 +332,7 @@ void main() {
 
       final fill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000000'}});
       expect(fill.output!.cards.whereType<DeclarationCard>(), isEmpty);
-      expect(_json(fill)['declarations'], contains('按「提交申请」即确认'));
+      expect(_json(fill)['declarations'], contains('用户提交时确认'));
       final filling = fill.output!.cards.whereType<HallFillCard>().single.filling;
       await filling.confirmAll();
       await filling.submit();
@@ -343,10 +343,10 @@ void main() {
       expect((await store.read()).declared(354, digest), isTrue);
 
       final refill = await call('hall_fill', {'matter': ref, 'fields': {'联系电话': '13800000001'}});
-      expect(_json(refill)['declarations'], '须知与本人声明用户已经确认过。');
+      expect(_json(refill)['declarations'], '用户已确认过须知和本人声明。');
       final second = await call('hall_submit', {'matter': ref});
       expect(second.output!.cards.whereType<DeclarationCard>(), isEmpty);
-      expect(_json(second)['submitted'], true, reason: second.content);
+      expect(_json(second)['status'], 'done', reason: second.content);
       expect(submits, 2);
     });
   });

@@ -133,8 +133,7 @@ class ExternalWriteTool extends WriteTool with _External {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'done': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「执行」后才会调用。不要说已经办好。',
+            ...waiting('执行'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );
@@ -190,7 +189,7 @@ Future<ToolOutput> externalOutput(McpServer server, McpResult result, ToolContex
       if (result.isError) 'error': '服务说这次调用出错了，原话见 content。',
       'structured': ?structured,
       if (text.isNotEmpty && !duplicate) 'content': cut ? text.substring(0, externalTextLimit) : text,
-      if (cut && !duplicate) 'truncated': '原文 ${text.length} 字，只给了前 $externalTextLimit 字。',
+      if (cut && !duplicate) 'more': '原文共 ${text.length} 字，只返回前 $externalTextLimit 字。',
       if (links.isNotEmpty) 'links': links,
       if (imageIds.isNotEmpty) ...{
         'images': imageIds,

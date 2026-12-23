@@ -40,19 +40,24 @@ class ActivitySearchTool extends AgentTool {
   String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, points?: boolean}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}';
 
   @override
-  String get description => '查学务中心的活动与素拓积分。scope：upcoming 近期还没结束的活动（默认），joined 自己报名参加过的，scores 素拓积分按类别的分数。'
-      '问「最近有什么讲座」「有没有能加素拓分的活动」「我报了哪些活动」「我素拓分多少」时用。'
-      '问某几天的活动时给 from、to。query 只放用户说的具体名称，「讲座」这类泛称不放（很多讲座名称里没有这两个字）。'
-      '最多列 $maxItems 个；有 truncated 说明还有没列出的，用日期缩小再查。'
-      '每个活动有编号 ac_1、ac_2……，报名用 activity_join，取消报名用 booking_cancel。'
-      'registration 是学校列表上的报名情况（进行中、已满员……），只作参考，能不能报以 activity_join 的结果为准；points 为 true 的参加能拿素拓积分。';
+  String get description => '''
+查询学务中心的活动和素拓积分。
+- scope：upcoming 近期活动（默认）、joined 用户报名过的活动、scores 各类素拓积分。
+- query：活动名称中的词。「讲座」等类别名不要传，很多讲座的名称中没有这个词。
+- from、to：活动日期范围。
+points 为 true 的活动有素拓积分。registration 仅供参考，能否报名以 activity_join 的结果为准。''';
+
+  @override
+  Iterable<String> leadsTo(ToolOutput output) => [
+        if (output.data case {'activities': final List found} when found.any((a) => (a as Map)['registration'] != null)) 'activity_join',
+      ];
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'scope': {'type': 'string', 'enum': _scopes.toList(), 'description': '查哪一样，默认 upcoming'},
-          'query': {'type': 'string', 'description': '活动名称里的关键字'},
+          'scope': {'type': 'string', 'enum': _scopes.toList(), 'description': '查询范围，默认 upcoming'},
+          'query': {'type': 'string', 'description': '活动名称里的关键词'},
           'from': {'type': 'string', 'description': '第一天，YYYY-MM-DD'},
           'to': {'type': 'string', 'description': '最后一天（含），只看一天时同 from'},
         },
@@ -148,9 +153,8 @@ class ActivitySearchTool extends AgentTool {
         if (items.isNotEmpty) 'view': viewLine(ViewLayout.list, items.keys.toList()),
         if (out.isEmpty) 'note': empty,
         if (total > out.length) ...{
-          'truncated': true,
           'total': total,
-          'note': '共 $total 个，只列了最早的 ${out.length} 个，后面的没列出；要找某几天的，给 from、to 再查',
+          'more': '共 $total 个，只列出最早的 ${out.length} 个。查询其他日期时传 from、to。',
         },
       },
       counts: {DataKind.activities: out.length},
@@ -170,10 +174,10 @@ class ActivityJoinTool extends WriteTool {
   String get name => 'activity_join';
 
   @override
-  String get description => '替用户报名学务中心的一个活动（编号 ac_，来自 activity_search）。用户要求报名时用。'
-      'activity（用户给）：用户说要报的那个活动；用户没指明是哪个、几个都像时，用 ask_user 问。'
-      '报名用学务中心里登记的手机号，不用另给。只能团队报名、要先上传材料、没登记手机号的报不了，结果会说明，那时请用户在活动页报名。'
-      '是否要用户先确认由 App 决定：结果里 joined 为 true 是已报名（卡上有「取消报名」）；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+  String get description => '''
+为用户报名学务中心的一个活动，使用学务中心登记的手机号。
+- activity：ac_ 编号。有几个活动都符合用户的描述时，用 ask_user 询问。
+只能团队报名或需要先上传材料的活动无法代办，请用户在活动页报名。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -198,7 +202,7 @@ class ActivityJoinTool extends WriteTool {
     final data = context.data;
     final (detail, state) = await (data.activityDetail(activity.id), data.activityRegistration(activity.id)).wait;
     if (state.action == RegistrationAction.cancel) {
-      return NoAction(ToolOutput(data: {'joined': true, 'note': '已经报过名了，不用再报。'}));
+      return NoAction(ToolOutput(data: {'status': 'done', 'note': '用户之前已经报名，不用重复报名。'}));
     }
     checkJoinActivity(detail, state);
     final phone = await data.activityContactPhone() ?? (throw noContactPhone);
@@ -224,10 +228,10 @@ class ActivityJoinTool extends WriteTool {
         items: {ref: ActionResultItem(card)},
         cards: [card],
         data: {
-          'joined': true,
+          'status': 'done',
           'activity': activity.name,
           if (message.trim().isNotEmpty) 'message': message.trim(),
-          if (registration == null) 'note': '报上了，但学校这时没有给出取消报名的入口，卡上不给取消。',
+          if (registration == null) 'note': '已报名。学校系统暂未提供取消报名的入口，卡片上没有「取消报名」。',
           'view': viewLine(ViewLayout.group, [ref]),
         },
       );
@@ -254,8 +258,7 @@ class ActivityJoinTool extends WriteTool {
           items: {ref: PendingActionItem(card)},
           cards: [card],
           data: {
-            'joined': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「$label」后才会报名。不要说已经报上。',
+            ...waiting(label),
             'view': viewLine(ViewLayout.group, [ref]),
           },
         );

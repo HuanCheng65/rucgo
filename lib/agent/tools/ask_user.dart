@@ -17,16 +17,17 @@ class AskUserTool extends AgentTool {
   String get name => toolName;
 
   @override
-  String get description => '问用户一个问题，界面上显示问题与几个可点的选项，最后还有一个「其他」让用户自己写。'
-      '只在缺的是只能由用户给的内容、又有现成的几个可选值时用（写工具返回的 missing、核对没通过要用户补的）；查询类的缺参数按上下文推断，不要问。'
-      'question 是一句问话；options 是 2 到 4 个选项，必须取自工具查到的真实数据（如 space_search 给的空闲时段、可选用途），不要编。'
-      '一次让用户在选项里挑一件事；缺几项而没有现成选项的，不用它，在回答里一次问清。单独调用，不要和别的工具放在同一轮。用户的回答会作为这次调用的结果给你，拿到后接着办。';
+  String get description => '''
+向用户提一个问题，显示 2 到 4 个选项，用户也可以自己填写。用户的回答作为结果返回。
+- 只在缺少必须由用户决定的内容、并且已有可选值时使用。选项取自工具返回的数据，不要编造。
+- 缺少几项，或没有可选值时，在回答中直接问。
+- 单独调用，不要与其他工具放在同一轮。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'question': {'type': 'string', 'description': '问用户的那句话'},
+          'question': {'type': 'string', 'description': '要问的问题'},
           'options': {
             'type': 'array',
             'items': {'type': 'string'},

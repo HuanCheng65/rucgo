@@ -16,11 +16,11 @@ class CardOverviewTool extends AgentTool {
   String get name => 'card_overview';
 
   @override
-  String get description => '查校园卡与宿舍电量。问「卡里还有多少钱」「这个月花了多少」「上个月在哪花得最多」「最近在哪消费」「宿舍还有多少电」时用。'
-      'include 可选 balance 余额、trades 流水、power 宿舍电量，不给就全要。'
-      'month 是查哪个月的流水，YYYY-MM，不给就是本月；给了还按类别（餐饮、洗浴等）分出这个月的支出。'
-      '流水里 spent 是支出合计，merchants 是支出最多的几处商户，recent 是最近几笔。'
-      '金额单位是元。电量是 App 里绑定的那间宿舍；没绑定时会说明。';
+  String get description => '''
+查询校园卡余额、消费流水和宿舍电量。
+- include：只查其中几项时传入。
+- month：查询某个月的流水，并按类别汇总支出；不传时是本月。
+金额单位是元。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -29,9 +29,9 @@ class CardOverviewTool extends AgentTool {
           'include': {
             'type': 'array',
             'items': {'type': 'string', 'enum': _parts.toList()},
-            'description': '只要其中几项时给出',
+            'description': '只需要其中几项时传入',
           },
-          'month': {'type': 'string', 'description': '查哪个月的流水，YYYY-MM，如 2026-10；不给是本月'},
+          'month': {'type': 'string', 'description': '查哪个月的流水，YYYY-MM，如 2026-10；不传时是本月'},
         },
       };
 
@@ -154,7 +154,7 @@ class CardOverviewTool extends AgentTool {
       }
     }
 
-    if (missing.isNotEmpty) result['missing'] = missing;
+    if (missing.isNotEmpty) result['unavailable'] = missing;
     final items = <String, ViewItem>{
       if (balance != null) context.refs.name('bal', 'card'): BalanceItem(balance),
       if (dorm != null && kwh != null) context.refs.name('pw', 'dorm'): PowerItem(dorm: dorm, kwh: kwh),

@@ -25,14 +25,10 @@ class DayOverviewTool extends AgentTool {
   String get name => 'day_overview';
 
   @override
-  String get description => '查看某一天或某几天的安排。合并六类：课程（含教室）、校历（调课、放假等）、'
-      '个人日程、考试、已有的预约（空间预约与成长空间）、这几天截止的待办（查的范围含今天时连同已过期的）。'
-      '问「今天有什么课」「明天几点上课」「这周有没有调课」「周五有考试吗」「我约了什么」时用。'
-      '只给 date 查一天；给 from 和 to 查一段（最多 14 天）。都不给就查今天。'
-      '只查考试时（include 只给 exams）不限天数：问「这学期有哪些考试」「期末考试安排」时只给 include，不给日期，'
-      '列出学校已排的全部考试；给了日期就只列这段里的。'
-      '问「我有哪些待办」「还有什么没做」时 include 只给 todos、不给日期，列出全部没做完的与最近做完的。'
-      '某一类取不到时其余照样返回，缺的那类写在 missing 里。';
+  String get description => '''
+查询某天或某几天的安排，包括课程、校历、个人日程、考试、预约和当天截止的待办。
+- 查一天传 date，查一段传 from 和 to，最多 14 天；都不传时查今天。范围包含今天时，附带已过期的待办。
+- 查全部考试或全部待办：include 只传 exams 或 todos，不传日期。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -44,7 +40,7 @@ class DayOverviewTool extends AgentTool {
           'include': {
             'type': 'array',
             'items': {'type': 'string', 'enum': _parts.toList()},
-            'description': '只要其中几类时给出：courses 课程、calendar 校历、events 个人日程、exams 考试、'
+            'description': '只需要其中几类时传入：courses 课程、calendar 校历、events 个人日程、exams 考试、'
                 'reservations 预约、todos 待办。不给就全要。',
           },
         },
@@ -325,7 +321,7 @@ class DayOverviewTool extends AgentTool {
         if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
         if (community.isNotEmpty)
           'community_reservations': {'note': '成长空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
-        if (missing.isNotEmpty) 'missing': missing,
+        if (missing.isNotEmpty) 'unavailable': missing,
       },
       counts: counts,
       missing: missingKinds,
@@ -349,7 +345,7 @@ class DayOverviewTool extends AgentTool {
     try {
       todos = await context.data.agendaTodos();
     } on Object catch (error) {
-      return ToolOutput(data: {'missing': [failureEntry('待办', error)]}, missing: {DataKind.todos});
+      return ToolOutput(data: {'unavailable': [failureEntry('待办', error)]}, missing: {DataKind.todos});
     }
     final open = [for (final t in todos.open) describeTodo(t, context)];
     final done = [for (final t in todos.done.take(10)) describeTodo(t, context)];
@@ -359,7 +355,7 @@ class DayOverviewTool extends AgentTool {
         if (open.isNotEmpty) 'view': viewLine(ViewLayout.list, [for (final d in open) d.id], title: '待办'),
         'todos': [for (final d in open) d.data],
         if (done.isNotEmpty) 'recently_done': [for (final d in done) d.data],
-        if (todos.failed.isNotEmpty) 'missing': _failed(todos.failed),
+        if (todos.failed.isNotEmpty) 'unavailable': _failed(todos.failed),
       },
       counts: {DataKind.todos: open.length},
       missing: {if (todos.failed.isNotEmpty) DataKind.todos},
@@ -373,7 +369,7 @@ class DayOverviewTool extends AgentTool {
       batches = await context.data.exams();
     } on Object catch (error) {
       return ToolOutput(
-        data: {'missing': [failureEntry('考试', error)]},
+        data: {'unavailable': [failureEntry('考试', error)]},
         missing: {DataKind.exams},
       );
     }

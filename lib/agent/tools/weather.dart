@@ -16,18 +16,15 @@ class WeatherTool extends AgentTool {
   String get name => 'weather';
 
   @override
-  String get description =>
-      '查天气，问「明天要带伞吗」「今天冷不冷」「周末天气」时用。'
-      'where 不给就查学校所在的海淀区；用户说「我这儿」时写「我」（用用户此刻所在的区县，第一次会请用户允许使用位置）；'
-      '问别的城市、区县写地名（「上海」「通州区」）。'
-      '高德只给此刻的实况和今天起四天的预报（白天、夜间各一个天气与温度），没有逐小时，回答不要说到几点。'
-      '结果的编号 wx_ 用组件放进回答。要用高德 Key，没填时结果会写明。';
+  String get description => '''
+查询天气：当前实况和今天起四天的预报。没有逐小时数据，不要说明具体到几点。
+- where：不传时是学校所在的海淀区；传「我」是用户所在的区县；也可以传城市、区县或常用地点名。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'where': {'type': 'string', 'description': '哪里：不给是海淀区，「我」是用户所在的区县，或地名'},
+          'where': {'type': 'string', 'description': '哪里：不传时是海淀区，「我」是用户所在的区县，或地名'},
         },
       };
 
@@ -117,7 +114,7 @@ class WeatherTool extends AgentTool {
       );
     } on AmapError catch (error) {
       return ToolOutput(data: {
-        'missing': [
+        'unavailable': [
           {'what': '高德天气', 'reason': '${error.reason}。请用户到「设置 › 位置与地图 › 高德地图」检查 Key。'},
         ],
       });

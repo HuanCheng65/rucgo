@@ -32,7 +32,7 @@ import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../agent/tool.dart';
 import '../plugins/agent_services.dart';
-import '../plugins/kernel.dart' show Kernel;
+import '../plugins/kernel.dart' show Kernel, Plugin;
 import '../agent/tools/format.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
@@ -233,8 +233,9 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 
 /// 开一段任务对话。前台与后台的 [app] 都是全 App 的内核（`pluginKernelProvider`），装的是同一份
 /// 清单，能进任务对话的由插件自己说（[Plugin.conversations]）。
-AgentConversation openTask(Kernel app, AgentLog log) =>
-    AgentConversation.open(app, ProfilesPlugin.task, extra: [ConversationLogPlugin(log)]);
+/// [extra] 是另外要装的（前台那份在压缩后补回开头的资料）。
+AgentConversation openTask(Kernel app, AgentLog log, {List<Plugin> extra = const []}) =>
+    AgentConversation.open(app, ProfilesPlugin.task, extra: [ConversationLogPlugin(log), ...extra]);
 
 /// 任务对话用的系统提示与工具：后台与前台一字不差，同一段对话的前缀缓存才命中。不带
 /// 记忆（任务对话不读写「关于你」），多两个只在任务对话里的工具（task_note、task_done）。

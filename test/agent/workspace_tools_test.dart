@@ -77,7 +77,7 @@ void main() {
 
     expect(text(await call(b, 'read', {'path': 'notes/plan.md'})), contains('贰'));
     final ls = text(await call(b, 'bash', {'command': 'ls /skills && grep -c . notes/plan.md'}));
-    expect(ls, contains('card-loss'));
+    expect(ls, contains('visitor-entry'));
     expect(ls, contains('3'));
   });
 
@@ -150,7 +150,7 @@ void main() {
   test('系统提示里有做法的索引，与 /skills 里的一一对上', () {
     final prompt = systemPrompt(memory: false);
     for (final s in builtinSkills) {
-      expect(prompt, contains('${s.path}：${s.description}'));
+      expect(prompt, contains('- ${s.name}：${s.description}（${s.path}）'));
       expect(skillFiles()['${s.name}/SKILL.md'], startsWith('---\nname: ${s.name}\ndescription: ${s.description}\n---'));
       expect(s.name, matches(RegExp(r'^[a-z0-9-]+$')));
     }

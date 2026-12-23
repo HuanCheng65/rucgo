@@ -60,14 +60,12 @@ void main() {
     });
   });
 
-  test('<context> 写本学期与第几周；没有代码时只写名字；取不到就不写这一行', () {
-    final now = DateTime(2026, 11, 30, 9);
-    String context(CurrentTerm? term) =>
-        userMessage(now: now, level: StudyLevel.undergraduate, events: const [], text: '好', term: term);
+  test('<context> 写本学期；没有代码时只写名字；取不到就不写这一行', () {
+    String context(CurrentTerm? term) => contextBlock(level: StudyLevel.undergraduate, term: term).text;
     expect(context(CurrentTerm(term: dictionary[3], code: '2026-2027-1', week: 13)),
-        contains('身份：本科生\n本学期：2026-2027-1（2026-2027学年秋季学期），第 13 周\n</context>'));
+        '身份：本科生\n本学期：2026-2027-1（2026-2027学年秋季学期）');
     expect(context(const CurrentTerm(term: Term(code: '20263', name: '2026-2027学年 第三学期'), code: null, week: null)),
-        contains('本学期：2026-2027学年 第三学期\n</context>'));
-    expect(context(null), contains('身份：本科生\n</context>'));
+        '身份：本科生\n本学期：2026-2027学年 第三学期');
+    expect(context(null), '身份：本科生');
   });
 }
