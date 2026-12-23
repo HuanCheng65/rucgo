@@ -5,6 +5,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/hall/engine.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/form_draft.dart';
@@ -16,6 +17,7 @@ import 'dependencies.dart';
 import 'grade_watch.dart';
 import 'snapshots.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 HallRepository _repo(Ref ref) {
   ref.watch(signInEpochProvider);
@@ -30,7 +32,7 @@ final hallCountsProvider = FutureProvider<HallCounts>(
 
 /// 当前身份能办的事项，访问量高的在前。
 final hallMattersProvider = FutureProvider<List<HallMatter>>((ref) async {
-  final matters = await _repo(ref).matters();
+  final matters = await ref.plugged(hallMattersData, null, _repo(ref).matters());
   return [for (final m in matters) if (m is! HallReserveMatter || m.listed) m]
     ..sort((a, b) => b.views.compareTo(a.views));
 }, name: 'hallMatters');
@@ -84,8 +86,12 @@ final hallTopicProvider = FutureProvider.autoDispose.family<HallTopic, int>(
 const hallApplicationsPageSize = 50;
 
 final hallApplicationsProvider = FutureProvider<List<HallApplication>>(
-  (ref) => ref.source(Sources.hallApplications, () => _repo(ref).applications(pageSize: hallApplicationsPageSize),
-      snapshot: hallApplicationsCodec),
+  (ref) => ref.plugged(
+    applicationsData,
+    null,
+    ref.source(Sources.hallApplications, () => _repo(ref).applications(pageSize: hallApplicationsPageSize),
+        snapshot: hallApplicationsCodec, plugs: const [applicationsData]),
+  ),
   name: Sources.hallApplications.name,
 );
 

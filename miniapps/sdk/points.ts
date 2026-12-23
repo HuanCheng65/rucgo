@@ -160,6 +160,165 @@ export interface GradeItem {
   teacher?: string;
 }
 
+/** 一场考试。 */
+export interface ExamItem {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  /** 哪一批，如「期末考试」；新加的不写归到「自己添加」 */
+  batch?: string;
+  course: string;
+  /** YYYY-MM-DD。学校给的时间读不出时没有 */
+  date?: string;
+  /** HH:mm */
+  from?: string;
+  /** HH:mm */
+  to?: string;
+  /** 学校给的原文。改时间改 date、from、to */
+  time?: string;
+  /** 开考时刻，由上面几项算出，改它不起作用 */
+  start?: string;
+  room?: string;
+  seat?: string;
+  /** 与别的考试撞了时间 */
+  conflict?: boolean;
+}
+
+/** 一个还没结束的活动。 */
+export interface OpenActivity {
+  id: number;
+  name: string;
+  /** 本地时间，YYYY-MM-DDTHH:mm:ss */
+  begin: string;
+  end: string;
+  /** 没有时是空的 */
+  location: string;
+  campus?: string;
+  awardsPoints: boolean;
+  /** 学校给的原话 */
+  progress: string;
+  /** 学校给的原话 */
+  registration: string;
+  capacity: number;
+  registered: number;
+}
+
+/** 一个食堂，或食堂的一层。 */
+export interface CanteenPlace {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  name: string;
+  /** 此刻的人数 */
+  current: number;
+  /** 历史最高；current 除以它就是多挤 */
+  peak: number;
+}
+
+/** 一处体育场地的人数。 */
+export interface VenueCrowd {
+  id: number;
+  site: string;
+  /** 在哪个馆 */
+  venue: string;
+  /** 场内人数 */
+  inside?: number;
+  /** 今天累计进场 */
+  today?: number;
+}
+
+/** 一栋教学楼的空教室数。 */
+export interface BuildingVacancy {
+  id: string;
+  name: string;
+  campus: string;
+  /** 空着几间 */
+  free: number;
+  total: number;
+}
+
+/** 一间空着的教室。 */
+export interface FreeRoom {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  name: string;
+  /** 教室类型，学校给的原话 */
+  type: string;
+}
+
+/** 一项缴费。 */
+export interface FeeItem {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  year: number;
+  /** 项目，如「学费」 */
+  item: string;
+  /** 单位分 */
+  due: number;
+  /** 单位分 */
+  paid: number;
+  /** 单位分 */
+  refunded?: number;
+  /** 减免，单位分 */
+  waived?: number;
+  /** 还欠多少，单位分；大于 0 会提醒缴费 */
+  owed: number;
+}
+
+/** 评教的一个批次。 */
+export interface EvaluationItem {
+  id: string;
+  name: string;
+  start: string;
+  end: string;
+}
+
+/** 学分进度。 */
+export interface CreditProgress {
+  /** 要修满的学分 */
+  total: number;
+  earned: number;
+  /** 在修的学分 */
+  studying: number;
+  rows: {
+    /** 编号，改了别的也照原样留着；新加的不写 */
+    id?: string;
+    /** 课程类别 */
+    name: string;
+    /** 这一类最少要修的学分 */
+    minimum: number;
+    earned: number;
+    studying: number;
+  }[];
+}
+
+/** 一篇新闻。 */
+export interface NewsArticle {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  /** 来源的名字 */
+  source: string;
+  title: string;
+  url: string;
+  /** YYYY-MM-DD */
+  date: string;
+}
+
+/** 这学期的校历。 */
+export interface TermCalendar {
+  /** 这学期开学那天，YYYY-MM-DD */
+  termStart: string;
+  /** 放寒暑假那天 */
+  breakStart: string;
+  milestones: ({
+    /** 编号，改了别的也照原样留着；新加的不写 */
+    id?: string;
+    kind: "exams" | "holiday" | "vacation" | "termStart";
+    name: string;
+    start: string;
+    /** 最后一天，含当天 */
+    end: string;
+  })[];
+}
+
 /** 一件没做完的待办。 */
 export interface AgendaTodo {
   id: string;
@@ -604,6 +763,79 @@ export interface Services {
   /** 全部成绩。 */
   'data.grades@1': [{
   }, GradeItem[]];
+  /** 考试安排（本科）。改了它，考试页、日程、提醒、小组件、系统日历、Remi 一起变；研究生没有这份数据，自己的考试用 provide('agenda.events@1') 列。 */
+  'data.exams@1': [{
+  }, ExamItem[]];
+  /** 「我的预约」：图书馆、教室等。能改 room、status、sign，能去掉、换先后，不能新加。 */
+  'data.bookings@1': [{
+  }, BookingItem[]];
+  /** 成长空间的预约记录。能改 name、address、text、status，能去掉、换先后，不能新加。 */
+  'data.spaces@1': [{
+  }, CommunityBooking[]];
+  /** 办事大厅「我的申请」。能改 name、status、node，能去掉、换先后，不能新加。 */
+  'data.applications@1': [{
+  }, ApplicationItem[]];
+  /** 报修单。能去掉、换先后，不能改内容、不能新加。 */
+  'data.repairs@1': [{
+  }, RepairItem[]];
+  /** 访客预约。能改 name、purpose，能去掉、换先后，不能新加。 */
+  'data.visitors@1': [{
+  }, VisitorItem[]];
+  /** 近期的校园活动，不含已经结束的。能改 name、location，能去掉、换先后，不能新加。 */
+  'data.activities@1': [{
+  }, OpenActivity[]];
+  /** 参加过的活动，从晚到早。能改 name、location，能去掉，不能新加。 */
+  'data.activities.joined@1': [{
+  }, ActivityItem[]];
+  /** 学校通知的一页。能改 title、org、pinned，能去掉、换先后，不能新加。keyword 是用户搜的字，没搜是空的。 */
+  'data.notices@1': [{
+    keyword: string;
+    /** 第几页，从 1 起 */
+    page: number;
+  }, ListedNotice[]];
+  /** 食堂此刻的人数。写了 campus 的是这个校区的各个食堂，写了 canteen 的是这个食堂的各层。能改 name、current、peak，能去掉、换先后。 */
+  'data.canteens@1': [{
+    campus?: "zhongguancun" | "tongzhou";
+    /** 食堂名 */
+    canteen?: string;
+  }, CanteenPlace[]];
+  /** 体育场馆此刻的人数。能改 inside、today，能去掉、换先后。 */
+  'data.venues@1': [{
+  }, VenueCrowd[]];
+  /** 某天某个大节各教学楼空着几间教室。能改 name、free、total，能去掉、换先后。 */
+  'data.vacancies@1': [{
+    /** YYYY-MM-DD */
+    date: string;
+    /** 第几个大节，从 1 起 */
+    period: number;
+  }, BuildingVacancy[]];
+  /** 一栋楼在某天某个大节空着的教室。 */
+  'data.rooms.free@1': [{
+    /** YYYY-MM-DD */
+    date: string;
+    /** 第几个大节，从 1 起 */
+    period: number;
+    /** 楼名 */
+    building: string;
+  }, FreeRoom[]];
+  /** 缴费项目。改了它，缴费页、待办、提醒一起变。 */
+  'data.fees@1': [{
+  }, FeeItem[]];
+  /** 评教的批次。能改 name，去掉一批就不再提醒评它，不能新加。 */
+  'data.evaluations@1': [{
+  }, EvaluationItem[]];
+  /** 新闻里一个来源的一页。source 是来源的编号，公众号合在一起是 wechat。 */
+  'data.news@1': [{
+    source: string;
+    /** 第几页，从 1 起 */
+    page: number;
+  }, NewsArticle[]];
+  /** 培养方案的学分进度（研究生）。由培养方案、成绩、课表算出，成绩和课表改过的已经算在里面。 */
+  'data.credits@1': [{
+  }, CreditProgress];
+  /** 校历：开学、放假、考试周。改了它，第几周、今天页写的节点一起变。 */
+  'data.calendar@1': [{
+  }, TermCalendar];
   /** 没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。 */
   'agenda.todos@1': [{
   }, AgendaTodo[]];

@@ -2,6 +2,7 @@
 /// 地方（plugins/details.dart）带的数据是同一份，应用拿编号对得上。
 library;
 
+import '../../systems/activities/activity.dart' show ActivitySummary, JoinedActivity;
 import '../../systems/booking/booking.dart' show Reservation;
 import '../../systems/hall/hall.dart' show HallApplication;
 import '../../systems/portal/notice.dart' show Notice;
@@ -72,4 +73,26 @@ Map<String, Object?> noticeJson(Notice n) => {
   'publishedAt': local(n.publishedAt),
   'pinned': n.pinned,
   'read': n.read,
+};
+
+Map<String, Object?> activityJson(ActivitySummary x) => {
+  'id': x.id,
+  'name': x.name,
+  'begin': local(x.begin),
+  'end': local(x.end),
+  'location': x.location,
+  'campus': x.campus,
+  'awardsPoints': x.awardsPoints,
+  'progress': x.progress,
+  'registration': x.registration,
+  'capacity': x.capacity,
+  'registered': x.registered,
+};
+
+Map<String, Object?> joinedActivityJson(JoinedActivity x) => {
+  'id': x.id,
+  'name': x.name,
+  'begin': local(x.begin),
+  'end': local(x.end),
+  'location': x.location,
 };

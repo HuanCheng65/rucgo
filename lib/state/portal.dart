@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
+import '../plugins/record_services.dart';
 import '../calendar/schedule_fill.dart';
 import '../systems/graduate/timetable.dart';
 import '../plugins/data_services.dart';
@@ -256,7 +257,11 @@ final scheduleCoursesProvider =
 
 /// 「今天」页通知卡片上的那几条。
 final noticePreviewProvider = FutureProvider<NoticePage>(
-  (ref) => ref.source(Sources.notices, () => _repo(ref).notices(rows: 5)),
+  (ref) => ref.plugged(
+    noticesData,
+    (keyword: '', page: 1),
+    ref.source(Sources.notices, () => _repo(ref).notices(rows: 5), plugs: const [noticesData]),
+  ),
   name: Sources.notices.name,
 );
 
@@ -266,9 +271,22 @@ const noticePageSize = 20;
 /// 通知列表的一页（从 1 起）。键是页码与筛选条件。
 final noticePageProvider =
     FutureProvider.autoDispose.family<NoticePage, (int, NoticeQuery)>(
-  (ref, key) => _repo(ref)
-      .notices(page: key.$1, rows: noticePageSize, query: key.$2),
+  (ref, key) => ref.plugged(
+    noticesData,
+    (keyword: key.$2.keyword, page: key.$1),
+    _repo(ref).notices(page: key.$1, rows: noticePageSize, query: key.$2),
+  ),
   name: 'noticePage',
+);
+
+/// 查通知：Remi 与应用用，一次要多少条由它们定。
+final noticeSearchProvider = FutureProvider.autoDispose.family<NoticePage, ({int rows, NoticeQuery query})>(
+  (ref, key) => ref.plugged(
+    noticesData,
+    (keyword: key.query.keyword, page: 1),
+    _repo(ref).notices(rows: key.rows, query: key.query),
+  ),
+  name: 'noticeSearch',
 );
 
 final noticeFiltersProvider = FutureProvider<NoticeFilters>(
@@ -280,7 +298,7 @@ final noticeFiltersProvider = FutureProvider<NoticeFilters>(
 /// 标记跟着消掉。
 final noticeDetailProvider = FutureProvider.autoDispose.family<NoticeDetail, int>(
   (ref, id) async {
-    final detail = await _repo(ref).noticeDetail(id);
+    final detail = await ref.plugged(noticeDetailData, id, _repo(ref).noticeDetail(id));
     invalidateNoticeLists(ref.invalidate);
     return detail;
   },

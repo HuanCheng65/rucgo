@@ -477,6 +477,146 @@ const openServices = [
     },
   ),
   ServiceType(
+    'data.exams@1',
+    describe: '考试安排（本科）。改了它，考试页、日程、提醒、小组件、系统日历、Remi 一起变；研究生没有这份数据，自己的考试用 provide(\'agenda.events@1\') 列。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'ExamItem'},
+    },
+  ),
+  ServiceType(
+    'data.bookings@1',
+    describe: '「我的预约」：图书馆、教室等。能改 room、status、sign，能去掉、换先后，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'BookingItem'},
+    },
+  ),
+  ServiceType(
+    'data.spaces@1',
+    describe: '成长空间的预约记录。能改 name、address、text、status，能去掉、换先后，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'CommunityBooking'},
+    },
+  ),
+  ServiceType(
+    'data.applications@1',
+    describe: '办事大厅「我的申请」。能改 name、status、node，能去掉、换先后，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'ApplicationItem'},
+    },
+  ),
+  ServiceType(
+    'data.repairs@1',
+    describe: '报修单。能去掉、换先后，不能改内容、不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'RepairItem'},
+    },
+  ),
+  ServiceType(
+    'data.visitors@1',
+    describe: '访客预约。能改 name、purpose，能去掉、换先后，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'VisitorItem'},
+    },
+  ),
+  ServiceType(
+    'data.activities@1',
+    describe: '近期的校园活动，不含已经结束的。能改 name、location，能去掉、换先后，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'OpenActivity'},
+    },
+  ),
+  ServiceType(
+    'data.activities.joined@1',
+    describe: '参加过的活动，从晚到早。能改 name、location，能去掉，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'ActivityItem'},
+    },
+  ),
+  ServiceType(
+    'data.notices@1',
+    describe: '学校通知的一页。能改 title、org、pinned，能去掉、换先后，不能新加。keyword 是用户搜的字，没搜是空的。',
+    args: {'keyword': 'string', 'page': {'number': '第几页，从 1 起'}},
+    result: {
+      'list': {'ref': 'ListedNotice'},
+    },
+  ),
+  ServiceType(
+    'data.canteens@1',
+    describe: '食堂此刻的人数。写了 campus 的是这个校区的各个食堂，写了 canteen 的是这个食堂的各层。能改 name、current、peak，能去掉、换先后。',
+    args: {'campus': {'optional': {'oneOf': ['zhongguancun', 'tongzhou']}}, 'canteen': {'optional': {'string': '食堂名'}}},
+    result: {
+      'list': {'ref': 'CanteenPlace'},
+    },
+  ),
+  ServiceType(
+    'data.venues@1',
+    describe: '体育场馆此刻的人数。能改 inside、today，能去掉、换先后。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'VenueCrowd'},
+    },
+  ),
+  ServiceType(
+    'data.vacancies@1',
+    describe: '某天某个大节各教学楼空着几间教室。能改 name、free、total，能去掉、换先后。',
+    args: {'date': {'string': 'YYYY-MM-DD'}, 'period': {'number': '第几个大节，从 1 起'}},
+    result: {
+      'list': {'ref': 'BuildingVacancy'},
+    },
+  ),
+  ServiceType(
+    'data.rooms.free@1',
+    describe: '一栋楼在某天某个大节空着的教室。',
+    args: {'date': {'string': 'YYYY-MM-DD'}, 'period': {'number': '第几个大节，从 1 起'}, 'building': {'string': '楼名'}},
+    result: {
+      'list': {'ref': 'FreeRoom'},
+    },
+  ),
+  ServiceType(
+    'data.fees@1',
+    describe: '缴费项目。改了它，缴费页、待办、提醒一起变。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'FeeItem'},
+    },
+  ),
+  ServiceType(
+    'data.evaluations@1',
+    describe: '评教的批次。能改 name，去掉一批就不再提醒评它，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'EvaluationItem'},
+    },
+  ),
+  ServiceType(
+    'data.news@1',
+    describe: '新闻里一个来源的一页。source 是来源的编号，公众号合在一起是 wechat。',
+    args: {'source': 'string', 'page': {'number': '第几页，从 1 起'}},
+    result: {
+      'list': {'ref': 'NewsArticle'},
+    },
+  ),
+  ServiceType(
+    'data.credits@1',
+    describe: '培养方案的学分进度（研究生）。由培养方案、成绩、课表算出，成绩和课表改过的已经算在里面。',
+    args: <String, Object?>{},
+    result: {'ref': 'CreditProgress'},
+  ),
+  ServiceType(
+    'data.calendar@1',
+    describe: '校历：开学、放假、考试周。改了它，第几周、今天页写的节点一起变。',
+    args: <String, Object?>{},
+    result: {'ref': 'TermCalendar'},
+  ),
+  ServiceType(
     'agenda.todos@1',
     describe: '没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。',
     args: <String, Object?>{},

@@ -2,11 +2,11 @@
 /// 知道自己是哪种身份；那个身份没有的一项报 not_available。
 library;
 
-import '../../reminders/reminder_plan.dart' show examStart;
 import '../../state/academic.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
 import '../../plugins/data_services.dart' show scheduleJson;
+import '../../plugins/record_services.dart' show examJson;
 import '../../state/plugged.dart';
 import '../../state/portal.dart';
 import '../../systems/graduate/timetable.dart' show Term, Timetable;
@@ -62,7 +62,7 @@ List<Capability> academicCapabilities(CampusData data) => [
         version: 1,
         consequence: Consequence.read,
         scope: 'academic:read',
-        description: '本学期的考试（本科）：[{batch, course, time, start, room, seat, conflict}]。time 是学校给的原文，'
+        description: '本学期的考试（本科）：[{batch, course, time, date, from, to, start, room, seat, conflict}]。time 是学校给的原文，'
             'start 是从中读出的开考时刻（读不出为 null）。研究生报 not_available。只能在 App 打开时取（要用网页里的凭据）。',
         run: (caller, a) => school(() async {
           if (await _level(data) != StudyLevel.undergraduate) {
@@ -71,15 +71,7 @@ List<Capability> academicCapabilities(CampusData data) => [
           return [
             for (final (batch, exams) in await data.get(examsProvider.future))
               for (final e in exams)
-                {
-                  'batch': batch.name,
-                  'course': e.course,
-                  'time': e.time,
-                  'start': switch (examStart(e.time)) { final d? => local(d), null => null },
-                  'room': e.room,
-                  'seat': e.seat,
-                  'conflict': e.conflict,
-                },
+                examJson(batch, e),
           ];
         }),
       ),

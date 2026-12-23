@@ -1,6 +1,8 @@
 /// 校园卡、宿舍电量、缴费与发放。金额一律是分。付款一类不开放，挂失见 card_loss.dart。
 library;
 
+import '../../plugins/record_services.dart' show financeData;
+import '../../state/plugged.dart';
 import '../../state/dependencies.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart' show TradeKind;
@@ -81,7 +83,9 @@ List<Capability> cardCapabilities(CampusData data) => [
         description: '缴费与发放记录：{fees: [{year, item, due, paid, owed}], payouts: [{year, month, name, category, '
             'gross, tax, net, recordedOn}]}，金额单位分。',
         run: (caller, a) => school(() async {
-          final r = await (await data.read(financeRepositoryProvider)).fetch();
+          final r = await data.withContainer(
+            (c) => c.plugged(financeData, null, c.read(financeRepositoryProvider).fetch()),
+          );
           return {
             'fees': [
               for (final f in r.fees) {'year': f.year, 'item': f.item, 'due': f.due, 'paid': f.paid, 'owed': f.owed},

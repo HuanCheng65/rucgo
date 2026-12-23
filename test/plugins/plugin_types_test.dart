@@ -17,6 +17,7 @@ import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/plugin_types.dart';
 import 'package:rucgo/plugins/points.dart';
+import 'package:rucgo/plugins/record_services.dart';
 import 'package:rucgo/plugins/replaceable.dart';
 import 'package:rucgo/plugins/data_services.dart';
 import 'package:rucgo/plugins/js_plugin.dart' show JsCodec;
@@ -26,6 +27,7 @@ import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 
+import '../support/records.dart' as school;
 import '../support/undergraduate_timetable.dart';
 
 void main() {
@@ -120,6 +122,8 @@ void main() {
       ]),
       dormPowerData.name: _coded(dormPowerDataJs, null, const DormPower(null, Electricity(kwh: 12.5, pricePerKwh: 0.5))),
       gradesData.name: _coded(gradesDataJs, null, const GraduateGrades([])),
+      for (final MapEntry(:key, value: (args, value)) in school.records.entries)
+        key: _record(recordServiceCodecs[key], args, value),
       agendaTodoList.name: (
         agendaTodoJs.encodeArgs(const []),
         [agendaTodoJs.encodeItem(AgendaTodo(id: 'personal:1', title: '交表', source: 'personal', due: TodoDue.day(day)))],
@@ -140,6 +144,10 @@ void main() {
     }
   });
 }
+
+/// 服务的类型各不相同，按它自己的来。
+(Object?, Object?) _record(dynamic codec, Object? args, Object value) =>
+    (codec.encodeArgs(codec.method.request(args, value)), codec.encodeResult(value));
 
 (Object?, Object?) _coded<A, T>(JsCodec<DataRequest<A, T>, T> codec, A args, T value) {
   final json = codec.encodeResult(value);

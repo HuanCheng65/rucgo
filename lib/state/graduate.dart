@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../plugins/data_services.dart';
 import '../systems/graduate/grades.dart';
 import '../systems/graduate/study_plan.dart';
@@ -32,7 +33,7 @@ final undergradTranscriptProvider = FutureProvider<UndergradTranscript>((ref) as
 
 /// 研究生的学分进度：培养方案、全部成绩、本学期课表三样合起来算，见 [creditProgress]。
 /// 成绩与 [gradesProvider] 共用，不重复取；课表与成绩都已经套过插件。
-final creditProgressProvider = FutureProvider.autoDispose<CreditProgress>((ref) => ref.source(Sources.creditProgress, () async {
+final creditProgressProvider = FutureProvider.autoDispose<CreditProgress>((ref) => ref.plugged(creditsData, null, ref.source(Sources.creditProgress, () async {
   ref.watch(signInEpochProvider);
   final (plan, grades, current) = await (
     ref.watch(graduateRepositoryProvider).studyPlan(),
@@ -40,4 +41,4 @@ final creditProgressProvider = FutureProvider.autoDispose<CreditProgress>((ref) 
     fetchCurrentTimetable(ref, undergraduate: false),
   ).wait;
   return creditProgress(plan, [for (final (_, gs) in grades) ...gs], current.timetable.courses);
-}), name: Sources.creditProgress.name);
+})), name: Sources.creditProgress.name);

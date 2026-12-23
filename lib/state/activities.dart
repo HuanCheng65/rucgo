@@ -3,11 +3,13 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/activities/activities_repository.dart';
 import '../systems/activities/activity.dart';
 import 'dependencies.dart';
 import 'snapshots.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 ActivitiesRepository _repo(Ref ref) {
   ref.watch(signInEpochProvider);
@@ -17,7 +19,11 @@ ActivitiesRepository _repo(Ref ref) {
 /// 还没结束的全部活动，从近到远。筛选都在本地做：通常只有一二十个，切条件是
 /// 瞬间的；而且没填校区的活动交给学校筛会被筛掉（见 [ActivitiesRepository.upcoming]）。
 final upcomingActivitiesProvider = FutureProvider.autoDispose<List<ActivitySummary>>(
-  (ref) => ref.source(Sources.upcomingActivities, () => _repo(ref).upcoming()),
+  (ref) => ref.plugged(
+    activitiesData,
+    null,
+    ref.source(Sources.upcomingActivities, () => _repo(ref).upcoming(), plugs: const [activitiesData]),
+  ),
   name: Sources.upcomingActivities.name,
 );
 
@@ -46,7 +52,7 @@ final activityHistoryProvider =
 );
 
 final activityDetailProvider = FutureProvider.autoDispose.family<ActivityDetail, int>(
-  (ref, id) => _repo(ref).detail(id),
+  (ref, id) => ref.plugged(activityDetailData, id, _repo(ref).detail(id)),
   name: 'activityDetail',
 );
 
@@ -57,10 +63,10 @@ final activityRegistrationProvider = FutureProvider.autoDispose.family<Registrat
 );
 
 /// 自己参与过的全部活动，按开始时间从晚到早。
-final joinedActivitiesProvider = FutureProvider<List<JoinedActivity>>((ref) => ref.source(Sources.joinedActivities, () async {
+final joinedActivitiesProvider = FutureProvider<List<JoinedActivity>>((ref) => ref.plugged(joinedActivitiesData, null, ref.source(Sources.joinedActivities, () async {
   final all = await _repo(ref).joined();
   return all..sort((a, b) => b.begin.compareTo(a.begin));
-}), name: Sources.joinedActivities.name);
+}, plugs: const [joinedActivitiesData])), name: Sources.joinedActivities.name);
 
 /// 一条积分记录与它归的那一类。
 typedef KindedRecord = ({ScoreRecord record, ActivityKind kind});
@@ -92,7 +98,7 @@ class ScoreBreakdown {
 
 /// 积分记录只标到小类（`atype`），讲座还是研讨要看活动本身的子类。活动的类别从
 /// 「我参与的」里取；不在里面的（比如组织而非参加的活动）逐个查详情里的类别。
-final scoreBreakdownProvider = FutureProvider.autoDispose<ScoreBreakdown>((ref) => ref.source(Sources.scoreBreakdown, () async {
+final scoreBreakdownProvider = FutureProvider.autoDispose<ScoreBreakdown>((ref) => ref.plugged(activityScoresData, null, ref.source(Sources.scoreBreakdown, () async {
   final repo = _repo(ref);
   final (records, joined) = await (repo.scoreRecords(), ref.watch(joinedActivitiesProvider.future)).wait;
   final types = {for (final a in joined) a.id: a.type};
@@ -102,7 +108,7 @@ final scoreBreakdownProvider = FutureProvider.autoDispose<ScoreBreakdown>((ref) 
   return ScoreBreakdown([
     for (final r in records..sort((a, b) => b.time.compareTo(a.time))) (record: r, kind: types[r.activityId]!.kind),
   ]);
-}, snapshot: _scoresSnapshot), name: Sources.scoreBreakdown.name);
+}, snapshot: _scoresSnapshot, plugs: const [activityScoresData])), name: Sources.scoreBreakdown.name);
 
 final _scoresSnapshot = SnapshotCodec<ScoreBreakdown>(
   encode: (s) => scoresCodec.encode(s.records),

@@ -23,6 +23,7 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/identity.dart';
+import '../plugins/record_services.dart' show examsData;
 import '../systems/undergraduate/exams.dart';
 import 'academic.dart';
 import 'agenda.dart';
@@ -215,7 +216,9 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
           case CalendarScope.courses:
             await _courses(await _fetchTimetable());
           case CalendarScope.exams:
-            await _exams(await ref.read(undergraduateRepositoryProvider).exams());
+            await _exams(
+              await ref.pluggedOnce(examsData, null, ref.read(undergraduateRepositoryProvider).exams()),
+            );
           case CalendarScope.personal:
             // 还没读出来：读出来时 [agendaChanged] 会写。读坏了就不动日历里已有的。
             if (ref.read(storedAgendaProvider).value case final agenda?) await _personal(agenda);

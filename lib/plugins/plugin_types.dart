@@ -17,6 +17,7 @@ import 'agent_services.dart';
 import 'data_services.dart';
 import 'details.dart';
 import 'points.dart';
+import 'record_services.dart';
 import 'replaceable.dart';
 import 'ui.dart';
 
@@ -37,6 +38,17 @@ final pluginNamedTypes = <String, (String, Object?)>{
   'TradeItem': ('一笔校园卡流水。', tradeItemShape),
   'DormData': ('宿舍与剩余电量。', dormShape),
   'GradeItem': ('一门课的成绩。', gradeItemShape),
+  'ExamItem': ('一场考试。', examItemShape),
+  'OpenActivity': ('一个还没结束的活动。', openActivityShape),
+  'CanteenPlace': ('一个食堂，或食堂的一层。', canteenPlaceShape),
+  'VenueCrowd': ('一处体育场地的人数。', venueCrowdShape),
+  'BuildingVacancy': ('一栋教学楼的空教室数。', vacancyShape),
+  'FreeRoom': ('一间空着的教室。', freeRoomShape),
+  'FeeItem': ('一项缴费。', feeItemShape),
+  'EvaluationItem': ('评教的一个批次。', evaluationItemShape),
+  'CreditProgress': ('学分进度。', creditsShape),
+  'NewsArticle': ('一篇新闻。', newsItemShape),
+  'TermCalendar': ('这学期的校历。', termCalendarShape),
   'AgendaTodo': ('一件没做完的待办。', agendaTodoShape),
   'AgendaEvent': ('一条日程。', agendaEventShape),
   'GivenTodo': ('应用列进待办的一件事。', givenTodoShape),

@@ -30,9 +30,17 @@ extension PluggedRef on Ref {
     watch(serviceRevisionProvider(service));
     return _plug(read(pluginKernelProvider), service, args, school);
   }
+
+  /// 同 [plugged]，只套这一次，插件变了不重算。
+  Future<T> pluggedOnce<A, T>(DataService<A, T> service, A args, Future<T> school) =>
+      _plug(read(pluginKernelProvider), service, args, school);
 }
 
 extension PluggedContainer on ProviderContainer {
+  /// 不经 provider、当场去学校取的，也要套过插件再用。
+  Future<T> plugged<A, T>(DataService<A, T> service, A args, Future<T> school) =>
+      _plug(read(pluginKernelProvider), service, args, school);
+
   /// 等 [provider] 的结果，等的时候一直看着它。插件在这期间装上了会让它重算，没人看着的
   /// provider 不会自己重算，直接 read 就永远等不到。
   Future<T> readSettled<T>(ProviderListenable<Future<T>> provider) async {

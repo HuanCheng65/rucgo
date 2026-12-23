@@ -4,11 +4,26 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../plugins/agenda_services.dart';
+import '../plugins/agent_services.dart' show miniAppHookServices;
 import '../plugins/data_services.dart';
+import '../plugins/record_services.dart';
+import '../systems/canteen/canteen.dart' show Campus;
 import '../plugins/hook_trial.dart' show HookCase;
 import '../systems/portal/identity.dart' show StudyLevel;
 import '../systems/smartcard/smartcard.dart' show TradeKind;
+import 'academic.dart';
+import 'activities.dart';
 import 'agenda.dart';
+import 'booking.dart';
+import 'canteen.dart';
+import 'dependencies.dart' show financeRepositoryProvider;
+import 'evaluation.dart';
+import 'hall.dart';
+import 'repair.dart';
+import 'reserve.dart';
+import 'sports.dart';
+import 'term_calendar.dart';
+import 'visitor.dart';
 import 'graduate.dart';
 import 'identity.dart';
 import 'plugged.dart';
@@ -43,8 +58,47 @@ Future<HookCase?> realHookInput(ProviderContainer container, String service) asy
     final today = DateTime(now.year, now.month, now.day);
     final range = (from: today, to: DateTime(now.year, now.month, now.day + 13));
     container.listen(agendaOthersProvider(range), (_, _) {}).close();
-  } else {
+  } else if (_records[service] case final read?) {
+    if (_undergraduate.contains(service) || _graduate.contains(service)) {
+      final level = (await container.readSettled(accountProvider.future)).current.level;
+      if (level != (_graduate.contains(service) ? StudyLevel.graduate : StudyLevel.undergraduate)) return null;
+    }
+    await read(container);
+  } else if (!miniAppHookServices.contains(service)) {
     return null;
   }
+  // 新闻这类没有列在上面的，用户打开过那一页就有。
   return container.read(askedDataProvider)[service];
 }
+
+final _undergraduate = {examsData.name};
+final _graduate = {creditsData.name};
+
+/// 其余数据各在哪取。
+final _records = <String, Future<void> Function(ProviderContainer c)>{
+  examsData.name: (c) => c.readSettled(examsProvider.future),
+  bookingsData.name: (c) => c.readSettled(myReservationsProvider.future),
+  spacesData.name: (c) => c.readSettled(reserveOrdersProvider.future),
+  applicationsData.name: (c) => c.readSettled(hallApplicationsProvider.future),
+  repairsData.name: (c) => c.readSettled(repairTicketsProvider.future),
+  visitorsData.name: (c) => c.readSettled(visitorBookingsProvider.future),
+  activitiesData.name: (c) => c.readSettled(upcomingActivitiesProvider.future),
+  joinedActivitiesData.name: (c) => c.readSettled(joinedActivitiesProvider.future),
+  noticesData.name: (c) => c.readSettled(noticePreviewProvider.future),
+  evaluationsData.name: (c) => c.readSettled(evaluationBatchesProvider.future),
+  canteensData.name: (c) => c.readSettled(canteenCampusProvider(Campus.zhongguancun).future),
+  venuesData.name: (c) => c.readSettled(venueTrafficProvider.future),
+  vacanciesData.name: (c) => c.readSettled(teachingBuildingsProvider.future),
+  freeRoomsData.name: (c) async {
+    final buildings = await c.readSettled(teachingBuildingsProvider.future);
+    final now = DateTime.now();
+    if (buildings.isEmpty) return;
+    await c.readSettled(freeRoomsProvider((DateTime(now.year, now.month, now.day), 0, buildings.first)).future);
+  },
+  financeData.name: (c) async {
+    final record = await c.read(financeRepositoryProvider).cached() ?? await c.read(financeRepositoryProvider).fetch();
+    await c.plugged(financeData, null, Future.value(record));
+  },
+  creditsData.name: (c) => c.readSettled(creditProgressProvider.future),
+  calendarData.name: (c) => c.readSettled(termCalendarProvider.future),
+};
