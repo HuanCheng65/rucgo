@@ -193,41 +193,46 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     };
   }
 
+  /// 同一处的房间排成一组，位置写成组名，行里不再一间一间重复。
   Widget _roomList(BuildContext context, List<Room> rooms, DateTime date) {
-    final shared = sharedWindow(rooms);
+    final now = DateTime.now();
+    final shared = sharedWindow(rooms) == null
+        ? null
+        : timelineWindow(rooms.map((r) => r.availability), now);
+    final places = <String, List<Room>>{};
+    for (final room in rooms) {
+      places.putIfAbsent(room.address, () => []).add(room);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 刻度与图例都放在清单**上方**：它们是读下面每一条的钥匙，摆在末尾等于
-        // 让人先看不懂、滑到底才明白。
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, Gap.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 图例先于刻度：刻度是紧贴着下面第一条时间轴的标尺，与它挨在一起
-              // 才读得顺；图例是一次性的说明，放在最上面看过即可。
-              const _Legend(),
-              if (shared != null) ...[
-                const SizedBox(height: Gap.s),
-                TimelineScale(day: shared),
-              ],
-            ],
-          ),
-        ),
-        for (final (i, room) in rooms.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == rooms.length - 1,
-            child: _RoomRow(
-              room: room,
-              // 只有当这一行的开放时段与众不同时，才单独给它标刻度。
-              showScale: shared == null,
-              onTap: () => _openRoom(room, date),
+        for (final MapEntry(key: place, value: group) in places.entries) ...[
+          if (place.isEmpty) const SizedBox(height: Gap.l) else RucSectionLabel(text: place),
+          for (final (i, room) in group.indexed)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == group.length - 1,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 刻度是读下面每一条的标尺，每组在最上面标一次。
+                  if (shared != null && i == 0)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(_rowInset, Gap.s, _rowInset, 0),
+                      child: TimelineScale(window: shared),
+                    ),
+                  _RoomRow(
+                    room: room,
+                    window: shared ?? timelineWindow([room.availability], now),
+                    // 只有当各行的开放时段不一样时，才逐行标刻度。
+                    showScale: shared == null,
+                    onTap: () => _openRoom(room, date),
+                  ),
+                ],
+              ),
             ),
-          ),
+        ],
         const SizedBox(height: Gap.xxl),
       ],
     );
@@ -244,15 +249,20 @@ class _BookingPageState extends ConsumerState<BookingPage> {
       );
 }
 
-/// 一间房：名字、容量位置、时间轴、一句最早可约。
+/// 房间行的左右留白。刻度要与时间轴对齐，两处取同一个值。
+const _rowInset = Gap.l + 2;
+
+/// 一间房：名字、人数、时间轴。当天约满的名字退成灰色。
 class _RoomRow extends StatelessWidget {
   const _RoomRow({
     required this.room,
+    required this.window,
     required this.showScale,
     required this.onTap,
   });
 
   final Room room;
+  final TimeRange window;
   final bool showScale;
   final VoidCallback onTap;
 
@@ -261,84 +271,37 @@ class _RoomRow extends StatelessWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
-    final free = earliestFree(room.availability);
+    final full = earliestFree(room.availability) == null;
+    final muted = full ? c.textTertiary : null;
 
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Gap.l + 2, vertical: Gap.m),
+        padding: const EdgeInsets.symmetric(horizontal: _rowInset, vertical: Gap.m),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
               children: [
                 Expanded(
                   child: Text(room.name,
-                      style: t.rowTitle,
+                      style: t.rowTitle.copyWith(color: muted),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis),
                 ),
                 const SizedBox(width: Gap.s),
-                Text(
-                  l10n.bookingRoomMeta(room.capacity, room.address),
-                  style: t.rowMeta,
-                ),
+                Text(l10n.bookingCapacity(room.capacity), style: t.rowMeta.copyWith(color: muted)),
               ],
             ),
             const SizedBox(height: Gap.s),
-            RoomTimeline(day: room.availability),
+            RoomTimeline(day: room.availability, window: window),
             if (showScale) ...[
-              const SizedBox(height: 2),
-              TimelineScale(day: room.availability),
+              const SizedBox(height: Gap.xs),
+              TimelineScale(window: window),
             ],
-            const SizedBox(height: Gap.xs),
-            Text(
-              free == null
-                  ? l10n.bookingFullyBooked
-                  : l10n.bookingFreeFrom(clockText(free)),
-              style: t.rowMeta.copyWith(
-                color: free == null ? c.textTertiary : c.brand,
-              ),
-            ),
           ],
         ),
       ),
-    );
-  }
-}
-
-/// 图例。两块色块加两个词，不摆一段说明文字。
-class _Legend extends StatelessWidget {
-  const _Legend();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-
-    Widget swatch(Color color, String label) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: ShapeDecoration(
-                color: color,
-                shape: rucShape(Radii.mark),
-              ),
-            ),
-            const SizedBox(width: Gap.xs),
-            Text(label, style: context.type.rowMeta.copyWith(fontSize: 12)),
-          ],
-        );
-
-    return Row(
-      children: [
-        swatch(freeColor(c), l10n.bookingLegendFree),
-        const SizedBox(width: Gap.l),
-        swatch(c.surfaceMuted, l10n.bookingLegendBusy),
-      ],
     );
   }
 }

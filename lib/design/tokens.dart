@@ -115,6 +115,8 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.settings,
     required this.placeHues,
     required this.highlight,
+    required this.available,
+    required this.onAvailable,
   });
 
   /// 页面底色。
@@ -178,6 +180,13 @@ class RucColors extends ThemeExtension<RucColors> {
   /// 文字底下的标记色：Remi 改过的几处、写信页里选中的那一句。正文色压在上面不低于 9:1。
   final Color highlight;
 
+  /// 时间轴上可预约的那几段。绿的一块表示空着、能点；不用 [brand]，红色读作「已占」。
+  /// 取自课程色板的 152° 一档，深色一套提亮，与 [surface] 拉开。
+  final Color available;
+
+  /// 压在 [available] 上的时刻，不低于 7:1。
+  final Color onAvailable;
+
   /// 底色比磁贴深一档，磁贴靠这一档色差浮起来，不用阴影也不用描边。
   static const light = RucColors(
     background: Color(0xFFEEECE8),
@@ -216,6 +225,8 @@ class RucColors extends ThemeExtension<RucColors> {
       Color(0xFF6F6862),
     ],
     highlight: Color(0xFFE9E0C4),
+    available: Color(0xFFC4DCCA),
+    onAvailable: Color(0xFF1E432B),
   );
 
   static const dark = RucColors(
@@ -252,6 +263,8 @@ class RucColors extends ThemeExtension<RucColors> {
       Color(0xFF7A746E),
     ],
     highlight: Color(0xFF4A4025),
+    available: Color(0xFF2F4A38),
+    onAvailable: Color(0xFFC3E1CB),
   );
 
   /// 反色：表面用正文色，字用表面色。深色主题下反出来是浅底。
@@ -281,6 +294,8 @@ class RucColors extends ThemeExtension<RucColors> {
         settings: settings,
         placeHues: placeHues,
         highlight: highlight,
+        available: available,
+        onAvailable: onAvailable,
       );
 
   /// 只换页面底色与两层表面，别的不动。

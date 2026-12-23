@@ -370,6 +370,13 @@ void main() {
     expect(find.text('图书馆 · B301'), findsOneWidget);
     expect(find.text('到 15:00 · 学习讨论'), findsOneWidget);
     expect(find.text('同一时段还可预约'), findsOneWidget);
+    // 时间线从第一个圆点画到最后一个圆点，两项之间首尾相接。
+    final line = [
+      for (final e in find.byType(ColoredBox).evaluate())
+        if (e.size!.width == 1.5) tester.getRect(find.byWidget(e.widget)),
+    ]..sort((a, b) => a.top.compareTo(b.top));
+    expect(line, hasLength(2));
+    expect(line[1].top, line[0].bottom);
     // 组件代替了结果卡：大号时段的预约卡不再另放一张。
     expect(find.text('14:00–15:00'), findsNothing);
     expect(find.textContaining('<'), findsNothing);
