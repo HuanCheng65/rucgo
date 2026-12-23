@@ -20,12 +20,15 @@ import '../agenda/school.dart';
 import '../calendar/calendar_plan.dart';
 import '../l10n/l10n.dart';
 import '../systems/portal/schedule.dart';
+import '../ui/repair/repair_common.dart' show repairFormTitle;
 import 'academic.dart';
 import 'agenda_book.dart';
 import 'booking.dart';
 import 'evaluation.dart';
+import 'finance.dart';
 import 'handin.dart' show handinTodoSource;
 import 'portal.dart';
+import 'repair.dart';
 import 'settings.dart';
 
 SourceState _stateOf(String source, AsyncValue<Object?> value, {List<String> unreadable = const []}) => SourceState(
@@ -205,6 +208,18 @@ final todoSourcesProvider = Provider<List<TodoSource>>(
       failed: (l10n) => l10n.agendaEvaluationFailed,
       retry: (container) => container.invalidate(evaluationBatchesProvider),
     ),
+    TodoSource(
+      id: AgendaSource.fees,
+      todos: _feeTodosProvider,
+      failed: (l10n) => l10n.agendaFeesFailed,
+      retry: (container) => unawaited(container.read(financeProvider.notifier).load()),
+    ),
+    TodoSource(
+      id: AgendaSource.repair,
+      todos: _repairTodosProvider,
+      failed: (l10n) => l10n.agendaRepairFailed,
+      retry: (container) => container.invalidate(repairTicketsProvider),
+    ),
     handinTodoSource,
   ],
   name: 'todoSources',
@@ -216,6 +231,34 @@ final _evaluationTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo
         if (e != null) evaluationTodo(e.batch, e.pending.length, l10n.agendaEvaluation),
       ]);
 }, name: 'agendaEvaluation');
+
+final _feeTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  final l10n = ref.watch(_l10nProvider);
+  return ref.watch(owedFeesProvider).whenData((owed) => feeTodos(owed, (y, item) => l10n.agendaFee('$y', item)));
+}, name: 'agendaFees');
+
+/// 只对在 App 里报过修的人去取，与「今天」页一样。
+final _repairTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  if (!ref.watch(repairSubmittedProvider)) return const AsyncData([]);
+  final l10n = ref.watch(_l10nProvider);
+  return ref
+      .watch(repairTicketsProvider)
+      .whenData((tickets) => repairTodos(tickets, (kind) => l10n.agendaRepair(repairFormTitle(l10n, kind))));
+}, name: 'agendaRepair');
+
+/// 下拉刷新：能联网重取的来源各取一次，等它们都有了结果。
+Future<void> refreshTodoSources(WidgetRef ref) async {
+  ref.invalidate(evaluationBatchesProvider);
+  ref.invalidate(evaluationRoundProvider);
+  final repairs = ref.read(repairSubmittedProvider);
+  if (repairs) ref.invalidate(repairTicketsProvider);
+  Future<void> settled(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
+  await Future.wait([
+    settled(ref.read(evaluationReminderProvider.future)),
+    if (repairs) settled(ref.read(repairTicketsProvider.future)),
+    if (ref.read(financeProvider.exists)) ref.read(financeProvider.notifier).load(),
+  ]);
+}
 
 /// 存在本机的日程与待办，读它不联网。提醒、桌面小组件、系统日历用这一份。
 class StoredAgenda {

@@ -17,7 +17,6 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
-import '../../state/evaluation.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../assistant/assistant_settings_page.dart';
@@ -211,11 +210,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
       body: Stack(children: [
         RucMenuFocus(child: RucPage(
         title: l10n.todosTitle,
-        onRefresh: () async {
-          ref.invalidate(evaluationBatchesProvider);
-          ref.invalidate(evaluationRoundProvider);
-          await ref.read(evaluationReminderProvider.future).then<void>((_) {}, onError: (_) {});
-        },
+        onRefresh: () => refreshTodoSources(ref),
         bottomBar: IgnorePointer(
           ignoring: book.hasError,
           child: Padding(
