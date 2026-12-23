@@ -45,6 +45,14 @@ final _dated = RegExp('(?:$_day)(?:\\s*的?\\s*(?:$_part)?\\s*(?:$_clock)?)$_tai
 final _timed = RegExp('(?:$_part\\s*$_clock|(?<![\\d:：])(?<h>\\d{1,2})[:：](?<m>\\d{2})(?![\\d:：]))$_tail');
 final _class = RegExp('下(?:一?次|一?节)(?:上)?课(?:之前|以前|前)[，,。\\s]*');
 
+final _joined = RegExp(r'(?:^|[，,。；;、\s])(?:还有|另外|以及|然后)');
+
+/// 看上去不止一件事：好几行、很长，或者用「还有」「另外」接着说。
+bool looksLikeSeveral(String text) {
+  final said = text.trim();
+  return said.contains('\n') || said.runes.length > 40 || _joined.hasMatch(said);
+}
+
 QuickDue? quickDue(String text, DateTime now) {
   QuickDue made(RegExpMatch m, {TodoDue? due, bool nextClass = false}) {
     final rest = '${text.substring(0, m.start)}${text.substring(m.end)}'.trim().replaceAll(RegExp(r'[，,\s]+$'), '');
