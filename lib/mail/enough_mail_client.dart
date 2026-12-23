@@ -26,7 +26,7 @@ class EnoughMailClient implements MailClient {
     this.smtpPort = 465,
     this.onBadCertificate,
     this.idle = const Duration(seconds: 60),
-    this.version = '',
+    this.version,
   });
 
   final int imapPort;
@@ -39,7 +39,8 @@ class EnoughMailClient implements MailClient {
   final Duration idle;
 
   /// 应用版本，登录后报给服务器（网易的邮箱要求客户端报名字，不报就拒绝打开文件夹）。
-  final String version;
+  /// 应用版本，网易的服务器要求登录后报上来。连接时才取：取到以前不必等，取到以后也不用换一个客户端。
+  final Future<String?> Function()? version;
 
   final _connections = <String, _Connection>{};
 
@@ -83,7 +84,7 @@ class EnoughMailClient implements MailClient {
     }
     if (client.serverInfo.supportsId) {
       try {
-        await client.id(clientId: em.Id(name: 'RUCGo', version: version.isEmpty ? null : version));
+        await client.id(clientId: em.Id(name: 'RUCGo', version: await version?.call()));
       } on Object catch (error) {
         debugPrint('邮箱服务器没有接受客户端名称：$error');
       }

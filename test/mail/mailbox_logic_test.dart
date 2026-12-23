@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rucgo/background/mail_watch.dart';
 import 'package:rucgo/l10n/l10n_zh.dart';
 import 'package:rucgo/mail/mail_account.dart';
@@ -12,6 +14,8 @@ import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/mailbox.dart';
+import 'package:rucgo/state/settings.dart';
+import 'package:rucgo/ui/mail/mail_html.dart';
 
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart';
@@ -192,6 +196,26 @@ void main() {
       expect(await secrets.read(MailKeys.drafts), '{}');
     });
 
+    test('应用版本读出来以后，草稿手里的邮箱仍然有效', () async {
+      final version = Completer<PackageInfo>();
+      final c = ProviderContainer(overrides: [
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        secretStoreProvider.overrideWithValue(secrets),
+        assistantClockProvider.overrideWithValue(() => mailNow),
+        mailAccountsProvider.overrideWith(_Accounts.new),
+        appVersionProvider.overrideWith((ref) => version.future),
+      ]);
+      addTearDown(c.dispose);
+      await c.read(mailAccountsProvider.future);
+      final drafts = c.read(replyDraftsProvider);
+      c.listen(appVersionProvider, (_, _) {});
+      version.complete(PackageInfo(appName: 'RUCGo', packageName: 'x', version: '1.0.0', buildNumber: '1'));
+      await pumpEventQueue();
+      c.read(mailDeskProvider);
+      final reply = await drafts.of(sampleMails.first);
+      expect(reply.to, const [teacher]);
+    });
+
     test('转发：主题加上「转发」，收件人空着', () async {
       final draft = await open().read(replyDraftsProvider).forward(sampleMails[1], const []);
       expect(draft.subject, '转发：开题初稿提交提醒');
@@ -211,6 +235,15 @@ void main() {
       expect(store.all, isEmpty);
       expect(prefs.getString(MailboxKeys.prefs), isNull);
     });
+  });
+
+  test('看邮件不清掉别的网页的登录，也不用混合合成', () {
+    for (final zoom in [true, false]) {
+      final s = mailWebSettings(zoom: zoom);
+      expect(s.incognito, isNot(true), reason: '安卓上 incognito 会清掉整个应用的网页 Cookie');
+      expect(s.useHybridComposition, isFalse);
+      expect(s.javaScriptEnabled, isFalse);
+    }
   });
 
   group('新邮件通知', () {

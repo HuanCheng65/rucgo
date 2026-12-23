@@ -150,7 +150,7 @@ Future<void> _watchMail() async {
   final text = await systemSecretStore.read(MailKeys.accounts);
   if (text == null || text.isEmpty) return;
   final preferences = await openPreferences();
-  final client = EnoughMailClient(version: '');
+  final client = EnoughMailClient();
   final port = await LocalNotifications.open();
   try {
     await watchMail(

@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassButton;
+import 'package:rucgo/design/floating.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
@@ -51,6 +53,10 @@ Future<void> _loadFonts() async {
 Future<void> _shot(WidgetTester tester, String name) async {
   if (_shots == null) return;
   final box = _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  // 刚好又要重画的那一帧拍不了，先画完。
+  while (box.debugNeedsPaint) {
+    await tester.pump();
+  }
   await tester.runAsync(() async {
     final image = await box.toImage(pixelRatio: 2);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -207,7 +213,7 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       mailClientProvider.overrideWithValue(mail),
       mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
       mailDeskProvider.overrideWith((ref) => deskOf(mail, accounts)),
-      mailHtmlViewProvider.overrideWithValue((html) => Container(height: 200, color: Colors.white, alignment: Alignment.center, child: const Text('网页'))),
+      mailHtmlViewProvider.overrideWithValue((html, _) => Container(height: 200, color: Colors.white, alignment: Alignment.center, child: const Text('网页'))),
     ],
     child: RepaintBoundary(
       key: _boundary,
@@ -282,6 +288,33 @@ void main() {
     await tester.drag(find.text('期末论文提交要求'), const Offset(300, 0));
     await _settle(tester);
     expect(client.marks['ruc/INBOX/10']?.seen, isTrue);
+    await _end(tester);
+  });
+
+  testWidgets('顶栏右边合成一块玻璃，里面的「更多」照样打开菜单', (tester) async {
+    await _show(tester);
+    await tester.tap(find.text('小组作业分工'));
+    await _settle(tester);
+    final group = find.byType(RucGlassGroup).last;
+    for (final icon in [Icons.star_outline_rounded, Icons.delete_outline_rounded, Icons.more_horiz_rounded]) {
+      expect(find.descendant(of: group, matching: find.byIcon(icon)), findsOneWidget);
+    }
+    expect(find.descendant(of: group, matching: find.byType(GlassButton)), findsNothing);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+    for (var i = 0; i < 12; i++) {
+      await _shot(tester, 'film-menu-${'$i'.padLeft(2, '0')}');
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await _settle(tester);
+    expect(find.text('移动到'), findsOneWidget);
+    await tester.tapAt(const Offset(60, 700));
+    for (var i = 0; i < 12; i++) {
+      await _shot(tester, 'film-menuclose-${'$i'.padLeft(2, '0')}');
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await _settle(tester);
+    expect(find.text('移动到'), findsNothing);
+    await _shot(tester, 'read-bar');
     await _end(tester);
   });
 

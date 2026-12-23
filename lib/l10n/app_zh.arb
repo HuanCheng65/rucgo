@@ -3129,6 +3129,7 @@
   "mailSave": "保存",
   "mailOpenFile": "打开",
   "mailQuoted": "显示引用内容",
+  "mailFullView": "全屏查看",
   "mailQuotedHide": "收起引用内容",
   "mailAddTodo": "加入待办",
   "mailPreparing": "正在下载附件",

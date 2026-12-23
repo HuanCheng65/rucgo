@@ -2504,6 +2504,7 @@
   "mailSave": "Save",
   "mailOpenFile": "Open",
   "mailQuoted": "Show quoted text",
+  "mailFullView": "View full screen",
   "mailQuotedHide": "Hide quoted text",
   "mailAddTodo": "Add to to-dos",
   "mailPreparing": "Downloading attachments",

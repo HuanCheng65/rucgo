@@ -29,7 +29,14 @@ abstract final class MailKeys {
 }
 
 final mailClientProvider = Provider<MailClient>((ref) {
-  final client = EnoughMailClient(version: ref.watch(appVersionProvider).value?.version ?? '');
+  // 不监听别的：草稿、对话都拿着用它的 [mailDeskProvider]，这里一重建，它们手里的就作废了。
+  final client = EnoughMailClient(version: () async {
+    try {
+      return (await ref.read(appVersionProvider.future)).version;
+    } on Object {
+      return null;
+    }
+  });
   ref.onDispose(client.disconnectAll);
   return client;
 }, name: 'mailClient');

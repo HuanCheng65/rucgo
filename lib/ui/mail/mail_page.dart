@@ -751,7 +751,7 @@ class _ContentState extends ConsumerState<_Content> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_styled)
-          ref.watch(mailHtmlViewProvider)(message.html!)
+          ref.watch(mailHtmlViewProvider)(message.html!, message.summary.subject)
         else ...[
           _paragraphs(_split.text, style, mark: true),
           if (_split.quoted.isNotEmpty) ...[

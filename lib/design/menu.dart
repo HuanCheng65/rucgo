@@ -143,6 +143,8 @@ class _RucMenuState extends State<RucMenu> with _BackCloses {
         controller: menu,
         onClose: unwatchBack,
         settings: _glass(context),
+        // 按钮在共用的玻璃里时，菜单从它那一点长出来，不在玻璃上再叠一颗圆钮。
+        morphFromZero: RucGlassGroup.contains(context),
         menuSemanticLabel: widget.semanticLabel,
         menuAlignment: widget.alignment,
         menuWidth: _width,

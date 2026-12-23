@@ -9,6 +9,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../debug/render_switches.dart';
 import 'components.dart';
 import 'floating.dart';
+import 'menu.dart';
 import 'motion.dart';
 import 'motion_kit.dart';
 import 'tokens.dart';
@@ -456,6 +457,7 @@ class RucBarAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (RucGlassGroup.contains(context)) return _buildGrouped(context);
     final c = context.colors;
     final enabled = onPressed != null && !busy;
     final opaque = rucReduceTransparency(context);
@@ -566,11 +568,11 @@ class RucBarAction extends StatelessWidget {
   }
 }
 
-/// 顶栏右侧多个相邻 [RucBarAction] 合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
+/// 顶栏右侧多个相邻 [RucBarAction]（与打开菜单的 [RucMenu]）合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
 class _GroupedBarActions extends StatelessWidget {
   const _GroupedBarActions(this.actions);
 
-  final List<RucBarAction> actions;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
@@ -582,17 +584,17 @@ class _GroupedBarActions extends StatelessWidget {
         settings: opaque ? floatingGlassSettings(context) : null,
         height: 44,
         shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-        child: Material(
-          type: MaterialType.transparency,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final a in actions) a._buildGrouped(context),
-              ],
+        child: RucGlassGroup(
+          child: Material(
+            type: MaterialType.transparency,
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: actions,
+              ),
             ),
           ),
         ),
@@ -733,8 +735,8 @@ class _BarRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (actions.length > 1 && actions.every((a) => a is RucBarAction))
-              _GroupedBarActions(actions.cast<RucBarAction>())
+            if (actions.length > 1 && actions.every((a) => a is RucBarAction || a is RucMenu))
+              _GroupedBarActions(actions)
             else
               ...actions,
             const SizedBox(width: floatInset - 2),
