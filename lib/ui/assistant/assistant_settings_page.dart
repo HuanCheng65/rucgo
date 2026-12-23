@@ -8,7 +8,9 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
+import '../../plugins/builtin/one_chat/one_chat_plugin.dart';
 import '../../plugins/points.dart';
+import '../../plugins/switches.dart';
 import '../../plugins/ui.dart';
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
@@ -156,7 +158,32 @@ class _Groups extends ConsumerWidget {
             ),
           ],
         ),
+        const _BetaGroup(),
       ],
+    );
+  }
+}
+
+/// 还在试用的新做法，关了就回到原来的样子。
+class _BetaGroup extends StatelessWidget {
+  const _BetaGroup();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return ListenableBuilder(
+      listenable: PluginSwitches.changes,
+      builder: (context, _) => SettingsGroup(
+        label: l10n.betaGroup,
+        footer: l10n.oneChatNote,
+        children: [
+          SettingsSwitchTile(
+            title: l10n.oneChatTitle,
+            value: PluginSwitches.isOn(OneChatPlugin.pluginId, byDefault: false),
+            onChanged: (on) => PluginSwitches.set(OneChatPlugin.pluginId, on),
+          ),
+        ],
+      ),
     );
   }
 }

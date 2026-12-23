@@ -1,0 +1,303 @@
+/// 新版 Remi 的对话页：以前的各段接在上面、按天分隔，往上翻时再读且不跳；对话记录按天。
+/// ONE_CHAT_SHOTS=目录 FLUTTER_ROOT=… 出截图。
+library;
+
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/agent/hall_history.dart';
+import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
+import 'package:rucgo/plugins/points.dart';
+import 'package:rucgo/plugins/switches.dart';
+import 'package:rucgo/plugins/ui.dart';
+import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/authorization.dart';
+import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
+import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/state/plugins.dart';
+import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
+import 'package:rucgo/state/voice.dart';
+import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
+import 'package:rucgo/ui/assistant/remi.dart';
+import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+
+import '../support/reminders.dart' show MemoryPrefs;
+import '../voice/fake_voice.dart';
+import 'fake_data.dart';
+import 'scripted_model.dart';
+
+class _Ready extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+    provider: LlmProvider.deepseek,
+    llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
+  );
+}
+
+final _plugin = Provider((ref) => OneChatPlugin(ref));
+final _shots = Platform.environment['ONE_CHAT_SHOTS'];
+
+ChatTurnEntry _turn(DateTime at, String question, String answer) => ChatTurnEntry(
+  at,
+  question: question,
+  answer: answer,
+  steps: const [],
+  cards: const [],
+  status: ChatTurnStatus.done,
+);
+
+Future<void> _shot(WidgetTester tester, String name) async {
+  if (_shots == null) return;
+  final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+  await tester.runAsync(() async {
+    final image = await boundary.toImage(pixelRatio: 2);
+    final bytes = await image.toByteData(format: ImageByteFormat.png);
+    await File('$_shots/$name.png').writeAsBytes(bytes!.buffer.asUint8List());
+  });
+}
+
+void main() {
+  late MemoryChatStore store;
+  late DateTime now;
+  late ProviderContainer container;
+
+  setUpAll(() async {
+    if (_shots == null) return;
+    Future<ByteData> read(String path) => File(path).readAsBytes().then(ByteData.sublistView);
+    for (final family in ['Roboto', 'Manrope']) {
+      await (FontLoader(family)..addFont(read(Platform.environment['SHOTS_FONT']!))).load();
+    }
+    await (FontLoader('MaterialIcons')..addFont(
+          read('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
+        ))
+        .load();
+  });
+
+  setUp(() {
+    store = MemoryChatStore();
+    now = DateTime(2026, 12, 23, 15, 20);
+  });
+
+  Future<void> settle(WidgetTester tester) async {
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+    }
+  }
+
+  Future<void> show(WidgetTester tester, List<List<ChatDelta>> replies, {Brightness brightness = Brightness.light, bool installed = true}) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
+    addTearDown(tester.view.reset);
+    container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [
+        assistantConfigProvider.overrideWith(_Ready.new),
+        chatModelFactoryProvider.overrideWithValue((_) => ScriptedModel(replies)),
+        siteDirectoryProvider.overrideWith((ref) async => testDirectory),
+        assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
+        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
+        chatStoreProvider.overrideWithValue(store),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        authLogProvider.overrideWithValue(MemoryAuthLog()),
+        hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
+        authSettingsProvider.overrideWith(FixedAuthSettings.new),
+        checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
+        voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
+        voiceRecorderProvider.overrideWithValue(FakeRecorder()),
+        assistantClockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    final kernel = container.read(pluginKernelProvider);
+    if (installed) await kernel.install(container.read(_plugin));
+    final nav = TodayNav(openCard: () {}, openTimetable: () {});
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: RepaintBoundary(
+          key: const Key('shot'),
+          child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: rucTheme(brightness),
+            locale: const Locale('zh'),
+            localizationsDelegates: L10n.localizationsDelegates,
+            supportedLocales: L10n.supportedLocales,
+            builder: (_, child) => PluginHost(kernel: kernel, child: child!),
+            home: AppPages.remi.of(
+              AssistantPage(nav: nav),
+              data: RemiPageProps(active: true, openCard: () {}, openTimetable: () {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+
+  Future<void> ask(WidgetTester tester, String text) async {
+    await tester.enterText(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(TextField)), text);
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await settle(tester);
+  }
+
+  Future<void> several() async {
+    for (var d = 1; d <= 22; d++) {
+      await store.append(
+        'c${d.toString().padLeft(2, '0')}',
+        _turn(DateTime(2026, 12, d, 14, 5), '12月$d日的问题', '这是 12 月 $d 日的回答。' * 6),
+      );
+    }
+  }
+
+  testWidgets('一句都没说过：照旧是空页的大 Remi 与示例', (tester) async {
+    await show(tester, const []);
+    expect(find.text('嗨，我是 Remi'), findsOneWidget);
+    expect(find.byTooltip('新对话'), findsNothing);
+    await _shot(tester, '0-empty');
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('昨天的与今天的连成一段，停在最新的地方；隔了 4 小时再问，接着往下（${brightness.name}）', (tester) async {
+      await store.append('a', _turn(DateTime(2026, 12, 22, 20, 10), '周五下午组里要讨论，帮我记着找个地方', '好，周五下午讨论的地点还没定，等你告诉我几个人，我再看空间。'));
+      await store.append('b', _turn(DateTime(2026, 12, 23, 9, 2), '立德楼现在有空教室吗', '有，立德0412 空到 12:00。'));
+      await show(tester, [
+        [const TextDelta('六个人的话，图书馆 309 周五下午空着，坐得下。'), done],
+      ], brightness: brightness);
+      expect(find.text('嗨，我是 Remi'), findsNothing);
+      expect(find.byTooltip('新对话'), findsNothing);
+      expect(find.text('昨天'), findsOneWidget);
+      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('立德楼现在有空教室吗'), findsOneWidget);
+      await _shot(tester, '1-open-${brightness.name}');
+
+      await ask(tester, '六个人');
+      expect(find.text('今天'), findsOneWidget, reason: '同一天不再写一遍');
+      expect(find.text('立德楼现在有空教室吗', skipOffstage: false), findsOneWidget);
+      expect(find.text('六个人'), findsOneWidget);
+      expect(find.textContaining('图书馆 309'), findsOneWidget);
+      await _shot(tester, '2-asked-${brightness.name}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('往上翻：再读一批时看着的地方不动', (tester) async {
+    await several();
+    await show(tester, const []);
+    expect(find.text('12月1日的问题', skipOffstage: false), findsNothing);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    expect(scroll.pixels, moreOrLessEquals(scroll.maxScrollExtent, epsilon: 1));
+
+    // 一小步一小步往上拖：盯着一条，它每一帧只跟着手指走，读出更早的那一帧也一样。
+    var loads = 0;
+    final gesture = await tester.startGesture(const Offset(195, 300));
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var i = 0; i < 400 && loads < 2; i++) {
+      final watched = find.textContaining('日的问题').hitTestable();
+      final (Element, double)? before = watched.evaluate().isEmpty
+          ? null
+          : (watched.evaluate().first, tester.getTopLeft(watched.first).dy);
+      final max = scroll.maxScrollExtent;
+      await gesture.moveBy(const Offset(0, 12));
+      await tester.pump(const Duration(milliseconds: 16));
+      if (scroll.maxScrollExtent > max + 100) loads++;
+      if (before case (final element, final y)) {
+        final box = element.renderObject! as RenderBox;
+        expect(box.localToGlobal(Offset.zero).dy - y, moreOrLessEquals(12, epsilon: 0.6), reason: '第 $i 步');
+      }
+      if (i % 20 == 0) await tester.pump();
+    }
+    await gesture.up();
+    await settle(tester);
+    expect(loads, 2);
+    await _shot(tester, '3-scrolled');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('对话记录：一天一行，能搜；点一天回到那天；删掉一天', (tester) async {
+    await several();
+    await show(tester, const []);
+    await tester.tap(find.byTooltip('对话记录'));
+    await settle(tester);
+    expect(find.text('昨天'), findsOneWidget);
+    expect(find.text('12月20日的问题'), findsOneWidget);
+    await _shot(tester, '4-days');
+
+    await tester.enterText(find.byType(TextField), '12月3日');
+    await settle(tester);
+    expect(find.text('12月3日'), findsWidgets);
+    expect(find.text('12月20日的问题'), findsNothing);
+    await tester.tap(find.text('12月3日的问题'));
+    await settle(tester);
+    final day = tester.getTopLeft(find.text('12月3日').hitTestable());
+    expect(day.dy, inInclusiveRange(47 + 52 + 20, 47 + 52 + 32));
+    expect(find.text('12月3日的问题').hitTestable(), findsOneWidget);
+    await _shot(tester, '5-day');
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 40));
+    await settle(tester);
+    await tester.tap(find.byTooltip('对话记录'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('更多').first);
+    await settle(tester);
+    await tester.tap(find.text('删除'));
+    await settle(tester);
+    await _shot(tester, '6-delete');
+    await tester.tap(find.text('删除').last);
+    await settle(tester);
+    expect((await store.all()).any((c) => c.id == 'c22'), isFalse);
+    expect(find.text('昨天'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Remi 设置里的开关：默认关着，打开就装上插件', (tester) async {
+    PluginSwitches.useRoot(Directory.systemTemp.createTempSync('one_chat'));
+    addTearDown(() => PluginSwitches.useRoot(Directory.systemTemp.createTempSync('one_chat')));
+    await show(tester, const [], installed: false);
+    final kernel = container.read(pluginKernelProvider);
+    expect(kernel.isInstalled(OneChatPlugin.pluginId), isFalse);
+    await tester.tap(find.byTooltip('Remi 设置'));
+    await settle(tester);
+    await tester.scrollUntilVisible(find.text('新版 Remi'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+    await settle(tester);
+    await _shot(tester, '7-settings');
+    await tester.tap(find.text('新版 Remi'));
+    await settle(tester);
+    expect(kernel.isInstalled(OneChatPlugin.pluginId), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('停用：当场回到原来的页', (tester) async {
+    await several();
+    await show(tester, const []);
+    expect(find.text('12月22日的问题'), findsOneWidget);
+    await container.read(pluginKernelProvider).uninstall(OneChatPlugin.pluginId);
+    await settle(tester);
+    expect(find.text('12月22日的问题'), findsNothing);
+    expect(find.byType(Remi), findsWidgets);
+    expect(find.text('嗨，我是 Remi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

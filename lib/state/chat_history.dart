@@ -56,8 +56,19 @@ class ChatHistorySettingsNotifier extends Notifier<ChatHistorySettings> {
       now: ref.read(assistantClockProvider)(),
       except: ref.read(assistantChatProvider.notifier).conversation,
     );
+    ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
   }
+}
+
+/// 删过对话记录就加一：手里留着以前对话的地方跟着清。
+final chatDeletionsProvider = NotifierProvider<ChatDeletions, int>(ChatDeletions.new, name: 'chatDeletions');
+
+class ChatDeletions extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
 }
 
 /// 对话记录存在哪，在 `AppServices` 里按应用数据目录给。测试里换成内存里的。

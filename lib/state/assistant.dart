@@ -24,7 +24,6 @@ import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
 import '../agent/chat.dart';
-import '../agent/chat_cards.dart' show rebuildChatCard;
 import '../agent/chat_store.dart';
 import '../agent/context_budget.dart';
 import '../agent/hall_filling.dart';
@@ -65,7 +64,7 @@ import 'mail.dart';
 import 'mcp.dart';
 import 'places.dart';
 import 'plugins.dart';
-import 'reply_archive.dart';
+import 'restore_replies.dart';
 import 'saved_places.dart';
 import 'tasks.dart';
 
@@ -234,62 +233,25 @@ class AssistantChat extends Notifier<ChatState> {
       amapClient: ref.read(amapClientFactoryProvider),
     );
     final notes = ['这段对话是用户从对话记录里重新打开的。之前各问里的编号已失效，要用时重新查。'];
-    final cards = latestCardState(log);
-    final store = ref.read(chatStoreProvider);
-    // 回答里放过的图另存着：先读出来，读不到的那张不画。
-    final images = <String, Uint8List>{
-      for (final e in entries)
-        if (e.reply case final Map<String, dynamic> reply)
-          for (final name in archivedImages(reply))
-            if (await store.file(id, name) case final Uint8List bytes) name: bytes,
-    };
     // 最后一问停在 Remi 的提问上、用户还没答：按历史认（见 [_pendingAsk]），重开后还能答。
     final last = history.lastOrNull;
     final pending = last != null && last.role == ChatRole.assistant
         ? last.toolCalls.where((c) => c.name == AskUserTool.toolName).firstOrNull?.id
         : null;
-    // 那个问题在最后一条带着提问的记录上（之后答它的一问出错了，也还在那里）。
-    final askedAt = entries.lastIndexWhere((e) => e.ask != null);
-    final replies = <ReplyTurn>[];
-    for (final (i, e) in entries.indexed) {
-      final (cards: snapshots, :groups, :acted) = cards[e.at]!;
-      final rebuilt = [for (final s in snapshots) await rebuildChatCard(s, context: context, l10n: l10n)];
-      for (final card in rebuilt) {
-        if (card case HallFillCard(:final filling)) {
-          final matter = refs.idOf('m', 'false:${filling.matter.id}');
-          notes.add('「${filling.matter.name}」的申请卡已带着占下的那一单重新打开（事项 $matter）。'
-              '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
-        }
+    final replies = await restoreReplies(
+      id,
+      log,
+      store: ref.read(chatStoreProvider),
+      context: context,
+      l10n: l10n,
+      pendingAsk: pending,
+    );
+    for (final card in [for (final r in replies) ...r.cards]) {
+      if (card case HallFillCard(:final filling)) {
+        final matter = refs.idOf('m', 'false:${filling.matter.id}');
+        notes.add('「${filling.matter.name}」的申请卡已带着占下的那一单重新打开（事项 $matter）。'
+            '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
       }
-      final ask = switch (e.ask) {
-        (:final question, :final options) when pending != null && i == askedAt =>
-          AskView(callId: pending, question: question, options: options),
-        _ => null,
-      };
-      // 记着当时完整样子的照原样还原；以前的记录只有文字、过程行的几句话与卡片
-      // （[legacyReply]）。两种都还原成 [ReplyTurn]，与当场同一套画法。
-      final restored = switch ((e.reply, groups)) {
-            (final Map<String, dynamic> reply, final List<int> groups) when groups.fold(0, (a, b) => a + b) == rebuilt.length =>
-              restoreReply(reply, cards: _split(rebuilt, groups), images: images, acted: acted),
-            _ => null,
-          } ??
-          legacyReply(e, rebuilt, failed: l10n.chatTurnFailed, acted: acted);
-      final restoredGroups = e.reply != null && groups != null ? groups : [for (final _ in rebuilt) 1];
-      replies.add(
-        ReplyTurn(
-          text: restored.text,
-          trace: restored.trace,
-          status: restored.status,
-          error: restored.error,
-          suggestions: restored.suggestions,
-          ask: ask,
-          limit: restored.limit,
-          started: e.at,
-          elapsed: restored.elapsed,
-          restored: snapshots,
-          groups: restoredGroups,
-        ),
-      );
     }
     if (opening != _opening || _conversation != null) {
       fillings.dispose();
@@ -320,13 +282,6 @@ class AssistantChat extends Notifier<ChatState> {
     _publish();
   }
 
-  static List<List<AssistantCard>> _split(List<AssistantCard> cards, List<int> groups) {
-    var at = 0;
-    return [
-      for (final n in groups) cards.sublist(at, at += n),
-    ];
-  }
-
   /// 给对话记录里的一段改名。
   Future<void> renameChat(String id, String title) async {
     final name = title.trim();
@@ -339,6 +294,7 @@ class AssistantChat extends Notifier<ChatState> {
   Future<void> deleteChat(String id) async {
     if (id == _conversation) reset();
     await ref.read(chatStoreProvider).delete(id);
+    ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
   }
 
@@ -347,6 +303,7 @@ class AssistantChat extends Notifier<ChatState> {
   Future<void> deleteAllChats() async {
     if (_conversation != null) reset();
     await ref.read(chatStoreProvider).clear();
+    ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
     ref.invalidate(chatStorageProvider);
   }
@@ -473,6 +430,9 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 开着的这段对话在对话记录里的编号；还没问过为空。
   String? get conversation => _conversation;
+
+  /// 这段记不记进对话记录。
+  bool get saving => _saving;
 
   /// 核对授权时看的那份记录，还没问过为空。
   @visibleForTesting
