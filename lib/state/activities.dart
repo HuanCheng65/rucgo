@@ -114,7 +114,7 @@ class ActivityFilter {
   const ActivityFilter({
     this.kind,
     this.campus,
-    this.openOnly = false,
+    this.seatsLeftOnly = false,
     this.pointsOnly = false,
     this.includeEnded = false,
   });
@@ -126,9 +126,8 @@ class ActivityFilter {
   /// 校区筛掉它们，用户就看不到本校区的这些活动了。
   final String? campus;
 
-  /// 只看报名进行中的（列表行的 `registname` 是「进行中」）。这是学校对活动的说法，
-  /// 不代表本人一定能报：名额可能按人群分配，能不能报以详情页为准。
-  final bool openOnly;
+  /// 只看名额未满的（[ActivitySummary.seats]）。本人能不能报仍以详情页为准。
+  final bool seatsLeftOnly;
 
   /// 只看参加能拿积分的。
   final bool pointsOnly;
@@ -137,30 +136,27 @@ class ActivityFilter {
   final bool includeEnded;
 
   /// 面板里的几项是否有生效的，顶栏筛选按钮据此标红点。
-  bool get hasSheetFilters => campus != null || openOnly || pointsOnly || includeEnded;
+  bool get hasSheetFilters => campus != null || seatsLeftOnly || pointsOnly || includeEnded;
 
   /// 除了类别以外的条件。类别胶囊上的条数按这个算：点哪个胶囊，看到的就是那么多。
   bool admitsIgnoringKind(ActivitySummary a) =>
       (campus == null || a.campus == null || a.campus == campus) &&
-      (!openOnly || a.registration == openRegistration) &&
+      (!seatsLeftOnly || a.seats == Seats.left) &&
       (!pointsOnly || a.awardsPoints);
 
   bool admits(ActivitySummary a) => (kind == null || a.type.kind == kind) && admitsIgnoringKind(a);
 
-  /// 列表行里「报名进行中」的说法。
-  static const openRegistration = '进行中';
-
   ActivityFilter copyWith({
     ActivityKind? Function()? kind,
     String? Function()? campus,
-    bool? openOnly,
+    bool? seatsLeftOnly,
     bool? pointsOnly,
     bool? includeEnded,
   }) =>
       ActivityFilter(
         kind: kind == null ? this.kind : kind(),
         campus: campus == null ? this.campus : campus(),
-        openOnly: openOnly ?? this.openOnly,
+        seatsLeftOnly: seatsLeftOnly ?? this.seatsLeftOnly,
         pointsOnly: pointsOnly ?? this.pointsOnly,
         includeEnded: includeEnded ?? this.includeEnded,
       );

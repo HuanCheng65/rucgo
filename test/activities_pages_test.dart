@@ -194,17 +194,17 @@ void main() {
     expect(prefs.values['activities.campus'], 'tz');
   });
 
-  testWidgets('筛选：只看报名中的、只看有积分的', (tester) async {
+  testWidgets('筛选：只看名额未满的、只看有积分的', (tester) async {
     await _show(tester, const ActivitiesPage(), _Repo(state: _open));
     await tester.tap(find.byTooltip('筛选'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('只看报名中的'));
+    await tester.tap(find.text('只看名额未满的'));
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
-    // 已满员、已结束报名的不在了。
+    // 名额已满、不用报名、报名已结束的不在了。
     expect(named('《先锋·人大组歌》'), findsNothing);
     expect(named('践行光盘行动'), findsNothing);
-    expect(find.text('全部 4'), findsOneWidget);
+    expect(find.text('全部 2'), findsOneWidget);
   });
 
   testWidgets('卡片标名额与参与分：没满、已满分得开；不给分的、结束了的不标', (tester) async {

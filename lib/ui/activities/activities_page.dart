@@ -219,9 +219,9 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
           child: Text(l10n.activitiesEnded, style: context.type.label),
         ),
-        // 结束了的活动报名也早结束了，「只看报名中的」时往期一条也不会有，不去取，
+        // 结束了的活动报名也早结束了，「只看名额未满的」时往期一条也不会有，不去取，
         // 免得「加载更多」怎么点都是空的。
-        if (filter.openOnly)
+        if (filter.seatsLeftOnly)
           RucMessage(text: l10n.activitiesFilteredEmpty)
         else
           RucAsync(
