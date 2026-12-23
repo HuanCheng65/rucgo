@@ -18,6 +18,7 @@ import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/evaluation.dart';
+import '../../state/obe.dart' show obeContentProvider;
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../assistant/assistant_settings_page.dart';
@@ -175,7 +176,9 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
     final groups = <String, List<AgendaTodo>>{};
     for (final todo in todos.open) {
       final day = todo.due?.date;
-      final name = day == null
+      final name = todo.lapsed
+          ? l10n.courseOverdue
+          : day == null
           ? l10n.todoGroupNone
           : !day.isAfter(today)
               ? l10n.todoGroupToday
@@ -214,6 +217,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
         onRefresh: () async {
           ref.invalidate(evaluationBatchesProvider);
           ref.invalidate(evaluationRoundProvider);
+          ref.invalidate(obeContentProvider);
           await ref.read(evaluationReminderProvider.future).then<void>((_) {}, onError: (_) {});
         },
         bottomBar: IgnorePointer(

@@ -25,6 +25,9 @@ abstract final class AgendaSource {
   /// 要交的材料，见 `handin/handin.dart`。
   static const handin = 'handin';
 
+  /// 信息学院课程平台的作业，见 `systems/obe/obe.dart`。
+  static const obe = 'obe';
+
   /// 存在本机的，见 `book.dart`。
   static const personal = 'personal';
 
@@ -192,6 +195,7 @@ class AgendaTodo extends AgendaItem {
     this.doneAt,
     this.note,
     this.origin,
+    this.lapsed = false,
   });
 
   /// 没有截止为 null。
@@ -203,6 +207,10 @@ class AgendaTodo extends AgendaItem {
   /// 用户自己的备注。
   final String? note;
   final TodoOrigin? origin;
+
+  /// 截止了，来源却说不准交没交（小组作业由组员交，平台不记）。留着等用户说清，排在最后，
+  /// 不用强调色，也不算紧急。
+  final bool lapsed;
 
   bool get done => doneAt != null;
 
@@ -221,6 +229,7 @@ class AgendaTodo extends AgendaItem {
         doneAt: doneAt,
         note: note,
         origin: origin,
+        lapsed: lapsed,
       );
 }
 

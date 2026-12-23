@@ -49,12 +49,12 @@ Future<int> intake(BuildContext context, IntakeSource source, {AgendaLink? cours
   return result.count;
 }
 
-/// 从相册选，或拍一张。
-Future<void> intakeImages(BuildContext context, {AgendaLink? course}) async {
+/// 从相册选，或拍一张。没给 [from] 时先问。
+Future<void> intakeImages(BuildContext context, {AgendaLink? course, ImageSource? from}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   FocusManager.instance.primaryFocus?.unfocus();
-  final from = await showRucSheet<ImageSource>(
+  from ??= await showRucSheet<ImageSource>(
     context: context,
     builder: (sheet) => RucSheetFrame(
       title: l10n.intakePhoto,

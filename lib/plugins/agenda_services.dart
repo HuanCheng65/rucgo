@@ -159,6 +159,7 @@ AgendaTodo _todo(Map<String, Object?> json, AgendaTodo? original, String app) {
     due: json['due'] == dueJson(original.due) ? original.due : agendaDue(json['due']),
     note: original.note,
     origin: original.origin,
+    lapsed: original.lapsed,
     change: (app: app, before: original.change?.before ?? original),
   );
 }

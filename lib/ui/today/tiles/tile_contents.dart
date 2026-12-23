@@ -35,7 +35,7 @@ import '../../../systems/hall/hall.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../../systems/smartcard/smartcard.dart';
 import '../../../systems/sports/traffic.dart';
-import '../../agenda/agenda_format.dart' show dueColor, dueText;
+import '../../agenda/agenda_format.dart' show todoDueColor, dueText;
 import '../../async_view.dart';
 import '../../booking/booking_page.dart';
 import '../../booking/room_timeline.dart';
@@ -1980,7 +1980,7 @@ class TodosTile extends ConsumerWidget {
       return TileFrame(extent: extent, label: label, body: _Note(l10n.todosEmpty, extent: extent));
     }
     final now = DateTime.now();
-    String? due(AgendaTodo todo) => dueText(l10n, todo.due, now, short: true);
+    String? due(AgendaTodo todo) => todo.lapsed ? l10n.courseOverdue : dueText(l10n, todo.due, now, short: true);
     if (extent.h == 1) {
       final first = todos.first;
       return TileFrame(
@@ -1990,7 +1990,7 @@ class TodosTile extends ConsumerWidget {
           text: first.title,
           trailing: extent.w < 4 || due(first) == null
               ? null
-              : Text(due(first)!, style: context.type.rowMeta.copyWith(color: dueColor(c, first.due, now))),
+              : Text(due(first)!, style: context.type.rowMeta.copyWith(color: todoDueColor(c, first, now))),
         ),
       );
     }
@@ -2002,7 +2002,7 @@ class TodosTile extends ConsumerWidget {
           _Row(
             text: todo.title,
             trailing: extent.w < 4 ? null : due(todo),
-            trailingColor: dueColor(c, todo.due, now),
+            trailingColor: todoDueColor(c, todo, now),
           ),
       ],
     );

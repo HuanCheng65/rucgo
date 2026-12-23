@@ -123,6 +123,10 @@ String repeatText(L10n l10n, TodoRepeat? rule, {required AgendaTerm? term}) {
 Color dueColor(RucColors c, TodoDue? due, DateTime now) =>
     due != null && daysBetween(now, due.date) <= 0 ? c.brand : c.textSecondary;
 
+/// 同 [dueColor]；截止了、说不准交没交的不强调。
+Color todoDueColor(RucColors c, AgendaTodo todo, DateTime now) =>
+    todo.lapsed ? c.textSecondary : dueColor(c, todo.due, now);
+
 /// 一条日程的底色与字色：课用这门课的颜色，考试反色，其余白底。
 ({Color surface, Color text}) eventLook(RucColors c, AgendaEvent e, CourseTint? tint) => switch (e.kind) {
       EventKind.course when tint != null => (surface: tint.surface, text: tint.text),
@@ -151,5 +155,6 @@ String? openText(L10n l10n, String? open) => switch (open) {
       'evaluation' => l10n.agendaOpenEvaluation,
       'handin' => l10n.agendaOpenHandin,
       final app? when AgendaSource.isApp(app) => l10n.agendaOpenApp,
+      'obe' => l10n.agendaOpenObe,
       _ => null,
     };

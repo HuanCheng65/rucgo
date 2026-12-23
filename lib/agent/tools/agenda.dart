@@ -32,6 +32,9 @@ import 'format.dart';
       // 迷你应用列的：这里改不了，用户不想看到可以隐藏。
       else if (AgendaSource.isApp(todo.source))
         'from_app': _appName(todo.source)
+      // OBE 作业：平台不记组员代交，用户说交过了就可以标为完成。
+      else if (todo.source == AgendaSource.obe)
+        'can_complete': true
       // 学校系统里的：办完自动消失，这里勾不掉。
       else if (todo.source != AgendaSource.personal)
         'from_school': true,

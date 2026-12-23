@@ -16,6 +16,7 @@ import 'dependencies.dart';
 import 'developer_mode.dart' show DeveloperKeys;
 import 'grade_watch.dart' show gradeWatchKeys;
 import 'hall.dart' show hallWatchKeys;
+import 'mailbox.dart' show MailboxKeys;
 import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
 import 'tasks.dart' show TaskKeys;
@@ -141,6 +142,7 @@ abstract final class SettingKeys {
     ...LocationKeys.all,
     ...DeveloperKeys.all,
     shellTabsKey,
+    ...MailboxKeys.all,
   };
 }
 

@@ -85,3 +85,13 @@ class RucBottomFade extends StatelessWidget {
     );
   }
 }
+
+/// 这一块已经在一枚共用的玻璃里：里面的按钮只画图标，不再各自套玻璃。
+class RucGlassGroup extends InheritedWidget {
+  const RucGlassGroup({super.key, required super.child});
+
+  static bool contains(BuildContext context) => context.dependOnInheritedWidgetOfExactType<RucGlassGroup>() != null;
+
+  @override
+  bool updateShouldNotify(RucGlassGroup oldWidget) => false;
+}

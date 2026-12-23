@@ -29,6 +29,9 @@ import 'reminders/reminder_settings.dart';
 import 'agent/memory.dart';
 import 'state/agenda_book.dart';
 import 'state/handin.dart';
+import 'state/obe_book.dart';
+import 'state/mailbox.dart' show FileMailStore, MailStore, mailStoreProvider, mailWatchSchedulerProvider;
+import 'background/mail_watch.dart' show scheduleMailWatch;
 import 'state/assistant.dart' show assistantMemoryProvider;
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
@@ -86,6 +89,8 @@ class AppServices {
     required this.snapshots,
     required this.agenda,
     required this.handins,
+    required this.obe,
+    required this.mails,
   });
 
   final SharedPreferencesWithCache preferences;
@@ -117,6 +122,11 @@ class AppServices {
   /// 要交的材料与提交记录，见 `state/handin.dart`。
   final HandinStore handins;
 
+  /// OBE 作业里用户标过的，见 `state/obe_book.dart`。
+  final ObeStore obe;
+  /// 邮箱各文件夹最近的几十封，见 `state/mailbox.dart`。
+  final MailStore mails;
+
   /// [webView] 为 false 时是后台：会话失效不去 WebView 里重采，见
   /// [SessionManager.webView]。
   static Future<AppServices> open({
@@ -137,6 +147,8 @@ class AppServices {
       JsonCache.open('sources', base: supportDir),
       JsonCache.open('agenda', base: supportDir),
       JsonCache.open('handin', base: supportDir),
+      JsonCache.open('obe', base: supportDir),
+      JsonCache.open('mail', base: supportDir),
     ]);
     final notificationsFuture = LocalNotifications.open();
 
@@ -215,6 +227,8 @@ class AppServices {
       snapshots: DiskSnapshots(sourcesCache),
       agenda: FileAgendaStore(agendaFiles),
       handins: FileHandinStore(handinFiles),
+      obe: FileObeStore(caches[9]),
+      mails: FileMailStore(caches[10]),
     );
   }
 
@@ -240,6 +254,9 @@ class AppServices {
         snapshotStoreProvider.overrideWithValue(snapshots),
         agendaStoreProvider.overrideWithValue(agenda),
         handinStoreProvider.overrideWithValue(handins),
+        obeStoreProvider.overrideWithValue(obe),
+        mailStoreProvider.overrideWithValue(mails),
+        mailWatchSchedulerProvider.overrideWithValue(scheduleMailWatch),
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         assistantMemoryProvider.overrideWithValue(FileMemoryStore(Directory('$support/assistant/memory'))),
         chatStoreProvider.overrideWithValue(chats),
