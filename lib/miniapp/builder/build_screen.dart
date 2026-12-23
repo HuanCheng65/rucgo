@@ -23,7 +23,10 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/assistant_config.dart';
+import '../../ui/assistant/assistant_settings_page.dart';
 import '../app_view.dart';
 import '../apps.dart';
 import '../browser/web_host.dart' show webPanelViewType;
@@ -112,6 +115,10 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     _scroll.dispose();
     super.dispose();
   }
+
+  /// 还没填模型服务、也还没说过话：先请用户去设置，写了要求再说就白写了。
+  bool get _needsModel =>
+      job.items.isEmpty && !(ref.watch(assistantConfigProvider).value?.llm.complete ?? true);
 
   void _changed() {
     if (!mounted) return;
@@ -319,17 +326,18 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 _TodoStrip(todos: job.todos, open: _todosOpen, onTap: () => setState(() => _todosOpen = !_todosOpen))
               else if (_previewTab && job.running)
                 _WorkingLine(job: job),
-              _Composer(
-                controller: _input,
-                focus: _focus,
-                hint: job.items.isEmpty ? '描述想要的应用' : '描述要修改的地方',
-                running: job.running,
-                onSend: _send,
-                onStop: job.stop,
-                pictures: _pictures,
-                onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
-                onRemove: (i) => setState(() => _pictures.removeAt(i)),
-              ),
+              if (!_needsModel)
+                _Composer(
+                  controller: _input,
+                  focus: _focus,
+                  hint: job.items.isEmpty ? '描述想要的应用' : '描述要修改的地方',
+                  running: job.running,
+                  onSend: _send,
+                  onStop: job.stop,
+                  pictures: _pictures,
+                  onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
+                  onRemove: (i) => setState(() => _pictures.removeAt(i)),
+                ),
             ],
           ),
         ),
@@ -343,6 +351,16 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final asked = job.asked;
     final last = job.items.lastOrNull;
     final thinking = job.running && (last is! BuildReply || last.text.isEmpty);
+    if (_needsModel) {
+      final l10n = L10n.of(context);
+      return Center(
+        child: RucMessage(
+          text: l10n.assistantNotConfigured,
+          actionLabel: l10n.assistantConfigure,
+          onAction: () => AssistantSettingsPage.open(context),
+        ),
+      );
+    }
     return ListView(
       controller: _scroll,
       padding: const EdgeInsets.fromLTRB(pageInset - 2, Gap.l, pageInset - 2, Gap.m),

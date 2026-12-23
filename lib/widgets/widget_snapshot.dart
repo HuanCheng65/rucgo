@@ -26,6 +26,7 @@ import '../state/agenda.dart';
 import '../state/booking.dart';
 import '../state/portal.dart';
 import '../state/reminders.dart';
+import '../state/sample_scope.dart';
 import '../state/smartcard.dart';
 import '../systems/booking/booking.dart';
 import '../systems/portal/schedule.dart';
@@ -302,7 +303,10 @@ final class WidgetSnapshotObserver extends ProviderObserver {
     final provider = context.provider;
     final container = context.container;
     void later(Future<void> Function() job) {
-      final done = Future.microtask(job);
+      final done = Future.microtask(() async {
+        if (container.read(sampleDataProvider)) return;
+        await job();
+      });
       if (track case final track?) {
         track(done);
       } else {

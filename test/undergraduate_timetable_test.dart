@@ -60,6 +60,37 @@ void main() {
 
       expect(defaultJwTerm(terms, current).code, '2025-2026-2');
     });
+
+    group('学生信息里没有入学年份和学制（2026-12-23 本科同学的真报错）', () {
+      final blank = {
+        'errorCode': 'success',
+        'data': {
+          'xsInfo': {'rxnf': null, 'xz_name': null},
+        },
+      };
+
+      test('有学号就从入学那年列到当前学期', () {
+        final (terms, current) = parseJwTerms(_fixture()['terms'], blank,
+            enrolledFallback: enrolledYearOf('2025200001'));
+
+        expect(terms.map((t) => t.code),
+            ['2026-2027-1', '2025-2026-4', '2025-2026-2', '2025-2026-1']);
+        expect(current, '2026-2027-1');
+      });
+
+      test('学号也看不出年份就列最近几年', () {
+        final (terms, current) = parseJwTerms(_fixture()['terms'], blank);
+
+        expect(terms.map((t) => t.code), containsAll(['2026-2027-1', '2022-2023-1', '2021-2022-2']));
+        expect(current, '2026-2027-1');
+      });
+
+      test('学号开头不是年份的不猜', () {
+        expect(enrolledYearOf('2022200001'), 2022);
+        expect(enrolledYearOf('0000000000'), isNull);
+        expect(enrolledYearOf('T20220001'), isNull);
+      });
+    });
   });
 
   test('大节拆成小节，起止按大节均分', () {

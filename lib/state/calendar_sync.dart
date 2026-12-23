@@ -29,6 +29,7 @@ import 'academic.dart';
 import 'agenda.dart';
 import 'dependencies.dart';
 import 'identity.dart';
+import 'sample_scope.dart';
 import 'settings.dart';
 
 /// 读不懂、这次没照着写的东西，原样告诉用户。
@@ -338,14 +339,19 @@ final class CalendarSyncObserver extends ProviderObserver {
     final provider = context.provider;
     final container = context.container;
     // 不在通知回调里同步地读别的 provider：此刻容器正在更新这一个。
+    void later(void Function(CalendarSyncController sync) job) => scheduleMicrotask(() {
+          if (container.read(sampleDataProvider)) return;
+          job(container.read(calendarSyncProvider.notifier));
+        });
+
     if (provider == accountProvider) {
-      scheduleMicrotask(() => container.read(calendarSyncProvider.notifier).launched());
+      later((sync) => sync.launched());
     } else if (provider == examsProvider) {
       final exams = value.value as List<(ExamBatch, List<Exam>)>;
-      scheduleMicrotask(() => container.read(calendarSyncProvider.notifier).examsFetched(exams));
+      later((sync) => sync.examsFetched(exams));
     } else if (provider == storedAgendaProvider) {
       final agenda = value.value as StoredAgenda;
-      scheduleMicrotask(() => container.read(calendarSyncProvider.notifier).agendaChanged(agenda));
+      later((sync) => sync.agendaChanged(agenda));
     }
   }
 }

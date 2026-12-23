@@ -18,9 +18,14 @@ const jwPlan = 'jw';
 /// 入学那年（`rxnf`）起，到学制（`xz_name`，年）结束为止，且不晚于当前学期；寒假、
 /// 暑假不列。清单本身按服务端的次序（新的在前）保留。
 ///
+/// 有的本科生这两项是空的（2026-12-23 同学反馈，原因不明）。没有入学年份就用
+/// [enrolledFallback]（学号开头的年份），再没有就从当前学年往前数 [_recentYears] 年；
+/// 没有学制就一直列到当前学期。
+///
 /// 返回学期，以及当前学期的代码（在读期间才有，毕业了就是 null）。
 (List<Term>, String?) parseJwTerms(
-    Map<String, dynamic> dictionary, Map<String, dynamic> user) {
+    Map<String, dynamic> dictionary, Map<String, dynamic> user,
+    {int? enrolledFallback}) {
   if (dictionary['errorCode'] != 'success' || user['errorCode'] != 'success') {
     throw FormatException('学期清单返回 ${dictionary['errorCode']}，'
         '学生信息返回 ${user['errorCode']}');
@@ -29,16 +34,20 @@ const jwPlan = 'jw';
       ?.cast<Map<String, dynamic>>();
   if (rows == null) throw const FormatException('学期清单里没有 JwPublicXnxq');
   final info = (user['data'] as Map?)?['xsInfo'] as Map?;
-  final enrolled = int.tryParse('${info?['rxnf']}');
-  final years = int.tryParse('${info?['xz_name']}');
-  if (enrolled == null || years == null) {
-    throw FormatException('学生信息里没有入学年份或学制：${info?['rxnf']}、${info?['xz_name']}');
-  }
 
   // 学期代码形如 2025-2026-1：学年开始的那一年，再一个序号。
   int startYear(String code) => int.parse(code.substring(0, 4));
   final current = rows.where((r) => r['sfdqxqcode'] == '1').firstOrNull;
   final currentCode = current?['id'] as String?;
+
+  final years = int.tryParse('${info?['xz_name']}');
+  final enrolled = int.tryParse('${info?['rxnf']}') ??
+      enrolledFallback ??
+      (currentCode == null ? null : startYear(currentCode) - _recentYears + 1);
+  if (enrolled == null || (years == null && currentCode == null)) {
+    throw FormatException('学生信息里没有入学年份或学制，学期清单里也没有当前学期：'
+        '${info?['rxnf']}、${info?['xz_name']}');
+  }
 
   bool notAfterCurrent(String code) =>
       current == null || code.compareTo(currentCode!) <= 0;
@@ -49,12 +58,21 @@ const jwPlan = 'jw';
           when !name.contains('寒假') && !name.contains('暑假'))
         if ('${row['id']}' case final code
             when startYear(code) >= enrolled &&
-                startYear(code) < enrolled + years &&
+                (years == null || startYear(code) < enrolled + years) &&
                 notAfterCurrent(code))
           Term(code: code, name: name),
   ];
   final inRange = terms.any((t) => t.code == currentCode);
   return (terms, inRange ? currentCode : null);
+}
+
+/// 不知道哪年入学时往前列几个学年：本科学制最长五年，留一年余地。
+const _recentYears = 6;
+
+/// 学号开头四位是入学年份（如 `2022…`）。不像年份的给 null。
+int? enrolledYearOf(String studentCode) {
+  final match = RegExp(r'^(20\d\d)\d{4,}$').firstMatch(studentCode.trim());
+  return match == null ? null : int.parse(match[1]!);
 }
 
 /// 打开课表时先显示哪个学期：在读就是当前学期；毕业了就是最后一个春季或秋季学期

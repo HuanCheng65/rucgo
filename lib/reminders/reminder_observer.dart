@@ -25,6 +25,7 @@ import '../state/agenda.dart';
 import '../state/booking.dart';
 import '../state/portal.dart';
 import '../state/reminders.dart';
+import '../state/sample_scope.dart';
 import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
@@ -60,7 +61,10 @@ final class ReminderObserver extends ProviderObserver {
     // 下一个微任务。排程出错不在这里接：交给区域的未捕获错误，与别处的异步错误一样
     // 报出来。
     void later(Future<void> Function() job) {
-      final done = Future.microtask(job);
+      final done = Future.microtask(() async {
+        if (container.read(sampleDataProvider)) return;
+        await job();
+      });
       if (track case final track?) {
         track(done);
       } else {

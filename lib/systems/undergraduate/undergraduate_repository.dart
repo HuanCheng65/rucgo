@@ -19,7 +19,7 @@ import 'transcript.dart';
 /// 本科教务（`jw.ruc.edu.cn`）的数据接口。凭据是 WebView 本地存储里的一段 JWT，
 /// 见 [undergraduateSystem]。
 class UndergraduateRepository implements TimetableSource, CourseCatalog, EvaluationSource {
-  UndergraduateRepository(this._sessions, this._cache, {required this.tintSlots});
+  UndergraduateRepository(this._sessions, this._cache, {required this.tintSlots, this.studentCode});
 
   final SessionManager _sessions;
 
@@ -31,6 +31,9 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog, Evaluat
   final int tintSlots;
 
   static const _resService = 'https://jw.ruc.edu.cn/resService/jwxtpt/v1';
+
+  /// 当前身份的学号。教务没给入学年份时从它推，见 [parseJwTerms]。
+  final Future<String> Function()? studentCode;
 
   /// 教务的接口地址都是「路径 + 资源码 + 接口码」，照网页 `api.json` 里的抄。
   static Uri _endpoint(String path, String resource, String api) =>
@@ -72,7 +75,11 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog, Evaluat
         const {});
     // 学生信息只存用得上的那两项，不把整份个人信息落盘。
     final info = (user['data'] as Map?)?['xsInfo'] as Map?;
+    final year = int.tryParse('${info?['rxnf']}') == null && studentCode != null
+        ? enrolledYearOf(await studentCode!())
+        : null;
     final body = {
+      'enrolledFallback': ?year,
       'dictionary': dictionary,
       'user': {
         'errorCode': user['errorCode'],
@@ -81,8 +88,9 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog, Evaluat
         },
       },
     };
+    final terms = _parseTerms(body);
     await _cache.write(_termsKey, body);
-    return _parseTerms(body);
+    return terms;
   }
 
   @override
@@ -93,7 +101,8 @@ class UndergraduateRepository implements TimetableSource, CourseCatalog, Evaluat
 
   List<Term> _parseTerms(Map<String, dynamic> body) {
     final (terms, current) = parseJwTerms(
-        asJsonObject(body['dictionary']), asJsonObject(body['user']));
+        asJsonObject(body['dictionary']), asJsonObject(body['user']),
+        enrolledFallback: body['enrolledFallback'] as int?);
     _currentTerm = current;
     return terms;
   }

@@ -318,7 +318,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
     await openInApp(
       context,
       Uri.parse('https://smartcard.ruc.edu.cn/#${outcome.continueAt}?data=$data'),
-      L10n.of(context).cardScan, refresh: [cardAccountProvider, monthTradesProvider]);
+      L10n.of(context).cardScan, refresh: [cardAccountProvider, monthTradesProvider, monthlyBillProvider]);
     if (mounted) await _finish();
   }
 

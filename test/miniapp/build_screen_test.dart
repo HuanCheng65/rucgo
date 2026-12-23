@@ -18,6 +18,7 @@ import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
@@ -26,6 +27,7 @@ import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/capabilities.dart';
 
 final _shots = Platform.environment['MINIAPP_SHOTS'];
@@ -104,8 +106,48 @@ class _NoNotify implements CallerNotifier {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('试跑时发了真通知');
 }
 
+class _NoKey extends AssistantConfigNotifier {
+  @override
+  Future<AssistantConfig> build() async => const AssistantConfig(
+        provider: LlmProvider.deepseek,
+        llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: '', model: 'deepseek-flash'),
+      );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('没填模型服务时，新建先请用户去设置，不给输入框', (tester) async {
+    await tester.runAsync(_fonts);
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final tmp = Directory.systemTemp.createTempSync('buildnokey');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    UserApps.useRoot(Directory('${tmp.path}/miniapps'));
+    final jobs = BuildJobs(CapabilityRegistry([]), (_, _) => throw StateError('不该开始制作'));
+    final job = await tester.runAsync(() => jobs.create());
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        buildJobsProvider.overrideWithValue(jobs),
+        assistantConfigProvider.overrideWith(_NoKey.new),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        builder: (context, navigator) => RepaintBoundary(key: const ValueKey('shot'), child: navigator),
+        home: BuildScreen(job: job!),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('设置模型服务后即可使用。'), findsOneWidget);
+    expect(find.text('设置模型服务'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await _shot(tester, 'build-no-key');
+  });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
     testWidgets('制作页（${brightness.name}）', (tester) async {
