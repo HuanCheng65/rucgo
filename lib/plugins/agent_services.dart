@@ -1,13 +1,15 @@
 /// Remi 开放给插件的服务：工具名单、组一问的提示。
 ///
 /// 前缀缓存是这个服务的约定，谁包它都得守：[PromptParts.system] 与 [PromptParts.tools]
-/// 在一段对话里要逐字节不变（只能依赖装了哪些插件、插件自己的设置），每一问会变的
-/// 东西放进 [PromptParts.turn]，接在这一问用户消息的 `<context>` 后面。
+/// 在一段对话里要逐字节不变（只能依赖装了哪些插件、插件自己的设置）。很少变的资料放进
+/// [agentPromptOpening]，只在对话开头写一次；每一问都会变的东西放进 [PromptParts.turn]，接在这
+/// 一问用户消息的 `<now>` 后面。
 library;
 
 import '../agent/agent_run.dart';
 import '../agent/campus/directory.dart';
 import '../agent/loop_plugins.dart';
+import '../agent/opening.dart';
 import '../agent/prompt.dart';
 import '../agent/tool.dart';
 import '../agent/tools/mail.dart' show mailTools;
@@ -104,7 +106,14 @@ const agentPromptSession = Method<PromptInput, PromptParts>(
   policy: ServicePolicy(timeout: Duration(milliseconds: 500)),
 );
 
-/// 这一问要加的段，接在用户消息的 `<context>` 后面。每一问都跑。
+/// 对话开头写一次的资料，接在 `<context>` 后面。每一问都取一遍，与已经告诉模型的比对，变了的写进
+/// 这一问的 `<updates>`（见 `agent/opening.dart`）。
+const agentPromptOpening = Method<PromptInput, List<OpeningBlock>>(
+  'agent.prompt.opening@1',
+  policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
+);
+
+/// 这一问要加的段，接在用户消息的 `<now>` 后面。每一问都跑。
 const agentPromptTurn = Method<PromptInput, List<PromptSection>>(
   'agent.prompt.turn@1',
   policy: ServicePolicy(timeout: Duration(milliseconds: 300)),
@@ -252,6 +261,7 @@ class BasePromptPlugin extends Plugin {
         tools: input.tools,
       ),
     );
+    scope.provide(agentPromptOpening, (_) => const <OpeningBlock>[]);
     scope.provide(agentPromptTurn, (_) => const <PromptSection>[]);
   }
 }

@@ -87,7 +87,7 @@ void main() {
 
     // 全部直接办理也先给预览卡：报修的提交接口还没在真实账号上走通过。
     final submit = await _call(context, const HallSubmitTool(), {'matter': id});
-    expect(_json(submit)['waiting_for_user'], contains('提交报修'));
+    expect(_json(submit)['note'], contains('提交报修'));
     expect(sent, isEmpty);
     final filling = (submit.output!.cards.single as RepairFillCard).filling;
     expect(filling.pending, isNotNull);

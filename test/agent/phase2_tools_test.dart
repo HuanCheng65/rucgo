@@ -47,9 +47,9 @@ final _lecture = ActivitySummary(
   poster: null,
   type: const ActivityType(95, 22, 108),
   campus: null,
-  awardsPoints: true,
+  awardsPoints: true, points: 5,
   progress: '报名中',
-  registration: '进行中',
+  registration: '进行中', seats: Seats.left,
   capacity: 200,
   registered: 50,
 );
@@ -68,7 +68,7 @@ ActivityDetail _detail({bool teamOnly = false}) => ActivityDetail(
       capacity: 200,
       registrationOpens: null,
       registrationCloses: null,
-      teamOnly: teamOnly,
+      teamOnly: teamOnly, points: 5,
       extras: const [],
       type: _lecture.type,
     );
@@ -111,7 +111,7 @@ void main() {
       final context = _context(_activities(calls: []));
       final upcoming = _json(await _call(context, const ActivitySearchTool(), {}));
       expect(upcoming['activities'], [
-        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'points': true},
+        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'seats_left': true, 'points': 5},
       ]);
       expect(upcoming['view'], '<list refs="ac_1"/>');
       final scores = _json(await _call(context, const ActivitySearchTool(), {'scope': 'scores'}));
@@ -131,9 +131,9 @@ void main() {
             poster: null,
             type: _lecture.type,
             campus: null,
-            awardsPoints: false,
+            awardsPoints: false, points: null,
             progress: '报名中',
-            registration: '进行中',
+            registration: '进行中', seats: Seats.left,
             capacity: 100,
             registered: 0,
           );
@@ -148,9 +148,8 @@ void main() {
 
       final all = _json(await _call(_context(data), const ActivitySearchTool(), {}));
       expect((all['activities'] as List).length, ActivitySearchTool.maxItems);
-      expect(all['truncated'], true);
       expect(all['total'], list.length);
-      expect(all['note'], contains('后面的没列出'));
+      expect(all['more'], contains('只列出最早的'));
 
       final day = _json(await _call(_context(data), const ActivitySearchTool(), {'from': '2026-12-09', 'to': '2026-12-09'}));
       expect([for (final a in day['activities'] as List) a['name']], ['苏州校区行程', list[25].name, list[26].name]);
@@ -169,7 +168,7 @@ void main() {
       final context = _context(_activities(calls: calls));
       await _call(context, const ActivitySearchTool(), {});
       final run = await _call(context, const ActivityJoinTool(), {'activity': 'ac_1'});
-      expect(_json(run)['joined'], true, reason: run.content);
+      expect(_json(run)['status'], 'done', reason: run.content);
       expect(calls, ['register 7']);
       final result = (run.output!.cards.single as ActionResultCard).result;
       expect(result.canUndo, isTrue);
@@ -199,7 +198,7 @@ void main() {
       final calls = <String>[];
       final already = _context(_activities(calls: calls, start: RegistrationAction.cancel));
       await _call(already, const ActivitySearchTool(), {});
-      expect(_json(await _call(already, const ActivityJoinTool(), {'activity': 'ac_1'}))['note'], contains('已经报过名'));
+      expect(_json(await _call(already, const ActivityJoinTool(), {'activity': 'ac_1'}))['note'], contains('之前已经报名'));
 
       final noPhone = _context(_activities(calls: calls, phone: null));
       await _call(noPhone, const ActivitySearchTool(), {});
@@ -258,7 +257,8 @@ void main() {
     test('不给访客时只列出往期访客，手机号与证件号只给末尾几位', () async {
       final run = await _call(_context(visitors()), const VisitorBookTool(), {});
       final out = _json(run);
-      expect(out['booked'], false);
+      expect(out['status'], isNull);
+      expect(out['next'], contains('没有预约'));
       expect(out['past_visitors'], [
         {'id': 'pv_1', 'name': '李华', 'phone': '尾号 5678', 'id_number': '尾号 1234'},
       ]);
@@ -276,7 +276,7 @@ void main() {
         {'visitors': [{'past': 'pv_1'}], 'dates': ['2026-12-01'], 'purpose': '参访游玩'},
         check: check,
       );
-      expect(_json(run)['booked'], true, reason: run.content);
+      expect(_json(run)['status'], 'done', reason: run.content);
       expect(calls, ['submit 李华 1天']);
       final intent = check.requests.single.last.content;
       expect(intent, contains('李华（往期访客），手机尾号 5678，证件尾号 1234'));
@@ -327,7 +327,7 @@ void main() {
         });
       final context = _context(data);
       final run = await _call(context, const CardLossTool(), {'action': 'report'});
-      expect(_json(run)['done'], true);
+      expect(_json(run)['status'], 'done');
       expect(_json(await _call(context, const CardLossTool(), {'action': 'report'}))['note'], contains('已挂失'));
       await (run.output!.cards.single as ActionResultCard).result.undoIt();
       expect(calls, ['loss', 'unloss']);
@@ -395,6 +395,22 @@ void main() {
       expect(made.failure, contains('不是用户的原话'));
     });
 
+    test('evaluation_fill：单独指定的课不算在 all 里，先写后写都一样', () async {
+      for (final allFirst in [true, false]) {
+        final saved = <String>[];
+        final data = FakeData()
+          ..onEvaluationBatches = (() async => [batch])
+          ..onEvaluationRound = ((b) async => EvaluationRound(batch: b, forbidden: false, courses: [course('1'), course('2')]))
+          ..onEvaluationForm = ((b, c) async => (form(), null))
+          ..onSaveEvaluation = ((b, c, f, a) async => saved.add('${c.id}:${a.single.values.join(',')}'));
+        final context = _context(data);
+        await _call(context, const EvaluationFillTool(), {});
+        const all = {'course': 'all', 'level': '非常满意'}, one = {'course': 'pj_2', 'level': '满意'};
+        await _call(context, const EvaluationFillTool(), {'ratings': allFirst ? [all, one] : [one, all]});
+        expect(saved, unorderedEquals(['1:q1-a,q2-a', '2:q1-b,q2-b']));
+      }
+    });
+
     test('evaluation_fill：要求选项不能全同的批次不替用户换着选；必填评语没给写进 missing', () async {
       final distinct = jwBatch({...batch.raw, 'sfxxbt': '1'});
       final saved = <String>[];
@@ -436,7 +452,7 @@ void main() {
       final check = ScriptedCheckModel(['是']);
       final auto = _context(data, mode: AuthMode.auto);
       final run = await _call(auto, const EvaluationSubmitTool(), {}, check: check);
-      expect(_json(run)['submitted'], true);
+      expect(_json(run)['status'], 'done');
       expect(submitted, ['1']);
       expect(check.requests.single.last.content, contains('课程1（老师1）：总分 9/10，「非常满意」1 项，「满意」1 项'));
     });
@@ -467,7 +483,7 @@ void main() {
       expect(rows, ['活动报名 ${_lecture.name}', '访客预约 访客 李华、王明']);
       final ids = [for (final b in list['bookings'] as List) b['id'] as String];
       final run = await _call(context, const BookingCancelTool(), {'booking': ids.first});
-      expect(_json(run)['cancelled'], true, reason: run.content);
+      expect(_json(run)['status'], 'done', reason: run.content);
       expect(calls, ['cancel 55']);
     });
   });

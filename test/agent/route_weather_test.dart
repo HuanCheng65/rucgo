@@ -244,7 +244,7 @@ void main() {
       expect(findSaved([lab, empty], '实验室那儿'), same(lab));
       expect(findSaved([lab, empty], '宿舍'), isNull);
       expect(findSaved([lab], '实验'), isNull);
-      expect(savedPlacesLine([lab, empty]), '实验室：立德楼（7 层）');
+      expect(savedPlacesFacts([lab, empty]), {'实验室': '立德楼（7 层）'});
     });
 
     test('存取：宿舍只存外观，地点与房间号用时填上', () {

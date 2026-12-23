@@ -58,6 +58,12 @@ final timetablesProvider = Provider.family<PluggedTimetables, bool>(
   name: 'timetables',
 );
 
+/// 本学期的课表，现取，已经套过插件。插件改了课表，看着它的 provider 重算。
+Future<TermTimetable> fetchCurrentTimetable(Ref ref, {required bool undergraduate}) {
+  ref.watch(serviceRevisionProvider(timetableData));
+  return ref.watch(timetablesProvider(undergraduate)).current();
+}
+
 class PluggedTimetables implements TimetableSource {
   PluggedTimetables(this.school, this._kernel);
 
@@ -73,6 +79,9 @@ class PluggedTimetables implements TimetableSource {
 
   @override
   Term defaultTerm(List<Term> terms) => school.defaultTerm(terms);
+
+  /// 默认学期的课表。
+  Future<TermTimetable> current() async => timetable(defaultTerm(await terms()));
 
   @override
   Future<TermTimetable> timetable(Term term) => apply(term, school.timetable(term));

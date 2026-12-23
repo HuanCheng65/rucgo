@@ -6,6 +6,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
@@ -72,7 +73,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'room', RoomLink(_room(minUsers: 3), _day));
       final out = _json(await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01'}));
-      expect(out['booked'], false);
+      expect(out['status'], 'incomplete');
       expect(out['missing'], [
         'from：从几点开始',
         'to：到几点结束',
@@ -108,10 +109,9 @@ void main() {
 
     test('描述：附加栏按用户原话填，可与用途相同，不为更具体而追问', () {
       final d = const SpaceBookTool().description;
-      expect(d, contains('extras（可推断，按用户原话）'));
-      expect(d, contains('可以与 purpose 相同'));
-      expect(d, contains('不要为了更具体而追问'));
-      expect(d, contains('手机号这类用户没说过的信息不能编'));
+      expect(d, contains('extras：按用户的原话填写'));
+      expect(d, contains('手机号等用户没有说过的不传'));
+      expect(systemPrompt(memory: true), contains('不要为了更具体而追问'));
     });
 
     test('约下研讨间：约完认出新的那条记录，卡上能撤销，撤销后记一笔', () async {
@@ -139,7 +139,7 @@ void main() {
         'purpose': '小组作业',
       });
       final out = _json(run);
-      expect(out['booked'], true);
+      expect(out['status'], 'done');
       expect(out['people'], '2 人');
       expect(calls, ['book B301 14-15 u2 [id-2023000001]']);
       final booking = (run.output!.cards.single as SpaceBookedCard).booking;
@@ -249,7 +249,7 @@ void main() {
         final (booking, target, _, run) = await setUp();
         final out = _json(run);
         expect(out['id'], 'bk_1');
-        expect(out['view'], '<group refs="bk_1"/>\n<list title="同一时段还能约" refs="sp_2"/>');
+        expect(out['view'], '<group refs="bk_1"/>\n<list title="同一时段还可预约" refs="sp_2"/>');
         expect(run.output!.items['bk_1'], isA<BookedItem>());
         expect(target.place, '图书馆 · B307');
         expect(booking.canSwapTo(target), true);
@@ -311,7 +311,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
-      expect(_json(run)['note'], contains('不给撤销'));
+      expect(_json(run)['note'], contains('不能撤销'));
       expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
     });
 
@@ -327,7 +327,7 @@ void main() {
       final ref = context.refs.put('sp', 'room', RoomLink(_room(), _day));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
       expect(run.failure, isNull);
-      expect(_json(run)['booked'], true);
+      expect(_json(run)['status'], 'done');
       expect((run.output!.cards.single as SpaceBookedCard).booking.canUndo, false);
     });
 
@@ -362,7 +362,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '16:00'});
-      expect(_json(run)['booked'], true);
+      expect(_json(run)['status'], 'done');
       // 不用交表的约下即成。
       expect(_json(run)['approval'], '约下即成');
       expect([for (final s in sent!) s.timeId], [1, 2]);
@@ -388,7 +388,7 @@ void main() {
       final context = contextWith(data);
       final ref = context.refs.put('sp', 'community', const CommunityLink(9, '品园三楼讨论室'));
       final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'});
-      expect(_json(run)['booked'], true);
+      expect(_json(run)['status'], 'done');
       expect((run.output!.cards.single as SpaceBookedCard).booking.record, isNull);
     });
 
@@ -451,11 +451,11 @@ void main() {
         final ref = context.refs.put('sp', 'community', const CommunityLink(9, '立德公寓305', category: '小型研讨室'));
         final run = await _run(const SpaceBookTool(), context, {'space': ref, 'date': '2026-12-01', 'from': '21:00', 'to': '23:00'});
         final out = _json(run);
-        expect(out['booked'], false);
-        expect((out['held'] as Map)['booking'], startsWith('bk_'));
+        expect(out['status'], 'held');
+        expect(out['booking'], startsWith('bk_'));
         // 表名为空，按类别认作备案制。
-        expect((out['held'] as Map)['category'], '小型研讨室');
-        expect((out['held'] as Map)['approval'], startsWith('备案制'));
+        expect(out['category'], '小型研讨室');
+        expect(out['approval'], startsWith('备案制'));
         final form = out['application'] as Map;
         expect(form['matter'], startsWith('m_'));
         expect([for (final f in form['missing'] as List) (f as Map)['name']], ['联系电话', '参与人姓名学号']);
@@ -521,7 +521,7 @@ void main() {
       expect((list['bookings'] as List).first['time'], '2026-12-01（周二）14:00-15:00');
 
       final run = await _run(const BookingCancelTool(), context, {'booking': 'bk_1'});
-      expect(_json(run)['waiting_for_user'], contains('按「取消预约」后才会取消'));
+      expect(_json(run)['note'], contains('按「取消预约」后才会办理'));
       expect(cancelled, isEmpty);
       final cancellation = (run.output!.cards.single as CancelBookingCard).cancellation;
       CardActed? acted;
@@ -768,7 +768,7 @@ void main() {
       expect(_json(second)['fields'], isNull);
       expect([for (final f in _json(second)['changed'] as List) f['id']], ['f5']);
       final submit = await _run(const HallSubmitTool(), context, {'matter': ref});
-      expect(_json(submit)['waiting_for_user'], contains('按「提交申请」才会提交'));
+      expect(_json(submit)['note'], contains('按「提交申请」后才会办理'));
       expect(payload, isNull);
 
       final filling = (submit.output!.cards.single as HallFillCard).filling;
@@ -1065,7 +1065,7 @@ void main() {
         final submit = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
         expect(submit['missing'], isNull);
         expect(submit['missing_attachments'], ['签章文件']);
-        expect(submit['not_submitted'], contains('附件没选'));
+        expect(submit['next'], contains('附件由用户在卡片上选择'));
       });
 
       test('选文件只记下、不发请求；不合限制的拒掉；按提交才上传，挂成 {name, url, id}', () async {
@@ -1325,7 +1325,7 @@ void main() {
         final ref = context.refs.put('m', 'false:394', twoStep);
         final opened = _json(await _run(const HallFillTool(), context, {'matter': ref}));
         expect(opened['step']['current'], '第 1 步，共 2 步：选择学生组织');
-        expect(opened['step']['next'], contains('step 为 next'));
+        expect(opened['step']['next'], contains('step: "next"'));
         final early = await _run(const HallSubmitTool(), context, {'matter': ref});
         expect(early.failure, contains('还在「选择学生组织」这一步'));
 
@@ -1402,7 +1402,8 @@ void main() {
         final context = contextWith(s.data, fillings: fillings);
         final ref = context.refs.put('m', 'false:394', twoStep);
         final run = await _run(const HallFillTool(), context, {'matter': ref, 'fields': {'选择学生组织': '校团委'}, 'step': 'next'});
-        expect(_json(run)['submitted'], contains('申请已直接发起'));
+        expect(_json(run)['status'], 'done');
+        expect(_json(run)['note'], contains('申请已直接发起'));
         expect((run.output!.cards.single as HallFillCard).filling.state, HallFillState.submitted);
         expect(fillings.open(394), isNull);
         // 第一步交上去就办完了：交的这一步照样记下。

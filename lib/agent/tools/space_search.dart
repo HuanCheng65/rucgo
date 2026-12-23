@@ -41,49 +41,35 @@ class SpaceSearchTool extends AgentTool {
   String get name => 'space_search';
 
   @override
-  String get description => '查能预约的空间在某一天或几天里的空闲时段，返回候选（编号 sp_1、sp_2……，一处空间的一天一个编号）。'
-      '只查空闲，不预约。问「明天下午有没有空的研讨室」「周末晚上能约哪个成长空间」时用，要约之前也先用它。'
-      '学校有两套空间平台，数据不相通：'
-      '成长空间：学生社区宿舍楼里的 34 间，立德公寓 27 间、品园三楼和四楼 5 间、知行四楼 2 间。分三类：'
-      '小型研讨室（名字以「研讨室」开头，8–12 人，备案制，只能提前 3 天约）；大型活动室（团体活动室、研学工坊、悦读工坊，20–30 人，审批制，可提前 14 天约）；'
-      '党建活动室（10–40 人，审批制，可提前 14 天约）。一小时一格，一次最多约 2 小时，约下后都要交申请表。'
-      '空间预约：图书馆、藏书馆和立德楼等教学楼里的研讨室、小组学习室、个人学习室、静音舱。30 分钟一格，只能约含今天在内的 3 天，多人间要填够同伴的学号。'
-      '用户的说法可能指任一边，按上下文判断：'
-      '「立德」：立德公寓属于成长空间，立德楼属于空间预约。提到社区、宿舍、社团活动、人多，多半是立德公寓；提到自习、静音舱、教学楼，多半是立德楼。'
-      '「研讨室」：成长空间的研讨室在宿舍楼里，约下后要交备案表；图书馆、藏书馆的研讨室在馆内，要填够同伴学号。'
-      '「成长空间」「学生社区」只指成长空间；「排练室」「镜子那间」多半是立德公寓 224、226（团体活动室，有镜墙）；「静音舱」只在空间预约。'
-      '判断不了就两边都查（不给 platform），回答里写明每处属于哪个平台、在哪栋楼，不要拿一边的结果冒充另一边；也可以用 ask_user 问。'
-      '每个候选写着 platform（平台）与 building（楼）；成长空间的候选还写着 category（类别）与 approval（审批制还是备案制、要交什么表）。'
-      '审批制还是备案制如实告诉用户；约不约照用户的话和 <memory>，不要替用户定。'
-      '参数：date 必填；until 是最后一天（含），查几天时给，与 date 最多跨 7 天；用户说「周末」时 date 给周六、until 给周日，一次查完。'
-      'platform 是「成长空间」或「空间预约」，用户说清了是哪边才给，不给就两边都查。'
-      'from、to 是想用的时间范围（HH:MM），用户没说就不给，查全天；'
-      'minutes 是要连续用多久，用户没说就不给，按每处空间单次可约的最短时长查；'
-      'people 是人数，用户没说就不给，不按人数筛，每个候选写着容纳人数；'
-      'kind 是关键字，空间预约匹配场馆名与空间类别名（如「研讨」「静音」），成长空间匹配房间名、类别、校区、楼宇与地址（如「立德」「知行」「224」）。'
-      '空闲时段已经避开了用户这几天的课（avoided_classes 列出避开的课）。'
-      '关键字命中的与用户约过的空间排在前面，history 写着约过几次；空间预约的候选带 purposes（这处空间可选的用途）与 last_purpose（用户上次在这个站点选的用途）。'
-      '排在前面的几处空间预约的候选还带 extras：预约时要另填的栏目，每栏写着名字、是否必填、类型；自由文本栏按 space_book 的说明从用户原话填，标着要在预约页填的栏目助手填不了。'
-      '结果里 not_open 是还没开放预约的日子与开放日期，不是约满；note 写「都约满了」才是查过没空。'
-      'not_checked 列出这次没查的空间，不代表没空，需要时用 kind 写楼名或房间号再查。'
-      '用户要约时，把候选编号交给 space_book 约下；space_book 约不了的，在回答里用 <open refs="sp_…"/> 放它的预约页。';
+  String get description => '''
+查询可预约空间在某天或某几天的空闲时段，只查询，不预约。
+学校有两个平台，数据不互通：
+- 成长空间：立德公寓、品园、知行等宿舍楼中的研讨室、活动室和党建活动室。每次最多约 2 小时，预约后需要提交申请表。
+- 空间预约：图书馆、藏书馆、立德楼等教学楼中的研讨室、学习室和静音舱。只能预约含今天在内的 3 天，多人间需要填写同伴学号。
+「立德」可能指立德公寓或立德楼：提到社区、宿舍、社团活动或人数较多时，多为立德公寓；提到自习、静音舱或教学楼时，多为立德楼。「排练室」「镜子那间」多为立德公寓 224 和 226。
+无法判断时不传 platform，两个平台都查询，并在回答中写明每处空间的平台和所在的楼。
+用户没有说明的时间、时长和人数不要传。结果已排除用户上课的时间。
+空间为审批制或备案制时如实说明，由用户决定是否预约。''';
+
+  @override
+  Iterable<String> leadsTo(ToolOutput output) => [if (output.items.isNotEmpty) 'space_book'];
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
           'date': {'type': 'string', 'description': '哪一天（查几天时是第一天），YYYY-MM-DD'},
-          'until': {'type': 'string', 'description': '查到哪一天（含），YYYY-MM-DD；只查一天不给'},
+          'until': {'type': 'string', 'description': '查到哪一天（含），YYYY-MM-DD；只查一天时不传'},
           'platform': {
             'type': 'string',
             'enum': _platforms.keys.toList(),
-            'description': '只查哪个平台；不给就两边都查',
+            'description': '只查哪个平台；不传时两个都查',
           },
           'from': {'type': 'string', 'description': '最早从几点开始，HH:MM'},
           'to': {'type': 'string', 'description': '最晚到几点结束，HH:MM'},
-          'minutes': {'type': 'integer', 'description': '要连续用多少分钟；用户没说就不给'},
-          'people': {'type': 'integer', 'description': '几个人用；用户没说就不给'},
-          'kind': {'type': 'string', 'description': '关键字：场馆、空间类别、房间名、楼名或房间号'},
+          'minutes': {'type': 'integer', 'description': '要连续用多少分钟；用户没有说明时不传'},
+          'people': {'type': 'integer', 'description': '几个人用；用户没有说明时不传'},
+          'kind': {'type': 'string', 'description': '关键词：场馆、空间类别、房间名、楼名或房间号'},
         },
         'required': ['date'],
       };
@@ -567,7 +553,7 @@ class SpaceSearchTool extends AgentTool {
           },
         if (notChecked.isNotEmpty)
           'not_checked': {'spaces': notChecked, 'note': '这些这次没查，不代表没空。用 kind 写楼名或房间号再查。'},
-        if (missing.isNotEmpty) 'missing': missing,
+        if (missing.isNotEmpty) 'unavailable': missing,
         if (distance.values.any((m) => m != null)) 'distance': near!.basis,
       },
       counts: {DataKind.spaces: shown.length},

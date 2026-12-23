@@ -15,15 +15,15 @@ class HallStatusTool extends AgentTool {
   String get name => 'hall_status';
 
   @override
-  String get description => '查自己在网上办事大厅提交的申请与报修单办到了哪一步，以及办事大厅的未读消息与待办数。'
-      '问「我的申请批了吗」「在读证明办好了没有」「办事大厅有什么新消息」时用。'
-      'query 是申请名称里的关键字，不给就列出最近的申请。';
+  String get description => '''
+查询用户提交的申请和报修单的进度，以及办事大厅的未读消息和待办数。
+- query：申请名称中的关键字；不传时返回最近的申请。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'query': {'type': 'string', 'description': '申请名称里的关键字'},
+          'query': {'type': 'string', 'description': '申请名称里的关键词'},
         },
       };
 
@@ -116,7 +116,7 @@ class HallStatusTool extends AgentTool {
       missingKinds.add(DataKind.applications);
     }
 
-    if (missing.isNotEmpty) result['missing'] = missing;
+    if (missing.isNotEmpty) result['unavailable'] = missing;
     if (items.isNotEmpty) result['view'] = viewLine(ViewLayout.list, items.keys.toList());
     return ToolOutput(data: result, counts: counts, missing: missingKinds, items: items);
   }

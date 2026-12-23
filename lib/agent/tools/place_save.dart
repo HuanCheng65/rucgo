@@ -19,9 +19,9 @@ class PlaceSaveTool extends AgentTool {
   String get returns => '{saved: string, place: string, note?: string, replaced?: string}';
 
   @override
-  String get description => '把用户常去的地方存成常用地点，以后路线、附近、天气里直接用名字（如「从实验室去」）。'
-      '用户说了某个地方是他的什么（「我实验室在立德楼 7 层」「我住在世纪城」）或让你记住时用；同名的会改写。'
-      '<context> 里的「常用地点」是已经存下的，不用再存。宿舍按校园卡里绑定的电费房间自动有，不用存。';
+  String get description => '''
+保存用户的常用地点，之后可以在路线、附近和天气中直接使用名称。同名地点会被改写。宿舍已按绑定的电费房间自动保存。
+- label：用户的称呼，如「实验室」。place：楼名、地址或 pl_ 编号。note：楼层或房间号。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -29,7 +29,7 @@ class PlaceSaveTool extends AgentTool {
         'properties': {
           'label': {'type': 'string', 'description': '用户怎么称呼这个地方（实验室、住处、常去的球场）'},
           'place': {'type': 'string', 'description': '在哪：楼名、小区名、地址，或 pl_ 编号'},
-          'note': {'type': 'string', 'description': '楼层、房间号这类补充，没有就不给'},
+          'note': {'type': 'string', 'description': '楼层、房间号这类补充，没有时不传'},
         },
         'required': ['label', 'place'],
       };

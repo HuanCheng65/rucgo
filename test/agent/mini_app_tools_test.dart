@@ -135,8 +135,7 @@ return value.length;
     final apps = _Apps();
     apps.installed[0].exports['markPicked']!['consequence'] = 'write';
     final out = await _call(_box(apps), 'app_parcels_markPicked', {'input': '3-2-1008'});
-    expect(out['done'], false);
-    expect(out['waiting_for_user'], isNotNull);
+    expect(out['status'], 'waiting');
     expect(apps.ran, isEmpty);
   });
 
@@ -144,14 +143,14 @@ return value.length;
     final apps = _Apps()..result = {'left': 2};
     final box = _box(apps);
     Future<Map<String, Object?>> pick() => _call(box, 'app_parcels_markPicked', {'input': '3-2-1008'});
-    expect(await pick(), {'done': true, 'result': {'left': 2}});
+    expect(await pick(), {'status': 'done', 'result': {'left': 2}});
     apps.fails = '没有这件快递';
-    expect(await pick(), {'done': false, 'error': '没有这件快递'});
+    expect(await pick(), {'error': '没有这件快递'});
     apps
       ..fails = null
       ..result = null
       ..known = false;
-    expect((await pick())['note'], contains('以应用里显示的为准'));
+    expect((await pick())['note'], contains('以应用中的显示为准'));
   });
 
   test('应用还没交过数据时说明一句', () async {

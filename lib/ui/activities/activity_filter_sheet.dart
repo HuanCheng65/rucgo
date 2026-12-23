@@ -8,7 +8,7 @@ import '../../state/activities.dart';
 import '../../systems/activities/activity.dart';
 import '../settings/settings_widgets.dart';
 
-/// 顶栏筛选入口打开的面板：校区、只看报名中、只看有积分、含已结束。
+/// 顶栏筛选入口打开的面板：校区、只看名额未满、只看有积分、含已结束。
 ///
 /// 类别不在这里：它在列表上就是一排胶囊，点一下即生效，是最常用的一档。这里放的
 /// 是不常改的几项。与通知的筛选面板一样，改动点「完成」才回传。
@@ -48,7 +48,7 @@ class _FilterSheetState extends ConsumerState<_FilterSheet> {
       children: [
         RucSheetGroup(children: [_campusRow(campuses)]),
         RucSheetGroup(children: [
-          _switch(l10n.activitiesOpenOnly, _draft.openOnly, (on) => _draft.copyWith(openOnly: on)),
+          _switch(l10n.activitiesSeatsLeftOnly, _draft.seatsLeftOnly, (on) => _draft.copyWith(seatsLeftOnly: on)),
           _switch(l10n.activitiesPointsOnly, _draft.pointsOnly, (on) => _draft.copyWith(pointsOnly: on)),
           _switch(l10n.activitiesIncludeEnded, _draft.includeEnded, (on) => _draft.copyWith(includeEnded: on)),
         ]),

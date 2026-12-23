@@ -22,28 +22,20 @@ class TaskCreateTool extends WriteTool {
   String get name => 'task_create';
 
   @override
-  String get description => '建一个自动任务：到点由你在后台照用户的原话查询、判断、办理，或到点发一句固定的提醒。'
-      '用户说「以后每周五能约的时候帮我约」「成绩出了告诉我」「每周一 8:00 提醒我看调课」「每节课前提醒我带水杯」时用。'
-      '参数：'
-      'name（可推断）：任务名，十几个字，如「立德成长空间周五研讨室」；'
-      'instruction（用户给）：用户的原话，数组，每项逐字摘自用户在这段对话里说的话（包括回答你提问的话），不改写、不概括、不补充；'
-      '把与这个任务有关的几句都摘进来，如 ["以后每周五晚上的立德成长空间能约的时候帮我自动预约一个研讨室", "到本学期末"]。后台办事时以这段原话为准；'
-      'reminder（可推断）：只发一句固定提醒、不用查数据也不办事的任务给它，写通知里的那句话（如「带上水杯」），与 instruction 只给一个；'
-      '要查数据（成绩出了没有、有没有空位）或要办事的，一律给 instruction；'
-      'wake（可推断）：何时唤醒，数组，可给几条：固定钟点 {"at": "HH:MM", "weekday": 1-7 或几天的数组（不给是每天）, "date": "YYYY-MM-DD"（只一次）}；'
-      '每隔几小时 {"every_hours": 小时数, "between": {"from": "HH:MM", "to": "HH:MM"}（可不给）}；'
-      '相对课表 {"edge": "before" 上课前 或 "after" 下课后, "minutes": 提前或推后几分钟, "course": 课程名里的字（只这门课）, "weekday": 1-7（只每周这一天）, "first": true（只每天第一节）}。'
-      '有新记录时 {"event": 类别, "filter": 筛选（可不给）}，类别：card.trade 新的校园卡流水（字段 merchant 商户、kind 类别如「持卡人消费」「充值」、amount 金额，分，支出为负）、'
-      'notice 新的门户通知（title、org 发布单位）、grade 出了新成绩或成绩改了（term、course、score）、booking 图书馆等预约的状态变了（room、status）、'
-      'application 办事大厅申请有了进展（name、status）、repair 报修有了进展（status：processing/done/returned/canceled）；状态类另有 was（变之前的状态）。'
-      'filter 每个字段一个条件：值（相等）、{"contains": 词或词的列表}、{"min": 数, "max": 数}。App 约每两小时取一次数（本科成绩只在打开 App 时），比出新记录就叫醒，叫醒时 <task_run> 里附上这些记录。'
-      '用户说「每笔超过 50 元的消费告诉我」「有奖学金的通知就提醒我」「成绩出了告诉我」「申请批下来告诉我」时用它，不要改成定时去查。'
-      '用户说「每节课前」「某门课下课后」「周三第一节课前」时用相对课表，不要换算成钟点：课表调了会跟着变。'
-      '按事情的规律定唤醒，不要过密：如成长空间只能提前 3 天约周五，就每周二至周五各醒一两次；成绩、通知类每天一两次；'
-      'until（用户给）：何时结束，"YYYY-MM-DD" 或 "YYYY-MM-DD HH:MM"；用户说「到学期末」「到期末」写 "semester_end"，由 App 按校历换算；用户没说就不给，由你在后台判断办完后调用 task_done 结束；'
-      'acts（可推断）：后台会办到哪一类，"notify" 只查询并通知，"undoable" 会办能撤销的事（预约、报名），"final" 会办撤不回的事（提交申请、提交评教）。按原话里要办的最高一类给，只发提醒的不给；'
-      'replaces（用户要改已有的任务时给）：被改的那个任务的 tk_ 编号（手上没有就先用 task_cancel 不给 task 列出），新任务建好时原任务一并删除；没建成时原任务照旧。'
-      '建任务前不用先查一遍：后台第一次唤醒就会查。是否要用户先确认由 App 决定：created 为 true 是建好了；有 waiting_for_user 是放到了待确认卡片上。';
+  String get description => '''
+创建自动任务：到指定时间或出现新记录时，由你在后台按用户的原话查询和办理，或发送一条固定提醒。用户说「以后每周五能约的时候帮我约」「成绩出了告诉我」「每节课前提醒我带水杯」时使用。创建前不用先查询。
+- name：任务名称，如「立德成长空间周五研讨室」。
+- instruction：需要查询或办理时传入。逐字摘录用户说过的相关原话，包括对你提问的回答，不改写、不补充。后台以它为准。
+- reminder：只发送固定提醒时传入，写通知的内容。与 instruction 二选一。
+- wake：唤醒时机，数组，每项是以下一种：
+  固定时间 {"at": "HH:MM", "weekday": 1-7 或数组, "date": "YYYY-MM-DD"}。不传 weekday 是每天；传 date 是只执行一次。
+  固定间隔 {"every_hours": 数, "between": {"from": "HH:MM", "to": "HH:MM"}}。
+  相对课表 {"edge": "before" 或 "after", "minutes": 数, "course": 课程名关键字, "weekday": 1-7, "first": true}。first 是每天第一节课。「每节课前」「某门课下课后」用它，不要换算成固定时间，这样调课后仍然准确。
+  出现新记录 {"event": 类别}。类别：card.trade 校园卡流水、notice 门户通知、grade 成绩、booking 预约、application 办事申请、repair 报修。「出了告诉我」「批下来告诉我」用它，不要改成定时查询。只关心其中一部分时，先读 /skills/task-events/SKILL.md，再加 filter。
+  定时查询的次数按事情的规律确定。例如成长空间的研讨室提前 3 天开放，预约周五就在周二至周五各唤醒一两次。
+- until：用户说明了结束时间才传。「到学期末」传 semester_end。
+- acts：后台可以办理的范围，取原话所需的最高一类。notify 只查询和通知；undoable 可以办理能撤销的事，如预约、报名；final 可以办理无法撤销的事，如提交申请。只发送提醒时不传。
+- replaces：修改已有任务时传入原任务的 tk_ 编号，没有编号时先用 task_cancel 列出。用户的消息以「修改任务「…」：」开头时属于这种情况。创建成功后原任务自动删除。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -132,7 +124,7 @@ class TaskCreateTool extends WriteTool {
         items: {id: TaskItem(card)},
         cards: [card],
         data: {
-          'created': true,
+          'status': 'done',
           'id': id,
           'name': name,
           'wake': describeWakes(wakes),
@@ -155,10 +147,10 @@ class TaskCreateTool extends WriteTool {
             if (reminder != null) '提醒：$reminder' else '原话：${task.instructionText}',
             '时间：${describeWakes(wakes)}',
             describeUntil(task),
-            if (replaces != null) '替换：建好后删除原任务「${replaces.name}」',
+            if (replaces != null) '替换：创建后删除原任务「${replaces.name}」',
           ],
           confirm: confirm,
-          describe: '建自动任务「$name」',
+          describe: '创建自动任务「$name」',
           run: create,
         );
         final card = PendingActionCard(pending);
@@ -166,8 +158,7 @@ class TaskCreateTool extends WriteTool {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'created': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「建立任务」后才会建。不要说已经建好。',
+            ...waiting('创建任务'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );
@@ -317,8 +308,9 @@ class TaskNoteTool extends AgentTool {
   bool get writes => true;
 
   @override
-  String get description => '在自动任务的对话里，给下一次唤醒的自己记一句（如「12月4日 已预约 309」「成绩已出 3 门，下次只说新出的」）。'
-      '下次唤醒时这句会放在 <task_run> 里。只在自动任务的对话里能用；新记的一句替换旧的。';
+  String get description => '''
+为自动任务的下一次唤醒记录一句话，如「12月4日 已预约 309」「成绩已出 3 门，下次只说新出的」。
+下次唤醒时显示在 <task_run> 的「上次笔记」中，新的一句会替换旧的。只能在自动任务的对话中使用。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -340,7 +332,7 @@ class TaskNoteTool extends AgentTool {
     final text = args.string('text') ?? (throw const ToolArgumentError('text 必填'));
     final task = await _current(context);
     await context.tasks.put(task.copyWith(note: clip(text, 200)));
-    return ToolOutput(data: {'saved': true});
+    return ToolOutput(data: {'status': 'done'});
   }
 }
 
@@ -355,8 +347,9 @@ class TaskDoneTool extends AgentTool {
   bool get writes => true;
 
   @override
-  String get description => '结束这个自动任务：原话要办的事已经办完（成绩出了并已告诉用户、只约一次的已约成），或再办也没有意义（活动已结束）。'
-      '只在自动任务的对话里能用。用户要删的任务用 task_cancel。';
+  String get description => '''
+结束当前自动任务。原话要办的事已经完成，或继续办理没有意义（如活动已结束）时使用。
+只能在自动任务的对话中使用。用户要求删除任务时用 task_cancel。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -376,7 +369,7 @@ class TaskDoneTool extends AgentTool {
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final task = await _current(context);
     await context.tasks.put(task.copyWith(state: TaskState.ended));
-    return ToolOutput(data: {'ended': true, 'name': task.name});
+    return ToolOutput(data: {'status': 'done', 'name': task.name});
   }
 }
 
@@ -398,14 +391,14 @@ class TaskCancelTool extends WriteTool {
   String get name => 'task_cancel';
 
   @override
-  String get description => '删除用户的一个自动任务（编号 tk_，来自 task_create）。用户说「不用帮我盯了」「把那个任务删了」时用。'
-      '不给 task 时列出进行中的任务。';
+  String get description => '''
+删除用户的一个自动任务。不传 task 时列出进行中的任务，不会删除。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'task': {'type': 'string', 'description': 'tk_ 编号；不给就列出进行中的'},
+          'task': {'type': 'string', 'description': 'tk_ 编号；不传时列出进行中的'},
         },
       };
 
@@ -429,7 +422,7 @@ class TaskCancelTool extends WriteTool {
     Future<ToolOutput> cancel() async {
       final current = await context.tasks.get(task.id);
       if (current != null) await context.tasks.put(current.copyWith(state: TaskState.cancelled));
-      return ToolOutput(data: {'cancelled': true, 'name': task.name});
+      return ToolOutput(data: {'status': 'done', 'name': task.name});
     }
 
     return WriteStep(
@@ -445,7 +438,7 @@ class TaskCancelTool extends WriteTool {
           run: cancel,
         );
         final card = PendingActionCard(pending);
-        return ToolOutput(cards: [card], data: {'cancelled': false, 'waiting_for_user': '已放到待确认卡片上，用户按「删除任务」后才会删。'});
+        return ToolOutput(cards: [card], data: waiting('删除任务'));
       },
     );
   }

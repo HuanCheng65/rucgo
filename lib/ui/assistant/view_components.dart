@@ -1,6 +1,6 @@
 /// 回答里的组件：模型用标签排好的几条数据（见 `agent/views.dart`）。
 ///
-/// 时间线与「同一时段还能约」照原型 v11 画；分组、列表、对比用现有卡片的外壳与行。
+/// 时间线与「同一时段还可预约」照原型 v11 画；分组、列表、对比用现有卡片的外壳与行。
 /// 只有一条、本身就是一张卡的数据（刚约的预约、代填的申请、待取消的预约）照原来的
 /// 卡片画，卡上的操作一样不少。
 library;
@@ -437,7 +437,7 @@ class _Timeline extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.l, 0),
         child: Column(
           children: [
-            for (final (i, item) in ordered.indexed) _TimelineEntry(item: item, last: i == ordered.length - 1),
+            for (final (i, item) in ordered.indexed) _TimelineEntry(item: item, first: i == 0, last: i == ordered.length - 1),
           ],
         ),
       ),
@@ -446,9 +446,12 @@ class _Timeline extends StatelessWidget {
 }
 
 class _TimelineEntry extends StatelessWidget {
-  const _TimelineEntry({required this.item, required this.last});
+  const _TimelineEntry({required this.item, required this.first, required this.last});
 
   final ViewItem item;
+
+  /// 首尾两项决定竖线的两端：第一项的圆点以上、最后一项的圆点以下不画。
+  final bool first;
   final bool last;
 
   @override
@@ -525,6 +528,13 @@ class _TimelineEntry extends StatelessWidget {
         ),
       ],
     );
+    // 预约那一段的标题在底块里，比别的项低一个内边距，时刻与圆点跟着往下，对齐标题。
+    const minePadding = Gap.s;
+    final drop = mine ? minePadding : 0.0;
+    Widget segment(bool drawn) => SizedBox(
+          width: 1.5,
+          child: drawn ? ColoredBox(color: c.border) : null,
+        );
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -532,7 +542,7 @@ class _TimelineEntry extends StatelessWidget {
           SizedBox(
             width: 52,
             child: Padding(
-              padding: const EdgeInsets.only(top: Gap.s + 2),
+              padding: EdgeInsets.only(top: Gap.s + 2 + drop),
               child: Text(time, style: t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
             ),
           ),
@@ -540,9 +550,10 @@ class _TimelineEntry extends StatelessWidget {
             width: 14,
             child: Column(
               children: [
-                const SizedBox(height: Gap.s + 6),
+                // 圆点以上这一段也要画线，否则每两项之间都断开一截。
+                SizedBox(height: Gap.s + 6 + drop, child: segment(!first)),
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-                if (!last) Expanded(child: Container(width: 1.5, color: c.border)),
+                Expanded(child: segment(!last)),
               ],
             ),
           ),
@@ -552,7 +563,7 @@ class _TimelineEntry extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: Gap.xs + 2),
               child: mine
                   ? Container(
-                      padding: const EdgeInsets.fromLTRB(Gap.m - 2, Gap.s, Gap.xs, Gap.xs),
+                      padding: const EdgeInsets.fromLTRB(Gap.m - 2, minePadding, Gap.xs, Gap.xs),
                       decoration: ShapeDecoration(color: c.background, shape: rucShape(Radii.inner)),
                       child: body,
                     )

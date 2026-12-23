@@ -18,13 +18,18 @@ import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/assistant_data_provider.dart';
 import 'package:rucgo/state/capabilities.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/graduate.dart';
 import 'package:rucgo/state/hook_inputs.dart';
 import 'package:rucgo/state/identity.dart';
+import 'package:rucgo/state/my_courses.dart';
 import 'package:rucgo/state/plugged.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/systems/cache.dart';
 import 'package:rucgo/systems/graduate/course_tints.dart';
+import 'package:rucgo/systems/graduate/grades.dart';
+import 'package:rucgo/systems/graduate/graduate_repository.dart';
+import 'package:rucgo/systems/graduate/study_plan.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/graduate/timetable_source.dart';
 import 'package:rucgo/systems/portal/identity.dart';
@@ -76,6 +81,9 @@ class _Portal implements PortalRepository {
 class _Jw implements UndergraduateRepository {
   final school = _school();
 
+  /// 开过课表页，本机存着一份。
+  var stored = true;
+
   @override
   Future<List<Term>> terms() async => [school.term];
 
@@ -90,10 +98,58 @@ class _Jw implements UndergraduateRepository {
 
   @override
   Future<Cached<TermTimetable>?> cachedTimetable(Term term) async =>
-      Cached(value: await timetable(term), fetchedAt: _now);
+      stored ? Cached(value: await timetable(term), fetchedAt: _now) : null;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => throw StateError('不该用到 ${invocation.memberName}');
+}
+
+/// 研究生系统：课表同 [_Jw]，方案里就是这几门。
+class _Yjs implements GraduateRepository {
+  final school = _school();
+
+  @override
+  Future<List<Term>> terms() async => [school.term];
+
+  @override
+  Term defaultTerm(List<Term> terms) => terms.first;
+
+  @override
+  Future<TermTimetable> timetable(Term term) async => TermTimetable(school, const CourseTints.empty());
+
+  @override
+  Future<List<(Term, List<Grade>)>> grades() async => const [];
+
+  @override
+  Future<StudyPlan> studyPlan() async => StudyPlan(
+        name: '',
+        total: 20,
+        categories: const [PlanCategory(code: '1', name: '专业课', minimum: 20)],
+        pooled: null,
+        courses: [
+          for (final c in school.courses)
+            PlanCourse(code: c.courseCode, name: c.courseName, categoryCode: '1', credits: 2, requirement: ''),
+        ],
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('不该用到 ${invocation.memberName}');
+}
+
+/// 课表里只留第一门课。
+class _FirstCourseOnly extends Plugin {
+  @override
+  String get id => 'test.first';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  void setup(PluginScope scope) => scope.after(timetableData, (t, _) => Timetable(
+        term: t.term,
+        courses: [t.courses.first],
+        meetings: t.meetingsOf(t.courses.first),
+        periodPlans: t.periodPlans,
+        firstMonday: t.firstMonday,
+      ));
 }
 
 /// 这门课一周三次，另外两次不动。
@@ -121,6 +177,7 @@ void main() {
     final container = ProviderContainer(retry: (_, _) => null, overrides: [
       portalRepositoryProvider.overrideWithValue(portal),
       undergraduateRepositoryProvider.overrideWithValue(jw),
+      graduateRepositoryProvider.overrideWithValue(_Yjs()),
       warmHooksProvider.overrideWithValue(warm),
       accountProvider.overrideWith((ref) async => const Account(identities: [
             Identity(code: '1', name: '张宇', category: '学生', alumni: false, orgCode: '', orgName: '', levelText: '本科'),
@@ -225,6 +282,23 @@ void main() {
     UserApps.installed = const [rescheduleApp];
     final c = open(warm: false);
     expect(await classes(outlook(c)), ['3 8 公教一楼1201', ..._rest]);
+  });
+
+  test('没存过课表时的「我的课程」、学分进度里的本学期课，也是改过的那份', () async {
+    jw.stored = false;
+    final c = open();
+    c.listen(myCoursesProvider, (_, _) {});
+    c.listen(creditProgressProvider, (_, _) {});
+    Future<int> mine() async => (await c.readSettled(myCoursesProvider.future)).length;
+    Future<double> taking() async => (await c.readSettled(creditProgressProvider.future)).studying;
+    final (all, credits) = (await mine(), await taking());
+    expect(all, greaterThan(1));
+
+    final kernel = c.read(pluginKernelProvider);
+    await kernel.install(_FirstCourseOnly());
+    await until(() async => await mine() == 1 && await taking() < credits);
+    await kernel.uninstall('test.first');
+    await until(() async => await mine() == all && await taking() == credits);
   });
 
   test('应用出错时用学校的，不影响显示', () async {

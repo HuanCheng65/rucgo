@@ -194,17 +194,51 @@ void main() {
     expect(prefs.values['activities.campus'], 'tz');
   });
 
-  testWidgets('筛选：只看报名中的、只看有积分的', (tester) async {
+  testWidgets('筛选：只看名额未满的、只看有积分的', (tester) async {
     await _show(tester, const ActivitiesPage(), _Repo(state: _open));
     await tester.tap(find.byTooltip('筛选'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('只看报名中的'));
+    await tester.tap(find.text('只看名额未满的'));
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
-    // 已满员、已结束报名的不在了。
+    // 名额已满、不用报名、报名已结束的不在了。
     expect(named('《先锋·人大组歌》'), findsNothing);
     expect(named('践行光盘行动'), findsNothing);
-    expect(find.text('全部 4'), findsOneWidget);
+    expect(find.text('全部 2'), findsOneWidget);
+  });
+
+  testWidgets('卡片标名额与参与分：没满、已满分得开；不给分的、结束了的不标', (tester) async {
+    final now = DateTime.now();
+    ActivityCard card(DateTime begin, Seats seats, int? points) => ActivityCard(
+          id: 1,
+          name: '讲座',
+          begin: begin,
+          end: begin.add(const Duration(hours: 2)),
+          location: '',
+          poster: null,
+          now: now,
+          seats: seats,
+          points: points,
+        );
+    final next = now.add(const Duration(days: 1));
+    await _show(tester, Scaffold(body: card(next, Seats.left, 5)), _Repo(state: _open));
+    expect(find.text('名额未满'), findsOneWidget);
+    expect(find.text('+5 分'), findsOneWidget);
+    await _show(tester, Scaffold(body: card(next, Seats.full, null)), _Repo(state: _open));
+    expect(find.text('名额已满'), findsOneWidget);
+    expect(find.textContaining('分'), findsNothing);
+    await _show(tester, Scaffold(body: card(now.subtract(const Duration(days: 1)), Seats.left, 5)), _Repo(state: _open));
+    expect(find.text('名额未满'), findsNothing);
+  });
+
+  testWidgets('详情：参与分排在名额前；不给分的不列', (tester) async {
+    await _show(tester, const ActivityPage(id: 49650, name: '读书会'), _Repo(state: _open));
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('参与分'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, const ActivityPage(id: 49650, name: '读书会'), _Repo(state: _open, detail: {'partakescore': 0}));
+    expect(find.text('参与分'), findsNothing);
+    expect(find.text('45'), findsOneWidget);
   });
 
   testWidgets('含已结束：往期接在后面，按选中的类别向学校取', (tester) async {

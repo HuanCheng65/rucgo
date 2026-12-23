@@ -137,16 +137,16 @@
       "d": { "type": "DateTime", "format": "Md" }
     }
   },
-  "bookingRoomMeta": "Up to {capacity} · {address}",
+  "bookingRoomMeta": "{address}, up to {capacity}",
   "@bookingRoomMeta": {
     "placeholders": {
       "capacity": { "type": "int" },
       "address": { "type": "String" }
     }
   },
-  "bookingFreeFrom": "Available from {time}",
-  "@bookingFreeFrom": {
-    "placeholders": { "time": { "type": "String" } }
+  "bookingCapacity": "Up to {n}",
+  "@bookingCapacity": {
+    "placeholders": { "n": { "type": "int" } }
   },
   "bookingFullyBooked": "Fully booked",
   "bookingFreeRanges": "Available {ranges}",
@@ -162,8 +162,6 @@
       "maxUsers": { "type": "int" }
     }
   },
-  "bookingLegendFree": "Available",
-  "bookingLegendBusy": "Unavailable",
   "actionCancel": "Cancel",
   "actionStoppedContinue": "Continue",
   "actionStoppedBy": "“{app}” stopped this action: {reason}",
@@ -174,15 +172,18 @@
   "bookingExtraHint": "Enter {label}",
   "bookingExtraMissing": "Enter {label}",
   "bookingSelectSlot": "Time",
-  "bookingPickHint": "Tap the timeline to set the start and end",
-  "bookingSelected": "{range} ({minutes} min)",
-  "@bookingSelected": {
-    "placeholders": {
-      "range": { "type": "String" },
-      "minutes": { "type": "int" }
-    }
+  "bookingPickHint": "Tap an available time",
+  "bookingWholeDay": "Full day",
+  "bookingStart": "Start",
+  "bookingEnd": "End",
+  "bookingEarlier": "{n} min earlier",
+  "@bookingEarlier": {
+    "placeholders": { "n": { "type": "int" } }
   },
-  "bookingClear": "Clear",
+  "bookingLater": "{n} min later",
+  "@bookingLater": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "bookingRangeBlocked": "The selected span includes unavailable time",
   "bookingTooShort": "No shorter than {min} minutes",
   "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
@@ -933,14 +934,18 @@
   "activitiesKindsFailed": "Couldn't load categories",
   "activitiesCampus": "Campus",
   "activitiesCampusNote": "Events without a campus are always shown",
-  "activitiesOpenOnly": "Registration open only",
+  "activitiesSeatsLeftOnly": "Spots left only",
   "activitiesPointsOnly": "With points only",
   "activitiesIncludeEnded": "Include ended events",
   "activitiesNextOf": "Next · {date} · {count} in total",
   "@activitiesNextOf": {"placeholders": {"date": {"type": "String"}, "count": {"type": "int"}}},
   "activityScoreNone": "No points yet",
+  "activitySeatsLeft": "Spots left",
+  "activitySeatsFull": "Full",
+  "activityPoints": "+{points} pts",
+  "activityPointsLabel": "Points",
   "activityCapacityLabel": "Places",
-  "activityRegistrationCloses": "Registration closes {time}",
+  "activityRegistrationCloses": "Closes {time}",
   "activitiesJoinedTitle": "My activities",
   "activitiesAttended": "Attended",
   "featureCreditProgress": "Credits",

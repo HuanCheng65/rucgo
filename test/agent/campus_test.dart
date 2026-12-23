@@ -235,7 +235,7 @@ void main() {
     test('不在全站搜索里的单位：说明原因，给通知列表', () async {
       final s = _setup();
       final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'grs'});
-      expect(out['note'], contains('不在全站搜索里'));
+      expect(out['note'], contains('不在全站搜索中'));
       expect(out['read'], 'http://grs.ruc.edu.cn/xxfb/tzkx.htm');
       expect(s.fetched, isEmpty);
     });
@@ -257,7 +257,7 @@ void main() {
       expect(_group(out, 'portal'), hasLength(1));
       // 取不到的一路不写 count：count 为 0 只表示真没搜到。
       expect(out.containsKey('web'), isFalse);
-      expect((out['missing'] as List).single, containsPair('what', '学校网站'));
+      expect((out['unavailable'] as List).single, containsPair('what', '学校网站'));
       expect(run.output!.missing, {DataKind.pages});
     });
 
@@ -267,7 +267,7 @@ void main() {
       final dates = [for (final r in _group(out, 'web')) r['date'] as String];
       expect(dates.where((d) => d.compareTo('2026-07-01') < 0), isEmpty);
       expect(out['portal'], {'count': 0, 'results': <Object?>[]});
-      expect(out['range'], startsWith('全站搜索只搜了近 6 个月'));
+      expect(out['range'], startsWith('全站搜索只包含近 6 个月'));
       final latest = _setup(portal: [_notice(1, '关于期末考试的通知', DateTime(2026, 11, 20))]);
       final listed = await _call(latest.box, 'campus_search', {});
       expect(_group(listed, 'portal').single, containsPair('title', '关于期末考试的通知'));
@@ -287,7 +287,7 @@ void main() {
       final dated = _setup();
       await _call(dated.box, 'campus_search', {'query': '奖学金'});
       expect(dated.fetched.map((u) => u.queryParameters['date']).toSet(), {'12'});
-      expect(CampusSearchTool(directory: testDirectory).description, contains('给 all 不限时间'));
+      expect(CampusSearchTool(directory: testDirectory).description, contains('或传 all'));
     });
 
     test('门户按词分查：每个词各查一次，按命中的词数、再按发布时间排', () async {
@@ -312,7 +312,7 @@ void main() {
       final none = _setup(portal: [_notice(1, '关于寒假放假的通知', DateTime(2026, 11, 1))], failingWords: {'放假', '安排'});
       final failed = await _call(none.box, 'campus_search', {'query': '放假 安排'});
       expect(failed.containsKey('portal'), isFalse);
-      expect((failed['missing'] as List).single, containsPair('what', '门户通知'));
+      expect((failed['unavailable'] as List).single, containsPair('what', '门户通知'));
     });
 
     test('门户只查前 4 个词', () async {
@@ -333,7 +333,7 @@ void main() {
       final b = CampusSearchTool(directory: SiteDirectory.parse(File('assets/agent/site_directory.json').readAsStringSync()))
           .description;
       expect(a, b);
-      expect(a, contains('jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）：本科教学的总管'));
+      expect(a, contains('jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）\n'));
     });
   });
 
@@ -897,7 +897,17 @@ void main() {
       expect(testDirectory.entries, hasLength(103));
       final lines = testDirectory.brief.split('\n');
       expect(lines, hasLength(103));
-      expect(lines.first, 'jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）：本科教学的总管：本科招生录取、培养方案、选课、考试与成绩、学籍、辅修与双学位、教室借用、教学日历。');
+      expect(lines.first, 'jiaowu 本科生院（教务处、本科生考试办公室、教学发展中心）');
+    });
+
+    test('按事找负责的单位：说法对得上常见事项或名称，最多三个；对不上的不给', () {
+      List<String> ids(String q) => [for (final e in testDirectory.inCharge(q)) e.id];
+      expect(ids('转专业'), contains('jiaowu'));
+      expect(ids('挂号').first, 'xyy');
+      expect(ids('教务处').first, 'jiaowu');
+      expect(ids('校园网 报修'), contains('it'));
+      expect(ids('奖学金').length, lessThanOrEqualTo(3));
+      expect(ids('量子色动力学'), isEmpty);
     });
 
     test('目录:<id> 给详细条目', () async {
@@ -909,7 +919,7 @@ void main() {
       expect(text, contains('常用表格：助学金申请表'));
       expect(text, contains('上级单位：xsc 党委学生工作部'));
       final grs = await _read(s.box, {'target': '目录：grs'});
-      expect(grs['directory'], contains('不在全站搜索里'));
+      expect(grs['directory'], contains('不在全站搜索中'));
       final missing = await _read(s.box, {'target': '目录:nope'});
       expect(missing['error'], contains('目录里没有 id 为「nope」的单位'));
     });

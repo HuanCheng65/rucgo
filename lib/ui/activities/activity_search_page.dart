@@ -109,6 +109,8 @@ class _ActivitySearchPageState extends ConsumerState<ActivitySearchPage> {
                               location: a.location,
                               poster: a.poster,
                               now: now,
+                              seats: a.seats,
+                              points: a.points,
                             ),
                           ),
                       ],

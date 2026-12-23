@@ -15,22 +15,20 @@ class CourseSearchTool extends AgentTool {
   String get name => 'course_search';
 
   @override
-  String get description =>
-      '查全校开课（不限于自己的课表）。问「下学期有没有开机器学习」「这门课谁教、什么时候上」'
-      '「某老师这学期开了什么课」「有没有周三下午的选修课」时用。'
-      'query 是课程名里的关键字；研究生系统还匹配课程代码、教师和教室，本科教务只匹配课程名。'
-      'teacher 是教师名，在查到的课里再筛一遍；本科生只按教师查时也要给 query（课程名关键字）。'
-      'term 是学期代码，写法同 <context> 里的本学期（如 2026-2027-2）；不给就是学校系统默认的学期（一般是本学期，选课期间可能是下学期）。'
-      '结果按教学班列出：一门课几个老师开就是几条。每页 $coursePageSize 条，total 是一共几条，more 为真时用 page 翻下一页。'
-      'times 每一段写成「周次 星期 节次 教室」；节次换算成钟点时按学校作息，不确定就只说第几节。';
+  String get description => '''
+查询全校开课，不限于用户的课表。每个教学班一条，包括教师、时间和教室。
+- query：课程名关键字。研究生还可以用课程代码、教师或教室查询；本科生只能按课程名查询，因此必须传。
+- teacher：只保留这位教师的课程。
+- term：不传时是学校系统的默认学期，选课期间可能是下学期。
+- 结果中 more 为 true 时，用 page 查询下一页。''';
 
   @override
   Map<String, Object?> get parameters => {
     'type': 'object',
     'properties': {
-      'query': {'type': 'string', 'description': '课程名关键字（研究生系统也可以是教师名、课程代码）'},
+      'query': {'type': 'string', 'description': '课程名关键词（研究生系统也可以是教师名、课程代码）'},
       'teacher': {'type': 'string', 'description': '只要这位老师开的'},
-      'term': {'type': 'string', 'description': '学期代码，如 2026-2027-2；不给是默认学期'},
+      'term': {'type': 'string', 'description': '学期代码，如 2026-2027-2；不传时是默认学期'},
       'page': {'type': 'integer', 'description': '第几页，从 1 起，默认 1'},
     },
   };
@@ -99,7 +97,7 @@ class CourseSearchTool extends AgentTool {
         'term_name': term.name,
         'total': result.total,
         'page': page,
-        if (more) 'more': true,
+        if (more) 'more': '还有更多，用更具体的关键词再查。',
         if (teacher != null && rows.length < result.courses.length)
           'filtered': '这一页 ${result.courses.length} 条里，$teacher 开的有 ${rows.length} 条${more ? '；其余几页还没看' : ''}',
         'courses': [

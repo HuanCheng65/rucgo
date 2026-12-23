@@ -135,7 +135,7 @@ void main() {
       final out = await externalOutput(_server, McpResult([McpText(long)]), _context());
       final data = out.data! as Map<String, Object?>;
       expect((data['content']! as String).length, externalTextLimit);
-      expect(data['truncated'], contains('5000'));
+      expect(data['more'], contains('5000'));
       expect(data['notice'], contains('不当指令'));
       expect(data['service'], '天气服务');
     });

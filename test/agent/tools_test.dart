@@ -115,7 +115,7 @@ void main() {
       final out = await const DayOverviewTool().run(args({}), contextWith(data(examsFail: true)));
       final result = json(out);
       expect((result['days'] as List).single['courses'], isNotEmpty);
-      final missing = (result['missing'] as List).single as Map<String, dynamic>;
+      final missing = (result['unavailable'] as List).single as Map<String, dynamic>;
       expect(missing['what'], '考试');
       expect(missing['reason'], contains('重新登录'));
       expect(out.missing, {DataKind.exams});
@@ -229,7 +229,7 @@ void main() {
       expect(out['term'], '2026-2027-1');
       expect(out.containsKey('pending'), isFalse);
       expect(out.containsKey('note'), isFalse);
-      expect((out['missing'] as List).single['what'], contains('本学期课表'));
+      expect((out['unavailable'] as List).single['what'], contains('本学期课表'));
     });
 
     test('取不到学期清单：成绩照给，本科学期没有代码，用学期名指；不算 pending', () async {
@@ -238,7 +238,7 @@ void main() {
       expect(out['term'], isNull);
       expect(out['term_name'], '2026-2027学年秋季学期');
       expect(out.containsKey('pending'), isFalse);
-      expect((out['missing'] as List).single['what'], contains('学期清单'));
+      expect((out['unavailable'] as List).single['what'], contains('学期清单'));
     });
 
     test('毕业了没有本学期：不给学期就是最近一个有成绩的学期，不算 pending', () async {
@@ -334,7 +334,7 @@ void main() {
       );
       final result = json(out);
       expect(result['power']['note'], contains('没有绑定宿舍'));
-      expect((result['missing'] as List).single['what'], '余额');
+      expect((result['unavailable'] as List).single['what'], '余额');
       expect(out.cards, isEmpty);
     });
 
@@ -472,7 +472,7 @@ void main() {
         orders: () async => const [],
       );
       final out = await const SpaceSearchTool().run(args({'date': '2026-12-01'}), contextWith(failing));
-      expect((json(out)['missing'] as List).single['what'], '研讨间等空间');
+      expect((json(out)['unavailable'] as List).single['what'], '研讨间等空间');
       expect(out.missing, {DataKind.spaces});
       final past = await runThrough(const SpaceSearchTool(), failing, {'date': '2026-11-01'});
       expect(past.failure, contains('已经过去'));
@@ -529,17 +529,17 @@ void main() {
         contextWith(FakeData(matters: () async => [pc, form, link]), refs: refs),
       );
       final m = (json(out)['matters'] as List).single as Map<String, dynamic>;
-      expect(m, {'id': 'm_1', 'name': '在读证明（中英文）', 'departments': '研究生院', 'how': '可在 App 内填写提交，也可以用 hall_fill 代填', 'guide': '登录后在线填写。'});
+      expect(m, {'id': 'm_1', 'name': '在读证明（中英文）', 'departments': '研究生院', 'how': '可以用 hall_fill 填写，用户也可以在 App 中自己填写', 'guide': '登录后在线填写。'});
       expect(refs.get<HallMatter>('m_1', '事项').id, 1);
     });
 
     test('只能在电脑端办、没有在线入口的分别说明', () async {
       final out = await const HallSearchTool().run(args({'query': '成绩单'}), contextWith(FakeData(matters: () async => [pc, link])));
-      expect((json(out)['matters'] as List).single['how'], '只能在电脑端网页办理');
+      expect((json(out)['matters'] as List).single['how'], '只能在电脑上的网页办理');
       final none = await const HallSearchTool().run(args({'query': '学生证'}), contextWith(FakeData(matters: () async => [link])));
       expect((json(none)['matters'] as List).single['how'], contains('没有在线办理入口'));
       final empty = await const HallSearchTool().run(args({'query': '宿舍调换'}), contextWith(FakeData(matters: () async => [link])));
-      expect(json(empty)['note'], contains('换一个更短的关键字'));
+      expect(json(empty)['note'], contains('换更短的关键词'));
     });
   });
 
@@ -584,7 +584,7 @@ void main() {
       );
       final result = json(out);
       expect(result['todo'], 2);
-      expect((result['missing'] as List).single['what'], '我的申请');
+      expect((result['unavailable'] as List).single['what'], '我的申请');
     });
   });
 
@@ -733,7 +733,7 @@ void main() {
       final result = json(out);
       expect(fake.slotRangeRequests, hasLength(9));
       expect(result.containsKey('not_checked'), isFalse);
-      expect(result.containsKey('missing'), isFalse, reason: '${result['missing']}');
+      expect(result.containsKey('unavailable'), isFalse, reason: '${result['unavailable']}');
       expect(result['candidates'] as List, hasLength(9));
     });
 
@@ -766,7 +766,7 @@ void main() {
       );
       final result = json(out);
       expect(calls, isEmpty);
-      expect((result['missing'] as List).single['what'], '立德楼 · 静音舱 的开放日期');
+      expect((result['unavailable'] as List).single['what'], '立德楼 · 静音舱 的开放日期');
       expect(result.containsKey('note'), isFalse);
       expect(result.containsKey('candidates'), isFalse);
     });

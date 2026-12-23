@@ -313,7 +313,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('组件：课和刚约的研讨室排在同一条时间线上；同一时段还能约的点「换成这间」就换', (tester) async {
+  testWidgets('组件：课和刚约的研讨室排在同一条时间线上；同一时段还可预约的点「换成这间」就换', (tester) async {
     var records = <Reservation>[];
     final booked = <String>[];
     final cancelled = <String>[];
@@ -359,7 +359,7 @@ void main() {
     final model = ScriptedModel([
       [calls([('c1', 'day_overview', {'date': date}), ('c2', 'space_search', {'date': date, 'from': '14:00', 'to': '18:00', 'kind': '研讨'})])],
       [calls([('c3', 'space_book', {'space': 'sp_1', 'date': date, 'from': '14:00', 'to': '15:00', 'purpose': '学习讨论'})])],
-      [const TextDelta('明天有 **1 节课**。研讨室约在下午：\n<timeline title="明天" refs="c_1 bk_1"/>\n<list title="同一时段还能约" refs="sp_2 sp_9"/>'), done],
+      [const TextDelta('明天有 **1 节课**。研讨室约在下午：\n<timeline title="明天" refs="c_1 bk_1"/>\n<list title="同一时段还可预约" refs="sp_2 sp_9"/>'), done],
     ]);
     await _show(tester, AssistantPage(nav: _nav), data: data, model: model);
     await _ask(tester, '明天有什么安排，下午顺便约个研讨室');
@@ -369,7 +369,14 @@ void main() {
     expect(find.text('高级计算机网络'), findsOneWidget);
     expect(find.text('图书馆 · B301'), findsOneWidget);
     expect(find.text('到 15:00 · 学习讨论'), findsOneWidget);
-    expect(find.text('同一时段还能约'), findsOneWidget);
+    expect(find.text('同一时段还可预约'), findsOneWidget);
+    // 时间线从第一个圆点画到最后一个圆点，两项之间首尾相接。
+    final line = [
+      for (final e in find.byType(ColoredBox).evaluate())
+        if (e.size!.width == 1.5) tester.getRect(find.byWidget(e.widget)),
+    ]..sort((a, b) => a.top.compareTo(b.top));
+    expect(line, hasLength(2));
+    expect(line[1].top, line[0].bottom);
     // 组件代替了结果卡：大号时段的预约卡不再另放一张。
     expect(find.text('14:00–15:00'), findsNothing);
     expect(find.textContaining('<'), findsNothing);
@@ -381,8 +388,8 @@ void main() {
     expect(find.text('图书馆 · B307'), findsOneWidget);
     expect(find.text('图书馆 · B301'), findsNothing);
     expect(find.text('换成这间'), findsNothing);
-    // 唯一的候选换过了，整张「同一时段还能约」收起。
-    expect(find.text('同一时段还能约'), findsNothing);
+    // 唯一的候选换过了，整张「同一时段还可预约」收起。
+    expect(find.text('同一时段还可预约'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

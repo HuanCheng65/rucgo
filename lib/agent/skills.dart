@@ -1,18 +1,21 @@
-/// 内置的做法说明（skill）：不常用的事怎么办，放在工作区的 /skills 下，一份一个
-/// `SKILL.md`。系统提示里只列名字和一句话（见 [skillIndex]），要办时模型自己读全文。
+/// 内置的 skill：某类任务专门的知识、流程和示例，放在工作区的 /skills 下，一份一个
+/// `SKILL.md`。系统提示里只列名称和描述（见 [skillIndex]），用得上时模型自己读全文。
 ///
 /// 顺序与文字都固定：索引是系统提示的一部分，变一个字前缀缓存就要重算。
 class Skill {
-  const Skill({required this.name, required this.description, required this.body});
+  const Skill({required this.name, required this.description, required this.body, this.tools = const {}});
 
   /// 文件夹名，只用小写字母、数字和连字符。
   final String name;
 
-  /// 一句话：什么时候读它。写进系统提示的索引。
+  /// 做什么、什么时候用。写进系统提示的索引。
   final String description;
 
   /// 正文（Markdown），不含开头的 frontmatter。
   final String body;
+
+  /// 讲的是哪几个工具：find_tools 查到它们时附上全文，不用另读一次。
+  final Set<String> tools;
 
   String get path => '/skills/$name/SKILL.md';
 
@@ -23,60 +26,120 @@ class Skill {
 const builtinSkills = [
   Skill(
     name: 'visitor-entry',
-    description: '替朋友、家人预约访客入校（人大通）',
+    description:
+        '预约访客入校（人大通）。用户要让朋友、家人或其他校外人员进校，或问往期访客、哪天能约、走哪个校门时使用。',
+    tools: {'visitor_book'},
     body: '''
-# 访客入校
+# 预约访客入校
 
-用 visitor_book。它不在工具列表里：先用 find_tools 查「访客」拿到参数，再在 run_code 里用 tools.visitor_book(...) 调用。
+访客的姓名、手机号、证件号会提交给学校审核，填错会导致访客无法进校，所以只能来自用户的原话或往期访客。
 
-1. 先不给 visitors 调一次，看可选的校区、校门、事由、要不要审批，以及往期访客（编号 pv_）。
-2. 访客的姓名、手机号、证件号只能来自用户的原话或往期访客，不能编。用户说「上次那位」时，先列出往期访客，再用 ask_user 让用户选。
-3. 日期按 <context> 换算成 YYYY-MM-DD，只能约规则里 days 天以内的，可以一次约几天。
-4. 校区、校门只有一个可选时不用给；有几个、用户又没说时，用 ask_user 问。
-5. 事由取 purposes 之一，选「其他」时在 purpose_detail 里写明。
-6. 结果里 needs_approver 为 true 时要给审批人，用 ask_user 从 approvers 里问。
-7. 缺的会写在 missing 里，一次问清再调用。
+## 步骤
 
-结果：booked 为 true 是已经约下，卡片上有「取消预约」；有 waiting_for_user 是放到了待确认卡片上，照实说，不要说已经约好。取消访客预约用 booking_cancel。
-''',
-  ),
-  Skill(
-    name: 'card-loss',
-    description: '校园卡挂失、解挂',
-    body: '''
-# 校园卡挂失、解挂
+1. **查询可选项。** 调用 visitor_book，不传 visitors。返回校区、事由和往期访客（pv_ 编号）。校区只有一个，或传了 campus 时，还会返回校门、可约天数 days、是否需要审批 needs_approver。
+2. **对照用户的话，列出还缺什么。** 需要：访客、日期、校区、校门、事由。needs_approver 为 true 时还需要审批人。只有一个可选值的项目不用问，也不用传。
+3. **一次问清。** 只缺一项且有现成选项时用 ask_user；缺几项，或缺姓名、手机号、证件号时，在回答里一次问完。用户说「上次那位」而往期访客不止一位时，用 ask_user 让用户选。
+4. **预约。** 传入全部参数。同一批访客来几天，放在一次调用里。用户说过来做什么的，选意思最接近的事由，不用再问；完全没有提到时才问，不要代选。
 
-用 card_loss。它不在工具列表里：先用 find_tools 查「挂失」拿到参数，再在 run_code 里调用。
+## 示例
 
-- 只按用户的原话办：说卡丢了、要挂失，action 为 report；说卡找到了、要解挂，action 为 cancel。
-- 用户只是问卡现在是什么状态时不调用它，用 card_overview 查。
-- 已经是那个状态的不会重复办，结果会说明。
+用户说「周六我爸妈来学校看我」，往期访客里没有他们：
 
-结果：done 为 true 是已经办了，卡片上能撤回；有 waiting_for_user 是放到了待确认卡片上，照实说。
+> 请提供两位访客的姓名、手机号和身份证号。从东门还是西门进校？
+
+用户说「还是上次那个同学，明天来找我玩」，往期访客只有 pv_1，校区、校门各只有一个：
+
+```js
+return await tools.visitor_book({
+  visitors: [{ past: "pv_1" }],
+  dates: ["2026-12-24"],
+  purpose: "探亲访友"   // 取自第 1 步返回的 purposes
+})
+```
+
+## 需要告诉用户的情况
+
+- 日期超出可约天数：说明最远可约到哪天。
+- 需要审批：说明审批通过后才生效。
+- 往期访客没有证件类型记录：请用户在访客页办理。
 ''',
   ),
   Skill(
     name: 'course-evaluation',
-    description: '期末评教：按用户说的档位保存、提交',
+    description:
+        '期末评教：查看待评课程、按用户说的档位填写、提交。用户说评教、给老师打分、写评语，或问还有哪些课没评时使用。',
+    tools: {'evaluation_fill', 'evaluation_submit'},
     body: '''
-# 评教
+# 期末评教
 
-用 evaluation_fill 和 evaluation_submit。它们不在工具列表里：先用 find_tools 查「评教」拿到参数，再在 run_code 里调用。
+评价和评语代表用户本人的意见，提交后不能修改，所以档位和评语都以用户的原话为准，填写与提交分两步进行。
 
-1. 先不给 ratings 调一次 evaluation_fill，列出这一批要评的课（编号 pj_）、各门评到哪了、可选的档位 levels。
-2. 档位只按用户的原话定：「都给满分」「都非常满意」取最高档。用户没说怎么评的课不要给，用 ask_user 问。
-3. 评语只写用户的原话，用户没说就不给。有必填的填空题而用户没给评语时，结果会写在 missing 里，再问用户。
-4. evaluation_fill 只保存、不提交，保存后还能改。已保存的课要改时带 overwrite 为 true，只在用户要求改时这样做。
-5. 用户明确要求提交时才调用 evaluation_submit；只说「评一下」「填一下」的只保存。提交后不能再改。
-6. 要求各项不能都选同一档、或有必答多选题的课，助手填不了，结果会说明，这时请用户在评教页里自己填。
+## 步骤
 
-结果：submitted 为 true 是已经提交；有 waiting_for_user 是放到了待确认卡片上，照实说。
+1. **查询。** 调用 evaluation_fill，不传 ratings。返回各门课（pj_ 编号）的状态和可选档位 levels。
+2. **确定档位。** 「都给满分」「都非常满意」对应最高档，course 传 "all"。用户只评价了部分课程时，只填这几门，其余的用 ask_user 问。
+3. **填写。** 调用 evaluation_fill 并传入 ratings。评语照抄用户的原话，用户没有说就不传。这一步只保存草稿。
+4. **检查结果。** missing 是必填但缺少的评语，问用户要写什么；not_saved 是没有保存的课和原因，如实告诉用户。
+5. **提交。** 用户明确说「提交」「交了吧」时才调用 evaluation_submit。只说「评一下」「填一下」时停在第 3 步，并说明尚未提交。
+
+## 示例
+
+用户说「评教都给满分，数据库老师写讲课很清楚」，查询得到 levels 为「非常满意、满意、一般」，数据库是 pj_2：
+
+```js
+return await tools.evaluation_fill({ ratings: [
+  { course: "pj_2", level: "非常满意", comment: "讲课很清楚" },
+  { course: "all", level: "非常满意" }
+] })
+```
+
+"all" 指其余还没有保存的课，不包括单独指定的。
+
+## 无法代填的情况
+
+要求各项不能都选同一档、有必答多选题、不按指标打分的，请用户在评教页填写。不要为了通过检查而替用户改变某一项的档位。
+''',
+  ),
+  Skill(
+    name: 'task-events',
+    description:
+        '自动任务中「有新记录时」的筛选写法。用户只关心其中一部分时使用，例如超过 50 元的消费、奖学金通知、某门课的成绩、某个申请的进展。',
+    body: '''
+# 筛选新记录
+
+在 task_create 的 wake 中写 {"event": 类别, "filter": {字段: 条件}}。多个字段需要同时满足。
+
+条件有三种：
+- 相等：直接写值
+- 包含：{"contains": "词"} 或 {"contains": ["词1", "词2"]}，满足任意一个即可
+- 范围：{"min": 数, "max": 数}，包含两端，可以只写一个
+
+| 类别 | 字段 |
+|---|---|
+| card.trade 校园卡流水 | merchant 商户；kind 类别，如「持卡人消费」「充值」；amount 金额 |
+| notice 门户通知 | title 标题；org 发布单位 |
+| grade 成绩 | term 学期；course 课程；score 分数 |
+| booking 预约 | room 房间；status 状态；was 变化前的状态 |
+| application 办事申请 | name 事项；status 状态；was 变化前的状态 |
+| repair 报修 | status 状态：processing、done、returned、canceled；was 变化前的状态 |
+
+amount 的单位是分，支出为负数。金额越大，数值越小，所以「超过 50 元」用 max。
+
+## 示例
+
+- 每笔超过 50 元的消费：{"event": "card.trade", "filter": {"amount": {"max": -5001}}}
+- 奖学金或助学金通知：{"event": "notice", "filter": {"title": {"contains": ["奖学金", "助学金"]}}}
+- 报修完成：{"event": "repair", "filter": {"status": "done"}}
+
+## 需要告诉用户的情况
+
+App 大约每两小时查询一次新记录，本科成绩只在打开 App 时查询。用户期望立即收到通知时，说明这一点。
 ''',
   ),
 ];
 
-/// 系统提示里的索引：每份一行，路径加一句话。
-String skillIndex([List<Skill> skills = builtinSkills]) => [for (final s in skills) '- ${s.path}：${s.description}'].join('\n');
+/// 系统提示里的索引：每份一行，名称、描述与路径。
+String skillIndex([List<Skill> skills = builtinSkills]) => [for (final s in skills) '- ${s.name}：${s.description}（${s.path}）'].join('\n');
 
 /// 挂到 /skills 的文件，键是相对 /skills 的路径。
 Map<String, String> skillFiles([List<Skill> skills = builtinSkills]) => {for (final s in skills) '${s.name}/SKILL.md': s.file};

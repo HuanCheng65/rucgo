@@ -3,7 +3,9 @@ import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/opening.dart';
 import 'package:rucgo/agent/prompt.dart';
+import 'package:rucgo/agent/tool.dart' show AgentTool;
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/builtin/memory_plugin.dart';
 import 'package:rucgo/plugins/kernel.dart';
@@ -17,12 +19,16 @@ void main() {
   const features = {'gym': '场馆预约'};
 
   final input = PromptInput(directory: directory, now: now, features: features);
-  Future<PromptParts> build(Kernel k) async {
+  Future<({String systemText, List<AgentTool> tools, List<OpeningBlock> opening})> build(Kernel k) async {
     final conversation = k.fork();
     await conversation.install(ConversationToolsPlugin.chat());
     final s = await sessionPrompt(conversation, input);
     await conversation.close();
-    return PromptParts(system: s.system, tools: s.tools, turn: await k.call(agentPromptTurn, input));
+    return (
+      systemText: PromptParts(system: s.system, tools: s.tools, turn: const []).systemText,
+      tools: s.tools,
+      opening: await k.call(agentPromptOpening, input),
+    );
   }
 
   test('装上记忆插件和停用它，提示与原来两份逐字节相同', () async {
@@ -36,18 +42,16 @@ void main() {
     final off = await build(k);
     expect(off.systemText, systemPrompt(memory: false, features: features));
     expect(off.tools.map((t) => t.name), assistantTools(memory: false, directory: directory).map((t) => t.name));
-    expect(off.turn, isEmpty);
+    expect(off.opening, isEmpty);
 
     await k.install(plugin);
     final on = await build(k);
     expect(on.systemText, systemPrompt(memory: true, features: features));
     expect(on.tools.map((t) => t.name), assistantTools(memory: true, directory: directory).map((t) => t.name));
-    expect(on.turn.single.text, memoryBlock(memoryIndex(await store.all())!));
-
-    // 拼进用户消息，与原来的写法一致。
-    String msg(String? memory, List<String> blocks) =>
-        userMessage(now: now, level: null, events: const ['撤销了预约'], text: '你好', memory: memory, blocks: blocks);
-    expect(msg(null, [for (final b in on.turn) b.text]), msg(memoryIndex(await store.all()), const []));
+    // 摘要只放在对话开头，不是每一问都加。
+    expect(on.opening.single.block, memoryBlock(await store.all()).block);
+    expect(on.opening.single.text, contains('2023000001'));
+    expect(await k.call(agentPromptTurn, input), isEmpty);
 
     // 关了「使用记忆」与没装一样。
     plugin.setEnabled(false);

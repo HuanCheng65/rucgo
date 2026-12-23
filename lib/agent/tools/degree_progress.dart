@@ -17,13 +17,9 @@ class DegreeProgressTool extends AgentTool {
   String get returns => '{total: {required: string, earned: string, studying: string, remaining: string, remaining_after_this_term: string}, categories: {names: string[], required: string, earned: string, studying: string, remaining: string, earned_courses: string[], studying_courses: string[], open: string[], note?: string}[], note: string}（学分都是字符串）';
 
   @override
-  String get description =>
-      '查学分进度与培养方案。问「我还差多少学分」「学分够毕业了吗」「专业课修够了没有」'
-      '「培养方案里还有哪些课没修」「下学期该选什么课」时用。'
-      '按培养方案的课程类别给出：最低要求、已修（及格的成绩）、在修（本学期课表里、还没出成绩的）、还差多少，'
-      '以及这一类里已修、在修和还没修的课。没修的课每类最多列 $openCount 门，open_more 是另外还有几门。'
-      '方案外修的课算进「选修课」一类；方案里没有这一类时单独一行，names 为空。'
-      '目前只有研究生能查；本科生的学分进度学校只在教务网页上给。';
+  String get description => '''
+查询学分进度：按培养方案的课程类别，返回最低要求、已修、在修和剩余学分，以及尚未修读的课程。目前仅支持研究生。
+学分由 App 推算，以学校审核为准。''';
 
   @override
   Map<String, Object?> get parameters => const {'type': 'object', 'properties': <String, Object?>{}};

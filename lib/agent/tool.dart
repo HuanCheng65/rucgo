@@ -79,8 +79,22 @@ abstract class AgentTool {
   /// run_code 里调用的工具写：模型写代码时还没见过结果，靠它知道有哪些字段。
   String? get returns => null;
 
+  /// 拿到 [output] 以后通常接着用哪几个工具（名字），如查到空间以后预约。不在工具列表里的，
+  /// 说明和参数由 [ToolBox] 附在这次的结果里，模型不用再查一次。
+  Iterable<String> leadsTo(ToolOutput output) => const [];
+
   ToolSpec get spec => ToolSpec(name: name, description: description, parameters: parameters, returns: returns);
 }
+
+/// 办理类工具 `returns` 里共有的字段，见系统提示的 actions 一段。
+const actionReturns = 'status: "done" | "waiting" | "incomplete" | "denied", note?: string, next?: string, '
+    'missing?: string[], reason?: string, how_to_pass?: string';
+
+/// 做成待确认卡片时结果里共有的字段。[button] 是卡片上办理的那个按钮。
+Map<String, Object?> waiting(String button) => {
+      'status': 'waiting',
+      'note': '已放到回复下方的待确认卡片，用户按「$button」后才会办理。',
+    };
 
 /// 会办理的工具（预约、取消、提交）：先查实参数（[prepare]），由授权关决定直接办理、
 /// 退回给助手还是做成待确认卡片，见 [ToolBox.run]。
@@ -579,10 +593,15 @@ bool _empty(Object v) => switch (v) {
 const codeWriteLimit = 3;
 
 /// 在代码里调工具时，zone 里放着这一段代码已经直接办理了几步。
-const _codeWrites = #codeWrites;
+const _codeRun = #codeRun;
 
-class _WriteCount {
+/// 正在跑的一段代码。
+class _CodeRun {
+  /// 已经直接办理了几步。
   int done = 0;
+
+  /// 其中的工具接着要用哪几个工具，见 [AgentTool.leadsTo]。
+  final next = <String>{};
 }
 
 /// 按名字找工具、读参数、排队执行。
@@ -635,8 +654,8 @@ class ToolBox implements ToolHost {
   @override
   List<ToolSpec> get specs => [
         for (final t in tools) t.spec,
-        if (codeRuntime != null) runCodeSpec(deferred: _findable),
-        if (codeRuntime != null && _findable) findToolsSpec([for (final t in deferred) t.name], apps: apps != null),
+        if (codeRuntime != null) runCodeSpec,
+        if (codeRuntime != null && _findable) findToolsSpec,
       ];
 
   @override
@@ -710,7 +729,35 @@ class ToolBox implements ToolHost {
   /// [cancelled] 完成（用户按了停止）以后，写操作不再办理：核对可能还在路上，结论回来时
   /// 用户已经看不到这一步了。
   @override
-  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) => _run(call, cancelled, steps);
+  Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
+    final run = await _run(call, cancelled, steps);
+    final output = run.output;
+    final next = output == null ? const <String>[] : _find(call.name)?.leadsTo(output) ?? const <String>[];
+    // 代码里调的：结果归代码处理，说明附在整段代码的结果后面。
+    if (Zone.current[_codeRun] case final _CodeRun code) {
+      code.next.addAll(next);
+      return run;
+    }
+    return _withNext(run, next);
+  }
+
+  /// 这一问里说明已经附过的工具。
+  final _told = <String>{};
+
+  /// 把 [names] 里不在工具列表中的几个工具的说明和参数附在结果后面，一问里每个只附一次。
+  ToolRun _withNext(ToolRun run, Iterable<String> names) {
+    if (codeRuntime == null) return run;
+    final next = [
+      for (final t in deferred)
+        if (names.contains(t.name) && _told.add(t.name)) toolCard(t.spec),
+    ];
+    if (next.isEmpty) return run;
+    final data = jsonDecode(run.content);
+    return run.replacing(encodeToolResult({
+      if (data is Map<String, Object?>) ...data else 'result': data,
+      'next_tools': {'how': callInCode, 'tools': next},
+    }));
+  }
 
   Future<ToolRun> _run(ToolCall call, Future<void>? cancelled, StepSink? steps) async {
     if (call.name == runCodeName && codeRuntime != null) return _runCode(call, cancelled, steps);
@@ -752,7 +799,10 @@ class ToolBox implements ToolHost {
     final output = note == null
         ? card
         : ToolOutput(
-            data: {...(card.data as Map<String, Object?>), 'authorization': note},
+            data: {
+              ...(card.data as Map<String, Object?>),
+              'note': [note, ?(card.data as Map<String, Object?>)['note']].join(),
+            },
             counts: card.counts,
             missing: card.missing,
             cards: card.cards,
@@ -792,7 +842,7 @@ class ToolBox implements ToolHost {
     if (stopped) return _failed('用户停下了这一问，这一步没有办理。');
     // 一段代码里直接办理的步数有上限：超了的转成待确认卡片，免得一次批量办掉一大串。
     var batched = false;
-    if (Zone.current[_codeWrites] case final _WriteCount count when verdict is Allowed) {
+    if (Zone.current[_codeRun] case final _CodeRun count when verdict is Allowed) {
       if (count.done >= codeWriteLimit) {
         verdict = const ToCard(CardReason.mode);
         batched = true;
@@ -838,12 +888,9 @@ class ToolBox implements ToolHost {
       case Denied(:final reason, :final fix):
         return ToolRun(
           content: encodeToolResult({
-            'done': false,
-            'not_authorized': '核对没有通过，这一步没有办理：$reason',
+            'status': 'denied',
+            'reason': reason,
             'how_to_pass': ?fix,
-            'next': '按 how_to_pass 改了参数再调用；拿不准用户的意思就用 ask_user 问用户。'
-                '用户确实要这样办、而参数不能改的，原样再调用一次，App 会把它做成待确认卡片，由用户确认。'
-                '不要说已经办理。',
           }),
           auth: AuthNote(AuthNoteKind.denied, detail: reason),
         );
@@ -866,7 +913,7 @@ class ToolBox implements ToolHost {
     var halt = false;
     final blocked = <String>[];
     final images = <ToolImage>[];
-    final writes = _WriteCount();
+    final running = _CodeRun();
     final runtime = await codeRuntime!();
     final outcome = await runZoned(
       () => runCode(
@@ -898,11 +945,11 @@ class ToolBox implements ToolHost {
           return jsonDecode(run.content);
         },
       ),
-      zoneValues: {_codeWrites: writes},
+      zoneValues: {_codeRun: running},
     );
     // 有工作区时不截断：太长的由 `SpillPlugin` 存进 /work。
     final content = codeResult(outcome, blocked: blocked, limit: context.workspace == null ? codeResultLimit : null);
-    return ToolRun(
+    final run = ToolRun(
       content: content,
       // 卡片、编号随各步自己的结果交给界面，这里只带图（要附给模型看）。
       output: ToolOutput(data: null, images: images),
@@ -910,6 +957,7 @@ class ToolBox implements ToolHost {
       // 代码里有一步因为核对多次没通过而停下：整个这一问也停下。
       halt: halt,
     );
+    return _withNext(run, running.next);
   }
 
   ToolRun _failed(String message, {Object? error}) =>

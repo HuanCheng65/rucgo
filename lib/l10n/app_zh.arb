@@ -334,16 +334,16 @@
       "d": { "type": "DateTime", "format": "Md" }
     }
   },
-  "bookingRoomMeta": "可容 {capacity} 人 · {address}",
+  "bookingRoomMeta": "{address}，可容 {capacity} 人",
   "@bookingRoomMeta": {
     "placeholders": {
       "capacity": { "type": "int" },
       "address": { "type": "String" }
     }
   },
-  "bookingFreeFrom": "{time} 起可预约",
-  "@bookingFreeFrom": {
-    "placeholders": { "time": { "type": "String" } }
+  "bookingCapacity": "{n} 人",
+  "@bookingCapacity": {
+    "placeholders": { "n": { "type": "int" } }
   },
   "bookingFullyBooked": "当天已约满",
   "bookingFreeRanges": "可预约 {ranges}",
@@ -360,8 +360,6 @@
       "maxUsers": { "type": "int" }
     }
   },
-  "bookingLegendFree": "可预约",
-  "bookingLegendBusy": "不可预约",
   "actionCancel": "取消",
   "actionStoppedContinue": "继续办理",
   "actionStoppedBy": "「{app}」阻止了此操作：{reason}",
@@ -376,15 +374,18 @@
   "bookingExtraMissing": "请填写{label}",
   "@bookingExtraMissing": { "placeholders": { "label": { "type": "String" } } },
   "bookingSelectSlot": "选择时段",
-  "bookingPickHint": "点击时间轴选择起止时间",
-  "bookingSelected": "已选 {range}（{minutes} 分钟）",
-  "@bookingSelected": {
-    "placeholders": {
-      "range": { "type": "String" },
-      "minutes": { "type": "int" }
-    }
+  "bookingPickHint": "点击可预约的时段",
+  "bookingWholeDay": "查看全天",
+  "bookingStart": "开始",
+  "bookingEnd": "结束",
+  "bookingEarlier": "提前 {n} 分钟",
+  "@bookingEarlier": {
+    "placeholders": { "n": { "type": "int" } }
   },
-  "bookingClear": "清除",
+  "bookingLater": "推后 {n} 分钟",
+  "@bookingLater": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "bookingRangeBlocked": "所选区间包含不可预约的时段",
   "bookingTooShort": "单次不得少于 {min} 分钟",
   "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
@@ -1234,14 +1235,19 @@
   "activitiesKindsFailed": "类别加载失败",
   "activitiesCampus": "校区",
   "activitiesCampusNote": "未注明校区的活动始终显示",
-  "activitiesOpenOnly": "只看报名中的",
+  "activitiesSeatsLeftOnly": "只看名额未满的",
   "activitiesPointsOnly": "只看有积分的",
   "activitiesIncludeEnded": "显示已结束的",
   "activitiesNextOf": "下一场 · {date} · 共 {count} 场",
   "@activitiesNextOf": {"placeholders": {"date": {"type": "String"}, "count": {"type": "int"}}},
   "activityScoreNone": "暂无积分记录",
+  "activitySeatsLeft": "名额未满",
+  "activitySeatsFull": "名额已满",
+  "activityPoints": "+{points} 分",
+  "@activityPoints": {"placeholders": {"points": {"type": "int"}}},
+  "activityPointsLabel": "参与分",
   "activityCapacityLabel": "名额（人）",
-  "activityRegistrationCloses": "报名截止 {time}",
+  "activityRegistrationCloses": "{time} 截止",
   "@activityRegistrationCloses": {"placeholders": {"time": {"type": "String"}}},
   "activitiesJoinedTitle": "我参加的",
   "activitiesAttended": "已参加",
@@ -2711,10 +2717,10 @@
   "taskFailedText": "连续 {count} 次没有查成：{reason}。下次照常检查。",
   "@taskFailedText": {"placeholders": {"count": {"type": "int"}, "reason": {"type": "String"}}},
   "taskRunFailed": "检查没有成功",
-  "taskCreateConfirm": "建立任务",
+  "taskCreateConfirm": "创建任务",
   "taskCreateNotNow": "暂不建立",
   "taskCreated": "已创建自动任务",
-  "taskCreateFailed": "建立任务失败",
+  "taskCreateFailed": "创建任务失败",
   "taskDelete": "删除任务",
   "taskKeep": "保留任务",
   "taskDeleted": "已删除",

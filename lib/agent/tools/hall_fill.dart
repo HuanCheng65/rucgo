@@ -25,33 +25,15 @@ class HallFillTool extends AgentTool {
   String get name => 'hall_fill';
 
   @override
-  String get description => '替用户填写办事大厅事项的申请表（事项编号 m_ 来自 hall_search），只填不交。'
-      '第一次调用（可以只给 matter）返回整张表：fields 是各栏（id、名称、种类、是否必填、当前值、选项），'
-      'tables 是重复表（各列与现有的行），confirmations 是本人声明。之后再调用是接着填，已填的不会丢，'
-      '结果只列有变化的栏（changed）、被规则藏起来的栏（hidden），以及 missing 与 problems。'
-      'fields 按栏的 id 给值：文字直接写；单选、下拉写选项名称（多选给数组）；'
-      '日期写 YYYY-MM-DD，带时刻的写 YYYY-MM-DD HH:MM，年月写 YYYY-MM；人员写姓名或学号工号（hint 说只能按工号搜的只给工号，用户没说工号就直接问）；'
-      '地区写成「省/市/区县/详细地址」，写到 hint 说的那一级；国家或地区写中文名称，可多选的给数组。'
-      'rows 按重复表的 id 给各行：mode 为「整表替换」的，给全部行，每行是「列名 → 值」；mode 为「按行修改」的，'
-      '每项写明「行」（第几行，从 1 起）和要改的列。'
-      '用户以前交过这个事项的，第一次调用的结果有 past（上次是哪天），重复表有 past_rows（以前交过的各行，pr_ 编号、名字、哪天）：'
-      '用户说「和上次一样」「还照上次填」时带 reuse 为 last，用上次交的各栏和各行填上还空着的（同一次给的 fields、rows 照给的填）；'
-      '用户只说以前同行过的某几个人时，rows 里那一行直接写他的 pr_ 编号（字符串），其余行照常写。'
-      '用户没说要沿用的，不要带 reuse，也不要自己挑 pr_ 编号填。'
-      '各栏的来源：source 为 system 的由系统带出（可推断），不能改；source 为 default 的是表上的默认值，用户没说不用改；'
-      '其余栏（用户给）只填用户说过的内容，不要编，事由、电话、日期这类用户没说的就空着。'
-      '选项后面的 reveals 是选了它会多出来的栏，可以据此一并问清。'
-      'confirmations 是「本人承诺」这类声明，不用填也不用问。须知与声明列在申请卡上，用户按「提交申请」即确认，不挡着你接着填。'
-      'attachments 是要上传的附件（picked 是用户已选的文件数）：由用户在卡片上选文件，按「提交申请」时才上传，'
-      '助手不能填、也看不到文件内容，不要向用户要文件。告诉用户要准备哪些文件（required 的不选交不了），格式和大小照 format、size 说；'
-      'attachments_cleared 是因重复表的行改过而要重新选文件的位置。'
-      'missing 是还空着的必填栏（不含附件）：ask 为 ask_user 的有固定选项，用 ask_user 拿这些选项问；ask 为 ask 的要用户写，'
-      '直接在回答里问，也可以留给用户在卡片上补（各栏与重复表各行都能在卡片上改）。problems 是表上规则给出的问题（如某行缺项、字数不够），要改正。'
-      '回复下方会显示申请卡。只填不交：用户要求提交时再调用 hall_submit。'
-      '分两步的事项（step 写明第几步）：第一步只是选办理类型（如选学生组织、选住宿或退宿），按用户的话选好后带 step 为 next 交上第一步，'
-      '结果换成第二步的整张表，照常填，由用户在卡片上提交。交第一步不会发起申请。推进前先在回复里用一句话说明第一步选了什么；'
-      '用户要改第一步的选择时带 step 为 back 退回第一步（同一次调用里的 fields 填在退回后的第一步上），再带 next 推进。'
-      '第一步不只是选择的、只能在电脑上办的事项填不了，结果会说明，那时在回答里用 <open refs="m_…"/> 交给用户。';
+  String get description => '''
+填写办事大厅的申请表或报修单，只填写，不提交。
+- 第一次调用可以只传 matter，返回整张表和填写说明 guide，按 guide 填写。
+- 后续调用保留已填内容，只返回有变化的栏目。
+- 只填写用户说过的内容。事由、电话、日期等没有说过的留空；系统带出的栏目不能修改；默认值在用户没有要求时不修改。
+- 用户说「和上次一样」时才传 reuse。''';
+
+  @override
+  Iterable<String> leadsTo(ToolOutput output) => const ['hall_submit'];
 
   @override
   Map<String, Object?> get parameters => {
@@ -71,11 +53,11 @@ class HallFillTool extends AgentTool {
           'step': {
             'type': 'string',
             'enum': ['next', 'back'],
-            'description': '分两步的事项：next 填完本次的值后交上这一步、换成下一步；back 先退回上一步再填',
+            'description': '分两步的事项：next 填写后提交这一步，进入下一步；back 退回上一步',
           },
           'rows': {
             'type': 'object',
-            'description': '重复表的 id → 各行；沿用以前交过的一行时，那一行写它的 pr_ 编号',
+            'description': '重复表的 id → 各行；沿用以前提交过的一行时，直接写 pr_ 编号',
             'additionalProperties': {
               'type': 'array',
               'items': {
@@ -89,7 +71,7 @@ class HallFillTool extends AgentTool {
           'reuse': {
             'type': 'string',
             'enum': ['last'],
-            'description': '用户说和上次一样时给 last：用上次交的各栏和各行填上还空着的',
+            'description': '用户说和上次一样时传 last：用上次提交的内容补上未填的栏目',
           },
         },
         'required': ['matter'],
@@ -187,8 +169,8 @@ class HallFillTool extends AgentTool {
           return ToolOutput(
             data: {
               'matter': matter.name,
-              'submitted': '交上「${filling.previous.lastOrNull?.name ?? '这一步'}」后服务端没有下一步，申请已直接发起。'
-                  '照实告诉用户申请已提交，不要再提交一次。',
+              'status': 'done',
+              'note': '提交「${filling.previous.lastOrNull?.name ?? '这一步'}」后没有下一步，申请已直接发起。告诉用户申请已提交，不要重复提交。',
               'view': viewLine(ViewLayout.group, [id]),
             },
             cards: [card],
@@ -219,12 +201,14 @@ class HallFillTool extends AgentTool {
     // 须知与声明列在申请卡上，用户按「提交申请」即确认，这里不另放确认卡。只有助手要
     // 自己提交（hall_submit）而用户还没确认过这一份原文时，才另放一张挡住提交。
     await filling.refreshDeclared();
+    final alone = filling.missing.length + filling.missingTables.length == 1;
     return ToolOutput(
       data: {
         'matter': matter.name,
         if (filling.stepped) 'step': _step(filling),
         if (first) ...{
           if (filling.past.firstOrNull case final HallRecord last) 'past': '用户 ${pastDay(last.at)} 交过这个事项',
+          'guide': _guide(filling, fields),
           'fields': [for (final f in fields) _field(filling, f, reveals[f.id])],
           if (tables.isNotEmpty) 'tables': [for (final t in tables) _table(filling, t, past: _pastRows(context, filling, t))],
           if (filling.confirmations.isNotEmpty)
@@ -239,9 +223,10 @@ class HallFillTool extends AgentTool {
           if (before.keys.where((id) => !after.containsKey(id)).toList() case final hidden when hidden.isNotEmpty)
             'hidden': hidden,
         },
+        // 缺几项时都在回答里一次问全：ask_user 一次只问得了一项，其余的会漏掉。
         'missing': [
           for (final f in filling.missing)
-            {'id': f.id, 'name': f.label, 'ask': f.field.options.isNotEmpty || filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
+            {'id': f.id, 'name': f.label, 'ask': alone && filling.optionsOf(f).isNotEmpty ? 'ask_user' : 'ask'},
           for (final t in filling.missingTables) {'id': t.id, 'name': t.label, 'ask': 'ask'},
         ],
         if (attachments.isNotEmpty) 'attachments': [for (final a in attachments) _attachment(filling, a)],
@@ -250,12 +235,12 @@ class HallFillTool extends AgentTool {
         if (problems.isNotEmpty) 'not_filled': problems,
         if (notes.isNotEmpty) 'form_messages': notes,
         if (filling.declarationItems.isNotEmpty && !filling.declared)
-          'declarations': '这个事项的须知与本人声明（${filling.declarationItems.length} 条）列在申请卡上，用户按「提交申请」即确认。不用问，接着填。'
+          'declarations': '须知和本人声明共 ${filling.declarationItems.length} 条，列在申请卡上，用户提交时确认，不用询问。'
         else if (filling.declarationItems.isNotEmpty)
-          'declarations': '须知与本人声明用户已经确认过。',
+          'declarations': '用户已确认过须知和本人声明。',
         'view': viewLine(ViewLayout.group, [id]),
-        'next': '回复下方已放好申请卡，各栏和各行的取值卡上都列着，回答里不要再逐项复述，只说卡上没有的（还缺什么、要用户定什么）。'
-            '这一步只是填写，没有提交；用户要求提交时调用 hall_submit。缺的栏和重复表的行用户都可以在卡片上补${attachments.isEmpty ? '' : '；附件由用户在卡片上选文件，你只需说明要准备哪些'}。',
+        'next': '申请卡已放在回复下方，填写的内容都在卡片上，回答中只说明还缺什么、需要用户决定什么。'
+            '现在只是填写，没有提交。用户要求提交时用 hall_submit。',
       },
       cards: [card],
       items: {id: FillingItem(card)},
@@ -293,6 +278,48 @@ String _kind(HallFormField f) => HallFilling.isTick(f) ? '勾选（true 或 fals
       FieldKind.quote => '引用',
       FieldKind.count => '计算结果',
     };
+
+/// 第一次给出整张表时附的填写说明，只写这张表用得上的几段。
+String _guide(HallFilling filling, List<HallFillField> fields) {
+  final kinds = {
+    for (final f in fields) f.field.kind,
+    for (final t in filling.tables) for (final c in t.repeat.columns) c.kind,
+  };
+  return [
+    _guideFields,
+    if (kinds.any(const {FieldKind.date, FieldKind.person, FieldKind.region, FieldKind.country}.contains)) _guideFormats,
+    if (filling.tables.isNotEmpty) _guideTables,
+    if (filling.past.isNotEmpty) _guidePast,
+    if (filling.attachments.isNotEmpty) _guideAttachments,
+    if (filling.stepped) _guideSteps,
+  ].join('\n');
+}
+
+const _guideFields = '''
+- fields 按栏目 id 传值。文字直接写；单选和下拉写选项名称；多选传数组。
+- 选项的 reveals 是选择后新增的栏目，和其他缺少的内容一起问清。
+- missing 是未填的必填栏目，也可以由用户在卡片上填写。ask 为 ask_user 时只缺这一项，用 ask_user 问；为 ask 时在回答中把缺少的一次问全。problems 需要修正。
+- 须知和声明由用户提交时确认，不用填写，也不用询问。''';
+
+const _guideFormats = '''
+- 日期写 YYYY-MM-DD，带时刻写 YYYY-MM-DD HH:MM，年月写 YYYY-MM。
+- 人员写姓名或学号、工号。hint 注明只能按工号查询时只写工号，用户没有说过就询问。
+- 地区写成「省/市/区县/详细地址」，写到 hint 要求的级别。国家或地区写中文名称。''';
+
+const _guideTables = '''
+- rows 按重复表 id 传各行。mode 为「整表替换」时传全部行；为「按行修改」时，每项写明「行」（从 1 开始）和要修改的列。''';
+
+const _guidePast = '''
+- 用户说「和上次一样」时，传 reuse: "last"，用上次的内容补上未填的栏目。
+- 用户只提到以前的某几位同行人时，对应的行直接传 pr_ 编号。''';
+
+const _guideAttachments = '''
+- 附件由用户在卡片上选择。告诉用户需要准备的文件、格式和大小；required 的附件缺少时无法提交。
+- attachments_cleared 是行内容修改后需要重新选择的附件。''';
+
+const _guideSteps = '''
+- 第一步只选择办理类型。按用户的话选择，在回答中说明选择了什么，再传 step: "next" 进入第二步。这时还不会发起申请。
+- 用户要修改第一步时传 step: "back"，修改后再传 "next"。''';
 
 Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, List<String>>? reveals) {
   final field = f.field;
@@ -378,10 +405,10 @@ Map<String, Object?> _step(HallFilling filling) {
         for (final s in filling.previous) {'name': s.name, 'choices': {for (final c in s.choices) c.label: c.value}},
       ]
     else if (launch.step > 0)
-      'done': '前面的步骤是之前（在网页、App 填写页或更早的对话里）交上的，选了什么这里不知道；用户要改就带 step 为 back 退回去看',
+      'done': '前面的步骤是以前提交的，不知道选择了什么。用户要查看或修改时传 step: "back"。',
     'next': filling.lastStep
-        ? '这是最后一步：照常填，用户在卡片上按「提交申请」。${launch.step > 0 ? '用户要改前一步的选择时带 step 为 back。' : ''}'
-        : '这一步只是选择，选好后带 step 为 next 交上；推进前先在回复里说明选了什么。',
+        ? '这是最后一步。${launch.step > 0 ? '用户要修改前一步的选择时，传 step: "back"。' : ''}'
+        : '这一步只选择办理类型。选好后传 step: "next" 进入下一步，并在回答中说明选择了什么。',
   };
 }
 
@@ -409,7 +436,7 @@ Future<List<String>> _problems(HallFilling filling) async {
   );
   return {
     for (final p in found)
-      if (p.message.isNotEmpty && !declared.contains(p.key)) '${p.message}${p.blocking ? '' : '（只是提醒，不挡提交）'}',
+      if (p.message.isNotEmpty && !declared.contains(p.key)) '${p.message}${p.blocking ? '' : '（提醒，不影响提交）'}',
   }.toList();
 }
 
@@ -455,8 +482,8 @@ Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args
       'missing': [for (final f in filling.missing) f.label],
       if (problems.isNotEmpty) 'not_filled': problems,
       'view': viewLine(ViewLayout.group, [ref]),
-      'next': '回复下方已放好报修单，各栏卡上都列着。只填用户说过的内容（故障情况、地点、时间），不要编；联系方式已按个人信息填好。'
-          '这一步只是填写；用户要求提交时调用 hall_submit。',
+      'next': '报修单已放在回复下方。fields 按栏目名称传值，单选写选项名称；故障情况、地点和时间只填写用户说过的内容，联系方式已按个人信息填好。'
+          '现在只是填写，没有提交。用户要求提交时用 hall_submit。',
     },
   );
 }
@@ -484,7 +511,7 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
     return NoAction(ToolOutput(
       items: {ref: RepairFillItem(c)},
       cards: [c],
-      data: {'submitted': false, 'missing': missing, 'not_submitted': '还有必填栏空着，没有提交。问用户补齐后用 hall_fill 填上。'},
+      data: {'status': 'incomplete', 'missing': missing, 'next': '没有提交。问清 missing 中的内容，用 hall_fill 填写后再提交。'},
     ));
   }
   final form = repair.form;
@@ -502,8 +529,8 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
         items: {ref: RepairFillItem(c)},
         cards: [c],
         data: {
-          'submitted': true,
-          'receipt': '「${form.name}」已提交，等待${form.department}受理。进度用 hall_status 查。',
+          'status': 'done',
+          'note': '「${form.name}」已提交，等待${form.department}受理。',
           'view': viewLine(ViewLayout.group, [ref]),
         },
       );
@@ -515,8 +542,7 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
         items: {ref: RepairFillItem(c)},
         cards: [c],
         data: {
-          'submitted': false,
-          'waiting_for_user': '报修单已放在回复下方的待确认卡片上，用户核对后按「提交报修」才会提交。不要说已经提交。',
+          ...waiting('提交报修'),
           'view': viewLine(ViewLayout.group, [ref]),
         },
       );
@@ -540,11 +566,9 @@ class HallSubmitTool extends WriteTool {
   String get name => 'hall_submit';
 
   @override
-  String get description => '提交 hall_fill 填好的申请。用户明确要求提交（「提交吧」「直接交」）时才调用；用户只说填一下的，不要调用。'
-      '是否要用户先在卡片上确认由 App 决定，你照用户的要求调用即可：结果里 submitted 为 true 是已提交（回复下方是回执卡）；'
-      '有 waiting_for_user 是放到了待确认卡片上，用户按「提交申请」才提交，照结果如实说，不要说已经提交。'
-      '还有空着的必填栏、表上的问题、没确认的须知与声明时不会提交，结果会列出来：必填栏问用户补齐，'
-      'warnings 是只提醒、不拦提交的问题，按用户说过的话能补的用 hall_fill 补好再调用，要用户提供信息的问用户，用户要照现状提交的再调用一次。';
+  String get description => '''
+提交 hall_fill 填写的申请或报修单。用户明确说「提交」「直接交」时使用；只说填写时不要调用。
+结果中的 warnings 是不影响提交的提醒：能按用户的话修正的，先用 hall_fill 修正；用户要求照现状提交时，再调用一次。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -586,7 +610,7 @@ class HallSubmitTool extends WriteTool {
       final c = card();
       return NoAction(ToolOutput(
         items: {id: FillingItem(c), ...items},
-        data: {'submitted': false, 'view': viewLine(ViewLayout.group, [id, ...items.keys]), ...data},
+        data: {'status': 'incomplete', 'view': viewLine(ViewLayout.group, [id, ...items.keys]), ...data},
         cards: [c, ...extra],
       ));
     }
@@ -603,11 +627,11 @@ class HallSubmitTool extends WriteTool {
         if (missing.isNotEmpty) 'missing': missing,
         if (files.isNotEmpty) 'missing_attachments': files,
         if (blocking.isNotEmpty) 'problems': blocking,
-        'not_submitted': switch ((missing.isEmpty && blocking.isEmpty, files.isEmpty)) {
-          (true, false) => '还有必选的附件没选，没有提交。请用户在卡片上为这些附件选文件，选好后再提交。',
-          _ => '还有必填栏空着或表上的问题没改，没有提交。请用户在卡片上补齐，'
-              '或告诉你内容后用 hall_fill 填上${files.isEmpty ? '' : '；必选的附件由用户在卡片上选文件'}。',
-        },
+        'next': [
+          '没有提交。',
+          if (missing.isNotEmpty || blocking.isNotEmpty) '请用户在卡片上补齐，或问清内容后用 hall_fill 填写。',
+          if (files.isNotEmpty) '附件由用户在卡片上选择。',
+        ].join(),
       });
     }
     final warnings = [for (final p in found) if (!p.blocking) p.message];
@@ -616,8 +640,8 @@ class HallSubmitTool extends WriteTool {
       filling.warned = warned;
       return hold({
         'warnings': warnings,
-        'not_submitted': '表上有只提醒、不拦提交的问题，这次没有提交。能按用户说过的话补好的，用 hall_fill 补好再调用 hall_submit；'
-            '要用户提供信息的问用户；用户要照现状提交的，再调用一次 hall_submit。',
+        'next': '没有提交。warnings 是提醒，不影响提交：能按用户的话修正的，用 hall_fill 修正后再提交；'
+            '需要用户提供内容的，先询问；用户要求照现状提交时，再调用一次 hall_submit。',
       });
     }
     await filling.refreshDeclared();
@@ -626,7 +650,7 @@ class HallSubmitTool extends WriteTool {
       final declarationId = context.refs.name('dc', filling.declarationDigest);
       return hold(
         {
-          'not_submitted': '提交前要用户先确认这个事项的须知与本人声明，确认卡已放在回复下方。用户按「确认」以后再调用 hall_submit。',
+          'next': '没有提交。用户需要先在确认卡上按「确认」，同意须知和本人声明，再调用 hall_submit。',
         },
         extra: [declaration],
         items: {declarationId: DeclarationItem(declaration)},
@@ -646,9 +670,9 @@ class HallSubmitTool extends WriteTool {
         return ToolOutput(
           items: {id: FillingItem(c)},
           data: {
-            'submitted': true,
-            'receipt': '「${matter.name}」已提交${filling.number == null ? '' : '，申请号 ${filling.number}'}'
-                '${departments.isEmpty ? '' : '，等待$departments审核'}。回复下方是回执卡${filling.canRevoke ? '，卡上可以撤回' : ''}。',
+            'status': 'done',
+            'note': '「${matter.name}」已提交${filling.number == null ? '' : '，申请号 ${filling.number}'}'
+                '${departments.isEmpty ? '' : '，等待$departments审核'}。${filling.canRevoke ? '用户可以在卡片上撤回。' : ''}',
             'view': viewLine(ViewLayout.group, [id]),
           },
           cards: [c],
@@ -660,8 +684,7 @@ class HallSubmitTool extends WriteTool {
         return ToolOutput(
           items: {id: FillingItem(c)},
           data: {
-            'submitted': false,
-            'waiting_for_user': '申请已放在回复下方的待确认卡片上，用户核对后按「提交申请」才会提交。不要说已经提交。',
+            ...waiting('提交申请'),
             'view': viewLine(ViewLayout.group, [id]),
           },
           cards: [c],

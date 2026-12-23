@@ -15,6 +15,7 @@ import 'package:flutter/services.dart' show rootBundle;
 
 import '../miniapp/engine.dart';
 import 'chat.dart';
+import 'skills.dart';
 
 /// run_code 用的 JS 运行时，与迷你应用同一份。
 Future<String> loadCodeRuntime() => rootBundle.loadString('assets/miniapp/runtime.js');
@@ -29,43 +30,38 @@ const codeTimeout = Duration(seconds: 90);
 /// 交回模型的结果最长多少字，超了截断并说明。
 const codeResultLimit = 20000;
 
-ToolSpec runCodeSpec({required bool deferred}) => ToolSpec(
-      name: runCodeName,
-      description: '写一段 JavaScript 来调用工具：要连着查好几样、按条件筛选或统计、对一批数据逐个处理时用；'
-          '只调一次工具列表里的工具就够的，直接调用那个工具，不要用它。'
-          '${deferred ? '不在工具列表里的工具（用 find_tools 查到的）只能在这里调用，只调一次也用它。' : ''}'
-          '代码是一个 async 函数的函数体：用 `await tools.工具名(参数对象)` 调用，参数与直接调用这个工具时一样，'
-          '得到的是那个工具交回的 JSON（出错时抛出异常，message 是原因）。用 return 交回你要看的结果，'
-          '只交回回答要用的部分；console.log 的内容也会交回。没有网络和别的接口；'
-          '工作区里的文件用 `await tools.read({path})`、`await tools.write({path, content})` 读写，交回的是一段文字。'
-          '不清楚结果有哪些字段时（find_tools 没给 returns），先 return 原样结果看一眼，再写处理的代码，不要猜字段名。'
-          '会办理的工具在代码里照样要经过用户授权。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'title': {'type': 'string', 'description': '这段代码在做什么，一句话，显示给用户看，如「统计本月电费」'},
-          'code': {'type': 'string', 'description': 'async 函数体，用 return 交回结果'},
-        },
-        'required': ['title', 'code'],
-      },
-    );
+const runCodeSpec = ToolSpec(
+  name: runCodeName,
+  description: '''
+运行一段 JavaScript 来调用工具。需要连续查询、筛选、统计或批量处理时使用；工具列表中没有列出参数的工具也在这里调用。只需调用一次工具列表中的工具时，直接调用。
+- code 是 async 函数的函数体。用 await tools.工具名(参数) 调用工具，得到它返回的 JSON；出错时抛出异常。用 return 返回回答需要的部分。
+- 不清楚结果的字段时，先返回原始结果查看，不要猜测字段名。
+- 工作区文件用 await tools.read({path}) 和 await tools.write({path, content}) 读写。没有网络。
+- 办理类工具在代码中同样受用户的授权设置限制。''',
+  parameters: {
+    'type': 'object',
+    'properties': {
+      'title': {'type': 'string', 'description': '这段代码的用途，一句话，会显示给用户，如「统计本月电费」'},
+      'code': {'type': 'string', 'description': 'async 函数体，用 return 返回结果'},
+    },
+    'required': ['title', 'code'],
+  },
+);
 
-/// [names] 是能找到的工具的名字；[apps] 为真时还能找到已装迷你应用的接口（名字不列出，
-/// 装删应用不改说明）。名字写在说明末尾，让模型知道有哪些（外部服务的工具也
-/// 在其中）。同一份清单给出的说明一字不差。
-ToolSpec findToolsSpec(List<String> names, {bool apps = false}) => ToolSpec(
-      name: findToolsName,
-      description: '查不在工具列表里、要在 run_code 里调用的工具：按关键词找，得到它们的名字、说明和参数格式。'
-          '工具列表里的工具解决不了用户的问题时先用它查一下。query 写要做的事，如「食堂人数」「空教室」；'
-          '不给 query 列出全部工具的名字。现在能找到的：${names.join('、')}。'
-          '${apps ? '用户装的迷你应用公开的数据和动作也在其中（名字以 app_ 开头），问到应用里记的东西时，用应用名或要做的事查。' : ''}',
-      parameters: const {
-        'type': 'object',
-        'properties': {
-          'query': {'type': 'string', 'description': '要做的事的关键词，空格分开'},
-        },
-      },
-    );
+/// 说明写死，不列出有哪些工具：接入外部服务、装删应用都不改请求前缀。有哪些写在系统提示的
+/// tools 一段。
+const findToolsSpec = ToolSpec(
+  name: findToolsName,
+  description: '''
+查询没有列出参数的工具，返回名称、说明、参数和返回结构；有对应 skill 时一并返回全文。
+- query：工具名，或要做的事的关键词；不传时列出全部名称。''',
+  parameters: {
+    'type': 'object',
+    'properties': {
+      'query': {'type': 'string', 'description': '工具名或关键词，用空格分开'},
+    },
+  },
+);
 
 /// 代码跑完的结果。
 class CodeOutcome {
@@ -162,25 +158,33 @@ String codeResult(CodeOutcome o, {List<String> blocked = const [], int? limit = 
     if (o.error == null) 'result': o.value,
     'error': ?o.error,
     if (o.logs.isNotEmpty) 'logs': o.logs,
-    if (blocked.isNotEmpty) 'not_authorized': blocked,
+    if (blocked.isNotEmpty) 'not_done': blocked,
   };
   var text = encodeToolResult(map);
   if (limit != null && text.length > limit) {
     text = encodeToolResult({
-      'truncated': '结果有 ${text.length} 字，只交回前 $limit 字。只 return 回答要用的部分。',
+      'note': '结果共 ${text.length} 字，只返回前 $limit 字。用 return 返回回答需要的部分。',
       'head': text.substring(0, limit),
     });
   }
   return text;
 }
 
-/// find_tools 的结果：按关键词在 [tools]（名字、说明、参数）里找，最多 [limit] 个。
+/// 一个工具给模型看的样子：find_tools 的结果与上一步结果里附的（见 `AgentTool.leadsTo`）都是它。
+Map<String, Object?> toolCard(ToolSpec t) =>
+    {'name': t.name, 'description': t.description, 'parameters': t.parameters, 'returns': ?t.returns};
+
+/// 怎么调用不在工具列表里的工具。
+const callInCode = '在 run_code 中用 await tools.名字(参数) 调用。';
+
+/// find_tools 的结果。[query] 里写了工具名的只给那几个；否则按关键词在 [tools]（名字、说明）里
+/// 找，最多 [limit] 个。写了名字的、排在最前的那个有对应 skill 时附上全文。
 Object findTools(List<ToolSpec> tools, String? query, {int limit = 8}) {
-  final words = (query ?? '').toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+  final words = (query ?? '').toLowerCase().split(RegExp(r'[\s,，、]+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) {
     return {
       'tools': [for (final t in tools) t.name],
-      'next': '用关键词再查一次，得到参数格式后在 run_code 里调用。',
+      'next': '用工具名再查一次，取得参数后在 run_code 中调用。',
     };
   }
   int score(ToolSpec t) {
@@ -197,23 +201,25 @@ Object findTools(List<ToolSpec> tools, String? query, {int limit = 8}) {
     return s;
   }
 
+  final named = [for (final t in tools) if (words.contains(t.name.toLowerCase())) t];
   final ranked = [
     for (final t in tools)
       if (score(t) > 0) (t, score(t)),
   ]..sort((a, b) => b.$2.compareTo(a.$2));
-  if (ranked.isEmpty) {
+  final found = named.isNotEmpty ? named : [for (final (t, _) in ranked.take(limit)) t];
+  if (found.isEmpty) {
     return {
       'tools': const [],
       'all': [for (final t in tools) t.name],
-      'next': '没有对得上的工具，换个说法再查，或者看看 all 里有没有用得上的。',
+      'next': '没有找到。换一个说法再查，或从 all 中选择名称查询。',
     };
   }
+  final main = {for (final t in named.isEmpty ? found.take(1) : named) t.name};
+  final skills = [for (final s in builtinSkills) if (s.tools.any(main.contains)) s.body.trim()];
   return {
-    'tools': [
-      for (final (t, _) in ranked.take(limit))
-        {'name': t.name, 'description': t.description, 'parameters': t.parameters, 'returns': ?t.returns},
-    ],
-    'next': '在 run_code 里用 await tools.名字(参数) 调用，结果的结构见 returns；没有 returns 的，先 return 原样结果看一眼再处理。',
+    'tools': [for (final t in found) toolCard(t)],
+    if (skills.isNotEmpty) 'guide': skills.join('\n\n'),
+    'next': '$callInCode返回结构见 returns；没有 returns 时，先返回原始结果查看。',
   };
 }
 

@@ -23,21 +23,19 @@ class RoutePlanTool extends AgentTool {
   String get name => 'route_plan';
 
   @override
-  String get description =>
-      '规划路线，问「怎么去」「走过去多久」「下节课来得及吗」「去北京南站怎么坐车」「打车多少钱」时用。'
-      'to 是终点：校内地点名、pl_ 编号，或校外的地名（「北京南站」「中关村地铁站」）。'
-      'from 是起点，写法同 to；从用户此刻所在的地方出发写「我」（第一次会请用户允许使用位置）。'
-      '不给 from 就是「我」；用户问的是以后某个时候（「周五」「明早」）又没说从哪出发，from 写「人民大学」。'
-      'mode：walk 步行（不给时默认）、bike 骑行、transit 公交地铁、drive 驾车或打车。步行、骑行会一起给出两种的用时。'
-      'transit 可给 at（YYYY-MM-DD HH:mm，出发时刻），首末班按它算。'
-      '结果的编号 rt_ 用组件放进回答，卡片上有路线图和「开始导航」。要用高德 Key，没填时结果会写明。';
+  String get description => '''
+规划路线并计算用时和费用。用户问怎么去、要多久、来不来得及、打车多少钱时使用。
+- to、from：校内地点名、常用地点名、pl_ 编号或校外地名。from 不传时是用户当前位置；用户问的是以后的行程、又没有说明起点时，传「人民大学」。
+- mode：walk 步行（默认）、bike 骑行、transit 公交地铁、drive 驾车或打车。步行和骑行的用时会一起返回。
+- at：公交地铁的出发时间，用于判断首末班车。
+一个回答只放一张路线卡片。为了比较而查询的其他路线写在正文中。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
           'to': {'type': 'string', 'description': '终点'},
-          'from': {'type': 'string', 'description': '起点，不给就是「我」'},
+          'from': {'type': 'string', 'description': '起点，不传时是「我」'},
           'mode': {'type': 'string', 'enum': _modes.keys.toList()},
           'at': {'type': 'string', 'description': '公交：出发时刻，YYYY-MM-DD HH:mm'},
         },
@@ -164,7 +162,7 @@ class RoutePlanTool extends AgentTool {
       );
     } on AmapError catch (error) {
       return ToolOutput(data: {
-        'missing': [
+        'unavailable': [
           {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › 位置与地图 › 高德地图」检查 Key。'},
         ],
       }, missing: const {DataKind.places});

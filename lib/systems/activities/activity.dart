@@ -39,7 +39,7 @@ DateTime? _optionalTime(Object? value, String what) => switch (value) {
       _ => throw FormatException('$what 是 ${value.runtimeType}「$value」'),
     };
 
-/// 0 与空都是「没有」：子类、小类子类没填时服务端两种都给过。
+/// 0 与空都是「没有」：子类、小类子类、参与分没填时服务端两种都给过。
 int? _optionalInt(Object? value, String what) => switch (value) {
       null || '' => null,
       _ => switch (_int(value, what)) { 0 => null, final n => n },
@@ -59,8 +59,10 @@ class ActivitySummary {
     required this.type,
     required this.campus,
     required this.awardsPoints,
+    required this.points,
     required this.progress,
     required this.registration,
+    required this.seats,
     required this.capacity,
     required this.registered,
   });
@@ -81,11 +83,17 @@ class ActivitySummary {
   /// 参加能不能拿积分（`applyscore`）。
   final bool awardsPoints;
 
+  /// 参加一次得多少参与分（`partakescore`）；不给分的为 null。
+  final int? points;
+
   /// 活动进度的说法（`progressname`），如「报名中」「已结束」，原样显示。
   final String progress;
 
   /// 报名情况的说法（`registname`），如「进行中」「已满员」，原样显示。
   final String registration;
+
+  /// 名额还有没有；不用报名的、报名不在进行中的为 null。
+  final Seats? seats;
 
   /// 名额（`allowednum`）与已报名人数（`registernum`）。
   ///
@@ -113,12 +121,28 @@ class ActivitySummary {
       type: ActivityType.fromJson(json, id),
       campus: switch (_text(json['xq'])) { '' => null, final code => code },
       awardsPoints: _int(json['applyscore'], '活动 $id 的 applyscore') == 1,
+      points: _optionalInt(json['partakescore'], '活动 $id 的参与分'),
       progress: need('progressname'),
       registration: need('registname'),
+      seats: _seats(json, id),
       capacity: _int(json['allowednum'], '活动 $id 的名额'),
       registered: _int(json['registernum'], '活动 $id 的报名人数'),
     );
   }
+}
+
+/// 活动的名额状态。
+enum Seats { left, full }
+
+/// 名额状态，照网页列表的「报名名额未满」：看 `register_status` 是不是 1。
+///
+/// **不能看 `registname`**：2026-12-24 实测，写「进行中」的 6 个里有 4 个的
+/// `register_status` 是 0，详情按钮也是「名额已满」；写「已满员」的 2 个反而都是不用报名的
+/// （`needregist` 为 0）。
+Seats? _seats(Map<String, dynamic> json, int id) {
+  if (_optionalInt(json['register_status'], '活动 $id 的 register_status') == 1) return Seats.left;
+  final open = _optionalInt(json['needregist'], '活动 $id 的 needregist') == 1 && json['registname'] == '进行中';
+  return open ? Seats.full : null;
 }
 
 /// 活动详情（`/campus/v2/getActivity/<aid>`）。
@@ -138,6 +162,7 @@ class ActivityDetail {
     required this.registrationOpens,
     required this.registrationCloses,
     required this.teamOnly,
+    required this.points,
     required this.extras,
     required this.type,
   });
@@ -167,6 +192,9 @@ class ActivityDetail {
   /// 只许团队报名（`yxbmxs` 为 `2`；网页此时不显示个人报名按钮）。
   final bool teamOnly;
 
+  /// 参与分，同 [ActivitySummary.points]。
+  final int? points;
+
   /// 发起人建活动时按活动类别填的附加信息（`field`），如「主讲人姓名」「现场指导
   /// 老师」，网页详情页逐条显示为「名称：值」。与报名无关。没填值的不列。
   final List<({String label, String value})> extras;
@@ -190,6 +218,7 @@ class ActivityDetail {
       registrationOpens: _optionalTime(json['registbegintime'], '活动 $id 的报名开始时间'),
       registrationCloses: _optionalTime(json['registendtime'], '活动 $id 的报名截止时间'),
       teamOnly: _text(json['yxbmxs']) == '2',
+      points: _optionalInt(json['partakescore'], '活动 $id 的参与分'),
       extras: _extras(json['field'], id),
       type: ActivityType.fromJson(json, id),
     );

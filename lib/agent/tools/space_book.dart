@@ -28,23 +28,19 @@ class SpaceBookTool extends WriteTool {
   String get name => 'space_book';
 
   @override
-  String get description => '替用户预约 space_search 找到的一处空间（编号 sp_）。'
-      '用户要约某处、某个时段时用；只是问有没有空，用 space_search。各参数的来源：'
-      'space（可推断）：space_search 给的 sp_ 编号，用户没指定哪一处时取排在前面的（用户约过的排在前面）；'
-      'date（用户给）：用户说的日子，「明天」等按 <context> 换算；'
-      'from（用户给）：开始时刻 HH:MM，要落在这处空间的空闲时段里；用户没说任何时间时不填；'
-      'to（可推断）：结束时刻 HH:MM；用户只说了开始、没说多久时，取这处空间单次可约的最短时长；'
-      'participants（用户给，或 <memory> 里记着的常一起约的人）：除本人以外的参与人学号或工号，空间要求多人时必须给够，不能编；'
-      'purpose（可推断）：用途，只能取 space_search 里这处空间的 purposes 之一，按用户的原话选（说「自习」就选自习），用户没说时取 last_purpose，没有 last_purpose 就不填；'
-      'extras（可推断，按用户原话）：空间要另填的栏目，按栏目名给值，space_search 的候选里列着各栏。'
-      '主题、事由、活动名称这类自由文本栏，用户说过要做什么就直接用那几个字（说「面试用」就填「面试」），可以与 purpose 相同，不要为了更具体而追问；'
-      '用户从头到尾没说过要做什么时才不填。手机号这类用户没说过的信息不能编，没有就不填。'
-      '缺了只能由用户给的内容时不会下单，结果里的 missing 写着缺什么，用 ask_user 问用户后再调用。'
-      '是否要用户先确认由 App 决定，你照用户的要求调用即可，不必先问用户是否确认：结果里 booked 为 true 是已约下（回复下方的预约卡上有「撤销」和可改的用途），'
-      '有 waiting_for_user 是放到了待确认卡片上、用户按「预约」才约，照结果如实说，不要说已经约好。'
-      '有的成长空间（如学生社区的研讨室）约下时段后还要交一张申请表才算约成：这时结果里 booked 为 false，held 是已占下的时段，'
-      'application 是那张表（同 hall_fill 第一次调用的结果），照 hall_fill 的规则接着填，参与人姓名学号这类用户没说过的问用户，不要让用户自己去网页填。'
-      '成长空间的结果带 category（类别）与 approval（审批制还是备案制）：审批制的交表后还要等审批通过才算约成，回答里要说明。';
+  String get description => '''
+预约 space_search 查到的一处空间。
+- space：用户没有指定时，选结果中的第一个；用户以前预约过的排在前面。
+- from：用户没有说明时间时不传。to：没有说明时长时，按这处空间的最短时长。
+- participants：同伴的学号或工号，只能来自用户的话或 <memory>。
+- purpose：从这处空间的 purposes 中选择符合用户原话的一项；用户没有说明时用 last_purpose，仍没有时不传。
+- extras：按用户的原话填写。主题、事由直接用用户说过的词；手机号等用户没有说过的不传。
+status 为 held 时，按结果中的 next 继续填写申请表，不要让用户到网页填写。''';
+
+  /// 占下时段以后还要填申请表。
+  @override
+  Iterable<String> leadsTo(ToolOutput output) =>
+      [if (output.data case {'status': 'held'}) ...const ['hall_fill', 'hall_submit']];
 
   @override
   Map<String, Object?> get parameters => {
@@ -121,9 +117,9 @@ class SpaceBookTool extends WriteTool {
       '用户的话里没有才问用户，不能编。';
 
   static NoAction _missing(List<String> missing) => NoAction(ToolOutput(data: {
-        'booked': false,
+        'status': 'incomplete',
         'missing': missing,
-        'note': '参数不全，没有下单。问清楚用户后带上这些再调用。',
+        'next': '没有预约。补齐 missing 中的内容后再调用。',
       }));
 
   /// 要在预约页里约的，告诉模型怎么放那一页。
@@ -132,7 +128,7 @@ class SpaceBookTool extends WriteTool {
       check();
     } on ActionRefused catch (e) {
       if (e.kind != RefusalKind.elsewhere) rethrow;
-      throw ToolUnavailable('${e.message}，助手约不了。请在回答里用 <open refs="sp_…"/> 放它的预约页。');
+      throw ToolUnavailable('${e.message}，无法代为预约。在回答中用 <open refs="sp_…"/> 放上它的预约页。');
     }
   }
 
@@ -152,8 +148,7 @@ class SpaceBookTool extends WriteTool {
       items: {id: PendingBookingItem(card)},
       cards: [card],
       data: {
-        'booked': false,
-        'waiting_for_user': '已在回复下方放好待确认卡片，用户按「预约」后才会预约。不要说已经约好。',
+        ...waiting('预约'),
         'place': slot.place,
         'time': '${ymd(slot.date)}（${weekdayName(slot.date)}）${clockOf(slot.from)}-${clockOf(slot.to)}',
         'view': viewLine(ViewLayout.group, [id]),
@@ -299,7 +294,7 @@ class SpaceBookTool extends WriteTool {
     return ToolOutput(
       items: {id: BookedItem(booking), for (final (sp, item) in swaps) sp: item},
       data: {
-        'booked': true,
+        'status': 'done',
         'id': id,
         'place': slot.place,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
@@ -307,15 +302,15 @@ class SpaceBookTool extends WriteTool {
         'purpose': useType.name,
         if (swaps.isNotEmpty)
           'same_time_elsewhere': {
-            'note': '这些地方同一时段也空着、能直接换过去，卡片上给「换成这间」',
+            'note': '同一时段还可预约的空间，用户可以在卡片上按「换成这间」。',
             'items': [for (final (sp, item) in swaps) {'id': sp, 'place': item.place}],
           },
         'view': [
           viewLine(ViewLayout.group, [id]),
-          if (swaps.isNotEmpty) viewLine(ViewLayout.list, [for (final (sp, _) in swaps) sp], title: '同一时段还能约'),
+          if (swaps.isNotEmpty) viewLine(ViewLayout.list, [for (final (sp, _) in swaps) sp], title: '同一时段还可预约'),
         ].join('\n'),
         'follow_up': '换一个',
-        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到「我的预约」里取消。',
+        if (booking.record == null) 'note': '已预约，但没有在预约记录中找到这一条，卡片上不能撤销。用户要取消时，请到「我的预约」中操作。',
       },
       cards: [SpaceBookedCard(booking)],
     );
@@ -518,13 +513,13 @@ class SpaceBookTool extends WriteTool {
     return ToolOutput(
       items: {id: BookedItem(booking)},
       data: {
-        'booked': true,
+        'status': 'done',
         'id': id,
         'view': viewLine(ViewLayout.group, [id]),
         'place': link.name,
         'time': '${ymd(date)}（${weekdayName(date)}）${clockOf(from)}-${clockOf(to)}',
         ...rule,
-        if (booking.record == null) 'note': '已约成，但没在预约记录里认出这一条，卡片上不给撤销。用户要撤销请到成长空间的预约记录里取消。',
+        if (booking.record == null) 'note': '已预约，但没有在预约记录中找到这一条，卡片上不能撤销。用户要取消时，请到成长空间的预约记录中操作。',
       },
       cards: [SpaceBookedCard(booking)],
     );
@@ -588,25 +583,22 @@ class SpaceBookTool extends WriteTool {
     final form = await const HallFillTool().run(ToolArgs({'matter': matterRef}), context);
     return ToolOutput(
       data: {
-        'booked': false,
-        'held': {
-          'place': link.name,
-          'time': time,
-          ...rule,
-          'booking': ?bookingRef,
-          'note': '时段已占下，但「${matter.name}」交上之后才算约成。',
-        },
+        'status': 'held',
+        'place': link.name,
+        'time': time,
+        ...rule,
+        'booking': ?bookingRef,
+        'note': '时段已占用，提交「${matter.name}」后才算预约成功。',
         'application': {
           ...(form.data as Map<String, Object?>),
           // hall_fill 的结果里 matter 是表名；这里换成编号，之后 hall_fill 按它接着填。
           'matter': matterRef,
           'name': matter.name,
         },
-        'next':
-            '申请表已带着这次预约打开，就是下面的 application（事项 $matterRef）。'
-            '照 hall_fill 的规则接着填：用户说过的直接填，参与人姓名学号、电话这类用户没说过的问用户，不能编；'
-            '问到后用 hall_fill（matter 为 $matterRef）填上。都填好后，用户在申请卡上按「提交申请」才算约成，不要说已经约好。'
-            '${bookingRef == null ? '' : '用户不约了，用 booking_cancel 取消 $bookingRef 放出时段。'}',
+        'next': 'application 是要提交的申请表，用 hall_fill 继续填写，matter 传 $matterRef。'
+            '用户说过的内容直接填写，参与人的姓名、学号和电话没有说过的要询问。'
+            '填好后，用户在申请卡上按「提交申请」。'
+            '${bookingRef == null ? '' : '用户不再预约时，用 booking_cancel 取消 $bookingRef。'}',
       },
       cards: form.cards,
       items: form.items,

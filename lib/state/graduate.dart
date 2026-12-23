@@ -31,15 +31,13 @@ final undergradTranscriptProvider = FutureProvider<UndergradTranscript>((ref) as
 }, name: Sources.undergradTranscript.name);
 
 /// 研究生的学分进度：培养方案、全部成绩、本学期课表三样合起来算，见 [creditProgress]。
-/// 成绩与 [gradesProvider] 共用，不重复取。
+/// 成绩与 [gradesProvider] 共用，不重复取；课表与成绩都已经套过插件。
 final creditProgressProvider = FutureProvider.autoDispose<CreditProgress>((ref) => ref.source(Sources.creditProgress, () async {
   ref.watch(signInEpochProvider);
-  final repo = ref.watch(graduateRepositoryProvider);
-  Future<List<CourseTask>> current() async {
-    final terms = await repo.terms();
-    return (await repo.timetable(repo.defaultTerm(terms))).timetable.courses;
-  }
-
-  final (plan, grades, courses) = await (repo.studyPlan(), ref.watch(gradesProvider.future), current()).wait;
-  return creditProgress(plan, [for (final (_, gs) in grades) ...gs], courses);
+  final (plan, grades, current) = await (
+    ref.watch(graduateRepositoryProvider).studyPlan(),
+    ref.watch(gradesProvider.future),
+    fetchCurrentTimetable(ref, undergraduate: false),
+  ).wait;
+  return creditProgress(plan, [for (final (_, gs) in grades) ...gs], current.timetable.courses);
 }), name: Sources.creditProgress.name);

@@ -16,14 +16,12 @@ class PlaceSearchTool extends AgentTool {
   String get name => 'place_search';
 
   @override
-  String get description =>
-      '找地方在哪：问「校医院在哪」「公二怎么走」「品园 3 楼在哪」「附近哪有打印店」时用。'
-      'query 写地点名（照用户的叫法，如「公二」「学活」「西2门」）或一类地方（打印店、便利店、咖啡）。'
-      '找一类店铺、设施时给 near：在哪附近找，写校内地点名或 pl_ 编号；用户说「附近」「离我最近」「我这儿」时写「我」，'
-      '用的是用户此刻的位置（第一次会请用户允许）；用户没说在哪就写「人民大学」。'
-      '校内的楼、宿舍、食堂、校门、场馆先查 App 里的校内地点表（中关村校区与北校区），结果带备注和最近的校门。'
-      '表里没有的、校外的地点和店铺要用高德搜，用户在设置里填了高德 Key 才搜得了；没填时结果会写明，请用户到「设置 › 位置与地图 › 高德地图」填。'
-      '结果的编号 pl_ 用组件放进回答，卡片上有地图和「查看路线」（在高德里从当前位置走过去的路线）；高德来的店铺可能已搬走或关门，回答时说「高德上显示」。';
+  String get description => '''
+查询地点的位置：校内的楼、宿舍、食堂、校门，或附近的店铺和设施。
+- query：地点名或类别，使用用户的叫法，如「公二」「打印店」。
+- near：查询店铺或设施时传入，可以是校内地点名、常用地点名或 pl_ 编号。用户说「附近」「离我最近」时传「我」；没有说明时传「人民大学」。
+传「我」时由 App 取得位置，返回结果只有距离。结果注明位置为推测时，在回答中说明依据。没有位置权限时，界面已有设置入口，不用再说明。
+校外地点和店铺来自高德，可能已搬迁或停业，回答时注明「高德显示」。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -184,12 +182,12 @@ class PlaceSearchTool extends AgentTool {
         }
       }
     } on AmapError catch (error) {
-      result['missing'] = [
+      result['unavailable'] = [
         {'what': '高德地图', 'reason': '${error.reason}。请用户到「设置 › 位置与地图 › 高德地图」检查 Key。'},
       ];
     }
 
-    if (found.isEmpty && !result.containsKey('note') && !result.containsKey('missing')) {
+    if (found.isEmpty && !result.containsKey('note') && !result.containsKey('unavailable')) {
       result['note'] = '没找到「$query」。可以换个叫法再找。';
     }
     result['places'] = [for (final (_, _, data) in found) data];
@@ -200,7 +198,7 @@ class PlaceSearchTool extends AgentTool {
     return ToolOutput(
       data: result,
       counts: {if (found.isNotEmpty) DataKind.places: found.length},
-      missing: {if (result.containsKey('missing')) DataKind.places},
+      missing: {if (result.containsKey('unavailable')) DataKind.places},
       items: {for (final (id, item, _) in found) id: item},
       cards: cards,
       location: located,
