@@ -1,4 +1,7 @@
-"""邮件翻译提示词的对比：四种做法各译一遍 mails.json，核对格式。给了 JUDGE_MODEL 才让模型两两盲评。
+"""邮件翻译提示词的对比：每种做法各译一遍，核对格式。给了 JUDGE_MODEL 才让模型两两盲评。
+
+HOWS 是做法，逗号分隔：plain（一句话提示词）或提示词文件名，后面可加 +think（先思考）、+again（再译一遍）。
+MAILS 是邮件文件，逗号分隔。
 
 环境变量 RUCGO_LLM_BASE_URL、RUCGO_LLM_KEY、RUCGO_LLM_MODEL；OUT 是输出目录。
 """
@@ -9,7 +12,7 @@ E = os.environ
 BASE, KEY, MODEL = E['RUCGO_LLM_BASE_URL'].rstrip('/'), E['RUCGO_LLM_KEY'], E['RUCGO_LLM_MODEL']
 JUDGE = E.get('JUDGE_MODEL')
 OUT = E.get('OUT', 'out'); os.makedirs(OUT, exist_ok=True)
-SYSTEM = open(here + '/prompt.md', encoding='utf-8').read().replace('{target}', '简体中文')
+def system(name): return PLAIN if name == 'plain' else open(f'{here}/{name}.md', encoding='utf-8').read().replace('{target}', '简体中文')
 PLAIN = '把 <mail> 里的邮件翻译成简体中文。每个 <p id="…"> 是一段，按原样的 <p id="…">译文</p> 输出，保留 <x1> 这类标记，只输出译文。'
 AGAIN = '再译一遍，让它更好。对照原文检查有没有漏译、错译，读起来不像中文的句子重写。按同样的格式输出整封。'
 
@@ -36,9 +39,9 @@ def check(m, text):
         if tags(p) != tags(got.get(str(i), '')): bad.append(f'第 {i} 段标记对不上')
     return bad
 def translate(m, how):
-    base = [{'role': 'system', 'content': PLAIN if how == 'plain' else SYSTEM}, {'role': 'user', 'content': user(m)}]
-    text, u = chat(base, think='low' if how == 'think' else None)
-    if how == 'again':
+    base = [{'role': 'system', 'content': system(how.split('+')[0])}, {'role': 'user', 'content': user(m)}]
+    text, u = chat(base, think='low' if '+think' in how else None)
+    if '+again' in how:
         text, v = chat(base + [{'role': 'assistant', 'content': text}, {'role': 'user', 'content': AGAIN}])
         u = {k: round(u[k] + v[k], 1) for k in u}
     return {'text': text, 'use': u, 'bad': check(m, text)}
@@ -49,15 +52,16 @@ def judge(m, a, b):
     t, _ = chat([{'role': 'user', 'content': q}], JUDGE, 'high')
     return json.loads(re.search(r'\{.*\}', t, re.S)[0])
 
-mails = json.load(open(here + '/mails.json', encoding='utf-8'))
-HOWS = ['plain', 'prompt', 'think', 'again']
+mails = [m for f in E.get('MAILS', 'mails.json').split(',') for m in json.load(open(f'{here}/{f}', encoding='utf-8'))]
+HOWS = E.get('HOWS', 'plain,prompt,prompt+think,prompt+again').split(',')
+PAIRS = [(HOWS[0], h) for h in HOWS[1:]]
 with Pool(8) as pool:
     done = {(m['id'], h): pool.submit(translate, m, h) for m in mails for h in HOWS}
     res = {k: f.result() for k, f in done.items()}
     json.dump({'/'.join(k): v for k, v in res.items()}, open(OUT + '/translations.json', 'w'), ensure_ascii=False, indent=1)
     jobs = []
     for m in mails if JUDGE else []:
-        for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')]:
+        for x, y in PAIRS:
             for a, b in [(x, y), (y, x)]:
                 jobs.append((m['id'], a, b, pool.submit(judge, m, res[m['id'], a]['text'], res[m['id'], b]['text'])))
     votes = []
@@ -66,7 +70,7 @@ with Pool(8) as pool:
         except Exception as e: v = {'winner': '出错', 'why': str(e)}
         votes.append({'mail': i, 'a': a, 'b': b, 'won': {'甲': a, '乙': b}.get(v['winner'], v['winner']), **v})
 json.dump(votes, open(OUT + '/votes.json', 'w'), ensure_ascii=False, indent=1)
-for x, y in [('plain', 'prompt'), ('prompt', 'think'), ('prompt', 'again')] if JUDGE else []:
+for x, y in PAIRS if JUDGE else []:
     w = [v['won'] for v in votes if {v['a'], v['b']} == {x, y}]
     print(f'{x} 对 {y}：', {k: w.count(k) for k in sorted(set(w))})
 for h in HOWS:
