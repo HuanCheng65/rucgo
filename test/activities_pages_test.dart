@@ -207,6 +207,40 @@ void main() {
     expect(find.text('全部 4'), findsOneWidget);
   });
 
+  testWidgets('卡片标名额与参与分：没满、已满分得开；不给分的、结束了的不标', (tester) async {
+    final now = DateTime.now();
+    ActivityCard card(DateTime begin, String registration, int? points) => ActivityCard(
+          id: 1,
+          name: '讲座',
+          begin: begin,
+          end: begin.add(const Duration(hours: 2)),
+          location: '',
+          poster: null,
+          now: now,
+          registration: registration,
+          points: points,
+        );
+    final next = now.add(const Duration(days: 1));
+    await _show(tester, Scaffold(body: card(next, '进行中', 5)), _Repo(state: _open));
+    expect(find.text('名额未满'), findsOneWidget);
+    expect(find.text('+5 分'), findsOneWidget);
+    await _show(tester, Scaffold(body: card(next, '已满员', null)), _Repo(state: _open));
+    expect(find.text('名额已满'), findsOneWidget);
+    expect(find.textContaining('分'), findsNothing);
+    await _show(tester, Scaffold(body: card(now.subtract(const Duration(days: 1)), '进行中', 5)), _Repo(state: _open));
+    expect(find.text('名额未满'), findsNothing);
+  });
+
+  testWidgets('详情：参与分排在名额前；不给分的不列', (tester) async {
+    await _show(tester, const ActivityPage(id: 49650, name: '读书会'), _Repo(state: _open));
+    expect(find.text('+5'), findsOneWidget);
+    expect(find.text('参与分'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, const ActivityPage(id: 49650, name: '读书会'), _Repo(state: _open, detail: {'partakescore': 0}));
+    expect(find.text('参与分'), findsNothing);
+    expect(find.text('45'), findsOneWidget);
+  });
+
   testWidgets('含已结束：往期接在后面，按选中的类别向学校取', (tester) async {
     final old = {..._rows('xwzx_search').first, 'aid': 1, 'aname': '往年的研讨', 'begintime': '2020-05-01 14:00:00', 'endtime': '2020-05-01 16:00:00'};
     final repo = _Repo(state: _open, pastRows: [old]);

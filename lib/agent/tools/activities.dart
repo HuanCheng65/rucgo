@@ -37,7 +37,7 @@ class ActivitySearchTool extends AgentTool {
   String get name => 'activity_search';
 
   @override
-  String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, points?: boolean}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}';
+  String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, points?: number}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}';
 
   @override
   String get description => '''
@@ -45,7 +45,7 @@ class ActivitySearchTool extends AgentTool {
 - scope：upcoming 近期活动（默认）、joined 用户报名过的活动、scores 各类素拓积分。
 - query：活动名称中的词。「讲座」等类别名不要传，很多讲座的名称中没有这个词。
 - from、to：活动日期范围。
-points 为 true 的活动有素拓积分。registration 仅供参考，能否报名以 activity_join 的结果为准。''';
+points 是参加后得到的素拓积分，没有这一项的活动不给分。registration 仅供参考，能否报名以 activity_join 的结果为准。''';
 
   @override
   Iterable<String> leadsTo(ToolOutput output) => [
@@ -116,7 +116,7 @@ points 为 true 的活动有素拓积分。registration 仅供参考，能否报
             (ActivityRef(id: a.id, name: a.name, begin: a.begin, end: a.end, location: a.location), <String, Object?>{
               'kind': ?names[a.type.kind],
               'registration': a.registration,
-              'points': a.awardsPoints,
+              'points': ?a.points,
             }),
         ], empty: empty.isEmpty ? '近期没有还没结束的活动' : '还没结束的活动里没有$empty的');
     }

@@ -244,7 +244,10 @@ class _Settings extends ConsumerWidget {
               actionLabel: l10n.allyNeedsChatsAction,
               onAction: () => ref.read(chatHistorySettingsProvider.notifier).setSave(true),
             ),
-          LevelCard(level: choices.level, onChanged: (v) => save(choices.copyWith(level: v))),
+          SettingsHighlight(
+            searchKey: l10n.allyLevel,
+            child: LevelCard(level: choices.level, onChanged: (v) => save(choices.copyWith(level: v))),
+          ),
           SettingsGroup(
             children: [
               SettingsTile(
@@ -268,7 +271,14 @@ class _Settings extends ConsumerWidget {
               ),
             ],
           ),
-          SettingsGroup(children: [QuietTile(choices: choices, onChanged: save)]),
+          SettingsGroup(
+            children: [
+              SettingsHighlight(
+                searchKey: l10n.allyQuiet,
+                child: QuietTile(choices: choices, onChanged: save),
+              ),
+            ],
+          ),
           SettingsGroup(
             children: [
               SettingsTile(title: l10n.allyOff, destructive: true, onTap: () => _off(context, l10n)),

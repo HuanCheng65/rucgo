@@ -322,6 +322,8 @@ class RucColors extends ThemeExtension<RucColors> {
         settings: settings,
         placeHues: placeHues,
         highlight: highlight,
+        available: available,
+        onAvailable: onAvailable,
       );
 
   /// Remi Ally 那几页：浅色是米色底，深色是深蓝底，与别的设置页分得开。

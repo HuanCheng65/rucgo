@@ -73,7 +73,7 @@ class World {
 
   static final _lecture = ActivitySummary(
     id: 7, name: '数字经济前沿讲座', begin: DateTime(2026, 12, 3, 14), end: DateTime(2026, 12, 3, 16), location: '明德堂', poster: null,
-    type: const ActivityType(95, 22, 108), campus: null, awardsPoints: true, progress: '报名中', registration: '进行中', capacity: 200, registered: 50,
+    type: const ActivityType(95, 22, 108), campus: null, awardsPoints: true, points: 5, progress: '报名中', registration: '进行中', capacity: 200, registered: 50,
   );
 
   static const matterId = 354;
@@ -213,7 +213,7 @@ class World {
       ..onActivityContactPhone = (() async => '13800001234')
       ..onActivityDetail = ((_) async => ActivityDetail(
             id: 7, name: _lecture.name, summary: '', description: '', begin: _lecture.begin, end: _lecture.end, location: _lecture.location, contacts: '', poster: null,
-            needsRegistration: true, capacity: 200, registrationOpens: null, registrationCloses: null, teamOnly: false, extras: const [], type: _lecture.type))
+            needsRegistration: true, capacity: 200, registrationOpens: null, registrationCloses: null, teamOnly: false, points: 5, extras: const [], type: _lecture.type))
       ..onActivityRegistration = ((_) async => _joined
           ? const RegistrationState(action: RegistrationAction.cancel, label: '取消报名', note: '', registrationId: 55)
           : const RegistrationState(action: RegistrationAction.register, label: '我要报名', note: '', registrationId: null))

@@ -196,6 +196,6 @@ List<String> activityLines(List<ActivitySummary> all, Map<ActivityKind, String> 
       a.name,
       if (a.location.isNotEmpty) a.location,
       ?kinds[a.type.kind],
-      if (a.awardsPoints) '有素拓积分',
+      if (a.points case final points?) '素拓积分 $points' else if (a.awardsPoints) '有素拓积分',
     ].join('，'),
 ];

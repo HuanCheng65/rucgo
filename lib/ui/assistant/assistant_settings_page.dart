@@ -72,7 +72,7 @@ class _Groups extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const AllyEntry(),
+        SettingsHighlight(searchKey: l10n.oneChatTitle, child: const AllyEntry()),
         SettingsGroup(
           label: l10n.assistantSettingsConversation,
           children: [

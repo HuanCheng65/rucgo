@@ -13,6 +13,7 @@ import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/mail.dart';
 import '../../state/places.dart';
+import '../../state/proactive.dart' show allyOnProvider;
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/today_settings.dart';
@@ -20,6 +21,7 @@ import '../../state/voice.dart';
 import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../voice/speech_client.dart';
+import '../assistant/ally/ally_page.dart';
 import '../assistant/amap_settings_page.dart';
 import '../assistant/external_tools_page.dart';
 import '../assistant/assistant_model_page.dart';
@@ -94,6 +96,7 @@ List<SettingsEntry> settingsIndex(
       .contains(ReminderKind.grades);
   final obe = watch(shownReminderKindsProvider).contains(ReminderKind.homework);
   final ally = watch(shownReminderKindsProvider).contains(ReminderKind.remi);
+  final allyOn = watch(allyOnProvider);
   final calendarOn = watch(calendarSyncProvider.select((s) => s.on));
   final chat = watch(assistantConfigProvider).value;
   final voice = watch(voiceConfigProvider).value;
@@ -190,9 +193,18 @@ List<SettingsEntry> settingsIndex(
       CampusPage.new,
       [for (final c in Campus.values) campusName(l10n, c)],
     ),
+    if (allyOn)
+      ...page([...remi, l10n.oneChatTitle], AllyPage.new, [
+        l10n.allyLevel,
+        l10n.allyNotices,
+        l10n.allyInterests,
+        l10n.allyQuiet,
+        l10n.allyOff,
+      ]),
     // Remi 的几页要等设置读出来才进得去。
     if (chat != null && voice != null) ...[
       ...page(remi, AssistantSettingsPage.new, [
+        l10n.oneChatTitle,
         l10n.assistantSettingsThinking,
         l10n.assistantMemoryUse,
         l10n.assistantMemoryListTitle,

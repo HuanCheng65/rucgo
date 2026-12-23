@@ -75,7 +75,7 @@ final _activity = ActivitySummary(
   poster: null,
   type: const ActivityType(95, 22, 108),
   campus: null,
-  awardsPoints: true,
+  awardsPoints: true, points: 5,
   progress: '报名中',
   registration: '进行中',
   capacity: 200,

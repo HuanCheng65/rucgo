@@ -252,7 +252,12 @@ class QuietTile extends StatelessWidget {
       semanticLabel: label,
       header: label,
       groups: [
-        [for (var h = 0; h < 24; h++) RucMenuItem(label: '$h:00', selected: h == value, onTap: () => pick(h))],
+        // 从当前这一档往前两小时排起：一打开就看得见它，临近的也不用滚动去找。
+        [
+          for (var i = 22; i < 46; i++)
+            if ((value + i) % 24 case final h)
+              RucMenuItem(label: '$h:00', selected: h == value, onTap: () => pick(h)),
+        ],
       ],
       triggerBuilder: (context, toggle) => Semantics(
         button: true,

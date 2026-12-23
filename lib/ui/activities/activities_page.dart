@@ -201,6 +201,8 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
           location: a.location,
           poster: a.poster,
           now: now,
+          registration: a.registration,
+          points: a.points,
         ),
       );
 
@@ -381,6 +383,8 @@ class ActivityCard extends StatelessWidget {
     required this.location,
     required this.poster,
     required this.now,
+    this.registration,
+    this.points,
   });
 
   final int id;
@@ -390,6 +394,12 @@ class ActivityCard extends StatelessWidget {
   final String location;
   final Uri? poster;
   final DateTime now;
+
+  /// 报名情况（列表行的 `registname`），据此标名额；「我参加的」里不给。
+  final String? registration;
+
+  /// 参与分；不给分的为 null。
+  final int? points;
 
   @override
   Widget build(BuildContext context) {
@@ -404,6 +414,15 @@ class ActivityCard extends StatelessWidget {
           : '${DateFormat.Hm(locale).format(begin)} – ${DateFormat.MMMd(locale).format(end)}',
       if (item.text('location', location) case final where when where.isNotEmpty) where,
     ].join(' · ');
+    final l10n = L10n.of(context);
+    // 结束了的活动名额已经没有意义，不标。
+    final seats = ended
+        ? null
+        : switch (registration) {
+            ActivityFilter.openRegistration => (l10n.activitySeatsLeft, c.positive),
+            ActivityFilter.fullRegistration => (l10n.activitySeatsFull, c.textTertiary),
+            _ => null,
+          };
     Widget card(PluginItem<ActivityProps> item) => Opacity(
       opacity: ended ? 0.55 : 1,
       child: Material(
@@ -447,6 +466,18 @@ class ActivityCard extends StatelessWidget {
                       ),
                       const SizedBox(height: Gap.xs),
                       Text(meta(item), style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      if (seats != null || points != null) ...[
+                        const SizedBox(height: Gap.s),
+                        Row(
+                          spacing: Gap.s,
+                          children: [
+                            if (seats case (final String label, final Color color))
+                              Text(label, style: t.rowMeta.copyWith(color: color, fontWeight: FontWeight.w500)),
+                            if (points case final int points)
+                              Text(l10n.activityPoints(points), style: t.rowMeta.copyWith(color: c.textPrimary)),
+                          ],
+                        ),
+                      ],
                       item.belowInfo(),
                     ],
                   ),

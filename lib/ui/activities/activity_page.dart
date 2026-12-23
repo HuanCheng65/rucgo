@@ -277,19 +277,27 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                 point: activityDetail,
                 data: (id: d.id, name: d.name, begin: d.begin, end: d.end, location: d.location),
               ),
-              if (d.needsRegistration)
+              if (d.needsRegistration || d.points != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
                   child: Row(
                     spacing: Gap.s,
                     children: [
-                      Expanded(
-                        child: _Stat(
-                          figure: '${d.capacity}',
-                          label: l10n.activityCapacityLabel,
+                      if (d.points case final int points)
+                        Expanded(
+                          child: _Stat(
+                            figure: l10n.activityScoreRecordValue(points),
+                            label: l10n.activityPointsLabel,
+                          ),
                         ),
-                      ),
-                      if (d.registrationCloses case final DateTime closes)
+                      if (d.needsRegistration)
+                        Expanded(
+                          child: _Stat(
+                            figure: '${d.capacity}',
+                            label: l10n.activityCapacityLabel,
+                          ),
+                        ),
+                      if (d.registrationCloses case final DateTime closes when d.needsRegistration)
                         Expanded(
                           child: _Stat(
                             figure: DateFormat.Md(locale).format(closes),
