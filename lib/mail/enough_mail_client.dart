@@ -358,7 +358,14 @@ class EnoughMailClient implements MailClient {
     };
     // 截在标签中间时，后半截不是字。
     final plain = html ? htmlToText(text.replaceFirst(RegExp(r'<[^<>]*$'), ''), links: false) : tidyText(text);
-    final line = plain.replaceAll('\ufffd', '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    // 纯文字版里常把网址与分隔线写在最前面，列表上那一行留给正文。
+    final line = plain
+        .replaceAll('\ufffd', '')
+        .replaceAll(RegExp(r'[<(\[]?https?://[^\s<>()\[\]，。；！？、）】》」]*[>)\]]?', caseSensitive: false), ' ')
+        .replaceAll(RegExp(r'\*{2,}|[-=_~#]{3,}'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .replaceAllMapped(RegExp(r' ([，。；！？、）])'), (m) => m[1]!)
+        .trim();
     return line.length > 120 ? line.substring(0, 120) : line;
   }
 

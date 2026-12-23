@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:rucgo/background/mail_watch.dart';
 import 'package:rucgo/l10n/l10n_zh.dart';
+import 'package:rucgo/mail/enough_mail_client.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
 import 'package:rucgo/mail/mail_text.dart';
@@ -120,6 +122,21 @@ void main() {
       expect(forwardSubject('安排'), '转发：安排');
       expect(forwardSubject('Fwd: 安排'), 'Fwd: 安排');
     });
+  });
+
+  test('列表上的正文开头：去掉网址与分隔线', () {
+    String of(String text, {bool html = false}) =>
+        EnoughMailClient.openingOf(Uint8List.fromList(utf8.encode(text)), charset: 'utf-8', html: html);
+    expect(of('https://list.example.com/a?u=1&id=2\n\nWe have news.'), 'We have news.');
+    expect(of('** 7 days left (https://example.com/x)\n------------\nHello'), '7 days left Hello');
+    expect(of('报名见 https://example.com/form，周五截止。'), '报名见，周五截止。');
+    expect(of('成绩 3*4 - 2，见附件 a_b.pdf'), '成绩 3*4 - 2，见附件 a_b.pdf');
+    expect(of('https://example.com/only'), '');
+  });
+
+  test('订阅存下再读，打开时就认得出', () {
+    final mail = MailSummary.fromJson((jsonDecode(jsonEncode(_mail(1, bulk: true).toJson())) as Map).cast<String, dynamic>());
+    expect(mail.bulk, isTrue);
   });
 
   group('订阅', () {
