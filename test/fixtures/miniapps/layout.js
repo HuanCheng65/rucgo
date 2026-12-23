@@ -249,7 +249,7 @@ var __app = (() => {
     return parts.length === 1 && typeof parts[0] === "string" ? parts[0] : parts;
   }
   function ask(content, options) {
-    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g2) => g2.output));
+    const r = run((emit) => runOnce({ ...options, messages: [{ role: "user", content }] }, emit).then((g3) => g3.output));
     return Object.assign(r, {
       as: (output) => ask(content, { ...options, output }),
       with: (more) => ask(content, { ...options, ...more })
@@ -820,6 +820,21 @@ var __app = (() => {
     unsaved.clear();
   });
 
+  // sdk/motion.ts
+  var g2 = globalThis;
+  var rt2 = g2.rucgo;
+  var Derived = class {
+    map(from, to, options) {
+      if (from.length < 2 || from.length !== to.length) throw new Error("map 的两个区间要一样长，至少两个数");
+      for (let i = 1; i < from.length; i++) if (from[i] <= from[i - 1]) throw new Error("map 的第一个区间要从小到大");
+      return wire({ $x: this, in: from, out: to, ...options?.extend ? { extend: true } : {} });
+    }
+  };
+  function wire(fields) {
+    return Object.assign(new Derived(), fields);
+  }
+  var clock2 = wire({ $clock: 0 });
+
   // sdk/ui.ts
   var { h, Fragment } = globalThis;
   var native = (name) => name;
@@ -907,6 +922,8 @@ var __app = (() => {
   var Spacer = native("Spacer");
   var Scroll = native("Scroll");
   var Gesture = native("Gesture");
+  var Motion = native("Motion");
+  var Layers = native("Layers");
   var Rect = native("Rect");
   var Circle = native("Circle");
   var Segment = native("Segment");

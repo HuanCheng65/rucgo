@@ -137,6 +137,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     send: _send,
     onAskRemi: widget.onAskRemi,
     media: widget.media,
+    motions: _host!.motions,
     controller: widget.controller,
     original: widget.original == null ? null : (_) => const _OriginalPage(),
   );
@@ -162,6 +163,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     super.initState();
     if (widget.host case final host?) {
       _host = host;
+      host.motions.attach();
       _pages = _pagesOf(host);
       host.addListener(_changed);
       if (widget.surface case final surface?) host.show(surface, widget.data);
@@ -196,9 +198,11 @@ class _MiniAppViewState extends State<MiniAppView> {
   }
 
   void _attach(MiniAppHost host) {
+    _host = host;
+    host.motions.attach();
     _pages = _pagesOf(host);
     host.addListener(_changed);
-    setState(() => _host = host);
+    setState(() {});
   }
 
   MiniPages _pagesOf(MiniAppHost host) => MiniPages(
@@ -256,6 +260,7 @@ class _MiniAppViewState extends State<MiniAppView> {
     _late?.cancel();
     _pages?.dispose();
     _host?.removeListener(_changed);
+    _host?.motions.detach();
     if (widget.surface case final surface?) _host?.hide(surface);
     if (widget.host == null) _host?.dispose();
     super.dispose();

@@ -167,6 +167,13 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- clock: Derived<number>  // 一直在走的秒数，从界面打开时算起
+- Derived: typeof Derived  // 算出来的会动的数（或颜色、文字）：跟着它的来源变，自己不能设
+- follow(value: number, move?: Move | undefined): MotionValue  // 跟着一个普通的数：value 变了就动过去，不直接跳
+- frame<A extends Record<string, Num>, R extends number | string>(inputs: A, fn: (values: { [K in keyof A]: number; }) => R): Derived<R extends number ? number : stri…  // 自己写每一帧怎么算
+- loop(seconds: number): Derived<number>  // 每 seconds 秒从 0 走到 1，反复：loop(2).map([0, 0.5, 1], [1, 1.1, 1]) 是一呼一吸
+- motion(initial: number): MotionValue  // 建一个会动的数，initial 是一开始的值
+- MotionValue: typeof MotionValue  // 会动的数，由 motion() 建
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
@@ -186,18 +193,20 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null
 - Box(props: { bg?: Tone | undefined; radius?: Radius | undefined; pad?: Gap | undefined; gap?: Gap | undefined; onPress?: Press | undefined; children?: Child; }): …
-- Text(props: { text?: string | number | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolean | undefined; strike?: boolean | un…
+- Text(props: { text?: string | number | Derived<number> | Derived<string> | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolea…
 - Icon(props: { name: IconName; size?: number | undefined; tone?: Tone | undefined; }): RucElement | null
 - Image(props: { src: string; height?: number | undefined; radius?: Radius | undefined; }): RucElement | null
 - Spacer(props: { size?: Gap | undefined; }): RucElement | null
-- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; children?: Child; }): RucElement | null
-- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）
-- Rect(props: Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius | undefined; }): RucElement | null  // 矩形
-- Circle(props: Outlined & { cx: number; cy: number; r: number; }): RucElement | null  // 圆，cx/cy 是圆心
-- Segment(props: Shape & { x1: number; y1: number; x2: number; y2: number; width?: number | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
-- Path(props: Outlined & { d: string; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
-- Label(props: Shape & { x: number; y: number; text: string | number; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | undefined; valign?: 'top' | 'm…  // 一段字
-- Picture(props: Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
+- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; scroll?: MotionValue | undefined; children?: Child; }): RucElement | null
+- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 手势
+- Motion(props: Moving & { from?: { x?: number | undefined; y?: number | undefined; scale?: number | undefined; scaleX?: number | undefined; scaleY?: number | undefine…  // 里面的东西怎么动
+- Layers(props: { align?: 'center' | 'stretch' | 'left' | 'right' | 'top' | 'bottom' | undefined; height?: number | undefined; children?: Child; }): RucElement | null  // 叠着放，后写的在上面
+- Rect(props: Outlined & { x: Num; y: Num; w: Num; h: Num; radius?: Num | Radius | undefined; }): RucElement | null  // 矩形
+- Circle(props: Outlined & { cx: Num; cy: Num; r: Num; }): RucElement | null  // 圆，cx/cy 是圆心
+- Segment(props: Shape & { x1: Num; y1: Num; x2: Num; y2: Num; width?: Num | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
+- Path(props: Outlined & { d: string | Derived<string>; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
+- Label(props: Shape & { x: Num; y: Num; text: string | number | Derived<number> | Derived<string>; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | …  // 一段字
+- Picture(props: Shape & { x: Num; y: Num; w: Num; h: Num; src: string; radius?: Num | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
 - VirtualList<T>(props: { items: T[]; renderItem: (item: T, i: number) => RucElement; }): RucElement  // 长列表：只画屏幕附近的行
 - Tile(props: TileProps): RucElement | null  // 磁贴的根
 - Line(props: { title: string; meta?: string | null | undefined; value?: string | null | undefined; }): RucElement | null  // 清单里的一行

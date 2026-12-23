@@ -13,6 +13,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../miniapp/motion_values.dart';
 import '../miniapp/render.dart';
 import '../miniapp/tree.dart';
 import 'js_plugin.dart';
@@ -201,19 +202,31 @@ class PluginWrap<D> extends StatelessWidget {
 }
 
 /// 把插件交回的树画出来。同一棵树（记住的结果是同一个对象）只转换一次。
-class _JsTree extends StatelessWidget {
+class _JsTree extends StatefulWidget {
   const _JsTree({required this.tree, required this.original, required this.send});
 
   final Map<dynamic, dynamic> tree;
   final Widget original;
   final MiniEventSink send;
 
+  @override
+  State<_JsTree> createState() => _JsTreeState();
+}
+
+class _JsTreeState extends State<_JsTree> {
   static final _nodes = Expando<MiniNode>();
+  final _motions = MiniMotions();
+
+  @override
+  void dispose() {
+    _motions.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final root = _nodes[tree] ??= miniNodeFromJson(tree);
-    return MiniRenderer(send: send, original: (_) => original).build(root);
+    final root = _nodes[widget.tree] ??= miniNodeFromJson(widget.tree);
+    return MiniRenderer(send: widget.send, original: (_) => widget.original, motions: _motions).build(root);
   }
 }
 

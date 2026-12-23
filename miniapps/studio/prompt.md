@@ -69,6 +69,12 @@
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 动画和跟手（/sdk/motion.ts）：列表增删、换页、Ring 和 Toggle 这些自带动效，不用写。要自己做时，按需要从简单的选：
+  - <Motion x={open ? 0 : 240} opacity={…} from={{ opacity: 0, y: 16 }}> 数变了就动过去，from 是第一次出现时从哪来。多数情况用它就够。
+  - const x = motion(0)，Gesture 的 drag={{ x, snapX: [0, 200], onEnd }} 让它跟手，x.to(0) 让它动，x.map([0, 200], [1, 0]) 换算出透明度、角度、颜色，一起交给 Motion。要按松手的位置和速度决定做什么，写在 onEnd 里。
+  - Canvas 的图形、Text 的 text 也能用会动的数：跟着数据变的用 follow(值)，一直循环的用 loop(秒) 或 clock，形状要自己算的用 frame({ t: clock, w }, ({ t, w }) => …)，函数里只能用第一个参数给的值和 Math。
+  - 用 setInterval 改 state 做动画会卡，不要这样写。磁贴里不支持动效；wrap 里只用 Motion 的普通数和 clock。
+  - 克制：动效要说明变化（从哪来、到哪去、能不能拖），不为好看一直动；一页最多一处循环的。界面上的操作不能只有手势一种做法，划走删除的也要有按钮或菜单。
 
 一个完整的例子（电费提醒）：
 

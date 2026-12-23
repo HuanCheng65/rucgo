@@ -60,6 +60,17 @@ const layoutApp = MiniAppManifest(
   manifestPath: 'test/fixtures/miniapps/layout.manifest.json',
 );
 
+/// 单词卡：拖动、翻面、画布上的水波，动效都在这里试。
+const flashcardsApp = MiniAppManifest(
+  id: 'flashcards',
+  name: '单词卡',
+  icon: Icons.menu_book_outlined,
+  scopes: {'store', 'api:2'},
+  api: 2,
+  bundlePath: 'test/fixtures/miniapps/flashcards.js',
+  manifestPath: 'test/fixtures/miniapps/flashcards.manifest.json',
+);
+
 /// 调课：after 改课表，全 App 的课跟着变。试改 App 的数据用。
 const rescheduleApp = MiniAppManifest(
   id: 'reschedule',

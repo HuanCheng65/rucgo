@@ -53,6 +53,8 @@ export function uiProps(file) {
     if (checker.isArrayType(type)) return { list: spec(checker.getTypeArguments(type)[0], depth + 1) };
     if (type.flags & ts.TypeFlags.Object || type.isIntersection()) {
       const name = checker.typeToString(type);
+      if (name === 'MotionValue') return { t: 'motion', base: true };
+      if (name.startsWith('Derived')) return { t: 'motion' };
       if (name.startsWith('JSX.') || name === 'Element' || name === 'RucElement' || name === 'Date') return { t: 'any' };
       // { 名字: 值 } 这种随便取名的对象：只查是不是对象。
       if (checker.getIndexInfosOfType(type).length) return { t: 'object' };

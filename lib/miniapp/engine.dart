@@ -19,6 +19,7 @@ import 'package:flutter_qjs_next/flutter_qjs.dart';
 import '../capabilities/capability.dart';
 import '../net/gb18030.dart';
 import 'dom/dom_host.dart';
+import 'motion_values.dart';
 import 'tree.dart';
 
 export '../capabilities/capability.dart' show CapabilityError;
@@ -53,6 +54,9 @@ class MiniAppHost extends ChangeNotifier {
   int _awaitingSteps = 0;
   int _inFlight = 0;
   final _idle = <Completer<void>>[];
+
+  /// 应用里会动的数。让它们动的请求（`ui.motion`）在这里办，不算能力。
+  late final motions = MiniMotions(onLog: _onLog);
 
   /// 当前的界面树。挂载完成前是 null。
   MiniNode? get root => _tree.root;
@@ -264,7 +268,9 @@ class MiniAppHost extends ChangeNotifier {
     var ok = true;
     try {
       // 能力途中送来的（ai.generate 流式的字）交给 JS 那边这一次调用的监听。
-      result = await withCapabilityEmit((data) => _send(('emit', id, jsonEncode(data))), () => _capabilities(name, args));
+      result = name == 'ui.motion'
+          ? await motions.run(args! as Map<String, Object?>)
+          : await withCapabilityEmit((data) => _send(('emit', id, jsonEncode(data))), () => _capabilities(name, args));
     } on CapabilityError catch (e) {
       ok = false;
       result = e.toJson();
@@ -298,6 +304,7 @@ class MiniAppHost extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _cancelTimers();
+    motions.dispose();
     _worker?.send(null);
     _inbox.close();
     _errors.close();

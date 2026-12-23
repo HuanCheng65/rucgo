@@ -32,6 +32,8 @@ import '../design/sheet.dart';
 import '../design/tokens.dart';
 import '../ui/settings/settings_widgets.dart' show RucSwitch, SettingsChoiceTile;
 import 'gestures.dart';
+import 'motion_values.dart';
+import 'motion_view.dart';
 import 'animated_children.dart';
 import 'canvas.dart';
 import 'time_text.dart';
@@ -47,7 +49,11 @@ class MiniRenderer {
     this.bottomInset = 0,
     this.media,
     this.original,
-  });
+    MiniMotions? motions,
+  }) : motions = motions ?? MiniMotions(still: true);
+
+  /// 应用里会动的数。没给就都停在原处（截图）。
+  final MiniMotions motions;
 
   /// 插件包住原生组件时（见 lib/plugins/ui.dart），`Original` 节点画成它。
   final Widget Function(MiniNode n)? original;
@@ -98,6 +104,14 @@ class MiniRenderer {
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
 
+  /// 积木要留页边距；Motion、Layers、跟手的 Gesture 看里面放的是什么。
+  static bool _isBlock(MiniNode n) {
+    if (n.type != 'Motion' && n.type != 'Layers' && !(n.type == 'Gesture' && MiniHandGesture.needed(n))) {
+      return _blocks.contains(n.type);
+    }
+    return n.children.isEmpty || _isBlock(n.children.first);
+  }
+
   /// [banner] 是 App 加在标题下面的一条（见 permission_banner.dart）。
   Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0, Widget? banner}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
@@ -132,8 +146,11 @@ class MiniRenderer {
     refreshing.value = root.flag('refreshing');
     final refresh = root.handler('onRefresh');
     // 行的长按菜单打开时，同一页上其余各项变淡。
+    final scroll = motions.cellOf(root.props['scroll']);
+    Widget scrolled(Widget page) =>
+        scroll == null ? page : MiniScrollValue(motions: motions, cell: scroll, child: page);
     return RucMenuFocus(
-      child: RucPage(
+      child: scrolled(RucPage(
         bottomBar: _footer(root),
         title: root.str('title') ?? '',
         controller: controller,
@@ -163,7 +180,7 @@ class MiniRenderer {
               ),
           SliverToBoxAdapter(child: SizedBox(height: Gap.xxl + bottomInset + bottom)),
         ],
-      ),
+      )),
     );
   }
 
@@ -230,7 +247,7 @@ class MiniRenderer {
   }
 
   /// 页面上直接放的一个孩子。积木和分组卡片左右对齐，作者不用知道页边距。
-  Widget _pageChild(MiniNode c) => _blocks.contains(c.type)
+  Widget _pageChild(MiniNode c) => _isBlock(c)
       ? Padding(
           padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.s),
           child: _At(place: _Place.nested, child: build(c)),
@@ -509,8 +526,16 @@ const _tabular = [FontFeature.tabularFigures()];
 
 // ---- 节点 ----
 
+/// 只有一个孩子就直接用它，几个就竖着排。
+Widget _only(MiniNode n, MiniRenderer r) => n.children.length == 1
+    ? r.build(n.children.single)
+    : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n));
+
 class _NodeView extends StatelessWidget {
-  const _NodeView(this.n, this.r, {super.key});
+  const _NodeView(this.n, this.r, {super.key, this.scrolling = false});
+
+  /// 外面已经接上 scroll。
+  final bool scrolling;
 
   final MiniNode n;
   final MiniRenderer r;
@@ -520,6 +545,13 @@ class _NodeView extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final n = this.n;
+    if (n.type == 'Text' && MiniMotionProps.needed(n)) {
+      return MiniMotionProps(
+        motions: r.motions,
+        nodes: [n],
+        builder: (_, now) => _NodeView(now.single, r),
+      );
+    }
     switch (n.type) {
       // ---- 语义组件 ----
       case 'Section':
@@ -574,13 +606,14 @@ class _NodeView extends StatelessWidget {
         if (swipe.isNotEmpty) row = MiniSwipeRow(actions: swipe, onAction: (id) => r.send(id), child: row);
         return row;
       case 'Gesture':
-        return MiniGesture(
-          n: n,
-          send: r.send,
-          child: n.children.length == 1
-              ? r.build(n.children.single)
-              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: r.children(n)),
-        );
+        final child = _only(n, r);
+        return MiniHandGesture.needed(n)
+            ? MiniHandGesture(n: n, motions: r.motions, send: r.send, child: child)
+            : MiniGesture(n: n, send: r.send, child: child);
+      case 'Motion':
+        return MiniMotion(n, r.motions, child: n.children.isEmpty ? null : _only(n, r));
+      case 'Layers':
+        return MiniLayers(n, r.children(n));
       case 'Field':
         return switch (n.str('type')) {
           'text' || 'number' => _InputField(n, r),
@@ -742,7 +775,7 @@ class _NodeView extends StatelessWidget {
           return MiniTimeText(at: at, format: n.str('format'), past: n.str('past'), builder: text);
         }
         return Text(
-          n.str('text') ?? '',
+          n.str('text') ?? miniText(n),
           style: style,
           maxLines: lines,
           overflow: lines == null ? null : TextOverflow.ellipsis,
@@ -772,6 +805,12 @@ class _NodeView extends StatelessWidget {
         );
       case 'Spacer':
         return SizedBox.square(dimension: miniGap(n.str('size') ?? 'm'));
+      case 'Scroll' when r.motions.cellOf(n.props['scroll']) != null && !scrolling:
+        return MiniScrollValue(
+          motions: r.motions,
+          cell: r.motions.cellOf(n.props['scroll'])!,
+          child: _NodeView(n, r, scrolling: true),
+        );
       case 'Scroll':
         final horizontal = n.str('dir') != 'column';
         final gap = miniGap(n.str('gap'));
@@ -837,7 +876,7 @@ class _Section extends StatelessWidget {
 Widget _item(MiniNode n, bool first, bool last, MiniRenderer r) {
   if (n.type != 'Row' || MiniSwipeAction.of(n).isEmpty) {
     // 积木在卡片里和行的文字左右对齐；行、输入框这类自己带着行的内边距。
-    final child = MiniRenderer._blocks.contains(n.type)
+    final child = MiniRenderer._isBlock(n)
         ? Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
             child: _At(place: _Place.nested, child: r.build(n)),

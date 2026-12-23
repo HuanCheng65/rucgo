@@ -139,6 +139,8 @@
   // 对得上返回 null，否则返回「路径 + 哪里不对」。
   function mismatch(spec, v, path) {
     if (v === undefined || spec.t === 'any') return null;
+    if (spec.t === 'motion') return isMotion(v) && (!spec.base || v.$m) ? null : path + ' 应该是' + describe(spec) + '，现在是' + show(v);
+    if (isMotion(v) && !spec.or) return path + ' 这里不能用会动的数，要' + describe(spec);
     if (v === null) return spec.null ? null : path + ' 不能是 null';
     if (spec.or) {
       for (var i = 0; i < spec.or.length; i++) if (!mismatch(spec.or[i], v, '')) return null;
@@ -182,6 +184,8 @@
     return ok ? null : path + ' 应该是' + describe(spec) + '，现在是' + show(v);
   }
 
+  function isMotion(v) { return !!v && typeof v === 'object' && ('$m' in v || '$x' in v || '$clock' in v || '$f' in v); }
+
   function isRecord(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
 
   function describe(spec) {
@@ -189,6 +193,7 @@
     if (spec.list) return '列表';
     if (spec.obj) return '对象 {' + Object.keys(spec.obj).join(', ') + '}';
     if (spec.or) return spec.or.map(describe).join('或');
+    if (spec.t === 'motion') return spec.base ? ' motion() 建的数' : '会动的数';
     return { string: '文字', number: '数字', boolean: 'true/false', fn: '函数', object: '对象' }[spec.t] || '其他值';
   }
 
@@ -197,6 +202,7 @@
     if (typeof v === 'number') return '数字 ' + v;
     if (typeof v === 'boolean') return String(v);
     if (typeof v === 'function') return '函数';
+    if (isMotion(v)) return '会动的数';
     if (Array.isArray(v)) return '列表';
     if (v && typeof v === 'object') return '对象';
     return String(v);
@@ -243,6 +249,12 @@
       delete inst.slots[k];
       if (s.value && typeof s.value.dispose === 'function') { try { s.value.dispose(); } catch (e) { report(e); } }
     }
+  }
+
+  // 组件重跑拿回同一个对象（SDK 的 motion）；在模块顶层就是新建一个。
+  function keep(create, site) {
+    var s = slot(site, create);
+    return s ? s.value : create();
   }
 
   function siteOf(args, at) {
@@ -590,6 +602,19 @@
     }
   }
 
+  // 存进来的新列表、新对象里夹着响应式的东西（data.list = [...rest, first]）：换成它们原来的对象，
+  // 免得代理外面再包代理。已经在用的对象不动。
+  function unwrap(v, depth) {
+    var raw = rawOf.get(v);
+    if (raw) return raw;
+    if (depth > 8 || !isPlain(v) || proxyOf.has(v) || Object.isFrozen(v)) return v;
+    for (var k in v) {
+      var x = v[k];
+      if (x !== null && typeof x === 'object') { var y = unwrap(x, depth + 1); if (y !== x) v[k] = y; }
+    }
+    return v;
+  }
+
   function wrap(st, target, isRoot) {
     var hit = proxyOf.get(target);
     if (hit) return hit;
@@ -598,12 +623,12 @@
         if (isRoot && st.gate) { var w = st.gate(); if (w) throw w; }
         if (typeof k !== 'symbol') track(t, k);
         var v = Reflect.get(t, k, r);
-        return isPlain(v) ? wrap(st, v, false) : v;
+        return isPlain(v) && !rawOf.has(v) ? wrap(st, v, false) : v;
       },
       has: function (t, k) { if (typeof k !== 'symbol') track(t, k); return Reflect.has(t, k); },
       ownKeys: function (t) { track(t, ITER); return Reflect.ownKeys(t); },
       set: function (t, k, v) {
-        var raw = rawOf.get(v) || v;
+        var raw = v !== null && typeof v === 'object' ? unwrap(v, 0) : v;
         if (t[k] === raw && k !== 'length') return true;
         var isArr = Array.isArray(t);
         var had = Object.prototype.hasOwnProperty.call(t, k), len = isArr ? t.length : 0;
@@ -1620,6 +1645,7 @@
     computed: computed,
     resource: resource,
     effect: effect,
+    keep: keep,
     site: siteOf,
     propsOf: propsOf,
     open: open,

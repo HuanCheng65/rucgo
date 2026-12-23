@@ -28,12 +28,16 @@ import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/plugins/agenda_services.dart';
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/academic.dart';
 import 'package:rucgo/state/agenda_book.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/handin.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -55,6 +59,7 @@ import 'package:rucgo/ui/handin/handin_page.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 import '../agent/scripted_model.dart';
+import '../miniapp/example_apps.dart' show loansApp;
 import '../support/calendar.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart' show FakeRecorder, MemorySecrets;
@@ -1131,4 +1136,69 @@ void main() {
     expect(undone, isTrue);
     expect(find.text('已撤销'), findsOneWidget);
   });
+
+  testWidgets('迷你应用列的待办、改过的日程：写明来自哪个应用、谁改的', (tester) async {
+    const app = 'app:loans';
+    addTearDown(() => UserApps.installed = const []);
+    final exam = AgendaEvent(
+      id: 'exam:1',
+      title: '学术英语写作（带词典）',
+      source: 'exam',
+      kind: EventKind.exam,
+      start: _today.add(const Duration(hours: 10)),
+      end: _today.add(const Duration(hours: 12)),
+      place: '公共教学一楼1203',
+    );
+    await _show(tester, const TodosPage());
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodosPage)));
+    // 只要它的名字和图标，不让它真的跑起来。
+    UserApps.installed = const [loansApp];
+    await container.read(pluginKernelProvider).install(_Lists([
+      AgendaTodo(
+        id: '$app:1',
+        title: '归还相机',
+        source: app,
+        open: app,
+        can: const {AgendaCan.hide},
+        due: TodoDue.at(_today.add(const Duration(hours: 20))),
+      ),
+    ]));
+    await tester.pumpAndSettle();
+    expect(find.text('归还相机'), findsOneWidget);
+    await _shot(tester, 'app-todos');
+    expect(find.text('打开'), findsOneWidget);
+
+    UserApps.installed = const [];
+    await _show(
+      tester,
+      opened(AgendaEvent(
+        id: exam.id,
+        title: exam.title,
+        source: exam.source,
+        kind: exam.kind,
+        start: exam.start,
+        end: exam.end,
+        place: exam.place,
+        change: (app: app, before: exam),
+      )),
+    );
+    UserApps.installed = const [loansApp];
+    await tap(tester, '开');
+    expect(find.text('修改者'), findsOneWidget);
+    await _shot(tester, 'app-event-changed');
+  });
+}
+
+/// 替应用往待办里列几件。
+class _Lists extends Plugin {
+  _Lists(this.todos);
+
+  final List<AgendaTodo> todos;
+
+  @override
+  String get id => 'test.lists';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  void setup(PluginScope scope) => scope.contribute(agendaTodoList, (_) => todos);
 }

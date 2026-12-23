@@ -69,6 +69,12 @@
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+- 动画和跟手（/sdk/motion.ts）：列表增删、换页、Ring 和 Toggle 这些自带动效，不用写。要自己做时，按需要从简单的选：
+  - <Motion x={open ? 0 : 240} opacity={…} from={{ opacity: 0, y: 16 }}> 数变了就动过去，from 是第一次出现时从哪来。多数情况用它就够。
+  - const x = motion(0)，Gesture 的 drag={{ x, snapX: [0, 200], onEnd }} 让它跟手，x.to(0) 让它动，x.map([0, 200], [1, 0]) 换算出透明度、角度、颜色，一起交给 Motion。要按松手的位置和速度决定做什么，写在 onEnd 里。
+  - Canvas 的图形、Text 的 text 也能用会动的数：跟着数据变的用 follow(值)，一直循环的用 loop(秒) 或 clock，形状要自己算的用 frame({ t: clock, w }, ({ t, w }) => …)，函数里只能用第一个参数给的值和 Math。
+  - 用 setInterval 改 state 做动画会卡，不要这样写。磁贴里不支持动效；wrap 里只用 Motion 的普通数和 clock。
+  - 克制：动效要说明变化（从哪来、到哪去、能不能拖），不为好看一直动；一页最多一处循环的。界面上的操作不能只有手势一种做法，划走删除的也要有按钮或菜单。
 
 一个完整的例子（电费提醒）：
 
@@ -371,6 +377,13 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child; }): RucElement  // resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children
 - Canvas({ height, label, children }: { height: number; label?: string | undefined; children?: Child | ((size: CanvasSize) => Child); }): RucElement  // 画布
 - List<T>({ items, children, more, flex }: ListProps<T>): RucElement  // 清单：放得下几行列几行，放不下时最后一行换成 more(n)
+- clock: Derived<number>  // 一直在走的秒数，从界面打开时算起
+- Derived: typeof Derived  // 算出来的会动的数（或颜色、文字）：跟着它的来源变，自己不能设
+- follow(value: number, move?: Move | undefined): MotionValue  // 跟着一个普通的数：value 变了就动过去，不直接跳
+- frame<A extends Record<string, Num>, R extends number | string>(inputs: A, fn: (values: { [K in keyof A]: number; }) => R): Derived<R extends number ? number : stri…  // 自己写每一帧怎么算
+- loop(seconds: number): Derived<number>  // 每 seconds 秒从 0 走到 1，反复：loop(2).map([0, 0.5, 1], [1, 1.1, 1]) 是一呼一吸
+- motion(initial: number): MotionValue  // 建一个会动的数，initial 是一开始的值
+- MotionValue: typeof MotionValue  // 会动的数，由 motion() 建
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
@@ -390,18 +403,20 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - Stack(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; pad?: Gap | undefined; align?: 'start' | 'center' | 'end' | 'stretch' | 'baseline' | undef…
 - Grid(props: { columns: number; gap?: Gap | undefined; children?: Child; }): RucElement | null
 - Box(props: { bg?: Tone | undefined; radius?: Radius | undefined; pad?: Gap | undefined; gap?: Gap | undefined; onPress?: Press | undefined; children?: Child; }): …
-- Text(props: { text?: string | number | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolean | undefined; strike?: boolean | un…
+- Text(props: { text?: string | number | Derived<number> | Derived<string> | null | undefined; role?: TextRole | undefined; tone?: Tone | undefined; numeric?: boolea…
 - Icon(props: { name: IconName; size?: number | undefined; tone?: Tone | undefined; }): RucElement | null
 - Image(props: { src: string; height?: number | undefined; radius?: Radius | undefined; }): RucElement | null
 - Spacer(props: { size?: Gap | undefined; }): RucElement | null
-- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; children?: Child; }): RucElement | null
-- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 底层手势：只报离散事件，不报逐帧的位置（跟手的部分用 Row 的 swipe、Section 的 onMove）
-- Rect(props: Outlined & { x: number; y: number; w: number; h: number; radius?: number | Radius | undefined; }): RucElement | null  // 矩形
-- Circle(props: Outlined & { cx: number; cy: number; r: number; }): RucElement | null  // 圆，cx/cy 是圆心
-- Segment(props: Shape & { x1: number; y1: number; x2: number; y2: number; width?: number | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
-- Path(props: Outlined & { d: string; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
-- Label(props: Shape & { x: number; y: number; text: string | number; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | undefined; valign?: 'top' | 'm…  // 一段字
-- Picture(props: Shape & { x: number; y: number; w: number; h: number; src: string; radius?: number | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
+- Scroll(props: { dir?: 'row' | 'column' | undefined; gap?: Gap | undefined; scroll?: MotionValue | undefined; children?: Child; }): RucElement | null
+- Gesture(props: { onTap?: Press | undefined; onDoubleTap?: Press | undefined; onLongPress?: Press | undefined; onSwipe?: ((dir: 'left' | 'right' | 'up' | 'down') => vo…  // 手势
+- Motion(props: Moving & { from?: { x?: number | undefined; y?: number | undefined; scale?: number | undefined; scaleX?: number | undefined; scaleY?: number | undefine…  // 里面的东西怎么动
+- Layers(props: { align?: 'center' | 'stretch' | 'left' | 'right' | 'top' | 'bottom' | undefined; height?: number | undefined; children?: Child; }): RucElement | null  // 叠着放，后写的在上面
+- Rect(props: Outlined & { x: Num; y: Num; w: Num; h: Num; radius?: Num | Radius | undefined; }): RucElement | null  // 矩形
+- Circle(props: Outlined & { cx: Num; cy: Num; r: Num; }): RucElement | null  // 圆，cx/cy 是圆心
+- Segment(props: Shape & { x1: Num; y1: Num; x2: Num; y2: Num; width?: Num | undefined; dash?: number | boolean | undefined; }): RucElement | null  // 线段
+- Path(props: Outlined & { d: string | Derived<string>; }): RucElement | null  // SVG 路径，d 认 M L H V C S Q T A Z
+- Label(props: Shape & { x: Num; y: Num; text: string | number | Derived<number> | Derived<string>; role?: TextRole | undefined; align?: 'start' | 'center' | 'end' | …  // 一段字
+- Picture(props: Shape & { x: Num; y: Num; w: Num; h: Num; src: string; radius?: Num | Radius | undefined; }): RucElement | null  // 图片，铺满给的框
 - VirtualList<T>(props: { items: T[]; renderItem: (item: T, i: number) => RucElement; }): RucElement  // 长列表：只画屏幕附近的行
 - Tile(props: TileProps): RucElement | null  // 磁贴的根
 - Line(props: { title: string; meta?: string | null | undefined; value?: string | null | undefined; }): RucElement | null  // 清单里的一行
