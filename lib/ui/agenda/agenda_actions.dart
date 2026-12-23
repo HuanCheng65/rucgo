@@ -11,17 +11,18 @@ import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../failure.dart';
 import '../services/features.dart';
+import 'agenda_format.dart';
 
-/// 做 [changes]。[said] 是做完说的一句，带「撤销」；不给就不说。存不下去时说明原因，返回
-/// null。
+/// 做 [changes]。[said] 是做完说的一句，带「撤销」；不给就不说。要看结果才知道说什么的给
+/// [say]。存不下去时说明原因，返回 null。
 ///
 /// 要用的东西在动手之前拿好：点了「删除」页面或面板就关了，结果回来时它们已经不在。
 Future<AgendaResult?> changeAgenda(BuildContext context, WidgetRef ref, List<AgendaChange> changes,
-    {String? said}) async {
+    {String? said, String Function(AgendaResult result)? say}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
-    return await changeAgendaOrThrow(context, ref, changes, said: said);
+    return await changeAgendaOrThrow(context, ref, changes, said: said, say: say);
   } on Object catch (error) {
     messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
     return null;
@@ -30,14 +31,14 @@ Future<AgendaResult?> changeAgenda(BuildContext context, WidgetRef ref, List<Age
 
 /// 同 [changeAgenda]，存不下去时照样抛出：面板开着时提示条会被它挡住，由面板自己说明。
 Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, List<AgendaChange> changes,
-    {String? said}) async {
+    {String? said, String Function(AgendaResult result)? say}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final change = ref.read(agendaChangeProvider);
   final result = await change(changes);
-  if (said != null) {
+  if (said ?? say?.call(result) case final text?) {
     messenger.showRucSnackBar(
-      said,
+      text,
       replace: true,
       action: SnackBarAction(
         label: l10n.todoUndo,
@@ -53,6 +54,15 @@ Future<AgendaResult> changeAgendaOrThrow(BuildContext context, WidgetRef ref, Li
   }
   return result;
 }
+
+/// 了结 [todo] 以后说的一句：重复的写上下次是什么时候。[skipped] 是跳过。
+String Function(AgendaResult) settledText(L10n l10n, AgendaTodo todo, {bool skipped = false}) => (result) {
+      final next = todo.repeats ? result.book.todoOf(todo.id)?.currentDue : null;
+      final at = dueText(l10n, next, DateTime.now(), short: true);
+      return at == null
+          ? (skipped ? l10n.todoSkipped : l10n.todoDone)
+          : (skipped ? l10n.todoSkippedNext(at) : l10n.todoDoneNext(at));
+    };
 
 /// 去 [item] 对应的那个功能。
 Future<void> openAgendaItem(BuildContext context, AgendaItem item) async {

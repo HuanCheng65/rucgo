@@ -123,6 +123,7 @@ class _TodoDraft extends IntakeDraft {
           about: [?item.course],
           origin: TodoOrigin(kind: origin.kind, id: origin.id, from: origin.from, quote: item.quote),
           by: 'remi',
+          again: true,
         ),
       );
 }

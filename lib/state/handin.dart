@@ -117,6 +117,7 @@ class HandinBookController extends AsyncNotifier<HandinBook> {
 final handinTodoSource = TodoSource(
   id: AgendaSource.handin,
   todos: _todosProvider,
+  local: true,
   failed: (l10n) => l10n.handinTodosFailed,
   retry: (container) => container.invalidate(handinBookProvider),
   moveDues: (container, dues) async {

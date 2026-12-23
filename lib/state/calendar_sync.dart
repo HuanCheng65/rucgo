@@ -1,9 +1,10 @@
 /// 「日历同步」的状态与时机：什么时候取课表与考试、写进系统日历，失败了怎么办。
 ///
-/// 时机有三个：
+/// 时机有四个：
 /// - 打开 App、登录以后（见 [CalendarSyncObserver] 与 [signInEpochProvider]）：课表与
 ///   考试各取一次。课表页的课表不是 provider，旁观不到，所以这里自己取。
 /// - 课表页、考试页取到新的数据时：直接拿那一份写，不再多打一次服务端。
+/// - 自己添加的日程改了的时候。
 /// - 打开开关、打开某一类时。
 ///
 /// 失败了不打扰：记下原因给设置页显示，隔一阵自己再试（1、5、15、60 分钟）；要重新
@@ -14,6 +15,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agenda/repeat.dart' show dateOf;
 import '../calendar/calendar_plan.dart';
 import '../calendar/calendar_port.dart';
 import '../calendar/calendar_sync.dart';
@@ -24,6 +26,7 @@ import '../systems/graduate/timetable_source.dart';
 import '../systems/portal/identity.dart';
 import '../systems/undergraduate/exams.dart';
 import 'academic.dart';
+import 'agenda.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'settings.dart';
@@ -185,7 +188,13 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
     unawaited(_run(() => _exams(exams)));
   }
 
-  /// 两类都取一遍、写一遍。
+  /// 自己添加的日程读出来了、改了。
+  void agendaChanged(StoredAgenda agenda) {
+    if (!state.on || !state.scopes.contains(CalendarScope.personal)) return;
+    unawaited(_run(() => _personal(agenda)));
+  }
+
+  /// 几类都取一遍、写一遍。
   Future<void> syncAll() async {
     if (!state.on) return;
     await _run(() async {
@@ -200,6 +209,9 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
             await _courses(await _fetchTimetable());
           case CalendarScope.exams:
             await _exams(await ref.read(undergraduateRepositoryProvider).exams());
+          case CalendarScope.personal:
+            // 还没读出来：读出来时 [agendaChanged] 会写。读坏了就不动日历里已有的。
+            if (ref.read(storedAgendaProvider).value case final agenda?) await _personal(agenda);
         }
       }
     });
@@ -290,6 +302,12 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
     _skipped[CalendarScope.courses] = [for (final u in adjustments.unreadable) SkippedMakeup(u.day, u.title)];
   }
 
+  Future<void> _personal(StoredAgenda agenda) => _engine.apply(
+        CalendarScope.personal,
+        planPersonal(agenda.events, dateOf(DateTime.now())),
+        l10n: _l10n,
+      );
+
   Future<void> _exams(List<(ExamBatch, List<Exam>)> exams) async {
     final l10n = _l10n;
     final plan = planExams(exams, l10n);
@@ -325,6 +343,9 @@ final class CalendarSyncObserver extends ProviderObserver {
     } else if (provider == examsProvider) {
       final exams = value.value as List<(ExamBatch, List<Exam>)>;
       scheduleMicrotask(() => container.read(calendarSyncProvider.notifier).examsFetched(exams));
+    } else if (provider == storedAgendaProvider) {
+      final agenda = value.value as StoredAgenda;
+      scheduleMicrotask(() => container.read(calendarSyncProvider.notifier).agendaChanged(agenda));
     }
   }
 }

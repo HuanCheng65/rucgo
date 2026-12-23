@@ -111,11 +111,20 @@ class PersonalTodo {
     if (s == null) return due;
     final d = s.due;
     if (d == null) return null;
-    return switch (s.repeat) {
-      ByCalendar(:final clock?) => TodoDue.at(d.add(clock)),
-      BeforeEach(:final target) => TodoDue.at(d, anchor: DueAnchor(to: target, after: s.after)),
-      _ => TodoDue.day(dateOf(d)),
+    if (s.repeat case BeforeEach(:final target)) return TodoDue.at(d, anchor: DueAnchor(to: target, after: s.after));
+    final clock = switch ((s.once, s.repeat)) {
+      (final once?, _) => once.clock,
+      (_, ByCalendar(:final clock)) => clock,
+      _ => null,
     };
+    return clock == null ? TodoDue.day(dateOf(d)) : TodoDue.at(dateOf(d).add(clock));
+  }
+
+  /// 眼下这一件了结以后，下一件的截止。没有下一件、或还没定，为 null。
+  TodoDue? nextDue(DateTime now, Iterable<DateTime> starts) {
+    final s = series;
+    if (s == null || s.ended) return null;
+    return copyWith(series: s.settle(now, starts: starts)).currentDue;
   }
 
   /// 眼下这一件，以及做完过的。
@@ -204,18 +213,28 @@ class UpdateEvent extends AgendaChange {
   final EditScope? scope;
 }
 
-/// 从 [id] 这一次起换重复规则。
+/// 换一条日程的重复规则：不重复的改成重复，重复的换规则或改成不重复（[repeat] 为 null）。
+///
+/// [scope] 只有 following 与 all。改成不重复时留下的是 [id] 这一次，之前的在 following 里照旧。
 class RescheduleEvent extends AgendaChange {
-  const RescheduleEvent(this.id, this.repeat, {this.until});
+  const RescheduleEvent(this.id, this.repeat,
+      {this.until, this.skipHolidays, this.day, this.scope = EditScope.following});
 
   final String id;
-  final Repeat repeat;
+  final Repeat? repeat;
   final DateTime? until;
+
+  /// 不给就照旧。
+  final bool? skipHolidays;
+
+  /// 这一次同时挪到哪天，没挪为 null。
+  final DateTime? day;
+  final EditScope scope;
 }
 
 class AddTodo extends AgendaChange {
   const AddTodo(this.title,
-      {this.due, this.about = const [], this.note, this.origin, this.open, this.repeat, this.by});
+      {this.due, this.about = const [], this.note, this.origin, this.open, this.repeat, this.by, this.again = false});
 
   final String title;
 
@@ -227,6 +246,9 @@ class AddTodo extends AgendaChange {
   final String? open;
   final TodoRepeat? repeat;
   final String? by;
+
+  /// 用户自己要加的：同一来处的以前移除过也照加。
+  final bool again;
 }
 
 /// 改一件待办。没给的不改；[due] 包一层，才分得清「不改」与「去掉截止」。
@@ -261,7 +283,17 @@ class SkipTodo extends AgendaChange {
   final String id;
 }
 
-/// 移除一条日程或一件待办。重复的必须写明 [scope]；重复待办的 one 就是跳过，用 [SkipTodo]。
+/// 换一件待办的重复规则，[repeat] 为 null 是改成不重复。从眼下这一件起生效：它的截止不在新
+/// 规则里时，挪到之后第一个合规则的日子。
+class RescheduleTodo extends AgendaChange {
+  const RescheduleTodo(this.id, this.repeat);
+
+  final String id;
+  final TodoRepeat? repeat;
+}
+
+/// 移除一条日程或一件待办。重复的必须写明 [scope]；重复待办的 one 就是跳过，用 [SkipTodo]；
+/// following 留着做完过的，all 连同它们一起移除。
 class RemoveItem extends AgendaChange {
   const RemoveItem(this.id, {this.scope});
 
@@ -302,6 +334,9 @@ enum AgendaProblem {
 
   /// 这样改不成立，如把重复的全部挪到另一天。
   notAllowed,
+
+  /// 照这样重复，一次也没有（结束的日期在第一次之前）。
+  neverHappens,
 
   /// 移除过的同一封邮件、同一条通知，不再加回来。
   dismissed,
@@ -360,6 +395,13 @@ class AgendaBook {
     final at = id.lastIndexOf('/');
     return at < 0 ? (id, null) : (id.substring(0, at), id.substring(at + 1));
   }
+
+  /// [id] 说的是本机的哪个日程、哪件待办；重复的给其中一次的编号也认。不是本机的为 null。
+  PersonalEvent? eventOf(String id) => events[split(id).$1];
+  PersonalTodo? todoOf(String id) => todos[split(id).$1];
+
+  /// [id] 是重复日程里原定哪一天的那次。
+  static DateTime? originalOf(String id) => DateTime.tryParse(split(id).$2 ?? '');
 
   /// 照次序做完 [changes]。哪一项不成立就抛 [AgendaChangeError]，一项都不生效。
   AgendaResult apply(List<AgendaChange> changes, {required DateTime now, required StartsOf starts}) =>
@@ -453,10 +495,12 @@ class _Edit {
   }
 
   String _newId() {
-    final id = '${AgendaSource.personal}:${nextId++}';
+    final id = _nextId();
     added.add(id);
     return id;
   }
+
+  String _nextId() => '${AgendaSource.personal}:${nextId++}';
 
   Never _fail(AgendaProblem problem, String id) => throw AgendaChangeError(problem, id);
 
@@ -466,11 +510,10 @@ class _Edit {
         _addEvent(change);
       case UpdateEvent():
         _updateEvent(change);
-      case RescheduleEvent(:final id, :final repeat, :final until):
-        final (event, series, original) = _occurrence(id);
-        final next = series.reschedule(original, repeat, until: until);
-        dropped.addAll(next.dropped);
-        events[event.id] = event._with(series: next.series);
+      case RescheduleEvent():
+        _rescheduleEvent(change);
+      case RescheduleTodo(:final id, :final repeat):
+        _rescheduleTodo(id, repeat);
       case AddTodo():
         _addTodo(change);
       case UpdateTodo():
@@ -511,28 +554,73 @@ class _Edit {
       events[id] = PersonalEvent.single(id: id, single: e, about: change.about, by: change.by);
       return;
     }
-    final day = dateOf(e.start);
     events[id] = PersonalEvent.repeating(
       about: change.about,
       by: change.by,
-      series: EventSeries(
-        id: id,
-        until: change.until,
-        skipHolidays: change.skipHolidays,
-        segments: [
-          Segment(
-            from: day,
-            repeat: repeat,
-            content: EventContent(
-              title: e.title,
-              place: e.place,
-              clock: e.allDay ? null : _clock(e.start),
-              length: _length(e.start, e.end, allDay: e.allDay),
-            ),
-          ),
-        ],
-      ),
+      series: _series(id, e, repeat, until: change.until, skipHolidays: change.skipHolidays),
     );
+  }
+
+  /// [first] 从它那天起照 [repeat] 重复。那天不合规则时，从之后第一个合规则的日子起。
+  EventSeries _series(String id, SingleEvent first, Repeat repeat, {DateTime? until, required bool skipHolidays}) {
+    final day = repeat.firstHit(dateOf(first.start), until: until) ?? _fail(AgendaProblem.neverHappens, id);
+    return EventSeries(
+      id: id,
+      until: until,
+      segments: [
+        Segment(
+          from: day,
+          repeat: repeat,
+          skipHolidays: skipHolidays,
+          content: EventContent(
+            title: first.title,
+            place: first.place,
+            clock: first.allDay ? null : _clock(first.start),
+            length: _length(first.start, first.end, allDay: first.allDay),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _rescheduleEvent(RescheduleEvent change) {
+    final RescheduleEvent(:id, :repeat, :until, :scope) = change;
+    final event = events[AgendaBook.split(id).$1] ?? _fail(AgendaProblem.notFound, id);
+    if (event.single case final s?) {
+      if (repeat != null) {
+        events[event.id] = event._with(
+            series: _series(event.id, s, repeat, until: until, skipHolidays: change.skipHolidays ?? false));
+      }
+      return;
+    }
+    final (_, series, original) = _occurrence(id);
+    if (scope == EditScope.one) _fail(AgendaProblem.notAllowed, id);
+    if (repeat != null) {
+      final next = series.reschedule(original, repeat,
+              until: until, day: change.day, skipHolidays: change.skipHolidays, scope: scope) ??
+          _fail(AgendaProblem.neverHappens, id);
+      dropped.addAll(next.dropped);
+      events[event.id] = event._with(series: next.series);
+      return;
+    }
+    final o = series.occurrence(original) ?? _fail(AgendaProblem.notFound, id);
+    final shift = change.day == null ? 0 : daysBetween(o.start, change.day!);
+    DateTime at(DateTime t) => DateTime(t.year, t.month, t.day + shift, t.hour, t.minute);
+    final only = SingleEvent(
+      title: o.content.title,
+      place: o.content.place,
+      start: at(o.start),
+      end: at(o.end),
+      allDay: o.content.clock == null,
+    );
+    final before = scope == EditScope.all ? null : series.endBefore(original);
+    if (before == null) {
+      events[event.id] = event._with(single: only);
+    } else {
+      events[event.id] = event._with(series: before);
+      final apart = _nextId();
+      events[apart] = PersonalEvent.single(id: apart, single: only, about: event.about, by: event.by);
+    }
   }
 
   static Duration _clock(DateTime t) => Duration(hours: t.hour, minutes: t.minute);
@@ -574,9 +662,7 @@ class _Edit {
     final (_, series, original) = _occurrence(id);
     final scope = change.scope ?? _fail(AgendaProblem.scopeNeeded, id);
     // 单独取消了的那次不在表上，也就改不到。
-    final now = series.between(original, original).where((o) => o.original == original).firstOrNull ??
-        series.between(addDays(original, -366), addDays(original, 366)).where((o) => o.original == original).firstOrNull ??
-        _fail(AgendaProblem.notFound, id);
+    final now = series.occurrence(original) ?? _fail(AgendaProblem.notFound, id);
     if (change.allDay != null && change.allDay != (now.content.clock == null)) _fail(AgendaProblem.notAllowed, id);
     final start = change.start ?? now.start;
     final end = change.end ?? start.add(now.end.difference(now.start));
@@ -605,7 +691,10 @@ class _Edit {
 
   void _addTodo(AddTodo change) {
     final from = change.origin?.id;
-    if (from != null && dismissed.contains(from)) _fail(AgendaProblem.dismissed, from);
+    if (from != null && dismissed.contains(from)) {
+      if (!change.again) _fail(AgendaProblem.dismissed, from);
+      dismissed.remove(from);
+    }
     final id = _newId();
     final repeat = change.repeat;
     final due = change.due;
@@ -626,6 +715,61 @@ class _Edit {
               after: now,
               due: repeat is BeforeEach ? null : due?.date,
             ).refreshed(now, repeat is BeforeEach ? starts(repeat.target) : const []),
+    );
+  }
+
+  void _rescheduleTodo(String id, TodoRepeat? repeat) {
+    final todo = _openTodo(id);
+    final was = todo.series;
+    final due = todo.currentDue;
+    if (repeat == null) {
+      if (was == null) return;
+      // 做完过的要留着，另存成一份；眼下这一件的编号不变。
+      if (was.history.any((h) => h.done)) {
+        final past = _nextId();
+        todos[past] = PersonalTodo(
+          id: past,
+          title: todo.title,
+          note: todo.note,
+          about: todo.about,
+          by: todo.by,
+          series: was.stopped(id: past),
+        );
+      }
+      todos[todo.id] = PersonalTodo(
+        id: todo.id,
+        title: todo.title,
+        due: due,
+        note: todo.note,
+        origin: todo.origin,
+        open: todo.open,
+        about: todo.about,
+        by: todo.by,
+      );
+      return;
+    }
+    DateTime? first;
+    if (repeat case ByCalendar(repeat: final rule, :final until)) {
+      final today = dateOf(now);
+      final day = due?.date ?? today;
+      final keeps = rule.hits(day) && !(until != null && day.isAfter(until));
+      first = keeps ? day : rule.firstHit(day.isBefore(today) ? today : day, until: until);
+      if (first == null) _fail(AgendaProblem.neverHappens, id);
+    } else if (repeat is AfterDone) {
+      first = due?.date;
+    }
+    var series = TodoSeries(
+      id: todo.id,
+      repeat: repeat,
+      after: now,
+      due: first,
+      number: was?.number ?? 1,
+      history: was?.history ?? const [],
+    );
+    if (repeat is AfterDone && due?.at != null) series = series.moved(first, clock: _clock(due!.at!));
+    todos[todo.id] = todo.copyWith(
+      due: () => null,
+      series: series.refreshed(now, repeat is BeforeEach ? starts(repeat.target) : const []),
     );
   }
 
@@ -692,7 +836,10 @@ class _Edit {
         null => null,
         // 跟着日程走的截止由日程定。
         _ when series.repeat is BeforeEach => _fail(AgendaProblem.notAllowed, id),
-        final due => series.moved(due()?.date),
+        final due => switch (due()) {
+            null => series.moved(null),
+            final d => series.moved(d.date, clock: d.at == null ? null : _clock(d.at!)),
+          },
       },
     );
   }
@@ -707,7 +854,12 @@ class _Edit {
           return;
         }
       }
-      todos.remove(base);
+      final history = todo.series?.history ?? const [];
+      if (scope == EditScope.following && history.any((h) => h.done)) {
+        todos[base] = todo.copyWith(series: todo.series!.stopped());
+      } else {
+        todos.remove(base);
+      }
       if (todo.origin?.id case final from?) dismissed.add(from);
       return;
     }

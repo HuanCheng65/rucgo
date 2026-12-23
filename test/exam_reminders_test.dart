@@ -221,7 +221,14 @@ void main() {
       expect(ReminderKind.applications.idBase, 700000);
       expect(
         [for (final k in ReminderKind.values) if (k.timed) k],
-        [ReminderKind.classes, ReminderKind.reservations, ReminderKind.activities, ReminderKind.exams],
+        [
+          ReminderKind.classes,
+          ReminderKind.reservations,
+          ReminderKind.activities,
+          ReminderKind.exams,
+          ReminderKind.events,
+          ReminderKind.todos,
+        ],
       );
     });
 

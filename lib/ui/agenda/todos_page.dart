@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
+import '../../agenda/quick_due.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
@@ -19,6 +20,7 @@ import '../../state/evaluation.dart';
 import '../failure.dart';
 import '../intake/intake_actions.dart';
 import 'agenda_actions.dart';
+import 'agenda_format.dart';
 import 'source_notes.dart';
 import 'todo_row.dart';
 
@@ -41,10 +43,33 @@ class _TodosPageState extends ConsumerState<TodosPage> {
     super.dispose();
   }
 
-  Future<void> _add() async {
+  /// 点掉过的那句不再认，改了字才重新认。
+  String? _plain;
+
+  /// 输入里写的截止。「下次课前」要写出是哪门课才算得出。
+  ({String title, TodoDue due, AgendaLink? course})? _quick(List<AgendaEvent> ahead) {
+    final text = _text.text.trim();
+    if (text.isEmpty || text == _plain) return null;
+    final now = DateTime.now();
+    final quick = quickDue(text, now);
+    if (quick == null) return null;
+    if (quick.due case final due?) return (title: quick.title, due: due, course: null);
+    final names = {
+      for (final e in ahead)
+        if (e.kind == EventKind.course && text.contains(e.title)) e.title,
+    }.toList()
+      ..sort((a, b) => b.length - a.length);
+    final course = names.isEmpty ? null : findCourse(names.first, ahead);
+    final due = course == null ? null : TodoDue.anchored(DueAnchor(to: course.to, after: now), ahead);
+    return due == null ? null : (title: quick.title, due: due, course: course);
+  }
+
+  Future<void> _add(({String title, TodoDue due, AgendaLink? course})? quick) async {
     final text = _text.text.trim();
     if (text.isEmpty) return;
-    final done = await changeAgenda(context, ref, [AddTodo(text)]);
+    final done = await changeAgenda(context, ref, [
+      quick == null ? AddTodo(text) : AddTodo(quick.title, due: quick.due, about: [?quick.course]),
+    ]);
     if (done != null && mounted) setState(_text.clear);
   }
 
@@ -54,6 +79,9 @@ class _TodosPageState extends ConsumerState<TodosPage> {
     final todos = ref.watch(agendaTodosProvider);
     final book = ref.watch(agendaBookProvider);
     final today = dateOf(DateTime.now());
+    // 写到「课前」才要知道往后的课。
+    final quick = _quick(
+        _text.text.contains('课') ? ref.watch(agendaAheadProvider).value ?? const [] : const []);
     final sunday = addDays(mondayOf(today), 6);
     final groups = <String, List<AgendaTodo>>{};
     for (final todo in todos.open) {
@@ -94,7 +122,9 @@ class _TodosPageState extends ConsumerState<TodosPage> {
           controller: _text,
           enabled: !book.hasError,
           onChanged: () => setState(() {}),
-          onAdd: _add,
+          due: quick == null ? null : dueText(l10n, quick.due, DateTime.now()),
+          onDropDue: () => setState(() => _plain = _text.text.trim()),
+          onAdd: () => _add(quick),
           onPaste: () => intakeClipboard(context),
           onImages: () => intakeImages(context),
         ),
@@ -171,11 +201,15 @@ class _DoneHeader extends StatelessWidget {
 
 /// 底部的输入条。
 class _AddBar extends StatelessWidget {
-  const _AddBar({required this.controller, required this.enabled, required this.onChanged, required this.onAdd, required this.onPaste, required this.onImages});
+  const _AddBar({required this.controller, required this.enabled, required this.onChanged, required this.due, required this.onDropDue, required this.onAdd, required this.onPaste, required this.onImages});
 
   final TextEditingController controller;
   final bool enabled;
   final VoidCallback onChanged;
+
+  /// 认出来的截止，点一下就不要。
+  final String? due;
+  final VoidCallback onDropDue;
   final Future<void> Function() onAdd;
   final Future<void> Function() onPaste;
   final Future<void> Function() onImages;
@@ -203,6 +237,27 @@ class _AddBar extends StatelessWidget {
                 onSubmitted: (_) => unawaited(onAdd()),
               ),
             ),
+            if (due case final due? when filled)
+              Semantics(
+                button: true,
+                label: l10n.todoDueDrop(due),
+                excludeSemantics: true,
+                child: InkWell(
+                  onTap: onDropDue,
+                  customBorder: rucShape(Radii.inner),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: Gap.m),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(due, style: context.type.rowMeta.copyWith(color: c.brand)),
+                        const SizedBox(width: Gap.xs),
+                        Icon(Icons.close_rounded, size: 14, color: c.textTertiary),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             RucSwitcher(
               fast: true,
               alignment: Alignment.center,
