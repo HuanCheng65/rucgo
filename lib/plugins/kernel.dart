@@ -11,6 +11,9 @@
 ///
 /// 只在一段对话里生效的插件装进 [Kernel.fork] 出来的内核：看得见全 App 的，互相看不见。
 ///
+/// 要整个换掉一个插件，就在 [Plugin.replaces] 里写它的编号：代替它的启动以后，它登记的东西一样都
+/// 看不见；代替它的停用、出错停用、删除，它自动回来，数据一直留着。
+///
 /// 插件停用时它登记的东西全部撤掉，调用自动回到内置实现。每次调用留一份追踪
 /// （[CallTrace]），开发者模式里看「这一步经过了哪些插件、各花多久」。
 library;
@@ -186,12 +189,21 @@ class CallTrace {
 
 /// 清单里写了能碰的东西，都是名字。
 class Grants {
-  const Grants({this.provide = const {}, this.intercept = const {}, this.wrap = const {}, this.on = const {}});
+  const Grants({
+    this.provide = const {},
+    this.intercept = const {},
+    this.wrap = const {},
+    this.on = const {},
+    this.replace = const {},
+  });
 
   final Set<String> provide;
   final Set<String> intercept;
   final Set<String> wrap;
   final Set<String> on;
+
+  /// 能整个代替的插件（[Plugin.id]）。
+  final Set<String> replace;
 }
 
 /// 插件：[setup] 里用 scope 登记东西。
@@ -208,6 +220,13 @@ abstract class Plugin {
 
   /// 要等哪些服务有人提供了才启动。提供的人走了，它也跟着停下，回来了再启动。
   Set<Service> get needs => const {};
+
+  /// 整个代替哪几个插件（[Plugin.id]）。几个都代替同一个时，后装的生效。在代替它的进不去的对话里
+  /// （[conversations]），被代替的照旧。
+  Set<String> get replaces => const {};
+
+  /// 至少什么来历的才能整个代替它。App 离了就不能用的（对话循环、授权、办理）只许可信的插件。
+  Trust get replaceableBy => Trust.user;
 
   /// 登记服务、拦截、事件。可以是异步的（JS 插件要先起引擎）。
   FutureOr<void> setup(PluginScope scope);
@@ -348,6 +367,37 @@ class _Wrap implements _Registered {
   final Object wrapper;
 }
 
+/// 插件登记的是哪一种。
+enum Registration { provide, intercept, wrap, on }
+
+enum PluginState {
+  running,
+  starting,
+
+  /// 等它要的服务有人提供（[Plugin.needs]）。
+  waiting,
+
+  /// 启动时出错了。
+  failed,
+
+  /// 被别的插件整个代替了。
+  replaced,
+}
+
+/// 一个插件此刻的样子，见 [Kernel.inspect]。
+class PluginStatus {
+  const PluginStatus(this.plugin, {required this.state, required this.replacedBy, required this.registered});
+
+  final Plugin plugin;
+  final PluginState state;
+
+  /// 代替它的插件。
+  final String? replacedBy;
+
+  /// 登记了哪些：服务、包装点、事件的名字。
+  final Map<Registration, Set<String>> registered;
+}
+
 /// 一个装着的插件。[scope] 为空是在等它要的服务（[Plugin.needs]）。
 class _Entry {
   _Entry(this.plugin);
@@ -400,6 +450,115 @@ class Kernel {
     ...?of(this)[name],
   ];
 
+  /// 同 [_all]，去掉被整个代替了的插件登记的。
+  List<T> _live<T extends _Registered>(Map<String, List<T>> Function(Kernel k) of, String name) {
+    final hidden = _hidden;
+    final all = _all(of, name);
+    return hidden.isEmpty ? all : [for (final item in all) if (!hidden.containsKey(item.plugin.id)) item];
+  }
+
+  /// 哪个插件启动了、停了，每变一次加一。
+  int get _starts => _ownStarts + (_parent?._starts ?? 0);
+  var _ownStarts = 0;
+  var _hiddenAt = -1;
+  var _hiddenNow = const <String, String>{};
+
+  /// 在这一层里被代替了的：编号 → 代替它的那个。
+  Map<String, String> get _hidden {
+    final at = _starts;
+    if (at == _hiddenAt) return _hiddenNow;
+    _hiddenAt = at;
+    return _hiddenNow = _whoReplaces();
+  }
+
+  /// 这一层看得见的插件，照装的先后。
+  Iterable<_Entry> get _visible => [
+    for (final e in _parent?._visible ?? const <_Entry>[])
+      if (_admits?.call(e.plugin) ?? true) e,
+    ..._entries.values,
+  ];
+
+  Map<String, String> _whoReplaces() {
+    final all = [..._visible];
+    if (!all.any((e) => e.scope != null && e.plugin.replaces.isNotEmpty)) return const {};
+    final out = <String, String>{};
+    for (final (i, q) in all.indexed) {
+      if (q.scope == null || q.plugin.replaces.isEmpty) continue;
+      for (final (j, p) in all.indexed) {
+        if (i == j) continue;
+        final covers = q.plugin.replaces.contains(p.plugin.id) && q.plugin.trust.index <= p.plugin.replaceableBy.index;
+        final covered = p.plugin.replaces.contains(q.plugin.id) && p.plugin.trust.index <= q.plugin.replaceableBy.index;
+        // 互相代替、代替同一个的，后装的算数。
+        final rivals = p.scope != null && (covered || p.plugin.replaces.any(q.plugin.replaces.contains));
+        if (rivals ? i > j : covers) out[p.plugin.id] = q.plugin.id;
+      }
+    }
+    return out;
+  }
+
+  /// [change] 让哪个插件启动、停下。被代替的跟着变了，读它们登记的东西的地方要重读。
+  void _switch(void Function() change) {
+    final before = _hidden;
+    change();
+    _ownStarts++;
+    final after = _hidden;
+    if (before.isEmpty && after.isEmpty) return;
+    final moved = {
+      for (final id in {...before.keys, ...after.keys})
+        if (before.containsKey(id) != after.containsKey(id)) id,
+    };
+    if (moved.isEmpty) return;
+    for (Kernel? k = this; k != null; k = k._parent) {
+      for (final (kind, _) in k._registries) {
+        for (final MapEntry(:key, :value) in kind.entries) {
+          if (value.any((r) => moved.contains(r.plugin.id))) _bump(key);
+        }
+      }
+    }
+  }
+
+  List<(Map<String, List<_Registered>>, Registration)> get _registries => [
+    (_providers, Registration.provide),
+    (_layers, Registration.intercept),
+    (_wraps, Registration.wrap),
+    (_listeners, Registration.on),
+  ];
+
+  /// 现在是哪个插件整个代替了 [pluginId]，没有是空。
+  String? replacedBy(String pluginId) => _hidden[pluginId];
+
+  /// 这一层看得见的全部插件：是什么状态、登记了哪些东西，照装的先后。
+  List<PluginStatus> inspect() {
+    final hidden = _hidden;
+    return [
+      for (final e in _visible)
+        PluginStatus(
+          e.plugin,
+          state: switch (e) {
+            _ when hidden.containsKey(e.plugin.id) => PluginState.replaced,
+            _ when e.starting => PluginState.starting,
+            _ when e.scope != null => PluginState.running,
+            _ when e.failed => PluginState.failed,
+            _ => PluginState.waiting,
+          },
+          replacedBy: hidden[e.plugin.id],
+          registered: _registeredBy(e.plugin),
+        ),
+    ];
+  }
+
+  Map<Registration, Set<String>> _registeredBy(Plugin plugin) {
+    final out = {for (final r in Registration.values) r: <String>{}};
+    for (Kernel? k = this; k != null; k = k._parent) {
+      for (final (kind, r) in k._registries) {
+        for (final MapEntry(:key, :value) in kind.entries) {
+          if (value.any((x) => identical(x.plugin, plugin))) out[r]!.add(key);
+        }
+      }
+    }
+    return out;
+  }
+
   final _revisions = <String, int>{};
 
   /// 这个服务的提供、拦截每变一次加一。只读一个服务的地方以它判断要不要重读，别的插件
@@ -421,7 +580,7 @@ class Kernel {
 
   /// 包住 [point] 的插件，外层在前。
   List<(Plugin, Object)> wrappers(String point) => [
-    for (final w in _all((k) => k._wraps, point)) (w.plugin, w.wrapper),
+    for (final w in _live((k) => k._wraps, point)) (w.plugin, w.wrapper),
   ];
 
   /// 装、撤插件或插件说自己变了（[touch]）时通知，界面据此重建。
@@ -464,10 +623,12 @@ class Kernel {
   /// 这一层装着它，不管启动了没有。
   bool isInstalled(String pluginId) => _entries.containsKey(pluginId);
 
-  bool isActive(String pluginId) => switch (_entries[pluginId]) {
-    final e? => e.scope != null && !e.starting,
-    null => _parent?.isActive(pluginId) ?? false,
+  bool isActive(String pluginId) => switch (_entryOf(pluginId)) {
+    final e? => e.scope != null && !e.starting && !_hidden.containsKey(pluginId),
+    null => false,
   };
+
+  _Entry? _entryOf(String pluginId) => _entries[pluginId] ?? _parent?._entryOf(pluginId);
 
   /// 装上了，但它要的服务（[Plugin.needs]）还没人提供。
   bool isWaiting(String pluginId) => switch (_entries[pluginId]) {
@@ -480,10 +641,11 @@ class Kernel {
   var _generation = 0;
 
   Iterable<String> get active => [
-    ...?_parent?.active,
-    for (final e in _entries.entries)
-      if (e.value.scope != null && !e.value.starting) e.key,
+    for (final id in _ids)
+      if (isActive(id)) id,
   ];
+
+  Iterable<String> get _ids => [...?_parent?._ids, ..._entries.keys];
 
   /// 装上插件。它要的服务还没人提供时先等着，有了再启动。[Plugin.setup] 是同步的插件，
   /// 这个调用一返回就生效，不用等 Future。
@@ -500,19 +662,35 @@ class Kernel {
     }
   }
 
-  bool _has(String name) => _all((k) => k._providers, name).isNotEmpty;
-
-  bool _ready(Plugin plugin) => plugin.needs.every((s) => _has(s.name));
+  /// 只有它要代替的那个插件提供的不算：它一启动那个就看不见了。
+  bool _ready(Plugin plugin) => plugin.needs.every(
+    (s) => _live((k) => k._providers, s.name).any((p) => !plugin.replaces.contains(p.plugin.id)),
+  );
 
   FutureOr<void> _start(_Entry entry) {
-    final scope = entry.scope = PluginScope._(this, entry.plugin);
+    final scope = PluginScope._(this, entry.plugin);
+    for (final id in entry.plugin.replaces) {
+      if (entry.plugin.trust == Trust.user && !entry.plugin.grants.replace.contains(id)) {
+        entry.failed = true;
+        throw PolicyError('${entry.plugin.id} 的清单里没有写要代替 $id');
+      }
+      final target = _visible.where((e) => e.plugin.id == id).firstOrNull?.plugin;
+      if (target != null && entry.plugin.trust.index > target.replaceableBy.index) {
+        entry.failed = true;
+        throw PolicyError('${entry.plugin.id} 不能代替 $id');
+      }
+    }
+    // 从开始启动起就代替，不等它启动完：界面上不会先闪一下原来的。
+    _switch(() => entry.scope = scope);
     entry.starting = true;
     void failed() {
       _undo(scope);
-      entry
-        ..starting = false
-        ..scope = null
-        ..failed = true;
+      _switch(
+        () => entry
+          ..starting = false
+          ..scope = null
+          ..failed = true,
+      );
       touch();
       _settle();
     }
@@ -579,7 +757,7 @@ class Kernel {
         }
       } else if (entry.scope case final scope? when !ready) {
         _undo(scope);
-        entry.scope = null;
+        _switch(() => entry.scope = null);
         touch();
         // 还在启动的，等它启动完由 _start 释放。
         if (!entry.starting) unawaited(Future.sync(entry.plugin.dispose));
@@ -593,11 +771,14 @@ class Kernel {
   void _startFailed(_Entry entry, Object error) => onAutoDisabled?.call(entry.plugin.id, error);
 
   Future<void> uninstall(String pluginId) async {
-    final entry = _entries.remove(pluginId);
+    final entry = _entries[pluginId];
     final scope = entry?.scope;
+    _switch(() {
+      _entries.remove(pluginId);
+      entry?.scope = null;
+    });
     if (entry == null || scope == null) return;
     _undo(scope);
-    entry.scope = null;
     touch();
     _settle();
     // 还在启动的，等它启动完由 _start 释放。
@@ -630,7 +811,7 @@ class Kernel {
   /// null，不计它出错。
   Map<String, List<List<T>>?> given<A, T>(ListMethod<A, T> method, A args) {
     final out = <String, List<List<T>>?>{};
-    for (final p in _all((k) => k._providers, method.name)) {
+    for (final p in _live((k) => k._providers, method.name)) {
       if (p.plugin.trust != Trust.user) continue;
       final id = p.plugin.id;
       if (out.containsKey(id) && out[id] == null) continue;
@@ -648,7 +829,7 @@ class Kernel {
 
   Future<R> _run<A, R>(Method<A, R> method, A args) {
     final providers = _providersOf(method);
-    final layers = _all((k) => k._layers, method.name);
+    final layers = _live((k) => k._layers, method.name);
     final trace = CallTrace(method.name);
     traces.add(trace);
     if (traces.length > _keepTraces) traces.removeAt(0);
@@ -728,7 +909,7 @@ class Kernel {
   }
 
   List<_Provider> _providersOf(Service service) {
-    final providers = _all((k) => k._providers, service.name);
+    final providers = _live((k) => k._providers, service.name);
     if (providers.isEmpty) throw StateError('没有插件提供 ${service.name}');
     return providers;
   }
@@ -754,7 +935,7 @@ class Kernel {
 
   List<T> _merge<A, T>(ListMethod<A, T> method, A args) {
     // sort 不保证同 order 的先后，带上装的次序。
-    final providers = _all((k) => k._providers, method.name).indexed.toList()
+    final providers = _live((k) => k._providers, method.name).indexed.toList()
       ..sort((a, b) => a.$2.order != b.$2.order ? a.$2.order.compareTo(b.$2.order) : a.$1.compareTo(b.$1));
     final seen = <String>{};
     final out = <T>[];
@@ -785,7 +966,7 @@ class Kernel {
   }
 
   R _runSync<A, R>(SyncMethod<A, R> method, A args) {
-    final layers = _all((k) => k._layers, method.name);
+    final layers = _live((k) => k._layers, method.name);
     R run(int i, A a) {
       if (i == layers.length) return method._provided(this, a);
       final layer = layers[i];
@@ -828,7 +1009,7 @@ class Kernel {
 
   Stream<T> _runStream<A, T>(StreamMethod<A, T> method, A args) {
     final provider = _providersOf(method).last;
-    final layers = _all((k) => k._layers, method.name);
+    final layers = _live((k) => k._layers, method.name);
     Stream<T> run(int i, A a) => i == layers.length
         ? (provider.fn as dynamic)(a) as Stream<T>
         : _streamLayer<A, T>(layers[i], a, (a) => run(i + 1, a));
@@ -900,7 +1081,7 @@ class Kernel {
 
   /// 发一个事件：各监听者各跑各的，出错只记在那个插件上，不影响发事件的一方。
   Future<void> emit<E>(Event<E> event, E value) async {
-    final list = _all((k) => k._listeners, event.name);
+    final list = _live((k) => k._listeners, event.name);
     await Future.wait([
       for (final l in list)
         Future.sync(() async => await (l.fn as dynamic)(value))
