@@ -56,6 +56,8 @@ import '../debug/frame_recorder.dart';
 import '../debug/frame_bench.dart';
 import '../agent/live_status.dart';
 import '../miniapp/apps.dart';
+import '../state/plugins.dart' show pluginKernelProvider, stopFailedApps;
+import '../design/motion_kit.dart';
 import '../miniapp/builder/build_screen.dart';
 import 'live_updates.dart';
 import '../miniapp/background.dart';
@@ -211,6 +213,15 @@ class _AppShellState extends ConsumerState<AppShell>
           when mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         unawaited(showUpdateSheet(context));
       }
+    });
+    // 应用改 App 的部分连续出错、被停用了：记下来，告诉用户。
+    stopFailedApps(ref.read(pluginKernelProvider), (app) {
+      // 可能正在画这一帧，提示放到之后。
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(L10n.of(context).appChangesFailed(app.name));
+        })
+        ..scheduleFrame();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (taps.takeLaunchTarget() case final target?) _openReminder(target);

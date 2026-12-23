@@ -226,6 +226,7 @@ class _MiniAppPlugins {
         }
       } on Object catch (e) {
         debugPrint('${app.id} 改 App 的部分没装上：$e');
+        kernel.onAutoDisabled?.call(app.caller, e);
       }
     }
   }
@@ -249,6 +250,18 @@ class _MiniAppPlugins {
         ? MiniAppHosts.send(app, action, () => ref.read(capabilityRegistryProvider))
         : MiniAppForeground.deliver(app, action, () => ref.read(capabilityRegistryProvider)),
   );
+}
+
+/// 应用改 App 的部分连续出错、被内核停用时：记进开关（重开 App 也不再装），再用 [tell] 告诉
+/// 用户。只在界面这边接，后台不写开关。
+void stopFailedApps(Kernel kernel, void Function(MiniAppManifest app) tell) {
+  kernel.onAutoDisabled = (id, _) {
+    final app = miniAppByCaller(id);
+    if (app == null) return;
+    // 可能正在画这一帧，开关一变界面要重建，放到之后。
+    scheduleMicrotask(() => PluginSwitches.fail(id));
+    tell(app);
+  };
 }
 
 /// 内核每变一次（装、撤插件，插件改了自己的设置）加一。包过的界面看它重建。

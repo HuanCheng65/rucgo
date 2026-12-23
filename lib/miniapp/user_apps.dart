@@ -188,7 +188,10 @@ abstract final class UserApps {
     final list = [for (final a in await _entries()) if (a['id'] != id && a['project'] != project) a, entry];
     await _write(list);
     await load();
-    return byId(id)!;
+    final app = byId(id)!;
+    // 上一版出错停用的，新的一版重新启用。用户自己停用的不动。
+    if (PluginSwitches.failed(app.caller)) await PluginSwitches.forget(app.caller);
+    return app;
   }
 
   /// 删掉应用：名册、装上的代码、项目（草稿与版本）都删，存储里的数据另由调用处清。

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
+import '../../plugins/points.dart' show isPagePoint;
 import '../render.dart' show miniIcon;
 
 /// 方底图标：底色按应用编号固定取一种，图标是 app.json 里的。
@@ -78,14 +79,100 @@ List<(IconData, String)> scopeLines(Iterable<String> scopes) {
 List<(IconData, String)> changeLines(Map<String, Object?> declared) {
   final wraps = {...?(declared['wraps'] as List<Object?>?)?.whereType<String>()};
   final hooks = {
-    ...?(declared['hooks'] as List<Object?>?)?.whereType<Map<String, Object?>>().map((h) => h['name'] as String?),
+    ...?(declared['hooks'] as List<Object?>?)?.whereType<Map<String, Object?>>().map(
+      (h) => (kind: h['kind'] as String? ?? '', name: h['name'] as String? ?? ''),
+    ),
   };
+  // 同一处的几个点说法一样（课表的周网格与按天看），只说一次。
+  String said(Iterable<String> names) => {for (final n in names) changeNames[n] ?? n}.join('、');
+  final pages = wraps.where(isPagePoint).toList();
+  final spots = wraps.where((w) => !isPagePoint(w)).toList();
+  Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
+    for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
+  ];
+  final data = of('data.');
+  final before = of('action.', (k) => k != 'after');
+  final after = of('action.', (k) => k == 'after');
+  final remi = of('agent.');
+  final other = [
+    for (final h in hooks) if (!const ['data.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
+  ];
   return [
-    if (wraps.any((w) => w.startsWith('timetable.'))) (Icons.calendar_view_week_outlined, '改动课表的显示'),
-    if (wraps.contains('remi.settings@1')) (Icons.tune, '在 Remi 设置中添加选项'),
-    if (hooks.any((h) => h != null && h.startsWith('agent.prompt.'))) (Icons.forum_outlined, '在向 Remi 提问时附加内容'),
+    if (pages.isNotEmpty) (Icons.web_asset_outlined, '改动整个页面：${said(pages)}'),
+    if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
+    if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
+    if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可以拦下：${said(before)}'),
+    if (after.isNotEmpty) (Icons.task_alt, '办理后得知结果：${said(after)}'),
+    if (remi.isNotEmpty) (Icons.forum_outlined, '改动 Remi 收到的内容：${said(remi)}'),
+    if (other.isNotEmpty) (Icons.extension_outlined, said(other)),
   ];
 }
+
+/// 开放给应用改的每一处怎么叫。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
+const changeNames = {
+  'timetable.block@1': '课表',
+  'timetable.lesson@1': '课表',
+  'remi.settings@1': 'Remi 设置',
+  'remi.button@1': 'Remi 按钮',
+  'shell.above-bar@1': '底栏上方',
+  'card.balance@1': '校园卡余额',
+  'card.power@1': '宿舍电量',
+  'card.trade@1': '校园卡流水',
+  'grades.course@1': '成绩',
+  'exams.exam@1': '考试安排',
+  'page.today@1': '今天',
+  'page.services@1': '服务',
+  'page.timetable@1': '课表',
+  'page.grades@1': '成绩',
+  'page.exams@1': '考试安排',
+  'page.evaluation@1': '评教',
+  'page.courseSearch@1': '全校开课',
+  'page.freeRooms@1': '空教室',
+  'page.creditProgress@1': '学分进度',
+  'page.card@1': '校园卡',
+  'page.paycode@1': '付款码',
+  'page.trades@1': '校园卡流水',
+  'page.bill@1': '校园卡账单',
+  'page.power@1': '宿舍电费',
+  'page.repair@1': '报修',
+  'page.canteen@1': '食堂人流',
+  'page.booking@1': '空间预约',
+  'page.sports@1': '体育场馆',
+  'page.reservations@1': '我的预约',
+  'page.notices@1': '学校通知',
+  'page.news@1': '新闻',
+  'page.activities@1': '活动',
+  'page.hall@1': '办事大厅',
+  'page.applications@1': '我的申请',
+  'page.visitor@1': '访客预约',
+  'page.fees@1': '缴费',
+  'page.income@1': '收入发放',
+  'page.spaces.hall@1': '空间列表',
+  'page.spaces.room@1': '空间详情',
+  'page.hall.apply@1': '办事大厅申请表',
+  'page.remi@1': 'Remi 对话',
+  'agent.prompt.session@1': '系统提示与工具',
+  'agent.prompt.turn@1': '提问时附带的内容',
+  'data.timetable@1': '课表',
+  'data.schedule@1': '日程',
+  'data.card.account@1': '校园卡余额与状态',
+  'data.card.trades@1': '校园卡流水',
+  'data.card.dorm@1': '宿舍电量',
+  'data.grades@1': '成绩',
+  'action.space.book@1': '预约空间',
+  'action.space.cancel@1': '取消空间预约',
+  'action.activity.join@1': '报名活动',
+  'action.activity.leave@1': '取消报名',
+  'action.visitor.book@1': '预约访客',
+  'action.visitor.cancel@1': '取消访客预约',
+  'action.card.loss.report@1': '挂失校园卡',
+  'action.card.loss.cancel@1': '解挂校园卡',
+  'action.evaluation.save@1': '保存评教',
+  'action.evaluation.submit@1': '提交评教',
+  'action.repair.submit@1': '提交报修',
+  'action.hall.submit@1': '提交办事大厅申请',
+  'action.hall.revoke@1': '撤回办事大厅申请',
+};
 
 /// 黑底小钮：制作页顶栏的「添加」「更新」、应用卡上的「打开」。
 class MiniPillButton extends StatelessWidget {

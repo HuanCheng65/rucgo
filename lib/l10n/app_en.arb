@@ -590,6 +590,7 @@
   "featureGroupLife": "Daily life",
   "featureGroupNews": "News",
   "featureGroupFinance": "Finance",
+  "appChangesFailed": "“{name}” kept failing, so its changes to the app are off",
   "servicesFavoritesNote": "These are the services you starred in the portal",
   "servicesElsewhere": "Elsewhere",
   "capabilityAll": "All",

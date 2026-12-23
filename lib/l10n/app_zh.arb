@@ -876,6 +876,8 @@
   "featureGroupLife": "生活",
   "featureGroupNews": "资讯",
   "featureGroupFinance": "财务",
+  "appChangesFailed": "「{name}」连续出错，已停用它对 App 的改动",
+  "@appChangesFailed": {"placeholders": {"name": {"type": "String"}}},
   "servicesFavoritesNote": "常用是你在门户里收藏的服务",
   "servicesElsewhere": "在别处",
   "capabilityAll": "全部",

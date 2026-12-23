@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_run.dart';
+import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/switches.dart';
@@ -54,6 +55,46 @@ void main() {
     expect(PluginSwitches.isOn('app:a'), isFalse);
     expect(PluginSwitches.isOn('beta', byDefault: false), isTrue);
     expect(PluginSwitches.isOn('app:b'), isTrue);
+  });
+
+  test('出错停用的记得原因；用户重新启用、忘掉以后不再算', () async {
+    await PluginSwitches.fail('app:a');
+    await PluginSwitches.fail('app:b');
+    await PluginSwitches.set('app:b', true);
+    PluginSwitches.useRoot(tmp);
+    await PluginSwitches.load();
+    expect(PluginSwitches.isOn('app:a'), isFalse);
+    expect(PluginSwitches.failed('app:a'), isTrue);
+    expect(PluginSwitches.isOn('app:b'), isTrue);
+    expect(PluginSwitches.failed('app:b'), isFalse);
+    await PluginSwitches.forget('app:a');
+    expect(PluginSwitches.isOn('app:a'), isTrue);
+    expect(PluginSwitches.failed('app:a'), isFalse);
+  });
+
+  test('应用连续出错：停用并告诉用户，装上新的一版重新启用；用户自己停用的不动', () async {
+    UserApps.useRoot(tmp);
+    Future<void> install(int version) => UserApps.install(
+      id: 'a',
+      project: 'p',
+      version: version,
+      appJson: {'name': '核对', 'icon': 'star', 'description': '', 'scopes': <String>[]},
+      bundle: '',
+    );
+    await install(1);
+    final kernel = Kernel();
+    final told = <String>[];
+    stopFailedApps(kernel, (app) => told.add(app.name));
+    kernel.onAutoDisabled!('app:a', StateError('坏了'));
+    kernel.onAutoDisabled!('别的插件', StateError('坏了'));
+    await pumpEventQueue();
+    expect(told, ['核对']);
+    expect(PluginSwitches.failed('app:a'), isTrue);
+    await install(2);
+    expect(PluginSwitches.isOn('app:a'), isTrue);
+    await PluginSwitches.set('app:a', false);
+    await install(3);
+    expect(PluginSwitches.isOn('app:a'), isFalse);
   });
 
   test('文件坏了当作没动过', () async {
