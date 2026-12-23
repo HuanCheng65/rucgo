@@ -64,16 +64,21 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
                     RucGroupedItem(
                       first: i == 0,
                       last: i == applications.length - 1,
-                      child: PluginWrap(
+                      child: PluginWrap.item(
                         point: applicationItem,
+                        slots: applicationSlots,
                         rowInset: Gap.l,
                         data: a,
-                        child: RucListRow(
-                          title: a.name,
+                        onOpen: () => _open(context, a),
+                        builder: (context, item) => RucListRow(
+                          title: item.text('name', a.name),
+                          titleStyle: item.title(context.type.rowTitle),
+                          titleEnd: item.titleEnd(context),
+                          below: item.belowInfo(),
                           meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
                           marked: _updated.contains(a.watchKey),
                           trailing: RucStatusTag(
-                            label: a.statusText,
+                            label: item.text('status', a.statusText),
                             tone: a.ongoing
                                 ? context.colors.warning
                                 : a.finished != null

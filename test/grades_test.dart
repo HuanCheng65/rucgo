@@ -16,6 +16,7 @@ import 'package:rucgo/systems/undergraduate/transcript.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/grades_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'support/fills.dart';
 
 /// 样本第一行是 2026-11-28 取下的真实返回（已脱敏，通过制）；后两行照它的字段编了
 /// 一门百分制、一门没及格的，守住分制与及格的读法。
@@ -187,7 +188,8 @@ void main() {
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
-        locale: const Locale('zh'),
+        builder: fillsHost,
+      locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
         home: const GradesPage(),
       ),
@@ -225,5 +227,11 @@ void main() {
     expect(find.text('数学学院'), findsOneWidget);
     expect(find.text('平时成绩'), findsOneWidget);
     expect(find.text('期末成绩'), findsOneWidget);
+  });
+
+  testWidgets('应用能往每门课里放东西', (tester) async {
+    await installFills(tester);
+    await show(tester, '硕士');
+    await expectFills(tester, 'grades');
   });
 }

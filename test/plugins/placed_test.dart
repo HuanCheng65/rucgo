@@ -13,7 +13,7 @@ void main() {
   final declared = <String, String>{};
   for (final f in Directory('lib/plugins').listSync().whereType<File>()) {
     final source = f.readAsStringSync();
-    for (final m in RegExp(r"const (\w+) = (?:Wrap|Slot)Point<[^']*'([\w.-]+@\d+)'").allMatches(source)) {
+    for (final m in RegExp(r"const (\w+) = (?:Wrap|Slot|Item)Point<[^']*'([\w.-]+@\d+)'").allMatches(source)) {
       declared[m[2]!] = m[1]!;
     }
   }
@@ -24,10 +24,22 @@ void main() {
 
   test('每个包装点、空位都有页面在用', () {
     for (final p in openWrapPoints) {
-      if (isPagePoint(p.name)) continue;
+      if (isPagePoint(p.name) || slotOwner(p.name) != p.name) continue;
       final name = declared[p.name];
       expect(name, isNotNull, reason: '${p.name} 没找到声明');
       expect(RegExp('\\b$name\\b').hasMatch(pages), isTrue, reason: '${p.name}（$name）没有哪个页面在用');
+    }
+  });
+
+  test('列表项里都有空位，每种列表项的页面都画了它们', () {
+    final source = [for (final f in Directory('lib/plugins').listSync().whereType<File>()) f.readAsStringSync()].join('\n');
+    for (final p in openWrapPoints.whereType<ItemPoint<Object?>>()) {
+      final name = declared[p.name]!;
+      // 只在 PluginWrap.item 里用，空位才在；另写一个 PluginWrap 就漏了。
+      expect(RegExp('PluginWrap\\(\\s*point: $name\\b').hasMatch(pages), isFalse, reason: '$name 要用 PluginWrap.item');
+    }
+    for (final m in RegExp(r'final (\w+Slots) = ItemSlots').allMatches(source)) {
+      expect(pages, contains(m[1]!), reason: '${m[1]} 没有哪个页面在用');
     }
   });
 

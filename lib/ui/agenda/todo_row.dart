@@ -72,28 +72,34 @@ class _TodoRowState extends ConsumerState<TodoRow> {
       changeAgenda(context, ref, [HideItem(widget.todo.id)], said: L10n.of(context).todoHidden));
 
   @override
-  Widget build(BuildContext context) => PluginWrap(
+  Widget build(BuildContext context) => PluginWrap.item(
     point: todoItem,
+    slots: todoSlots,
     rowInset: TodoTick.width,
     data: widget.todo,
-    child: _body(context),
+    onOpen: _open,
+    builder: _body,
   );
 
-  Widget _body(BuildContext context) {
+  void _open() => widget.todo.can.contains(AgendaCan.edit)
+      ? unawaited(TodoSheet.open(context, widget.todo))
+      : unawaited(openAgendaItem(context, widget.todo));
+
+  Widget _body(BuildContext context, PluginItem<AgendaTodo> item) {
     final todo = widget.todo;
     final can = todo.can;
-    if (!can.contains(AgendaCan.hide)) return _row(context, null);
+    if (!can.contains(AgendaCan.hide)) return _row(context, item, null);
     final l10n = L10n.of(context);
     return RucLongPressMenu(
       semanticLabel: todo.title,
       groups: () => [
         [RucMenuItem(icon: Icons.visibility_off_outlined, label: l10n.todoHide, onTap: _hide)],
       ],
-      builder: (context, open) => _row(context, open),
+      builder: (context, open) => _row(context, item, open),
     );
   }
 
-  Widget _row(BuildContext context, VoidCallback? onLongPress) {
+  Widget _row(BuildContext context, PluginItem<AgendaTodo> item, VoidCallback? onLongPress) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
@@ -113,9 +119,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
         : null;
     final go = todo.done ? null : openText(l10n, todo.open);
     final tidying = !todo.done && ref.watch(todoTidyingProvider.select((ids) => ids.contains(todo.id)));
-    void open() => todo.can.contains(AgendaCan.edit)
-        ? unawaited(TodoSheet.open(context, todo))
-        : unawaited(openAgendaItem(context, todo));
+    final title = item.text('title', todo.title);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,7 +146,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
         Expanded(
           child: InkWell(
             // 办完的学校事项没有可看的；交过的作业能看交了什么。
-            onTap: todo.done && !const {AgendaSource.handin, AgendaSource.obe}.contains(todo.source) ? null : open,
+            onTap: todo.done && !const {AgendaSource.handin, AgendaSource.obe}.contains(todo.source) ? null : _open,
             onLongPress: onLongPress,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: TodoTick.height),
@@ -152,26 +156,29 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    AnimatedDefaultTextStyle(
+                    item.withAfterTitle(
+                      context,
+                      AnimatedDefaultTextStyle(
                       duration: Motion.press,
                       curve: Motion.pressCurve,
                       style: DefaultTextStyle.of(context)
                           .style
-                          .merge(t.rowTitle)
+                          .merge(item.title(t.rowTitle))
                           .copyWith(color: on ? c.textSecondary : c.textPrimary),
                       // 整理好的换上来时淡入。
                       child: RucSwitcher(
                         alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
                         child: tidying
                             ? RucShimmerText(
-                                todo.title,
+                                title,
                                 key: const ValueKey('tidying'),
                                 style: t.rowTitle,
                                 base: c.textSecondary,
                                 highlight: c.textPrimary,
                                 maxLines: null,
                               )
-                            : Text(todo.title, key: ValueKey(todo.title)),
+                            : Text(title, key: ValueKey(title)),
+                      ),
                       ),
                     ),
                     if (course != null || due != null || rule != null) ...[
@@ -185,6 +192,7 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                         style: t.rowMeta.copyWith(color: c.textSecondary),
                       ),
                     ],
+                    item.belowInfo(),
                   ],
                 ),
               ),

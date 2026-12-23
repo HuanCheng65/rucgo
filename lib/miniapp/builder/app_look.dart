@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
-import '../../plugins/points.dart' show isPagePoint;
+import '../../plugins/points.dart' show isPagePoint, slotOwner;
 import '../../capabilities/permissions.dart' show AppPermission;
-import '../permissions.dart' show changeReads, everyText;
+import '../permissions.dart' show changeReadOf, everyText;
 import '../render.dart' show miniIcon;
 
 /// 方底图标：底色按应用编号固定取一种，图标是 app.json 里的。
@@ -88,7 +88,7 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     ),
   };
   // 同一处的几个点说法一样（课表的周网格与按天看），只说一次。
-  String said(Iterable<String> names) => {for (final n in names) changeNames[n] ?? n}.join('、');
+  String said(Iterable<String> names) => {for (final n in names) changeNames[slotOwner(n)] ?? n}.join('、');
   final pages = wraps.where(isPagePoint).toList();
   final spots = wraps.where((w) => !isPagePoint(w)).toList();
   Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
@@ -123,11 +123,11 @@ List<String> changedPlaces(Map<String, Object?> manifest, {AppPermission? permis
   ];
   return {
     for (final n in names)
-      if (permission == null || changeReads[n]?.$1 == permission) changeNames[n] ?? n,
+      if (permission == null || changeReadOf(n)?.$1 == permission) changeNames[slotOwner(n)] ?? n,
   }.toList();
 }
 
-/// 开放给应用改的每一处怎么叫。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
+/// 开放给应用改的每一处怎么叫；列表项里的空位照那种列表项叫（[slotOwner]）。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
 const changeNames = {
   'timetable.block@1': '课表',
   'timetable.lesson@1': '课表',

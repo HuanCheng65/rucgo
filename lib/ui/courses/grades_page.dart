@@ -248,11 +248,13 @@ class _UndergradTerm extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == term.courses.length - 1,
-            child: PluginWrap(
+            child: PluginWrap.item(
               point: gradeBlock,
+              slots: gradeSlots,
               rowInset: Gap.l + 2,
               data: (term: term.name, course: course),
-              child: _CourseRow(
+              builder: (_, item) => _CourseRow(
+                item: item,
                 title: course.name.trim(),
                 meta: l10n.gradesRowMeta(
                     course.category, credits(course.credits.toDouble())),
@@ -307,11 +309,12 @@ class _TermGrades extends StatelessWidget {
           RucGroupedItem(
             first: i == 0,
             last: i == grades.length - 1,
-            child: PluginWrap(
+            child: PluginWrap.item(
               point: gradeBlock,
+              slots: gradeSlots,
               rowInset: Gap.l + 2,
               data: (term: term.name, course: grade),
-              child: _GradeRow(grade: grade, term: term.name),
+              builder: (_, item) => _GradeRow(item: item, grade: grade, term: term.name),
             ),
           ),
       ],
@@ -320,7 +323,9 @@ class _TermGrades extends StatelessWidget {
 }
 
 class _GradeRow extends StatelessWidget {
-  const _GradeRow({required this.grade, required this.term});
+  const _GradeRow({required this.item, required this.grade, required this.term});
+
+  final PluginItem<GradeProps> item;
 
   final Grade grade;
   final String term;
@@ -329,6 +334,7 @@ class _GradeRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     return _CourseRow(
+      item: item,
       title: grade.course,
       meta: l10n.gradesRowMeta(grade.category, credits(grade.credits)),
       score: grade.score,
@@ -349,6 +355,7 @@ class _GradeRow extends StatelessWidget {
 /// 收起。没有值的项不列，一项都没有就点不开。
 class _CourseRow extends StatefulWidget {
   const _CourseRow({
+    required this.item,
     required this.title,
     required this.meta,
     required this.score,
@@ -357,6 +364,7 @@ class _CourseRow extends StatefulWidget {
     this.failed = false,
   });
 
+  final PluginItem<GradeProps> item;
   final String title;
   final String meta;
   final String score;
@@ -377,6 +385,7 @@ class _CourseRowState extends State<_CourseRow> {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    final item = widget.item;
     final details = [
       for (final (label, value) in widget.details)
         if (value.trim().isNotEmpty) (label, value.trim()),
@@ -396,15 +405,19 @@ class _CourseRowState extends State<_CourseRow> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(widget.title, style: t.rowTitle),
+                      item.withAfterTitle(
+                        context,
+                        Text(item.text('course', widget.title), style: item.title(t.rowTitle)),
+                      ),
                       const SizedBox(height: 2),
                       Text(widget.meta,
                           style: t.rowMeta.copyWith(color: c.textSecondary)),
+                      item.belowInfo(),
                     ],
                   ),
                 ),
                 const SizedBox(width: Gap.m),
-                Text(widget.score,
+                Text(item.text('score', widget.score),
                     style: t.figureM.copyWith(
                         color: widget.failed ? c.brand : c.textPrimary)),
               ],

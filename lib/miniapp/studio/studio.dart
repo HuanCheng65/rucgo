@@ -9,7 +9,7 @@ import 'dart:convert';
 
 import '../../plugins/hook_trial.dart' show hookSpots;
 import '../../plugins/points.dart';
-import '../../plugins/ui.dart' show miniNodeFromJson;
+import '../../plugins/ui.dart' show ItemPoint, SlotPoint, WrapPoint, miniNodeFromJson, originalChanges, originalLooks;
 import '../../workspace/workspace.dart';
 import '../browser/web_devtool.dart';
 import '../builder/app_look.dart' show changeNames;
@@ -225,19 +225,22 @@ class MiniStudio {
     final points = [...?(d['wraps'] as List<Object?>?)?.whereType<String>()];
     if (points.isEmpty) return '';
     for (final p in points) {
-      if (!miniAppWrapPoints.contains(p)) problems.add('没有包装点 $p，能包的有：${miniAppWrapPoints.join('、')}');
+      if (!miniAppWrapPoints.contains(p)) problems.add('没有 $p 这一处，能用的有：${miniAppWrapPoints.join('、')}');
     }
     final tried = await host.tryWraps(wrapSamples).timeout(const Duration(seconds: 3), onTimeout: () => const {});
     final b = StringBuffer();
+    final open = {for (final p in openWrapPoints) p.name: p};
     for (final MapEntry(key: point, :value) in tried.entries) {
+      final spot = open[point];
+      final call = '${spot is SlotPoint ? 'fill' : 'wrap'} $point';
       for (final (i, r) in (value as List<Object?>).whereType<Map<String, Object?>>().indexed) {
         final props = jsonEncode(r['props']);
         if (r['error'] case final String e) {
-          problems.add('wrap $point 用样例数据 $props 画时出错：${cleanMiniStack(e)}');
+          problems.add('$call 用样例数据 $props 画时出错：${cleanMiniStack(e)}');
           continue;
         }
         if (r['wrote'] == true) {
-          problems.add('wrap $point 画的时候改了数据：wrap 只读数据、算界面，改数据写在按钮的处理函数里');
+          problems.add('$call 画的时候改了数据：这里只读数据、算界面，改数据写在按钮的处理函数里');
         }
         final tree = r['tree'];
         if (tree is! Map) continue;
@@ -245,10 +248,14 @@ class MiniStudio {
         for (final p in miniTreeProblems(node)) {
           // Original 是被包住的原组件，只在 wrap 里有。
           if (p.contains('组件 Original，')) continue;
-          final line = 'wrap $point：$p';
+          final line = '$call：$p';
           if (!problems.contains(line)) problems.add(line);
         }
-        if (i == 0) b.writeln('wrap $point（样例 $props）：\n${miniOutline(node)}');
+        for (final p in _spotProblems(spot, node, r['props'])) {
+          final line = '$call：$p';
+          if (!problems.contains(line)) problems.add(line);
+        }
+        if (i == 0) b.writeln('$call（样例 $props）：\n${miniOutline(node)}');
       }
     }
     // 整页是活的界面：真的画出来，等它取完数。
@@ -276,6 +283,26 @@ class MiniStudio {
     return b.toString();
   }
 
+  /// 一条里面的空位只放得下小东西；Original 上只能改开放的字段。
+  static Iterable<String> _spotProblems(WrapPoint<Object?>? spot, MiniNode root, Object? props) sync* {
+    final small = spot is SlotPoint && spot.place.small;
+    final edits = {if (spot is ItemPoint<Object?>) ...spot.edits, ...originalLooks};
+    final nodes = [root];
+    while (nodes.isNotEmpty) {
+      final n = nodes.removeLast();
+      nodes.addAll(n.children);
+      if (small && !_smallParts.contains(n.type)) {
+        yield '这里只放得下 Text、Badge、Icon 和装它们的 Stack，不能放 ${n.type}；要操作的放进详情里的空位（.detail@1）';
+      }
+      if (n.type != 'Original' || spot is SlotPoint) continue;
+      for (final k in originalChanges(props, n.props).keys) {
+        if (!edits.contains(k)) yield 'Original 上不能改 $k，能改的有：${edits.join('、')}';
+      }
+    }
+  }
+
+  static const _smallParts = {'Pieces', 'Group', 'Empty', 'Text', 'Badge', 'Icon', 'Stack', 'Box', 'Spacer', 'Motion', 'Progress', 'Ring'};
+
   static bool _keepsOriginal(MiniNode n) => n.type == 'Original' || n.children.any(_keepsOriginal);
 
   /// 应用把 App 的一整页换成自己写的，原来的页面和上面的功能就都没有了：用户没有这个意思时不通过。
@@ -290,7 +317,7 @@ class MiniStudio {
       title: '用这个应用替换整个「$name」页',
       details: ['添加后，原来的「$name」页不再显示'],
       web: false,
-      instead: '只想加一点内容的，用 wrap 包住页面里的一条（/sdk/points.ts 里不以 page. 开头的），或往详情的空位（.detail@1）里加几行、几个按钮；'
+      instead: '只想加一点内容的，用 fill 放进页面里的空位（/sdk/points.ts 的 Slots）：列表里每一条的里面，或详情里（.detail@1）加几行、几个按钮；'
           '没有合适的地方时，把功能放进应用自己的页面，finish 时向用户说明。用户确实可能想换掉整页的，先用 ask 问。',
     );
     final no = await gate.allow(action);

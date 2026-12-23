@@ -15,6 +15,7 @@ import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/ui/booking/booking_page.dart';
 import 'package:rucgo/ui/notices/notice_list_page.dart';
+import 'support/fills.dart';
 
 /// 预约页与通知列表用样本数据走一遍：数据一环接一环到齐、画得出来、不溢出。
 ///
@@ -116,6 +117,7 @@ Future<void> _show(WidgetTester tester, Widget page, {bool settle = true}) async
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: page,
@@ -147,6 +149,12 @@ void main() {
     final first = parseNotices(_fixture('notices')).items.first;
     expect(find.textContaining(first.title, findRichText: true), findsOneWidget);
     expect(find.byIcon(Icons.tune), findsOneWidget);
+  });
+
+  testWidgets('应用能往每条通知里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, const NoticeListPage(), settle: false);
+    await expectFills(tester, 'notices');
   });
 }
 

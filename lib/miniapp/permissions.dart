@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart';
 
 import '../capabilities/capability.dart';
 import '../capabilities/permissions.dart';
+import '../plugins/points.dart' show slotOwner;
 import '../plugins/switches.dart';
 import 'apps.dart';
 
@@ -612,6 +613,9 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
   };
 }
 
+/// [name] 这一处会带着哪些数据；列表项里的空位和那种列表项一样。
+(AppPermission, String)? changeReadOf(Object? name) => name is String ? changeReads[slotOwner(name)] : null;
+
 /// 改动 App 的哪一处会带着哪些数据交给应用：包装点、服务的名字 → 权限与范围。
 const changeReads = <String, (AppPermission, String)>{
   'timetable.block@1': (AppPermission.schedule, 'timetable'),
@@ -705,7 +709,7 @@ List<AppNeed> appNeeds(MiniAppManifest app, Map<String, Object?> manifest) {
     for (final h in (manifest['hooks'] as List<Object?>? ?? const []).whereType<Map<String, Object?>>())
       if (h['kind'] != 'provide') h['name'],
   ]) {
-    if (changeReads[name] case (final p, final range)) (changed[p] ??= {}).add(range);
+    if (changeReadOf(name) case (final p, final range)) (changed[p] ??= {}).add(range);
   }
   return [
     for (final p in AppPermission.values)

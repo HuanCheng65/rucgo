@@ -49,11 +49,13 @@ class VisitorPage extends ConsumerWidget {
               RucGroupedItem(
                 first: i == 0,
                 last: i == list.length - 1,
-                child: PluginWrap(
+                child: PluginWrap.item(
                   point: visitorItem,
+                  slots: visitorSlots,
                   rowInset: Gap.l,
                   data: b,
-                  child: _BookingRow(booking: b, onTap: () => _BookingSheet.open(context, b)),
+                  onOpen: () => _BookingSheet.open(context, b),
+                  builder: (_, item) => _BookingRow(item: item, booking: b, onTap: () => _BookingSheet.open(context, b)),
                 ),
               ),
           ],
@@ -127,8 +129,9 @@ Color? _statusTone(RucColors c, VisitorStatus s) => switch (s) {
     };
 
 class _BookingRow extends StatelessWidget {
-  const _BookingRow({required this.booking, required this.onTap});
+  const _BookingRow({required this.item, required this.booking, required this.onTap});
 
+  final PluginItem<VisitorBooking> item;
   final VisitorBooking booking;
   final VoidCallback onTap;
 
@@ -158,14 +161,23 @@ class _BookingRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(b.name, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  item.withAfterTitle(
+                    context,
+                    Text(
+                      item.text('name', b.name),
+                      style: item.title(t.rowTitle),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                   const SizedBox(height: 2),
                   Text(
-                    [if (b.campus.isNotEmpty) b.campus, b.purpose].join(' · '),
+                    [if (b.campus.isNotEmpty) b.campus, item.text('purpose', b.purpose)].join(' · '),
                     style: t.rowMeta.copyWith(color: c.textSecondary),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  item.belowInfo(),
                 ],
               ),
             ),

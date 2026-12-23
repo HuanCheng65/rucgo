@@ -26,6 +26,9 @@ var __app = (() => {
     default: () => Home
   });
 
+  // sdk/points.ts
+  var SLOTS = /* @__PURE__ */ new Set(["remi.settings@1", "shell.above-bar@1", "timetable.lesson.after-title@1", "timetable.lesson.below-info@1", "timetable.lesson.top-right@1", "agenda.event.after-title@1", "agenda.event.below-info@1", "agenda.event.top-right@1", "agenda.todo.after-title@1", "agenda.todo.below-info@1", "notices.item.after-title@1", "notices.item.below-info@1", "activities.item.after-title@1", "activities.item.below-info@1", "bookings.item.after-title@1", "bookings.item.below-info@1", "spaces.item.after-title@1", "spaces.item.below-info@1", "hall.application.after-title@1", "hall.application.below-info@1", "repair.ticket.after-title@1", "repair.ticket.below-info@1", "visitor.booking.after-title@1", "visitor.booking.below-info@1", "card.trade.after-title@1", "card.trade.below-info@1", "grades.course.after-title@1", "grades.course.below-info@1", "exams.exam.after-title@1", "exams.exam.below-info@1", "timetable.course.detail@1", "agenda.event.detail@1", "agenda.todo.detail@1", "grades.course.detail@1", "notices.detail@1", "activities.detail@1", "hall.application.detail@1", "repair.ticket.detail@1", "visitor.booking.detail@1"]);
+
   // sdk/rucgo.ts
   var g = globalThis;
   var rt = g.rucgo;
@@ -680,11 +683,22 @@ var __app = (() => {
   function Original(props = {}) {
     return g.__h("Original", props);
   }
+  Original.open = () => {
+  };
   var wraps = /* @__PURE__ */ new Map();
+  function fill(point, fn) {
+    if (!SLOTS.has(point)) throw new Error(`${point} 不是空位，fill 能用的见 /sdk/points.ts 的 Slots；要改原来的内容用 wrap`);
+    place(point, (props) => fn(props));
+  }
   function wrap(point, fn) {
+    place(point, fn);
+  }
+  function place(point, fn) {
+    const again = wraps.has(point);
     wraps.set(point, fn);
+    if (again) return;
     declarations.wraps.push(point);
-    if (point.startsWith("page.")) return rt.page(point, ({ data }) => fn(data, Original));
+    if (point.startsWith("page.")) return rt.page(point, ({ data }) => wraps.get(point)(data, Original));
     if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
   }
   function renderWrap(point, props, handlers) {
@@ -706,6 +720,7 @@ var __app = (() => {
     return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
   }
   function handlersIn(v, handlers) {
+    if (v === Original.open) return { $h: -1 };
     if (typeof v === "function") {
       handlers.push(v);
       return { $h: handlers.length - 1 };
@@ -964,10 +979,7 @@ var __app = (() => {
   var __LZ0 = ["text"];
   var quiet = stored("quiet", { names: [] });
   var early = (l) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
-  wrap(
-    "timetable.block@1",
-    (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "xs" }, /* @__PURE__ */ __h(Original2, { flex: 1 }), /* @__PURE__ */ __h(Badge, { text: "早八", tone: "warning" })) : /* @__PURE__ */ __h(Original2, null)
-  );
+  fill("timetable.lesson.after-title@1", (lesson) => early(lesson) && /* @__PURE__ */ __h(Badge, { text: "早八", tone: "warning" }));
   wrap(
     "timetable.lesson@1",
     (lesson, Original2) => early(lesson) ? /* @__PURE__ */ __h(Stack, { gap: "s" }, /* @__PURE__ */ __h(Original2, null), /* @__PURE__ */ __h(Box, { bg: "surface", radius: "card", pad: "l" }, /* @__PURE__ */ __h(Stack, { dir: "row", gap: "s", align: "center" }, /* @__PURE__ */ __h(Icon, { name: "alarm", tone: "warning", size: 18 }), /* @__PURE__ */ __h(Stack, { flex: 1 }, /* @__PURE__ */ __h(Text, { $lazy: __LZ0, text: __lazy(() => lesson.room ? `早八，去${lesson.room}` : "早八"), role: "bodyMedium" })), /* @__PURE__ */ __h(Button, { muted: true, onPress: () => quiet.names.push(lesson.name) }, "不再提醒")))) : /* @__PURE__ */ __h(Original2, null)

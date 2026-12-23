@@ -779,6 +779,8 @@ var __app = (() => {
   function Original(props = {}) {
     return g.__h("Original", props);
   }
+  Original.open = () => {
+  };
   var wraps = /* @__PURE__ */ new Map();
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
@@ -799,6 +801,7 @@ var __app = (() => {
     return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
   }
   function handlersIn(v, handlers) {
+    if (v === Original.open) return { $h: -1 };
     if (typeof v === "function") {
       handlers.push(v);
       return { $h: handlers.length - 1 };

@@ -10,8 +10,7 @@
   "uses": [],
   "tile": false,
   "wraps": [
-    "timetable.block@1",
-    "timetable.lesson@1",
+    "timetable.lesson.below-info@1",
     "timetable.course.detail@1"
   ],
   "exports": {}

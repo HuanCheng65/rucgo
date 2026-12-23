@@ -2336,12 +2336,12 @@ export function remoteApp(id: string) {
 // ---------------------------------------------------------------- 改 App
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
-import type { WrapPoints, Services, Lists, Actions } from './points.ts';
+import { SLOTS, type WrapPoints, type Slots, type Edits, type Services, type Lists, type Actions } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
   TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction,
-  CourseDetail, ListedNotice, ActivityItem, BookingItem, CommunityBooking, ApplicationItem, RepairItem, VisitorItem, WrapPoints, Services, Lists,
-  Actions,
+  CourseDetail, ListedNotice, ActivityItem, BookingItem, CommunityBooking, ApplicationItem, RepairItem, VisitorItem, WrapPoints, Slots,
+  Edits, Services, Lists, Actions,
 } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。 */
@@ -2349,36 +2349,86 @@ export function Original(props: { flex?: number } = {}): JSX.Element {
   return g.__h('Original', props);
 }
 
-const wraps = new Map<string, (props: any, original: typeof Original) => JSX.Element | null>();
+/** 给按钮、Box 的 onPress：打开 App 原来点这一条会打开的详情。整个重画时用，直接写 onPress={Original.open}。 */
+Original.open = (): void => {};
+
+/** wrap 交给你的 Original：能改的字段见 points.ts 的 Edits，只改这一处显示的，不改数据。 */
+export interface OriginalOf<K extends keyof WrapPoints> {
+  (
+    props: {
+      flex?: number;
+      /** 变淡。 */
+      dimmed?: boolean;
+      /** 标题划掉。 */
+      struck?: boolean;
+    } & (K extends keyof Edits ? Partial<Pick<WrapPoints[K], Edits[K] & keyof WrapPoints[K]>> : {}),
+  ): JSX.Element;
+  open: () => void;
+}
+
+type Drawn = JSX.Element | null | undefined | false;
+
+const wraps = new Map<string, (props: any, original: any) => Drawn>();
 
 /**
- * 包住 App 里的一个组件（point），交回新的样子；<Original /> 是原来的样子。用到的数据（参数和
- * stored）一变就重画。
+ * 往 App 的空位（point）里放东西，原来的内容不动，由 App 让出地方；几个应用都放时依次排开。这一条不用放的交回
+ * null 或 false。
+ *
+ * 列表里的一条、课表上的一块里面，空位都叫这几个名字：
+ * - after-title：标题后面，放一个 Badge、图标或几个字。
+ * - below-info：接在原来的说明下面，放一两行字、几个 Badge。
+ * - top-right：右上角，放一个小图标（课和日程才有）。
+ * 课表的周网格与按天看共用一份，写一次两边都有。字默认用这一条的字色和小字号，不用写 role、tone。
+ *
+ *   fill('timetable.lesson.below-info@1', (lesson) => missed(lesson) > 0 && <Text>{`缺 ${missed(lesson)} 次`}</Text>)
+ *
+ * 名字以 .detail@1 结尾的是详情里的空位，放几行（Row）、一组（Section）、几个按钮。
+ *
+ *   fill('timetable.course.detail@1', (c) => <Row title="缺勤" value={`${absent(c)} 次`} onPress={() => open(Absence, { course: c.course })} />)
+ *
+ * 画的规矩与 wrap 一样：只读数据、算界面，按钮的 onPress 里什么都能做。
+ */
+export function fill<K extends keyof Slots & string>(point: K, fn: (props: Slots[K]) => Drawn): void {
+  if (!SLOTS.has(point)) throw new Error(`${point} 不是空位，fill 能用的见 /sdk/points.ts 的 Slots；要改原来的内容用 wrap`);
+  place(point, (props) => fn(props));
+}
+
+/**
+ * 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子。只是往里加东西的用 fill。用到的数据
+ * （参数和 stored）一变就重画。
+ *
+ * 改原来写着的字、变淡、划掉、换课程颜色，写在 Original 上；没写的照原样：
+ *
+ *   wrap('timetable.block@1', (lesson, Original) => <Original {...lesson} room={moved(lesson) ?? lesson.room} dimmed={skipped(lesson)} />)
+ *
+ * 也能在外面包一层，或不用 Original 整个重画。重画课程块时底色用 lesson.color，点开原来的详情用 Original.open：
+ *
+ *   wrap('timetable.block@1', (lesson, Original) => <Box bg={lesson.color} radius="inner" pad="xs" onPress={Original.open}><Text>{lesson.name}</Text></Box>)
  *
  * 画是在 App 的界面线程里算的，每次滚动、重建都可能再算：只读数据、算界面，不要在里面改数据、
  * 调能力、取「此刻」。按钮（onPress 等）照常写，和应用自己界面里的一样：改数据、调能力、open、sheet、confirm、
  * toast 都行，打开的页面压在用户正看着的那一页上。
- *
- *   wrap('timetable.block@1', (lesson, Original) => <Stack><Original />{early(lesson) && <Badge text="早八" />}</Stack>)
- *
- * 名字以 .detail@1 结尾的是详情里的空位：在 App 原有内容之外加几行（Row）、一组（Section）、几个按钮，没有要加的
- * 交回 null。
- *
- *   wrap('timetable.course.detail@1', (c) => <Row title="缺勤" value={`${absent(c)} 次`} onPress={() => open(Absence, { course: c.course })} />)
  *
  * 名字以 page. 开头的是 App 的整页：交回一个 <Page> 就整页换掉，<Original /> 是原来那一整页。整页和
  * 应用自己的页面一样写，state、resource、open、调能力都行；应用里只开着一份，stored 是同一份。
  *
  *   wrap('page.card@1', () => <CardHome />)
  */
-export function wrap<K extends keyof WrapPoints>(
+export function wrap<K extends keyof WrapPoints & string>(
   point: K,
-  fn: (props: WrapPoints[K], Original: (props: { flex?: number }) => JSX.Element) => JSX.Element | null,
+  fn: (props: WrapPoints[K], Original: OriginalOf<K>) => Drawn,
 ): void {
+  place(point, fn as (props: any, original: any) => Drawn);
+}
+
+function place(point: string, fn: (props: any, original: any) => Drawn): void {
+  const again = wraps.has(point);
   wraps.set(point, fn);
+  // 同一处写两遍，后一遍算数，不登记两次。
+  if (again) return;
   declarations.wraps.push(point);
   // App 的整页由后台那份画，是活的界面：能用 state、resource，能调能力。
-  if (point.startsWith('page.')) return rt.page(point, ({ data }: { data: any }) => fn(data, Original));
+  if (point.startsWith('page.')) return rt.page(point, ({ data }: { data: any }) => wraps.get(point)!(data, Original));
   if (surface) g.__reg('wrap', point, (props: unknown) => renderWrap(point, props, []) ?? null);
 }
 
@@ -2405,6 +2455,8 @@ function expandWrap(el: any, handlers: Function[]): any[] {
 
 /** 参数里的函数（包括 swipe 这类数组里的 onPress）换成编号。 */
 function handlersIn(v: unknown, handlers: Function[]): unknown {
+  // 打开原来的详情由 App 做，编号 -1（lib/plugins/ui.dart 的 originalOpen）。
+  if (v === Original.open) return { $h: -1 };
   if (typeof v === 'function') {
     handlers.push(v);
     return { $h: handlers.length - 1 };

@@ -90,7 +90,8 @@ class DayAgenda extends StatelessWidget {
           child: wrapEvent(
             e,
             lessonOf(e),
-            _EventBlock(event: e, day: day, tint: tintOf(e), onTap: () => onEvent(e)),
+            onOpen: () => onEvent(e),
+            (item) => _EventBlock(item: item, event: e, day: day, tint: tintOf(e), onTap: () => onEvent(e)),
           ),
         ),
       );
@@ -98,13 +99,40 @@ class DayAgenda extends StatelessWidget {
 
 /// 日程里的一条让插件包一层。[lesson] 是一节课时交给插件的样子；别的日程、对不上节次的课为 null，照日程交。
 /// [block] 是周网格上的一块，否则是按天看的一条。
-Widget wrapEvent(AgendaEvent event, LessonProps? lesson, Widget child, {bool block = false}) => lesson == null
-    ? PluginWrap(point: block ? agendaBlock : agendaEvent, data: event, child: child)
-    : PluginWrap(point: block ? timetableBlock : timetableLesson, data: lesson, child: child);
+/// 两种用同一套空位的名字，[build] 不用分。
+Widget wrapEvent(
+  AgendaEvent event,
+  LessonProps? lesson,
+  Widget Function(PluginItem<Object?> item) build, {
+  required VoidCallback onOpen,
+  bool block = false,
+}) => lesson == null
+    ? PluginWrap.item(
+        point: block ? agendaBlock : agendaEvent,
+        slots: eventSlots,
+        data: event,
+        onOpen: onOpen,
+        builder: (_, item) => build(item),
+      )
+    : PluginWrap.item(
+        point: block ? timetableBlock : timetableLesson,
+        slots: lessonSlots,
+        data: lesson,
+        onOpen: onOpen,
+        builder: (_, item) => build(item),
+      );
+
+/// 应用给这门课换了颜色就用换的，否则是 [look]。
+({Color surface, Color text}) itemLook(RucColors c, PluginItem<Object?> item, ({Color surface, Color text}) look) =>
+    switch (item.course) {
+      final i? => (surface: c.courses[i % c.courses.length].surface, text: c.courses[i % c.courses.length].text),
+      null => look,
+    };
 
 class _EventBlock extends StatelessWidget {
-  const _EventBlock({required this.event, required this.day, required this.tint, required this.onTap});
+  const _EventBlock({required this.item, required this.event, required this.day, required this.tint, required this.onTap});
 
+  final PluginItem<Object?> item;
   final AgendaEvent event;
   final DateTime day;
   final CourseTint? tint;
@@ -114,13 +142,14 @@ class _EventBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
-    final look = eventLook(context.colors, event, tint);
+    final look = itemLook(context.colors, item, eventLook(context.colors, event, tint));
+    final lesson = item.data is LessonProps;
     final soft = look.text.withValues(alpha: 0.78);
     String? detail(String label) => event.details.where((d) => d.label == label).firstOrNull?.value;
     final meta = [
-      ?event.place,
+      if (item.text(lesson ? 'room' : 'place', event.place ?? '') case final place when place.isNotEmpty) place,
       if (detail('periods') case final p?) l10n.agendaPeriods(p),
-      ?detail('teacher'),
+      if (lesson ? item.text('teachers', detail('teacher') ?? '') : detail('teacher') case final who? when who.isNotEmpty) who,
       if (detail('seat') case final seat?) l10n.agendaSeat(seat),
     ].join(' · ');
     // 跨零点的，第二天从 00:00 写起。
@@ -156,15 +185,23 @@ class _EventBlock extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(event.title,
-                        style: (event.allDay ? t.rowTitle : t.heading).copyWith(color: look.text)),
+                    item.withAfterTitle(
+                      context,
+                      ink: look.text,
+                      Text(
+                        item.text(lesson ? 'name' : 'title', event.title),
+                        style: item.title((event.allDay ? t.rowTitle : t.heading).copyWith(color: look.text)),
+                      ),
+                    ),
                     if (meta.isNotEmpty) ...[
                       const SizedBox(height: Gap.xs),
                       Text(meta, style: t.rowMeta.copyWith(color: soft)),
                     ],
+                    item.belowInfo(ink: look.text),
                   ],
                 ),
               ),
+              item.topRight(ink: look.text, padding: const EdgeInsets.only(left: Gap.s)),
             ],
           ),
         ),

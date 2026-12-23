@@ -22,11 +22,12 @@ const cardPowerBlock = WrapPoint<DormPower>(
   describe: '校园卡页横滑第二张：宿舍电量。高度固定。',
 );
 
-const cardTradeBlock = WrapPoint<Trade>(
+const cardTradeBlock = ItemPoint<Trade>(
   'card.trade@1',
   toJson: tradeJson,
   type: {'ref': 'TradeItem'},
   describe: '一笔校园卡流水，校园卡页与流水页共用。',
+  edits: ['merchant'],
 );
 
 /// 一门课的成绩。course 是 Grade 或 UndergradCourse。
@@ -34,11 +35,12 @@ typedef GradeProps = ({String term, Object course});
 
 Object? _gradeRowJson(GradeProps p) => gradeJson(p.course, p.term);
 
-const gradeBlock = WrapPoint<GradeProps>(
+const gradeBlock = ItemPoint<GradeProps>(
   'grades.course@1',
   toJson: _gradeRowJson,
   type: {'ref': 'GradeItem'},
   describe: '成绩页的一门课。点开看其余信息由 App 管。',
+  edits: ['course', 'score'],
 );
 
 Object? _examJson(Exam e) => {
@@ -50,7 +52,7 @@ Object? _examJson(Exam e) => {
   'conflict': e.conflict,
 };
 
-const examBlock = WrapPoint<Exam>(
+const examBlock = ItemPoint<Exam>(
   'exams.exam@1',
   toJson: _examJson,
   type: {
@@ -62,7 +64,12 @@ const examBlock = WrapPoint<Exam>(
     'conflict': {'boolean': '和别的考试撞了'},
   },
   describe: '考试安排页的一场考试。',
+  edits: ['course', 'time', 'room'],
 );
+
+final tradeSlots = ItemSlots<Trade>('card.trade', cardTradeBlock, '一笔校园卡流水');
+final gradeSlots = ItemSlots<GradeProps>('grades.course', gradeBlock, '成绩页的一门课');
+final examSlots = ItemSlots<Exam>('exams.exam', examBlock, '考试安排页的一场考试');
 
 const dataBlocks = <WrapPoint<Object?>>[cardBalanceBlock, cardPowerBlock, cardTradeBlock, gradeBlock, examBlock];
 

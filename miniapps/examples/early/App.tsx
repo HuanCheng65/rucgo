@@ -1,22 +1,13 @@
 // 早八：课表上标出早八的课，按天看时提醒早点出门；哪门不用提醒可以关掉。
-// 示例应用，用来试改 App（wrap 包课表、after 给 Remi 补一句）。
-import { stored, wrap, after, type Lesson } from 'rucgo';
+// 示例应用，用来试改 App（fill 在课程块里加标签、wrap 在外面加一块、after 给 Remi 补一句）。
+import { stored, fill, wrap, after, type Lesson } from 'rucgo';
 import { Page, Section, Row, Stack, Badge, Box, Icon, Text, Button } from 'rucgo/ui';
 
 const quiet = stored<{ names: string[] }>('quiet', { names: [] });
 
 const early = (l: Lesson) => l.fromPeriod <= 2 && !quiet.names.includes(l.name);
 
-wrap('timetable.block@1', (lesson, Original) =>
-  early(lesson) ? (
-    <Stack gap="xs">
-      <Original flex={1} />
-      <Badge text="早八" tone="warning" />
-    </Stack>
-  ) : (
-    <Original />
-  ),
-);
+fill('timetable.lesson.after-title@1', (lesson) => early(lesson) && <Badge text="早八" tone="warning" />);
 
 wrap('timetable.lesson@1', (lesson, Original) =>
   early(lesson) ? (

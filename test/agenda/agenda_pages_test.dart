@@ -83,6 +83,7 @@ import 'package:rucgo/ui/timetable/timetable_page.dart';
 import '../agent/scripted_model.dart';
 import '../miniapp/example_apps.dart' show absencesApp, loansApp;
 import '../support/calendar.dart';
+import '../support/fills.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart' show FakeRecorder, MemorySecrets;
 import 'school_todos_test.dart' show Finance, fee, record, ticket;
@@ -366,7 +367,7 @@ Future<_Store> _show(WidgetTester tester, Widget page,
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(brightness),
-        builder: kernel == null ? null : (_, child) => PluginHost(kernel: kernel, child: child!),
+        builder: kernel == null ? fillsHost : (_, child) => PluginHost(kernel: kernel, child: child!),
         // 待办页自己有 Scaffold，套两层提示条就不在它那一层。
         home: page is TodosPage ? page : Scaffold(body: page),
       ),
@@ -543,6 +544,44 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     }
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('往课、日程、待办里面放东西，不挤出去（${brightness.name}）', (tester) async {
+      await installFills(tester);
+      await _show(tester, const TimetablePage(), brightness: brightness);
+      expect(find.text('网络与通信'), findsWidgets);
+      await expectFills(tester, 'week-${brightness.name}');
+      await tester.tap(find.byTooltip('按天看'));
+      await tester.pumpAndSettle();
+      await expectFills(tester, 'day-${brightness.name}');
+      await _show(tester, const TodosPage(), brightness: brightness);
+      await expectFills(tester, 'todos-${brightness.name}');
+    });
+  }
+
+  testWidgets('改原来写着的：换教室、变淡、划掉、换颜色；整个重画的点开还是原来的详情', (tester) async {
+    await installFills(tester, source: '''
+wrap('timetable.block@1', (l, Original) => l.name === '网络与通信'
+  ? h(Original, Object.assign({}, l, { room: '立德 0302', dimmed: true, struck: true }))
+  : l.name === '数据库系统'
+    ? h('Box', { bg: l.color, radius: 'inner', pad: 'xs', onPress: { \$h: -1 } }, h('Text', { text: '重画 ' + l.name }))
+    : h(Original, Object.assign({}, l, { color: 'course1' })));
+wrap('agenda.block@1', (e, Original) => h(Original, { title: '改了标题' }));
+wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.title }));''');
+    await _show(tester, const TimetablePage());
+    expect(find.text('立德 0302'), findsWidgets);
+    expect(find.text('改了标题'), findsWidgets);
+    final name = tester.widget<Text>(find.text('网络与通信').first);
+    expect(name.style!.decoration, TextDecoration.lineThrough);
+    await shotFills(tester, 'week-edits');
+    await tester.tap(find.text('重画 数据库系统').first);
+    await tester.pumpAndSettle();
+    expect(find.text('教学班'), findsOneWidget, reason: '开的是 App 的课程详情');
+    await tester.tapAt(const Offset(195, 20));
+    await tester.pumpAndSettle();
+    await _show(tester, const TodosPage());
+    expect(find.text('改了：提交班级信息表'), findsOneWidget);
   });
 
   testWidgets('缺勤记录：课程详情里加一行，点开是应用自己的页面，记下后格子上标出，删除先确认', (tester) async {

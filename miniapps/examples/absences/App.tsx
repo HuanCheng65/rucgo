@@ -1,7 +1,7 @@
-// 缺勤记录：课程详情里加一行「缺勤」，点开记录或删除；课表的格子上标出缺过几次。
-// 示例应用，用来试详情里的空位，和放进 App 页面里的按钮打开应用自己的页面。
-import { stored, wrap, open, confirm, format, type Lesson, type CourseDetail } from 'rucgo';
-import { Page, Section, Row, Stack, Badge, Button } from 'rucgo/ui';
+// 缺勤记录：课程详情里加一行「缺勤」，点开记录或删除；课表的课程块里标出缺过几次。
+// 示例应用，用来试课程块与详情里的空位，和放进 App 页面里的按钮打开应用自己的页面。
+import { stored, fill, open, confirm, format, type CourseDetail } from 'rucgo';
+import { Page, Section, Row, Text, Button } from 'rucgo/ui';
 
 interface Absence {
   id: string;
@@ -17,22 +17,12 @@ const absences = stored<Absence[]>('absences', []);
 const keyOf = (c: { course?: string; name: string }) => c.course ?? c.name;
 const of = (course: string) => absences.filter((a) => a.course === course);
 
-const Marked = ({ lesson, original }: { lesson: Lesson; original: JSX.Element }) => {
+fill('timetable.lesson.below-info@1', (lesson) => {
   const count = of(keyOf(lesson)).length;
-  return count === 0 ? (
-    original
-  ) : (
-    <Stack gap="xs">
-      {original}
-      <Badge text={`缺 ${count} 次`} tone="warning" />
-    </Stack>
-  );
-};
+  return count > 0 && <Text>{`缺 ${count} 次`}</Text>;
+});
 
-wrap('timetable.block@1', (lesson, Original) => <Marked lesson={lesson} original={<Original flex={1} />} />);
-wrap('timetable.lesson@1', (lesson, Original) => <Marked lesson={lesson} original={<Original />} />);
-
-wrap('timetable.course.detail@1', (c) => (
+fill('timetable.course.detail@1', (c) => (
   <Row title="缺勤" value={`${of(keyOf(c)).length} 次`} onPress={() => open(Records, { detail: c })} />
 ));
 

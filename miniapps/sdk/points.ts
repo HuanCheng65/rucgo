@@ -1,7 +1,7 @@
 // 由 lib/plugins/plugin_types.dart 生成，不要手改。改了 Dart 那边以后重新生成：
 //   UPDATE_TYPES=1 flutter test test/plugins/plugin_types_test.dart
 
-/** 课表上的一节课（课表周网格上的一块、按天看的一行）。 */
+/** 课表上的一节课（课表周网格上的一块、按天看的一行）。color 是这门课的颜色，用在 <Box bg={lesson.color}>，里面的字自动用配套的字色。 */
 export interface Lesson {
   /** 课程名 */
   name: string;
@@ -23,6 +23,7 @@ export interface Lesson {
   date?: string;
   /** 第几周 */
   week?: number;
+  color?: "course0" | "course1" | "course2" | "course3" | "course4" | "course5" | "course6" | "course7" | "course8" | "course9" | "course10" | "course11" | "course12" | "course13" | "course14" | "course15" | "course16" | "course17" | "course18" | "course19";
 }
 
 /** Remi 组提示时的输入。features 是开着的功能（名字对说明）。 */
@@ -359,17 +360,10 @@ export interface WrapPoints {
   'timetable.block@1': Lesson;
   /** 按天看课表时的一节课。 */
   'timetable.lesson@1': Lesson;
-  /** Remi 设置里的一个空位：放这个应用自己的一组设置。 */
-  'remi.settings@1': null;
   /** 底栏右边 Remi 圆钮里的样子，38 见方。点按、长按录音由 App 管。 */
   'remi.button@1': {
     /** 正在录音 */
     listening: boolean;
-  };
-  /** 底栏上方的一个空位（Remi 页没有），放一小条要用户看见的东西，没有就返回 null。会盖住页面内容，用完收起。 */
-  'shell.above-bar@1': {
-    /** 当前那一格：today、services、card 等 */
-    tab: string;
   };
   /** 校园卡页横滑第一张：余额。高度固定。 */
   'card.balance@1': CardAccountData;
@@ -392,7 +386,7 @@ export interface WrapPoints {
     /** 和别的考试撞了 */
     conflict: boolean;
   };
-  /** 日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，加的东西要放得下。 */
+  /** 日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，外面加的东西要放得下。 */
   'agenda.block@1': AgendaEvent;
   /** 按天看日程时，课以外的一条（考试、预约、自己添加的日程、全天的）。 */
   'agenda.event@1': AgendaEvent;
@@ -412,30 +406,6 @@ export interface WrapPoints {
   'repair.ticket@1': RepairItem;
   /** 访客预约里的一条。 */
   'visitor.booking@1': VisitorItem;
-  /** 课程详情里的空位：点课表上的一节课、课程清单里的一门课都会打开。 */
-  'timetable.course.detail@1': CourseDetail;
-  /** 日程详情里的空位（考试、预约、自己添加的日程；课的见 timetable.course.detail@1）。 */
-  'agenda.event.detail@1': AgendaEvent;
-  /** 待办详情里的空位。只有用户自己的待办有详情，学校系统与应用列的点开是对应的页面。 */
-  'agenda.todo.detail@1': AgendaTodo;
-  /** 成绩页点开一门课，展开的那几行下面的空位。 */
-  'grades.course.detail@1': GradeItem;
-  /** 一条学校通知的正文页，固定在底部的空位，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。 */
-  'notices.detail@1': {
-    id: number;
-    title: string;
-    /** 发布部门 */
-    org: string;
-    publishedAt: string;
-  };
-  /** 活动详情页里的空位，在时间地点下面。 */
-  'activities.detail@1': ActivityItem;
-  /** 一条申请的详情页里的空位，在处理记录上面。 */
-  'hall.application.detail@1': ApplicationItem;
-  /** 一单报修的详情页里的空位，在进度下面。 */
-  'repair.ticket.detail@1': RepairItem;
-  /** 访客预约详情里的空位。 */
-  'visitor.booking.detail@1': VisitorItem;
   /** 今天页。 */
   'page.today@1': null;
   /** 服务页。 */
@@ -519,6 +489,140 @@ export interface WrapPoints {
     task?: string;
   };
 }
+
+/** App 里能用 fill 往里放东西的空位：名字对交给你的数据。 */
+export interface Slots {
+  /** Remi 设置里的一个空位：放这个应用自己的一组设置。 */
+  'remi.settings@1': null;
+  /** 底栏上方的一个空位（Remi 页没有），放一小条要用户看见的东西，没有就返回 null。会盖住页面内容，用完收起。 */
+  'shell.above-bar@1': {
+    /** 当前那一格：today、services、card 等 */
+    tab: string;
+  };
+  /** 课表上的一节课（周网格、按天看都有）的标题后面：一个 Badge、图标或几个字。 */
+  'timetable.lesson.after-title@1': Lesson;
+  /** 课表上的一节课（周网格、按天看都有）里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'timetable.lesson.below-info@1': Lesson;
+  /** 课表上的一节课（周网格、按天看都有）的右上角：一个小图标或一两个字。 */
+  'timetable.lesson.top-right@1': Lesson;
+  /** 课以外的一条日程（周网格、按天看都有）的标题后面：一个 Badge、图标或几个字。 */
+  'agenda.event.after-title@1': AgendaEvent;
+  /** 课以外的一条日程（周网格、按天看都有）里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'agenda.event.below-info@1': AgendaEvent;
+  /** 课以外的一条日程（周网格、按天看都有）的右上角：一个小图标或一两个字。 */
+  'agenda.event.top-right@1': AgendaEvent;
+  /** 一件待办的标题后面：一个 Badge、图标或几个字。 */
+  'agenda.todo.after-title@1': AgendaTodo;
+  /** 一件待办里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'agenda.todo.below-info@1': AgendaTodo;
+  /** 一条学校通知的标题后面：一个 Badge、图标或几个字。 */
+  'notices.item.after-title@1': ListedNotice;
+  /** 一条学校通知里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'notices.item.below-info@1': ListedNotice;
+  /** 一张活动卡的标题后面：一个 Badge、图标或几个字。 */
+  'activities.item.after-title@1': ActivityItem;
+  /** 一张活动卡里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'activities.item.below-info@1': ActivityItem;
+  /** 「我的预约」里的一条的标题后面：一个 Badge、图标或几个字。 */
+  'bookings.item.after-title@1': BookingItem;
+  /** 「我的预约」里的一条里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'bookings.item.below-info@1': BookingItem;
+  /** 成长空间预约记录里的一条的标题后面：一个 Badge、图标或几个字。 */
+  'spaces.item.after-title@1': CommunityBooking;
+  /** 成长空间预约记录里的一条里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'spaces.item.below-info@1': CommunityBooking;
+  /** 「我的申请」里的一条的标题后面：一个 Badge、图标或几个字。 */
+  'hall.application.after-title@1': ApplicationItem;
+  /** 「我的申请」里的一条里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'hall.application.below-info@1': ApplicationItem;
+  /** 报修页的一单的标题后面：一个 Badge、图标或几个字。 */
+  'repair.ticket.after-title@1': RepairItem;
+  /** 报修页的一单里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'repair.ticket.below-info@1': RepairItem;
+  /** 一条访客预约的标题后面：一个 Badge、图标或几个字。 */
+  'visitor.booking.after-title@1': VisitorItem;
+  /** 一条访客预约里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'visitor.booking.below-info@1': VisitorItem;
+  /** 一笔校园卡流水的标题后面：一个 Badge、图标或几个字。 */
+  'card.trade.after-title@1': TradeItem;
+  /** 一笔校园卡流水里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'card.trade.below-info@1': TradeItem;
+  /** 成绩页的一门课的标题后面：一个 Badge、图标或几个字。 */
+  'grades.course.after-title@1': GradeItem;
+  /** 成绩页的一门课里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'grades.course.below-info@1': GradeItem;
+  /** 考试安排页的一场考试的标题后面：一个 Badge、图标或几个字。 */
+  'exams.exam.after-title@1': {
+    course: string;
+    /** 学校给的原文，如「2026-01-12(08:00-10:00)」 */
+    time: string;
+    /** 星期几，1 是星期一 */
+    weekday: number;
+    /** 还没分配考场时没有 */
+    room?: string;
+    seat?: string;
+    /** 和别的考试撞了 */
+    conflict: boolean;
+  };
+  /** 考试安排页的一场考试里面，接在原来的说明下面：一两行字、几个 Badge。 */
+  'exams.exam.below-info@1': {
+    course: string;
+    /** 学校给的原文，如「2026-01-12(08:00-10:00)」 */
+    time: string;
+    /** 星期几，1 是星期一 */
+    weekday: number;
+    /** 还没分配考场时没有 */
+    room?: string;
+    seat?: string;
+    /** 和别的考试撞了 */
+    conflict: boolean;
+  };
+  /** 课程详情里的空位：点课表上的一节课、课程清单里的一门课都会打开。 */
+  'timetable.course.detail@1': CourseDetail;
+  /** 日程详情里的空位（考试、预约、自己添加的日程；课的见 timetable.course.detail@1）。 */
+  'agenda.event.detail@1': AgendaEvent;
+  /** 待办详情里的空位。只有用户自己的待办有详情，学校系统与应用列的点开是对应的页面。 */
+  'agenda.todo.detail@1': AgendaTodo;
+  /** 成绩页点开一门课，展开的那几行下面的空位。 */
+  'grades.course.detail@1': GradeItem;
+  /** 一条学校通知的正文页，固定在底部的空位，不跟着正文滚，放一两行或一个按钮。全文用 notices.get。 */
+  'notices.detail@1': {
+    id: number;
+    title: string;
+    /** 发布部门 */
+    org: string;
+    publishedAt: string;
+  };
+  /** 活动详情页里的空位，在时间地点下面。 */
+  'activities.detail@1': ActivityItem;
+  /** 一条申请的详情页里的空位，在处理记录上面。 */
+  'hall.application.detail@1': ApplicationItem;
+  /** 一单报修的详情页里的空位，在进度下面。 */
+  'repair.ticket.detail@1': RepairItem;
+  /** 访客预约详情里的空位。 */
+  'visitor.booking.detail@1': VisitorItem;
+}
+
+/** <Original /> 上能改的字段，只改这一处显示的；没列的组件只能整个变淡。 */
+export interface Edits {
+  'timetable.block@1': 'name' | 'room' | 'color';
+  'timetable.lesson@1': 'name' | 'room' | 'teachers' | 'color';
+  'card.trade@1': 'merchant';
+  'grades.course@1': 'course' | 'score';
+  'exams.exam@1': 'course' | 'time' | 'room';
+  'agenda.block@1': 'title' | 'place';
+  'agenda.event@1': 'title' | 'place';
+  'agenda.todo@1': 'title';
+  'notices.item@1': 'title' | 'org';
+  'activities.item@1': 'name' | 'location';
+  'bookings.item@1': 'room' | 'status';
+  'spaces.item@1': 'name' | 'text' | 'status';
+  'hall.application@1': 'name' | 'status';
+  'repair.ticket@1': never;
+  'visitor.booking@1': 'name' | 'purpose';
+}
+
+export const SLOTS = new Set<string>(["remi.settings@1","shell.above-bar@1","timetable.lesson.after-title@1","timetable.lesson.below-info@1","timetable.lesson.top-right@1","agenda.event.after-title@1","agenda.event.below-info@1","agenda.event.top-right@1","agenda.todo.after-title@1","agenda.todo.below-info@1","notices.item.after-title@1","notices.item.below-info@1","activities.item.after-title@1","activities.item.below-info@1","bookings.item.after-title@1","bookings.item.below-info@1","spaces.item.after-title@1","spaces.item.below-info@1","hall.application.after-title@1","hall.application.below-info@1","repair.ticket.after-title@1","repair.ticket.below-info@1","visitor.booking.after-title@1","visitor.booking.below-info@1","card.trade.after-title@1","card.trade.below-info@1","grades.course.after-title@1","grades.course.below-info@1","exams.exam.after-title@1","exams.exam.below-info@1","timetable.course.detail@1","agenda.event.detail@1","agenda.todo.detail@1","grades.course.detail@1","notices.detail@1","activities.detail@1","hall.application.detail@1","repair.ticket.detail@1","visitor.booking.detail@1"]);
 
 /** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */
 export interface Services {

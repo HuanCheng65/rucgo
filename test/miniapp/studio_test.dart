@@ -250,9 +250,9 @@ export default function App() {
     // ignore: avoid_print
     print(r.text);
     expect(r.stdout, contains('检查通过'), reason: r.text);
-    expect(r.text, contains('包住 App 的组件：timetable.block@1、timetable.lesson@1'));
+    expect(r.text, contains('包住 App 的组件：timetable.lesson.after-title@1、timetable.lesson@1'));
     expect(r.text, contains('改 App 的服务：after agent.prompt.turn@1'));
-    expect(r.text, contains('wrap timetable.block@1（样例'));
+    expect(r.text, contains('fill timetable.lesson.after-title@1（样例'));
     expect(r.text, contains('Badge'));
 
     final bad = await open({
@@ -274,6 +274,44 @@ export default function App() {
     final b = await bad.exec('rucgo check');
     expect(b.text, contains('画的时候改了数据'), reason: b.text);
     expect(b.text, contains('用样例数据'), reason: b.text);
+  });
+
+  test('rucgo check：空位里只放小东西，Original 上只能改开放的字段', () async {
+    String app(String body) => '''
+import { fill, wrap } from 'rucgo';
+import { Page, Row, Text, Box } from 'rucgo/ui';
+$body
+export default function App() {
+  return <Page title="演示" />;
+}
+''';
+    const json = '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "api": 2, "scopes": []}';
+    final bad = await open({
+      'app.json': json,
+      'App.tsx': app('''
+fill('agenda.todo.below-info@1', () => <Row title="一行" />);
+const wrong: any = { weekday: 3 };
+wrap('timetable.block@1', (lesson, Original) => <Original {...lesson} {...wrong} room="302" />);
+'''),
+    });
+    addTearDown(bad.dispose);
+    final b = await bad.exec('rucgo check');
+    expect(b.text, contains('fill agenda.todo.below-info@1：这里只放得下'), reason: b.text);
+    expect(b.text, contains('Original 上不能改 weekday，能改的有：name、room、color'), reason: b.text);
+
+    final ok = await open({
+      'app.json': json,
+      'App.tsx': app('''
+fill('agenda.todo.below-info@1', (t) => t.repeats && <Text>每周</Text>);
+wrap('timetable.block@1', (lesson, Original) => <Original {...lesson} room="302" dimmed struck />);
+wrap('timetable.lesson@1', (lesson, Original) => (
+  <Box bg={lesson.color} onPress={Original.open}><Text>{lesson.name}</Text></Box>
+));
+'''),
+    }, types: true);
+    addTearDown(ok.dispose);
+    final r = await ok.exec('rucgo check');
+    expect(r.text, contains('检查通过'), reason: r.text);
   });
 
   test('rucgo check：把 App 的整页换掉要用户有这个意思；保留原页面的、同意过的不问', () async {

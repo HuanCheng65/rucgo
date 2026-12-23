@@ -14,7 +14,7 @@ const runtime = readFileSync(join(root, '..', 'assets', 'miniapp', 'runtime.js')
 
 function sdk() {
   const out: Record<string, string> = {};
-  for (const f of ['rucgo.ts', 'ui.ts', 'motion.ts', 'schema.ts', 'jsx.d.ts']) out[`/sdk/${f}`] = readFileSync(join(root, 'sdk', f), 'utf8');
+  for (const f of ['rucgo.ts', 'ui.ts', 'motion.ts', 'points.ts', 'schema.ts', 'jsx.d.ts']) out[`/sdk/${f}`] = readFileSync(join(root, 'sdk', f), 'utf8');
   return out;
 }
 

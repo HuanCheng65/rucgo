@@ -204,10 +204,22 @@ class RucListRow extends StatelessWidget {
     this.badge,
     this.marked = false,
     this.trailing,
+    this.titleEnd,
+    this.below,
+    this.titleStyle,
     this.onTap,
   });
 
   final String title;
+
+  /// 跟在标题后面的；标题照旧换行。
+  final Widget? titleEnd;
+
+  /// 接在附注下面的，没有东西时自己不占高度。
+  final Widget? below;
+
+  /// 不给就是平常的标题样子。
+  final TextStyle? titleStyle;
 
   /// 标题下的附注。没有可说的就不给——空着一行只是白占位置。
   final String? meta;
@@ -227,6 +239,21 @@ class RucListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    final name = Text.rich(
+                        TextSpan(children: [
+                          if (badge != null) ...[
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: RucBadge(label: badge!),
+                            ),
+                            const TextSpan(text: ' '),
+                          ],
+                          TextSpan(text: title),
+                        ]),
+                        style: titleStyle ?? t.rowTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      );
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -251,25 +278,15 @@ class RucListRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(
-                        TextSpan(children: [
-                          if (badge != null) ...[
-                            WidgetSpan(
-                              alignment: PlaceholderAlignment.middle,
-                              child: RucBadge(label: badge!),
-                            ),
-                            const TextSpan(text: ' '),
-                          ],
-                          TextSpan(text: title),
-                        ]),
-                        style: t.rowTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      if (titleEnd case final Widget end)
+                        Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: name), end])
+                      else
+                        name,
                       if (meta case final String meta when meta.isNotEmpty) ...[
                         const SizedBox(height: 3),
                         Text(meta, style: t.rowMeta),
                       ],
+                      ?below,
                     ],
                   ),
                 ),

@@ -78,32 +78,36 @@ const courseDetailShape = {
 const _event = {'ref': 'AgendaEvent'};
 const _todo = {'ref': 'AgendaTodo'};
 
-const agendaBlock = WrapPoint<AgendaEvent>(
+const agendaBlock = ItemPoint<AgendaEvent>(
   'agenda.block@1',
   toJson: eventJson,
   type: _event,
-  describe: '日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，加的东西要放得下。',
+  describe: '日程页周网格上，课以外的一块（考试、预约、自己添加的日程）。地方小，外面加的东西要放得下。',
+  edits: ['title', 'place'],
 );
 
-const agendaEvent = WrapPoint<AgendaEvent>(
+const agendaEvent = ItemPoint<AgendaEvent>(
   'agenda.event@1',
   toJson: eventJson,
   type: _event,
   describe: '按天看日程时，课以外的一条（考试、预约、自己添加的日程、全天的）。',
+  edits: ['title', 'place'],
 );
 
-const todoItem = WrapPoint<AgendaTodo>(
+const todoItem = ItemPoint<AgendaTodo>(
   'agenda.todo@1',
   toJson: todoJson,
   type: _todo,
   describe: '一件待办，待办页、日程页与各处详情里共用。',
+  edits: ['title'],
 );
 
-const noticeItem = WrapPoint<Notice>(
+const noticeItem = ItemPoint<Notice>(
   'notices.item@1',
   toJson: noticeJson,
   type: {'ref': 'ListedNotice'},
   describe: '学校通知列表里的一条。',
+  edits: ['title', 'org'],
 );
 
 /// 活动卡上写着的那几样；几个列表共用一种卡。
@@ -117,47 +121,62 @@ Object? _activity(ActivityProps a) => {
   'location': a.location,
 };
 
-const activityItem = WrapPoint<ActivityProps>(
+const activityItem = ItemPoint<ActivityProps>(
   'activities.item@1',
   toJson: _activity,
   type: {'ref': 'ActivityItem'},
   describe: '活动列表里的一张卡。',
+  edits: ['name', 'location'],
 );
 
-const bookingItem = WrapPoint<Reservation>(
+const bookingItem = ItemPoint<Reservation>(
   'bookings.item@1',
   toJson: reservationJson,
   type: {'ref': 'BookingItem'},
   describe: '「我的预约」里的一条（图书馆、教室等）。',
+  edits: ['room', 'status'],
 );
 
-const communityItem = WrapPoint<ReserveOrder>(
+const communityItem = ItemPoint<ReserveOrder>(
   'spaces.item@1',
   toJson: communityOrderJson,
   type: {'ref': 'CommunityBooking'},
   describe: '成长空间预约记录里的一条。',
+  edits: ['name', 'text', 'status'],
 );
 
-const applicationItem = WrapPoint<HallApplication>(
+const applicationItem = ItemPoint<HallApplication>(
   'hall.application@1',
   toJson: hallApplicationJson,
   type: {'ref': 'ApplicationItem'},
   describe: '「我的申请」里的一条。',
+  edits: ['name', 'status'],
 );
 
-const repairItem = WrapPoint<RepairTicket>(
+const repairItem = ItemPoint<RepairTicket>(
   'repair.ticket@1',
   toJson: repairTicketJson,
   type: {'ref': 'RepairItem'},
   describe: '报修页的一单。没办完的是高度固定的卡片，加的东西要放得下。',
 );
 
-const visitorItem = WrapPoint<VisitorBooking>(
+const visitorItem = ItemPoint<VisitorBooking>(
   'visitor.booking@1',
   toJson: visitorBookingJson,
   type: {'ref': 'VisitorItem'},
   describe: '访客预约里的一条。',
+  edits: ['name', 'purpose'],
 );
+
+final eventSlots = ItemSlots<AgendaEvent>('agenda.event', agendaEvent, '课以外的一条日程（周网格、按天看都有）', corner: true);
+final todoSlots = ItemSlots<AgendaTodo>('agenda.todo', todoItem, '一件待办');
+final noticeSlots = ItemSlots<Notice>('notices.item', noticeItem, '一条学校通知');
+final activitySlots = ItemSlots<ActivityProps>('activities.item', activityItem, '一张活动卡');
+final bookingSlots = ItemSlots<Reservation>('bookings.item', bookingItem, '「我的预约」里的一条');
+final communitySlots = ItemSlots<ReserveOrder>('spaces.item', communityItem, '成长空间预约记录里的一条');
+final applicationSlots = ItemSlots<HallApplication>('hall.application', applicationItem, '「我的申请」里的一条');
+final repairSlots = ItemSlots<RepairTicket>('repair.ticket', repairItem, '报修页的一单');
+final visitorSlots = ItemSlots<VisitorBooking>('visitor.booking', visitorItem, '一条访客预约');
 
 const listItems = <WrapPoint<Object?>>[
   agendaBlock, agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,

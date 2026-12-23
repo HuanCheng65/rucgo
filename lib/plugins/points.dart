@@ -5,6 +5,7 @@ library;
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 
 import '../capabilities/campus/common.dart' show ymd;
+import '../design/tokens.dart' show CoursePalette;
 import 'blocks.dart';
 import 'details.dart';
 import 'ui.dart';
@@ -22,6 +23,7 @@ class LessonProps {
     this.code,
     this.date,
     this.week,
+    this.tint,
   });
 
   final String name;
@@ -40,6 +42,9 @@ class LessonProps {
   /// 哪一天的、第几周；推不出日期的课表没有。
   final DateTime? date;
   final int? week;
+
+  /// 这门课用色板里的第几个。
+  final int? tint;
 }
 
 Object? _lessonJson(LessonProps p) => {
@@ -53,6 +58,7 @@ Object? _lessonJson(LessonProps p) => {
   'code': ?p.code,
   'date': ?_ymd(p.date),
   'week': ?p.week,
+  if (p.tint case final tint?) 'color': 'course$tint',
 };
 
 String? _ymd(DateTime? d) => d == null ? null : ymd(d);
@@ -60,7 +66,7 @@ String? _ymd(DateTime? d) => d == null ? null : ymd(d);
 Object? _none(void _) => null;
 
 /// [LessonProps] 交给插件的样子。
-const lessonShape = {
+final lessonShape = {
   'name': {'string': '课程名'},
   'room': {'string': '教室，没有时是空的'},
   'teachers': {'string': '老师，几位之间用顿号隔开'},
@@ -71,25 +77,59 @@ const lessonShape = {
   'code': {'optional': {'string': '课程代码'}},
   'date': {'optional': {'string': '哪一天的课，YYYY-MM-DD；认一节课用 course + date + fromPeriod'}},
   'week': {'optional': {'number': '第几周'}},
+  'color': {
+    'optional': {
+      'oneOf': [for (var i = 0; i < CoursePalette.count; i++) 'course$i'],
+    },
+  },
 };
 
 const _lesson = {'ref': 'Lesson'};
 
 /// 课表周网格上的一块课。地方小，插件加东西要放得下。
-const timetableBlock = WrapPoint<LessonProps>(
+const timetableBlock = ItemPoint<LessonProps>(
   'timetable.block@1',
   toJson: _lessonJson,
   type: _lesson,
   describe: '课表周网格上的一块课。地方小，加的东西要放得下。',
+  edits: ['name', 'room', 'color'],
 );
 
 /// 按天看时的一节课。
-const timetableLesson = WrapPoint<LessonProps>(
+const timetableLesson = ItemPoint<LessonProps>(
   'timetable.lesson@1',
   toJson: _lessonJson,
   type: _lesson,
   describe: '按天看课表时的一节课。',
+  edits: ['name', 'room', 'teachers', 'color'],
 );
+
+/// 周网格的一块、按天看的一条共用。
+final lessonSlots = ItemSlots<LessonProps>('timetable.lesson', timetableLesson, '课表上的一节课（周网格、按天看都有）', corner: true);
+
+/// 每一种列表项里的空位：放在哪一种里（`…@1` 的名字）→ 几个空位。
+final itemSlots = <String, List<SlotPoint<Object?>>>{
+  timetableLesson.name: lessonSlots.all,
+  agendaEvent.name: eventSlots.all,
+  todoItem.name: todoSlots.all,
+  noticeItem.name: noticeSlots.all,
+  activityItem.name: activitySlots.all,
+  bookingItem.name: bookingSlots.all,
+  communityItem.name: communitySlots.all,
+  applicationItem.name: applicationSlots.all,
+  repairItem.name: repairSlots.all,
+  visitorItem.name: visitorSlots.all,
+  cardTradeBlock.name: tradeSlots.all,
+  gradeBlock.name: gradeSlots.all,
+  examBlock.name: examSlots.all,
+};
+
+/// 空位在哪一种列表项里；不是列表项里的空位就是它自己。
+String slotOwner(String name) => _slotOwners[name] ?? name;
+final _slotOwners = {
+  for (final MapEntry(:key, :value) in itemSlots.entries)
+    for (final s in value) s.name: key,
+};
 
 /// Remi 设置里一个空插槽：插件往里放自己的设置分组。
 const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe: 'Remi 设置里的一个空位：放这个应用自己的一组设置。');
@@ -215,9 +255,9 @@ class AboveBarProps {
 Object? _aboveJson(AboveBarProps p) => {'tab': p.tab};
 
 /// 开放给迷你应用包的界面组件。SDK 里的 WrapPoints 由它生成（plugin_types.dart）。
-const openWrapPoints = <WrapPoint<Object?>>[
+final openWrapPoints = <WrapPoint<Object?>>[
   timetableBlock, timetableLesson, remiSettings, remiButton, aboveBar,
-  ...dataBlocks, ...listItems, ...detailSlots, ...AppPages.all,
+  ...dataBlocks, ...listItems, for (final s in itemSlots.values) ...s, ...detailSlots, ...AppPages.all,
 ];
 
 /// 开放给迷你应用包的界面组件的名字。
@@ -225,14 +265,20 @@ final miniAppWrapPoints = {for (final p in openWrapPoints) p.name};
 
 /// 检查模式（rucgo check）试画 wrap 用的样例数据：每个包装点几份。整页只有一份，没列在 [_pageSamples] 里的不带数据。
 final wrapSamples = <String, List<Object?>>{
+  for (final MapEntry(:key, :value) in itemSlots.entries)
+    for (final s in value) s.name: _itemSamples[key]!,
   for (final p in AppPages.all) p.name: [_pageSamples[p.name]],
-  'timetable.block@1': [_earlyLesson, _lateLesson],
-  'timetable.lesson@1': [_earlyLesson, _lateLesson],
+  ..._itemSamples,
   'remi.settings@1': [null],
-  ...dataBlockSamples,
-  ...detailSamples,
   'remi.button@1': [{'listening': false}, {'listening': true}],
   'shell.above-bar@1': [{'tab': 'today'}],
+};
+
+const _itemSamples = <String, List<Object?>>{
+  'timetable.block@1': [_earlyLesson, _lateLesson],
+  'timetable.lesson@1': [_earlyLesson, _lateLesson],
+  ...dataBlockSamples,
+  ...detailSamples,
 };
 
 const _earlyLesson = {
@@ -246,6 +292,7 @@ const _earlyLesson = {
   'code': 'ML101',
   'date': '2026-03-02',
   'week': 1,
+  'color': 'course3',
 };
 
 const _lateLesson = {
@@ -255,6 +302,7 @@ const _lateLesson = {
   'weekday': 3,
   'fromPeriod': 7,
   'toPeriod': 9,
+  'color': 'course11',
 };
 
 const _pageSamples = <String, Object?>{

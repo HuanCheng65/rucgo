@@ -10,7 +10,7 @@
   "uses": [],
   "tile": false,
   "wraps": [
-    "timetable.block@1",
+    "timetable.lesson.after-title@1",
     "timetable.lesson@1"
   ],
   "hooks": [

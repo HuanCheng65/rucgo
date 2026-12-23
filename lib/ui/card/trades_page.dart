@@ -221,7 +221,7 @@ class TradeRow extends StatelessWidget {
         ? l10n.tradeWhen(trade.at, trade.at)
         : DateFormat.Hm().format(trade.at);
 
-    final row = Padding(
+    Widget row(PluginItem<Trade> item) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.m),
       child: Row(
         children: [
@@ -237,12 +237,16 @@ class TradeRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(trade.merchant,
-                    style: t.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
+                item.withAfterTitle(
+                  context,
+                  Text(item.text('merchant', trade.merchant),
+                      style: item.title(t.rowTitle),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
                 const SizedBox(height: 2),
                 Text(when, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                item.belowInfo(),
               ],
             ),
           ),
@@ -253,7 +257,13 @@ class TradeRow extends StatelessWidget {
         ],
       ),
     );
-    return PluginWrap(point: cardTradeBlock, rowInset: Gap.l + 2, data: trade, child: row);
+    return PluginWrap.item(
+      point: cardTradeBlock,
+      slots: tradeSlots,
+      rowInset: Gap.l + 2,
+      data: trade,
+      builder: (_, item) => row(item),
+    );
   }
 
   /// 按商户名认类别。接口没有类别字段，账单里的「餐饮／淋浴／商超／上网」是另算

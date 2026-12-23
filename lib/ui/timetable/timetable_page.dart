@@ -644,6 +644,13 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     }
     final todos = ref.watch(agendaTodosProvider);
 
+    // 用色板里的第几个；不是课的没有。
+    int? tint(AgendaEvent e) => switch (classes[e.series?.substring(courseId('').length)]) {
+      final course? when e.kind == EventKind.course => shown.tints.of(course.classCode) % palette.length,
+      // 门户有、课表里没有的课。
+      _ => e.kind == EventKind.course ? e.title.hashCode % palette.length : null,
+    };
+
     return PlannedDays(
       events: {
         for (final e in events)
@@ -651,12 +658,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           if (e.kind != EventKind.calendar) e.id: e,
       }.values.toList(),
       todos: todos.open,
-      tintOf: (e) => switch (classes[e.series?.substring(courseId('').length)]) {
-        final course? when e.kind == EventKind.course => palette[shown.tints.of(course.classCode) % palette.length],
-        // 门户有、课表里没有的课。
-        _ => e.kind == EventKind.course ? palette[e.title.hashCode % palette.length] : null,
-      },
-      lessonOf: (e) => lessonOfEvent(e, timetable, classes[e.series?.substring(courseId('').length)]),
+      tintOf: (e) => switch (tint(e)) { final i? => palette[i], null => null },
+      lessonOf: (e) => lessonOfEvent(e, timetable, classes[e.series?.substring(courseId('').length)], tint: tint(e)),
       onEvent: (e) {
         final course = e.kind == EventKind.course ? classes[e.series?.substring(courseId('').length)] : null;
         final lesson = lessonOfEvent(e, timetable, course);
@@ -1522,10 +1525,12 @@ class TimetableGrid extends StatelessWidget {
                         event,
                         planned.lessonOf(event),
                         block: true,
-                        _Block(
-                          place: event.place ?? '',
-                          title: event.title,
-                          look: eventLook(c, event, planned.tintOf(event)),
+                        onOpen: () => planned.onEvent(event),
+                        (item) => _Block(
+                          item: item,
+                          place: item.text(item.data is LessonProps ? 'room' : 'place', event.place ?? ''),
+                          title: item.text(item.data is LessonProps ? 'name' : 'title', event.title),
+                          look: itemLook(c, item, eventLook(c, event, planned.tintOf(event))),
                           onTap: () => planned.onEvent(event),
                         ),
                       ),
@@ -1541,13 +1546,21 @@ class TimetableGrid extends StatelessWidget {
               right: 1.5,
               height:
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
-              child: PluginWrap(
+              child: PluginWrap.item(
                 point: timetableBlock,
-                data: lessonProps(meeting, timetable.courseOf(meeting), week: week),
-                child: _Block(
-                  place: meeting.room,
-                  title: timetable.courseOf(meeting).courseName,
-                  look: _tintFor(context, meeting),
+                slots: lessonSlots,
+                data: lessonProps(
+                  meeting,
+                  timetable.courseOf(meeting),
+                  week: week,
+                  tint: tints.of(meeting.classCode) % c.courses.length,
+                ),
+                onOpen: () => onTap(meeting),
+                builder: (context, item) => _Block(
+                  item: item,
+                  place: item.text('room', meeting.room),
+                  title: item.text('name', timetable.courseOf(meeting).courseName),
+                  look: itemLook(c, item, _tintFor(context, meeting)),
                   onTap: () => onTap(meeting),
                 ),
               ),
@@ -1709,7 +1722,7 @@ class TimetableGrid extends StatelessWidget {
 }
 
 /// 交给插件的一节课。
-LessonProps lessonProps(Meeting m, CourseTask course, {required int week}) => LessonProps(
+LessonProps lessonProps(Meeting m, CourseTask course, {required int week, int? tint}) => LessonProps(
       name: course.courseName,
       room: m.room,
       teachers: course.teachers,
@@ -1719,6 +1732,7 @@ LessonProps lessonProps(Meeting m, CourseTask course, {required int week}) => Le
       course: course.classCode,
       code: course.courseCode.isEmpty ? null : course.courseCode,
       week: week,
+      tint: tint,
     );
 
 /// 课程详情里的空位拿到的：哪门课，从某一节点开的带上那一节（[lesson]）。
@@ -1738,7 +1752,7 @@ CourseProps courseProps(CourseTask? course, LessonProps? lesson) => CourseProps(
 
 /// 日程里的一节课交给插件的样子，与 [lessonProps] 一致。[course] 是课表里的那门，门户有、课表里没有的为 null。
 /// 别的日程、对不上节次的为 null。
-LessonProps? lessonOfEvent(AgendaEvent e, Timetable timetable, CourseTask? course) {
+LessonProps? lessonOfEvent(AgendaEvent e, Timetable timetable, CourseTask? course, {int? tint}) {
   if (e.kind != EventKind.course || e.allDay || timetable.meetings.isEmpty) return null;
   Duration clock(DateTime t) => Duration(hours: t.hour, minutes: t.minute);
   final periods = [
@@ -1757,18 +1771,21 @@ LessonProps? lessonOfEvent(AgendaEvent e, Timetable timetable, CourseTask? cours
     code: course == null || course.courseCode.isEmpty ? null : course.courseCode,
     date: dateOf(e.start),
     week: timetable.weekOf(e.start),
+    tint: tint,
   );
 }
 
 /// 表上的一块：一节课，或一条别的日程。
 class _Block extends StatelessWidget {
   const _Block({
+    required this.item,
     required this.place,
     required this.title,
     required this.look,
     required this.onTap,
   });
 
+  final PluginItem<Object?> item;
   final String place;
   final String title;
 
@@ -1777,9 +1794,28 @@ class _Block extends StatelessWidget {
 
   final VoidCallback onTap;
 
+  /// 课名最多几行。
+  static const _lines = 4;
+
   @override
   Widget build(BuildContext context) {
     final t = context.type;
+    final slots = item.slots;
+    final added = slots.all.any((s) => PluginSlot.used(context, s));
+    Widget name(int lines) => Text(
+      title,
+      style: item.title(t.cellTitle.copyWith(color: look.text)),
+      overflow: TextOverflow.ellipsis,
+      maxLines: lines,
+    );
+    final room = Text(
+      place,
+      // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会
+      // 在有的块上偏亮、有的块上偏暗。
+      style: t.cellMeta.copyWith(color: look.text.withValues(alpha: 0.75)),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return Material(
       color: look.surface,
       shape: rucShape(Radii.inner),
@@ -1788,35 +1824,84 @@ class _Block extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(5, 5, 4, 5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 课名能占几行就占几行，放不下用省略号收住。先前是渐隐，一列只有六十
-              // 几像素，渐隐的那截常常正好是区分两门课的那几个字。
-              Flexible(
-                child: Text(
-                  title,
-                  style: t.cellTitle.copyWith(color: look.text),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 4,
+          child: !added
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 课名能占几行就占几行，放不下用省略号收住。先前是渐隐，一列只有六十
+                    // 几像素，渐隐的那截常常正好是区分两门课的那几个字。
+                    Flexible(child: name(_lines)),
+                    const SizedBox(height: 2),
+                    room,
+                  ],
+                )
+              // 应用加了东西：先排它们和教室，课名用剩下的高度，至少留一行。
+              : CustomMultiChildLayout(
+                  delegate: _BlockLayout(MediaQuery.textScalerOf(context).scale(t.cellTitle.fontSize!) * t.cellTitle.height!),
+                  children: [
+                    LayoutId(
+                      id: _BlockPart.name,
+                      child: LayoutBuilder(
+                        builder: (context, box) {
+                          final line = MediaQuery.textScalerOf(context).scale(t.cellTitle.fontSize!) * t.cellTitle.height!;
+                          return name((box.maxHeight / line + 0.05).floor().clamp(1, _lines));
+                        },
+                      ),
+                    ),
+                    LayoutId(
+                      id: _BlockPart.after,
+                      child: item.afterTitle(ink: look.text, small: true, padding: const EdgeInsets.only(top: 2)),
+                    ),
+                    LayoutId(
+                      id: _BlockPart.room,
+                      child: place.isEmpty
+                          ? const SizedBox.shrink()
+                          : Padding(padding: const EdgeInsets.only(top: 2), child: room),
+                    ),
+                    LayoutId(
+                      id: _BlockPart.below,
+                      child: item.belowInfo(ink: look.text, small: true, padding: const EdgeInsets.only(top: 2)),
+                    ),
+                    LayoutId(id: _BlockPart.corner, child: item.topRight(ink: look.text, small: true)),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                place,
-                // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会
-                // 在有的块上偏亮、有的块上偏暗。
-                style: t.cellMeta
-                    .copyWith(color: look.text.withValues(alpha: 0.75)),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ),
         ),
       ),
     );
   }
+}
+
+enum _BlockPart { name, after, room, below, corner }
+
+/// 课程块里加了东西时怎么排：高度是定死的，加的东西和教室先占，课名用剩下的，至少一行（[line]）。
+class _BlockLayout extends MultiChildLayoutDelegate {
+  _BlockLayout(this.line);
+
+  final double line;
+
+  @override
+  void performLayout(Size size) {
+    final loose = BoxConstraints(maxWidth: size.width, maxHeight: size.height);
+    final corner = layoutChild(_BlockPart.corner, loose);
+    final heights = {
+      for (final p in const [_BlockPart.after, _BlockPart.room, _BlockPart.below]) p: layoutChild(p, loose).height,
+    };
+    final rest = heights.values.fold(size.height, (left, h) => left - h);
+    final width = corner.width == 0 ? size.width : size.width - corner.width - 2;
+    var y = layoutChild(
+      _BlockPart.name,
+      BoxConstraints(maxWidth: width < 0 ? 0 : width, maxHeight: rest < line ? line : rest),
+    ).height;
+    positionChild(_BlockPart.name, Offset.zero);
+    positionChild(_BlockPart.corner, Offset(size.width - corner.width, 0));
+    for (final MapEntry(:key, :value) in heights.entries) {
+      positionChild(key, Offset(0, y));
+      y += value;
+    }
+  }
+
+  @override
+  bool shouldRelayout(_BlockLayout old) => line != old.line;
 }
 
 /// 按天看：一排星期，下面是选中那天的课，一节一块。
@@ -1924,14 +2009,22 @@ class TimetableDayView extends StatelessWidget {
           )
         else
           for (final meeting in meetings) ...[
-            PluginWrap(
+            PluginWrap.item(
               point: timetableLesson,
-              data: lessonProps(meeting, timetable.courseOf(meeting), week: week),
-              child: _Lesson(
+              slots: lessonSlots,
+              data: lessonProps(
+                meeting,
+                timetable.courseOf(meeting),
+                week: week,
+                tint: tints.of(meeting.classCode) % c.courses.length,
+              ),
+              onOpen: () => onTap(meeting),
+              builder: (context, item) => _Lesson(
+                item: item,
                 meeting: meeting,
                 course: timetable.courseOf(meeting),
                 periods: timetable.periodsOf(meeting),
-                tint: c.courses[tints.of(meeting.classCode) % c.courses.length],
+                tint: c.courses[(item.course ?? tints.of(meeting.classCode)) % c.courses.length],
                 onTap: () => onTap(meeting),
               ),
             ),
@@ -2011,6 +2104,7 @@ class _DayChip extends StatelessWidget {
 
 class _Lesson extends StatelessWidget {
   const _Lesson({
+    required this.item,
     required this.meeting,
     required this.course,
     required this.periods,
@@ -2018,6 +2112,7 @@ class _Lesson extends StatelessWidget {
     required this.onTap,
   });
 
+  final PluginItem<LessonProps> item;
   final Meeting meeting;
   final CourseTask course;
   final List<Period> periods;
@@ -2032,9 +2127,9 @@ class _Lesson extends StatelessWidget {
     final to = periods.firstWhere((p) => p.index == meeting.toPeriod);
     final soft = tint.text.withValues(alpha: 0.78);
     final meta = [
-      meeting.room,
+      item.text('room', meeting.room),
       l10n.timetablePeriods(meeting.fromPeriod, meeting.toPeriod),
-      course.teachers,
+      item.text('teachers', course.teachers),
     ].where((s) => s.isNotEmpty).join(' · ');
 
     return Material(
@@ -2065,13 +2160,21 @@ class _Lesson extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(course.courseName,
-                        style: t.heading.copyWith(color: tint.text)),
+                    item.withAfterTitle(
+                      context,
+                      ink: tint.text,
+                      Text(
+                        item.text('name', course.courseName),
+                        style: item.title(t.heading.copyWith(color: tint.text)),
+                      ),
+                    ),
                     const SizedBox(height: Gap.xs),
                     Text(meta, style: t.rowMeta.copyWith(color: soft)),
+                    item.belowInfo(ink: tint.text),
                   ],
                 ),
               ),
+              item.topRight(ink: tint.text, padding: const EdgeInsets.only(left: Gap.s)),
             ],
           ),
         ),

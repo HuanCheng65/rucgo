@@ -198,7 +198,7 @@ class _MiniAppPlugins {
   /// 清单里去掉带着不允许的数据的改动。
   static Map<String, Object?> _permitted(MiniAppManifest app, Map<String, Object?> manifest) {
     final denied = _deniedOf(app).toSet();
-    bool ok(Object? name) => !denied.contains(changeReads[name]?.$1.id);
+    bool ok(Object? name) => !denied.contains(changeReadOf(name)?.$1.id);
     return {
       ...manifest,
       'wraps': [...(manifest['wraps'] as List<Object?>? ?? const []).where(ok)],
