@@ -9,6 +9,7 @@
 library;
 
 import 'dart:async';
+import 'dart:developer' show log;
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,7 @@ import '../auth/topology.dart';
 import '../events/arrivals.dart';
 import '../events/event_log.dart';
 import '../net/http_client.dart';
+import '../reminders/reminder_plan.dart' show HomeworkNotice;
 import '../reminders/reminder_scheduler.dart';
 import '../state/academic.dart';
 import '../state/agenda.dart';
@@ -27,6 +29,9 @@ import '../state/grade_watch.dart';
 import '../state/graduate.dart';
 import '../state/hall.dart';
 import '../state/identity.dart';
+import '../state/obe.dart';
+import '../state/obe_book.dart';
+import '../state/obe_news.dart';
 import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/smartcard.dart';
@@ -91,6 +96,14 @@ void warmUp(ProviderContainer c) {
 ///
 /// [yieldTo] 在每一步之前问一次：返回 true 就停下、返回 [RefreshOutcome.yielded]。
 Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo}) async {
+  final outcome = await _refreshSchool(c, yieldTo: yieldTo);
+  // OBE 有自己的账号，学校那边要重新登录时照样查。
+  final skip = outcome == RefreshOutcome.yielded || outcome == RefreshOutcome.offline || (yieldTo?.call() ?? false);
+  if (!skip) await watchObe(c);
+  return outcome;
+}
+
+Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yieldTo}) async {
   final scheduler = c.read(reminderSchedulerProvider);
   // 本机的日程与待办不联网，先排：提醒只排到一个月后，要跟着日子往后续。
   if (c.read(storedAgendaProvider.exists)) {
@@ -208,6 +221,46 @@ Future<void> _eventSources(ProviderContainer c) async {
 }
 
 const _lastTradeMark = 'card.lastTradeAt';
+
+/// OBE 上有没有新作业、新课件、改了的截止，有就通知。没登录 OBE 的什么也不碰。
+///
+/// 查不了就算了，不打扰：在校外要二次验证、密码改了、平台连不上，打开「我的课程」时页面上会
+/// 说，那时再补上。掉线只自动登录一次，被拒了就记下来不再试（见 `ObeClient`）。
+Future<void> watchObe(ProviderContainer c) async {
+  try {
+    final account = await c.read(obeAccountProvider.future);
+    if (account == null || account.expired) return;
+    // 归到哪门课要用存着的课表。
+    await c.read(storedTermProvider.future).then<void>((_) {}, onError: (_) {});
+    final works = c.listen(obeWorksProvider, (_, _) {});
+    try {
+      await _fresh(c, obeContentProvider);
+      await c.read(obeBookProvider.future);
+      final matched = c.read(obeMatchedProvider).requireValue;
+      final book = c.read(obeBookProvider.notifier);
+      // 排在这一遍取到的作业存下来之后，拿到的是最新的一份。
+      await book.edit((book) => book);
+      final now = DateTime.now();
+      final news = obeNews(matched, works.read().requireValue, c.read(obeBookProvider).requireValue.told, now);
+      final scheduler = c.read(reminderSchedulerProvider);
+      HomeworkNotice notice(ObeWork w) =>
+          (id: w.id, course: w.course.name, title: w.homework.title, due: w.homework.due);
+      final told = [
+        await scheduler.notifyHomework([for (final w in news.homeworks) notice(w)], moved: false),
+        await scheduler.notifyHomework([for (final w in news.moved) notice(w)], moved: true),
+        await scheduler.notifyCourseware([for (final f in news.files) (course: f.course.name, name: f.file.name)]),
+      ];
+      // 没有通知权限、发不出去就不前移：有了权限之后还该知道。
+      if (!told.contains(false)) await book.edit((book) => book.tell(obeSnapshot(matched)));
+      // 截止有变的，提醒跟着重排。
+      if (c.read(storedAgendaProvider.exists)) c.read(storedAgendaProvider);
+    } finally {
+      works.close();
+    }
+  } on Object catch (error, stack) {
+    log('没查成 OBE 的新作业', name: 'obe', error: error, stackTrace: stack);
+  }
+}
 
 /// 与「推送过的」游标比，有新出的就发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _grades(ProviderContainer c) async {

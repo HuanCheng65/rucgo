@@ -91,6 +91,7 @@ List<SettingsEntry> settingsIndex(
   final settings = watch(settingsProvider);
   final graduate = watch(shownReminderKindsProvider)
       .contains(ReminderKind.grades);
+  final obe = watch(shownReminderKindsProvider).contains(ReminderKind.homework);
   final calendarOn = watch(calendarSyncProvider.select((s) => s.on));
   final chat = watch(assistantConfigProvider).value;
   final voice = watch(voiceConfigProvider).value;
@@ -127,6 +128,7 @@ List<SettingsEntry> settingsIndex(
       l10n.reminderBalance,
       l10n.reminderPower,
       if (graduate) l10n.reminderGrades,
+      if (obe) ...[l10n.reminderHomework, l10n.reminderCourseware],
       l10n.reminderApplications,
       l10n.reminderTasks,
     ]),

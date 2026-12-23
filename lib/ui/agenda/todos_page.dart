@@ -17,7 +17,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
-import '../../state/evaluation.dart';
+import '../../state/obe_news.dart' show obeSeenProvider;
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../assistant/assistant_settings_page.dart';
@@ -167,6 +167,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final todos = ref.watch(agendaTodosProvider);
+    ref.watch(obeSeenProvider);
     final book = ref.watch(agendaBookProvider);
     final today = dateOf(DateTime.now());
     // 写「下次课前」要知道往后的课，先让它取着。
@@ -175,7 +176,9 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
     final groups = <String, List<AgendaTodo>>{};
     for (final todo in todos.open) {
       final day = todo.due?.date;
-      final name = day == null
+      final name = todo.lapsed
+          ? l10n.courseOverdue
+          : day == null
           ? l10n.todoGroupNone
           : !day.isAfter(today)
               ? l10n.todoGroupToday
@@ -211,11 +214,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
       body: Stack(children: [
         RucMenuFocus(child: RucPage(
         title: l10n.todosTitle,
-        onRefresh: () async {
-          ref.invalidate(evaluationBatchesProvider);
-          ref.invalidate(evaluationRoundProvider);
-          await ref.read(evaluationReminderProvider.future).then<void>((_) {}, onError: (_) {});
-        },
+        onRefresh: () => refreshTodoSources(ref),
         bottomBar: IgnorePointer(
           ignoring: book.hasError,
           child: Padding(

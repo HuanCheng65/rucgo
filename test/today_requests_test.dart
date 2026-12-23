@@ -29,6 +29,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:rucgo/ui/today/today_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'agenda/school_todos_test.dart' show Finance, record;
 
 /// 只记在内存里的设置存储。
 class _Prefs implements SharedPreferencesWithCache {
@@ -144,6 +145,7 @@ void main() {
         hallApplicationsProvider.overrideWith((ref) => fake(ref, Sources.hallApplications, const <HallApplication>[])),
         scoreBreakdownProvider.overrideWith((ref) => fake(ref, Sources.scoreBreakdown, const ScoreBreakdown([]))),
         upcomingActivitiesProvider.overrideWith((ref) => fake(ref, Sources.upcomingActivities, const <ActivitySummary>[])),
+        financeRepositoryProvider.overrideWithValue(Finance(fresh: record(const []))),
         // 身份本来就存在本机，不算一次取数。
         accountProvider.overrideWith((ref) async => const Account(identities: [
               Identity(

@@ -1,7 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../net/http_client.dart' show isOffline;
+import '../systems/finance/finance.dart';
 import '../systems/finance/finance_repository.dart';
+import '../systems/portal/identity.dart' show StudyLevel;
 import 'dependencies.dart';
+import 'identity.dart';
+import 'sources.dart';
 
 /// 收入页与缴费页看到的那一份，两页共用。
 ///
@@ -32,14 +37,27 @@ class FinanceNotifier extends Notifier<FinanceView> {
   @override
   FinanceView build() {
     ref.watch(signInEpochProvider);
+    _loading = null;
     Future.microtask(load);
     return const FinanceView(refreshing: true);
   }
 
   FinanceRepository get _repo => ref.read(financeRepositoryProvider);
 
+  /// 正在跑的那一次。几处同时要，合成一次。
+  Future<void>? _loading;
+
   /// 先把存着的那份画出来，再联网要新的。
-  Future<void> load() async {
+  Future<void> load() {
+    if (_loading case final running?) return running;
+    late final Future<void> run;
+    run = _load().whenComplete(() {
+      if (identical(_loading, run)) _loading = null;
+    });
+    return _loading = run;
+  }
+
+  Future<void> _load() async {
     state = FinanceView(
         record: state.record, refresh: state.refresh, refreshing: true);
 
@@ -69,3 +87,44 @@ class FinanceNotifier extends Notifier<FinanceView> {
     };
   }
 }
+
+/// 有人看着待办时，隔一阵去财务系统看一次交了没有。没取到就抛，好让新鲜度那边退避。
+final _feesCheckProvider = FutureProvider.autoDispose<void>(
+  (ref) => ref.source(Sources.feesCheck, () async {
+    ref.watch(signInEpochProvider);
+    // 这里还在建造途中，不许改别的 provider 的状态，等到下一个微任务。
+    await Future<void>.value();
+    if (!ref.mounted) return;
+    await ref.read(financeProvider.notifier).load();
+    if (ref.mounted) {
+      if (ref.read(financeProvider).refresh case AsyncError(:final error, :final stackTrace)) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+    }
+  }),
+  name: Sources.feesCheck.name,
+);
+
+/// 已经到缴纳时间、还没交清的费用。只有学生有，别的身份不去取。
+///
+/// 财务系统只有校园网里连得上：连不上时用上次存下的，一次都没取到过就当没有——在校外
+/// 这是常态，不算出错。
+final owedFeesProvider = Provider.autoDispose<AsyncValue<List<FeeItem>>>((ref) {
+  final (known, level) = ref.watch(accountProvider.select((a) => (!a.isLoading || a.hasValue, a.value?.current.level)));
+  if (!known) return const AsyncLoading();
+  if (level != StudyLevel.undergraduate && level != StudyLevel.graduate) return const AsyncData([]);
+  ref.watch(_feesCheckProvider);
+  final view = ref.watch(financeProvider);
+  final now = DateTime.now();
+  return switch (view) {
+    FinanceView(:final record?) => AsyncData([
+        for (final f in record.fees)
+          if (f.owed > 0 && f.payableBy(now)) f,
+      ]),
+    FinanceView(refreshing: true) => const AsyncLoading(),
+    FinanceView(refresh: AsyncError(:final error, :final stackTrace))
+        when error is! CampusNetworkOnly && !isOffline(error) =>
+      AsyncError(error, stackTrace),
+    _ => const AsyncData([]),
+  };
+}, name: 'owedFees');

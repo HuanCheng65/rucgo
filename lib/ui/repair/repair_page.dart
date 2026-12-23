@@ -29,6 +29,14 @@ final repairLocksGuide =
 class RepairPage extends ConsumerWidget {
   const RepairPage({super.key});
 
+  /// 直接打开流程号是 [processId] 的那一单，手上没有它就打开报修页。
+  static Future<void> openTicket(BuildContext context, String processId) {
+    final tickets = ProviderScope.containerOf(context, listen: false).read(repairTicketsProvider).value;
+    final ticket = tickets?.where((t) => t.processId == processId).firstOrNull;
+    return Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ticket == null ? const RepairPage() : RepairDetailPage(ticket: ticket)));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);

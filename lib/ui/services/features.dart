@@ -18,6 +18,8 @@ import '../courses/evaluation_page.dart';
 import '../courses/exams_page.dart';
 import '../courses/free_rooms_page.dart';
 import '../courses/grades_page.dart';
+import '../courses/my_courses_page.dart';
+import '../courses/obe_pages.dart';
 import '../finance/finance_pages.dart';
 import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
@@ -132,6 +134,18 @@ final features = <AppFeature>[
     pinnable: false,
     listed: false,
   ),
+  // 不在服务页列出：待办里的一项作业点开时用。
+  AppFeature(
+    id: 'obe',
+    group: FeatureGroup.study,
+    icon: Icons.description_outlined,
+    label: (l10n) => l10n.obeName,
+    open: (context) => _push(context, const MyCoursesPage()),
+    openItem: ObeHomeworkPage.open,
+    studentOnly: true,
+    pinnable: false,
+    listed: false,
+  ),
   AppFeature(
     id: 'grades',
     group: FeatureGroup.study,
@@ -178,6 +192,15 @@ final features = <AppFeature>[
     pinnable: false,
   ),
   AppFeature(
+    id: 'myCourses',
+    group: FeatureGroup.study,
+    icon: Icons.menu_book_rounded,
+    label: (l10n) => l10n.myCoursesTitle,
+    open: (context) => _push(context, const MyCoursesPage()),
+    studentOnly: true,
+    pinnable: false,
+  ),
+  AppFeature(
     id: 'card',
     group: FeatureGroup.life,
     icon: Icons.credit_card_rounded,
@@ -214,6 +237,7 @@ final features = <AppFeature>[
     icon: Icons.build_rounded,
     label: (l10n) => l10n.repairTitle,
     open: (context) => _push(context, const RepairPage()),
+    openItem: RepairPage.openTicket,
   ),
   AppFeature(
     id: 'canteen',

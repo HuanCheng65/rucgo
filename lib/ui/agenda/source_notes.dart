@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,7 +12,9 @@ import '../../state/academic.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
 import '../../state/booking.dart';
+import '../../systems/obe/obe.dart' show ObeSignInRequired;
 import '../async_view.dart';
+import '../courses/obe_pages.dart' show ObeSignInPage;
 import '../services/features.dart';
 
 /// 哪个来源没取到，一行一个，带重试或登录。「没有安排」与「没取到」看起来一样，所以要说。
@@ -48,6 +52,8 @@ class AgendaSourceNotes extends ConsumerWidget {
         };
         if (note != null) {
           switch (s.error) {
+            case ObeSignInRequired():
+              row(note.$1, l10n.actionLogin, () => unawaited(ObeSignInPage.open(context)));
             case SessionExpired(:final system):
               row(note.$1, l10n.actionLogin, () => signIn(context, ref, system));
             default:

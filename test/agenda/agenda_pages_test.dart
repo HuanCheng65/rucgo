@@ -33,11 +33,18 @@ import 'package:rucgo/state/agenda_book.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
+import 'package:rucgo/courses/obe_book.dart';
+import 'package:rucgo/courses/obe_match.dart';
 import 'package:rucgo/state/handin.dart';
+import 'package:rucgo/state/repair.dart';
+import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/state/obe_book.dart';
+import 'package:rucgo/systems/obe/obe.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/cache.dart';
+import 'package:rucgo/systems/finance/finance.dart';
 import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
@@ -45,19 +52,24 @@ import 'package:rucgo/systems/graduate/timetable_source.dart' show TermTimetable
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
+import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/agenda/event_editor.dart';
 import 'package:rucgo/ui/agenda/event_sheet.dart';
+import 'package:rucgo/ui/agenda/todo_row.dart';
 import 'package:rucgo/ui/agenda/todos_page.dart';
 import 'package:rucgo/ui/handin/handin_page.dart';
+import 'package:rucgo/ui/finance/finance_pages.dart';
+import 'package:rucgo/ui/repair/repair_detail_page.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 import '../agent/scripted_model.dart';
 import '../support/calendar.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart' show FakeRecorder, MemorySecrets;
+import 'school_todos_test.dart' show Finance, fee, record, ticket;
 
 /// 给了 AGENDA_SHOTS（一个文件夹）就把各屏存成图，用来对照原型。
 final _shots = Platform.environment['AGENDA_SHOTS'];
@@ -262,7 +274,7 @@ class _Store extends MemoryAgendaStore {
 }
 
 Future<_Store> _show(WidgetTester tester, Widget page,
-    {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true}) async {
+    {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true, (ObeBook, List<ObeHomework>)? obe, List<FeeItem> fees = const [], List<RepairTicket> repairs = const []}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -274,8 +286,14 @@ Future<_Store> _show(WidgetTester tester, Widget page,
       voiceRecorderProvider.overrideWithValue(_recorder = FakeRecorder()),
       speechTranscriberProvider.overrideWithValue((_, _, _) async => _said),
       handinStoreProvider.overrideWithValue(_handins = MemoryHandinStore()),
+      if (obe case (final book, final works)) ...[
+        obeStoreProvider.overrideWithValue(MemoryObeStore(book)),
+        obeContentProvider.overrideWith((ref) async =>
+            [ObeCourseContent(course: const ObeCourse(id: 'x', name: '网络与通信'), homeworks: works)]),
+      ],
       preferencesProvider.overrideWithValue(MemoryPrefs({
         SettingKeys.locale: 'zh',
+        if (repairs.isNotEmpty) RepairKeys.submitted: true,
         AssistantKeys.provider: 'deepseek',
       })),
       secretStoreProvider.overrideWithValue(
@@ -286,6 +304,9 @@ Future<_Store> _show(WidgetTester tester, Widget page,
       graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
       calendarEngineProvider.overrideWithValue(CalendarSync(port: FakeCalendar(), prefs: MemoryPrefs())),
       evaluationReminderProvider.overrideWith((ref) async => _evaluation(evaluationDays)),
+      financeRepositoryProvider.overrideWithValue(Finance(fresh: record(fees))),
+      repairTicketsProvider.overrideWith((ref) async => repairs),
+      repairDetailProvider.overrideWith((ref, _) => throw StateError('测试里没有详情')),
       if (share) ...localOnly else ...[
       examsProvider.overrideWith((ref) async => examsFail
           ? throw const FormatException('考试安排的 data 不是数组')
@@ -345,6 +366,25 @@ Future<_Store> _show(WidgetTester tester, Widget page,
 void main() {
   setUpAll(_loadFonts);
 
+  testWidgets('OBE 作业：能勾掉；截止了的单列在最后，不催', (tester) async {
+    ObeHomework work(String title, int days) => ObeHomework(
+        id: title, title: title, text: '', due: _today.add(Duration(days: days, hours: 22)), finished: false);
+    await _show(tester, const TodosPage(),
+        obe: (ObeBook(since: {'x': _today.subtract(const Duration(days: 30))}), [work('期末报告', 28), work('卫星通信', -8)]));
+    await tester.scrollUntilVisible(find.text('卫星通信'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('，未提交'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('卫星通信')).dy, greaterThan(tester.getTopLeft(find.text('期末报告')).dy));
+    await _shot(tester, 'todos-obe');
+    await tester.tap(find.descendant(
+        of: find.ancestor(of: find.text('卫星通信'), matching: find.byType(TodoRow)), matching: find.byType(TodoTick)));
+    // 圈画满了才动。
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('卫星通信'), findsNothing);
+    expect(find.text('已完成'), findsOneWidget);
+  });
+
   testWidgets('待办页：自己的与评教排在一起，勾选后进已完成，可以撤销', (tester) async {
     final store = await _show(tester, const TodosPage());
     expect(find.text('提交班级信息表'), findsOneWidget);
@@ -363,6 +403,34 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.book.todos['personal:1']!.doneAt, isNull);
     expect(find.text('已完成 1'), findsOneWidget);
+  });
+
+  testWidgets('待办页：欠费与退回的报修，各去各的页面，能隐藏', (tester) async {
+    final year = DateTime.now().year - 1;
+    final store = await _show(tester, const TodosPage(),
+        fees: [fee(year, '学费', 500000), fee(year, '住宿费', 90000)],
+        repairs: [ticket('p1', RepairKind.network, RepairState.returned, toModify: true)]);
+    expect(find.text('缴纳 $year 年度学费'), findsOneWidget);
+    await _shot(tester, 'todos-school');
+
+    await tester.tap(find.text('查看缴费').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(FeesPage), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('去修改'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RepairDetailPage), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('修改网络报修'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('隐藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('修改网络报修'), findsNothing);
+    expect(store.book.hidden, contains('repair:p1'));
   });
 
   testWidgets('待办页：输入条添加；详情里改截止、删除', (tester) async {

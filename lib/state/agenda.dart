@@ -20,12 +20,16 @@ import '../agenda/school.dart';
 import '../calendar/calendar_plan.dart';
 import '../l10n/l10n.dart';
 import '../systems/portal/schedule.dart';
+import '../ui/repair/repair_common.dart' show repairFormTitle;
 import 'academic.dart';
 import 'agenda_book.dart';
 import 'booking.dart';
 import 'evaluation.dart';
+import 'finance.dart';
 import 'handin.dart' show handinTodoSource;
+import 'obe.dart' show obeContentProvider, obeTodoSource;
 import 'portal.dart';
+import 'repair.dart';
 import 'settings.dart';
 
 SourceState _stateOf(String source, AsyncValue<Object?> value, {List<String> unreadable = const []}) => SourceState(
@@ -167,7 +171,7 @@ class TodoSource {
   const TodoSource({
     required this.id,
     required this.todos,
-    this.local = false,
+    this.stored,
     this.failed,
     this.retry,
     this.settle,
@@ -180,9 +184,9 @@ class TodoSource {
   /// 全部待办，做完的也在里面。办完就该消失的（评教）直接不给出。
   final ProviderListenable<AsyncValue<List<AgendaTodo>>> todos;
 
-  /// 存在本机、读它不联网。截止前的提醒只排这样的：后台随时读得到，不会因为一次取不到就
-  /// 把排好的撤掉。
-  final bool local;
+  /// 存在本机的一份，读它不联网；本来就存在本机的与 [todos] 是同一个。截止前的提醒只照它
+  /// 排：后台随时读得到，不会因为一次取不到就把排好的撤掉。没有就不提醒。
+  final ProviderListenable<AsyncValue<List<AgendaTodo>>>? stored;
 
   /// 取不到时说的话与怎么重试。[failed] 为 null 时不说。
   final String Function(L10n l10n)? failed;
@@ -205,7 +209,20 @@ final todoSourcesProvider = Provider<List<TodoSource>>(
       failed: (l10n) => l10n.agendaEvaluationFailed,
       retry: (container) => container.invalidate(evaluationBatchesProvider),
     ),
+    TodoSource(
+      id: AgendaSource.fees,
+      todos: _feeTodosProvider,
+      failed: (l10n) => l10n.agendaFeesFailed,
+      retry: (container) => unawaited(container.read(financeProvider.notifier).load()),
+    ),
+    TodoSource(
+      id: AgendaSource.repair,
+      todos: _repairTodosProvider,
+      failed: (l10n) => l10n.agendaRepairFailed,
+      retry: (container) => container.invalidate(repairTicketsProvider),
+    ),
     handinTodoSource,
+    obeTodoSource,
   ],
   name: 'todoSources',
 );
@@ -216,6 +233,35 @@ final _evaluationTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo
         if (e != null) evaluationTodo(e.batch, e.pending.length, l10n.agendaEvaluation),
       ]);
 }, name: 'agendaEvaluation');
+
+final _feeTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  final l10n = ref.watch(_l10nProvider);
+  return ref.watch(owedFeesProvider).whenData((owed) => feeTodos(owed, (y, item) => l10n.agendaFee('$y', item)));
+}, name: 'agendaFees');
+
+/// 只对在 App 里报过修的人去取，与「今天」页一样。
+final _repairTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
+  if (!ref.watch(repairSubmittedProvider)) return const AsyncData([]);
+  final l10n = ref.watch(_l10nProvider);
+  return ref
+      .watch(repairTicketsProvider)
+      .whenData((tickets) => repairTodos(tickets, (kind) => l10n.agendaRepair(repairFormTitle(l10n, kind))));
+}, name: 'agendaRepair');
+
+/// 下拉刷新：能联网重取的来源各取一次，等它们都有了结果。
+Future<void> refreshTodoSources(WidgetRef ref) async {
+  ref.invalidate(evaluationBatchesProvider);
+  ref.invalidate(evaluationRoundProvider);
+  ref.invalidate(obeContentProvider);
+  final repairs = ref.read(repairSubmittedProvider);
+  if (repairs) ref.invalidate(repairTicketsProvider);
+  Future<void> settled(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
+  await Future.wait([
+    settled(ref.read(evaluationReminderProvider.future)),
+    if (repairs) settled(ref.read(repairTicketsProvider.future)),
+    if (ref.read(financeProvider.exists)) ref.read(financeProvider.notifier).load(),
+  ]);
+}
 
 /// 存在本机的日程与待办，读它不联网。提醒、桌面小组件、系统日历用这一份。
 class StoredAgenda {
@@ -239,7 +285,7 @@ final storedAgendaProvider = Provider<AsyncValue<StoredAgenda>>((ref) {
   final term = ref.watch(storedTermProvider);
   final others = [
     for (final s in ref.watch(todoSourcesProvider))
-      if (s.local) ref.watch(s.todos),
+      if (s.stored case final stored?) ref.watch(stored),
   ];
   bool reading(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
   if (reading(term) || others.any(reading)) return const AsyncLoading();
@@ -271,7 +317,7 @@ Future<void> keepStoredAgenda(ProviderContainer container) async {
 class AgendaTodos {
   const AgendaTodos({required this.open, required this.done, required this.sources});
 
-  /// 没做完的，截止早的在前，没有截止的在后。
+  /// 没做完的，截止早的在前，没有截止的在后，最后是 [AgendaTodo.lapsed]。
   final List<AgendaTodo> open;
 
   /// 做完的，刚做完的在前。
@@ -334,6 +380,7 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   // 截止相同的保持添加的次序。
   final order = {for (final (i, t) in open.indexed) t.id: i};
   open.sort((a, b) {
+    if (a.lapsed != b.lapsed) return a.lapsed ? 1 : -1;
     final (x, y) = (a.due?.deadline, b.due?.deadline);
     final byDue = x == null || y == null ? (x == null ? 1 : 0) - (y == null ? 1 : 0) : x.compareTo(y);
     return byDue != 0 ? byDue : order[a.id]!.compareTo(order[b.id]!);
