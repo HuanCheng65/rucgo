@@ -195,7 +195,10 @@ class _BookingPageState extends ConsumerState<BookingPage> {
 
   /// 同一处的房间排成一组，位置写成组名，行里不再一间一间重复。
   Widget _roomList(BuildContext context, List<Room> rooms, DateTime date) {
-    final shared = sharedWindow(rooms);
+    final now = DateTime.now();
+    final shared = sharedWindow(rooms) == null
+        ? null
+        : timelineWindow(rooms.map((r) => r.availability), now);
     final places = <String, List<Room>>{};
     for (final room in rooms) {
       places.putIfAbsent(room.address, () => []).add(room);
@@ -217,11 +220,12 @@ class _BookingPageState extends ConsumerState<BookingPage> {
                   if (shared != null && i == 0)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(_rowInset, Gap.s, _rowInset, 0),
-                      child: TimelineScale(day: shared),
+                      child: TimelineScale(window: shared),
                     ),
                   _RoomRow(
                     room: room,
-                    // 只有当这一行的开放时段与众不同时，才单独给它标刻度。
+                    window: shared ?? timelineWindow([room.availability], now),
+                    // 只有当各行的开放时段不一样时，才逐行标刻度。
                     showScale: shared == null,
                     onTap: () => _openRoom(room, date),
                   ),
@@ -252,11 +256,13 @@ const _rowInset = Gap.l + 2;
 class _RoomRow extends StatelessWidget {
   const _RoomRow({
     required this.room,
+    required this.window,
     required this.showScale,
     required this.onTap,
   });
 
   final Room room;
+  final TimeRange window;
   final bool showScale;
   final VoidCallback onTap;
 
@@ -288,10 +294,10 @@ class _RoomRow extends StatelessWidget {
               ],
             ),
             const SizedBox(height: Gap.s),
-            RoomTimeline(day: room.availability),
+            RoomTimeline(day: room.availability, window: window),
             if (showScale) ...[
               const SizedBox(height: Gap.xs),
-              TimelineScale(day: room.availability),
+              TimelineScale(window: window),
             ],
           ],
         ),

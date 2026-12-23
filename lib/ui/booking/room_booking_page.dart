@@ -21,6 +21,7 @@ import '../failure.dart';
 import '../format.dart';
 import '../browser/browser.dart';
 import 'room_timeline.dart';
+import 'slot_picker.dart';
 
 /// 约一间房。
 ///
@@ -48,7 +49,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   /// 只属于这一页，不进共享的缓存：关掉就丢，下次打开重取。
   AsyncValue<_BookingForm> _form = const AsyncLoading();
 
-  ({Duration from, Duration to})? _selection;
+  TimeRange? _selection;
   UseType? _useType;
 
   /// 已邀请的人，都已经换到过标识。
@@ -87,29 +88,9 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     });
   }
 
-  /// 点时间轴：第一下定起点，第二下把终点拉到那一格之后。
-  ///
-  /// 再点一次已选区间之内的格子就取消重来。没有做拖拽：半小时一格在手机上只有
-  /// 十几个像素宽，拖拽的落点误差比点击大得多，而这里选错时段的代价是真实的。
-  void _tap(Duration at) {
-    final room = widget.room;
-    final day = room.availability;
-    final step = day.slice;
-    final current = _selection;
-
-    // 起点之后的任何一格都是「拉到这里」，不论它在已选区间之内还是之外——之外
-    // 才是延长的常态，把它归到「重新开始」里，就等于永远延长不了。
-    setState(() => _selection = switch (current) {
-          null => (from: at, to: at + step),
-          _ when at < current.from => (from: at, to: at + step),
-          // 点回起点那一格＝取消。
-          _ when at == current.from => null,
-          _ => (from: current.from, to: at + step),
-        });
-  }
-
-  /// 把已选区间往后拉到 [end]，检查中途没有约不了的格子，也不超过上限。
-  String? _problemWith(({Duration from, Duration to}) range, L10n l10n) {
+  /// 这一段能不能约。[SlotPicker] 已经夹在规则以内，只有整段都不够最短时长时才会不行；
+  /// 其余几条照样核对，下单前不靠界面保证。
+  String? _problemWith(TimeRange range, L10n l10n) {
     final policy = widget.room.policy;
     final length = range.to - range.from;
 
@@ -204,22 +185,20 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         )),
         const SizedBox(height: Gap.l),
         block(Padding(
-          padding: const EdgeInsets.all(Gap.l + 2),
+          padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.s, Gap.l + 2, Gap.l + 2),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(l10n.bookingSelectSlot, style: t.heading),
-              const SizedBox(height: Gap.m),
-              RoomTimeline(
+              SlotPicker(
                 day: room.availability,
-                height: 48,
+                policy: room.policy,
                 selection: selection,
-                onTapSlice: _tap,
+                onChanged: (range) => setState(() => _selection = range),
               ),
-              const SizedBox(height: Gap.s),
-              TimelineScale(day: room.availability),
-              const SizedBox(height: Gap.s),
-              _selectionLine(context, selection, problem),
+              if (problem != null) ...[
+                const SizedBox(height: Gap.m),
+                Text(problem, style: t.body.copyWith(color: c.warning)),
+              ],
             ],
           ),
         )),
@@ -236,41 +215,6 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
           ],
         )),
       ],
-    );
-  }
-
-  Widget _selectionLine(
-    BuildContext context,
-    ({Duration from, Duration to})? selection,
-    String? problem,
-  ) {
-    final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
-
-    // 三种状态等高，点第一下时下面的表单不跳动。约满时时间轴自己已经写明。
-    final Widget content;
-    if (selection == null) {
-      final full = earliestFree(widget.room.availability) == null;
-      content = Text(full ? '' : l10n.bookingPickHint, style: t.body);
-    } else if (problem != null) {
-      content = Text(problem, style: t.body.copyWith(color: c.warning));
-    } else {
-      content = Text(intervalsText([selection]), style: t.figureM);
-    }
-
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 48),
-      child: Row(
-        children: [
-          Expanded(child: content),
-          if (selection != null)
-            RucTextButton(
-              label: l10n.bookingClear,
-              onPressed: () => setState(() => _selection = null),
-            ),
-        ],
-      ),
     );
   }
 
@@ -439,7 +383,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
 
   Widget _submitBar(
     BuildContext context,
-    ({Duration from, Duration to})? selection,
+    TimeRange? selection,
     String? problem,
   ) {
     final l10n = L10n.of(context);
@@ -463,7 +407,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   ///
   /// 这是本应用第一个真正改变外部世界的操作，而且改的是一间别人也在抢的房间。
   /// 网页那边也有这一步，照做。
-  Future<void> _confirm(({Duration from, Duration to}) selection) async {
+  Future<void> _confirm(TimeRange selection) async {
     final l10n = L10n.of(context);
     final range = '${clockText(selection.from)}–${clockText(selection.to)}';
 
@@ -479,7 +423,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
     await _submit(selection);
   }
 
-  Future<void> _submit(({Duration from, Duration to}) selection) async {
+  Future<void> _submit(TimeRange selection) async {
     setState(() => _submitting = true);
     final l10n = L10n.of(context);
 

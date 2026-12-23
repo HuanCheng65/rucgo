@@ -172,8 +172,18 @@
   "bookingExtraHint": "Enter {label}",
   "bookingExtraMissing": "Enter {label}",
   "bookingSelectSlot": "Time",
-  "bookingPickHint": "Tap the timeline to set the start and end",
-  "bookingClear": "Clear",
+  "bookingPickHint": "Tap an available time",
+  "bookingWholeDay": "Full day",
+  "bookingStart": "Start",
+  "bookingEnd": "End",
+  "bookingEarlier": "{n} min earlier",
+  "@bookingEarlier": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "bookingLater": "{n} min later",
+  "@bookingLater": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "bookingRangeBlocked": "The selected span includes unavailable time",
   "bookingTooShort": "No shorter than {min} minutes",
   "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },

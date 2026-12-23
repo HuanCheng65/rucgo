@@ -374,8 +374,18 @@
   "bookingExtraMissing": "请填写{label}",
   "@bookingExtraMissing": { "placeholders": { "label": { "type": "String" } } },
   "bookingSelectSlot": "选择时段",
-  "bookingPickHint": "点击时间轴选择起止时间",
-  "bookingClear": "清除",
+  "bookingPickHint": "点击可预约的时段",
+  "bookingWholeDay": "查看全天",
+  "bookingStart": "开始",
+  "bookingEnd": "结束",
+  "bookingEarlier": "提前 {n} 分钟",
+  "@bookingEarlier": {
+    "placeholders": { "n": { "type": "int" } }
+  },
+  "bookingLater": "推后 {n} 分钟",
+  "@bookingLater": {
+    "placeholders": { "n": { "type": "int" } }
+  },
   "bookingRangeBlocked": "所选区间包含不可预约的时段",
   "bookingTooShort": "单次不得少于 {min} 分钟",
   "@bookingTooShort": { "placeholders": { "min": { "type": "int" } } },
