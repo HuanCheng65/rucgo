@@ -120,6 +120,8 @@ class _TodoRowState extends ConsumerState<TodoRow> {
               switch (todo.source) {
                 AgendaSource.evaluation => Icons.rate_review_outlined,
                 AgendaSource.handin || AgendaSource.obe => Icons.description_outlined,
+                AgendaSource.fees => Icons.receipt_long_outlined,
+                AgendaSource.repair => Icons.build_outlined,
                 _ => Icons.school_outlined,
               },
               size: 22,

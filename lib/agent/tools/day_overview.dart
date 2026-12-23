@@ -335,7 +335,12 @@ class DayOverviewTool extends AgentTool {
 
   static List<Map<String, Object?>> _failed(List<SourceState> sources) => [
         for (final s in sources)
-          failureEntry(s.source == AgendaSource.evaluation ? '评教（待办的一个来源）' : '待办', s.error ?? '没有取到'),
+          failureEntry(switch (s.source) {
+            AgendaSource.evaluation => '评教（待办的一个来源）',
+            AgendaSource.fees => '缴费（待办的一个来源）',
+            AgendaSource.repair => '报修（待办的一个来源）',
+            _ => '待办',
+          }, s.error ?? '没有取到'),
       ];
 
   /// 全部没做完的，与最近做完的几件。

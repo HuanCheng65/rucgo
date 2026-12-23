@@ -219,6 +219,15 @@ void main() {
           'https://my.ruc.edu.cn/easyform3/api/page/static/281?processInstId=00000000-0000-0000-0000-000000000001&m=m');
     });
 
+    test('只有退回给本人改的才能改了再交，驳回的不能', () {
+      final row = (asJsonObject(_read('my_apply_processing.json'))['result'] as Map)['data'][0] as Map<String, dynamic>;
+      RepairTicket of(String state) => RepairTicket.fromRow({...row, 'state': state})!;
+      expect(of('modify').toModify, isTrue);
+      expect(of('rejected').state, RepairState.returned);
+      expect(of('rejected').toModify, isFalse);
+      expect(of('processing').toModify, isFalse);
+    });
+
     test('状态：办理中、已办结、退回、取消，不认识的报错', () {
       expect(RepairState.parse('processing'), RepairState.processing);
       expect(RepairState.parse('approved'), RepairState.done);
