@@ -199,7 +199,8 @@ void main() {
     final c = again();
     await keepStoredAgenda(c);
     keepAppAgenda(c);
-    await until(() => read(c).$1.isNotEmpty);
+    // 两样各算各的，机器慢时先到一样。
+    await until(() => read(c).$1.isNotEmpty && read(c).$2.isNotEmpty);
     expect(read(c).$1, ['归还相机']);
     expect(read(c).$2, ['归还相机 18 学生会']);
     final todo = c.read(storedAgendaProvider).requireValue.todos.single;
