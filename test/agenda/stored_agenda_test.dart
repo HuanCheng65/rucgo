@@ -159,6 +159,7 @@ void main() {
       ],
       overrides: [
         settingsProvider.overrideWith(MemorySettings.new),
+        reminderSchedulerProvider.overrideWithValue(scheduler),
         calendarEngineProvider.overrideWithValue(engine),
         storedTermProvider.overrideWith((ref) async => null),
       ],

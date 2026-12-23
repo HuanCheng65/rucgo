@@ -13,8 +13,8 @@ import '../support/reminders.dart';
 
 void main() {
   test('页面里的包装点都能试画，要开的页面都在', () {
-    // 不在哪一页里的：Remi 设置、圆钮、底栏上方。
-    const elsewhere = {'remi.settings@1', 'remi.button@1', 'shell.above-bar@1'};
+    // 不在哪一页里的：Remi 设置、圆钮、底栏上方。邮件的两处不画：用户的邮件不交给制作的模型。
+    const elsewhere = {'remi.settings@1', 'remi.button@1', 'shell.above-bar@1', 'mail.item@1', 'mail.item.detail@1'};
     expect(
       {for (final p in openWrapPoints) if (!isPagePoint(p.name) && !PageTrial.supports(p.name)) p.name},
       elsewhere,

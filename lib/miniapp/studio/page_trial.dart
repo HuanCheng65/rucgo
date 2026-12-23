@@ -83,7 +83,8 @@ class PageTrial {
   /// 应用画的时候出的错。
   final List<String> failures;
 
-  /// [point] 能不能这样看。整页的由 rucgo check 画；圆钮、底栏上方、Remi 设置不在页面里。
+  /// [point] 能不能这样看。整页的由 rucgo check 画；圆钮、底栏上方、Remi 设置不在页面里；
+  /// 邮件的两处不画，用户的邮件不交给制作的模型。
   static bool supports(String point) => _pageOf.containsKey(point) || _items.containsKey(point);
 
   /// 会打开哪些页面、点开哪些列表里的。

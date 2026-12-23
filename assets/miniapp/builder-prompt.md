@@ -86,9 +86,19 @@
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('agent.prompt.opening@1', (blocks) => [...blocks, { tag: 'topics', text }]) 放每段对话开头要给 Remi 的资料，之后变了的才再告诉它：很少变、它随时要知道的（用户的饮食禁忌、常用的几个地址）放这里，不放进每一问。Remi 要自己读写的内容，导出 action 并写 always: true，它就一直有这个工具；其他动作不写，Remi 需要时自己会找。
-  - replace('remi.memory') 整个代替 App 自带的一项，能代替的见 /sdk/points.ts 的 Replaceable。只在用户明确要换掉那一项时用；换掉以后，原来由它做的事都要由应用补上，停用应用自带的就回来。
+  - 要在 Remi 的回答里显示成卡片的，给 view、action 写 card：(值) => 卡片里的内容，用 Row、Text、Badge、Button 拼，外框和标题由 App 画。Remi 用文字说得清的不用写。
+  - skill({ name, description, body }) 给 Remi 一份做法说明：一类事分几步做、要注意什么，步骤里可以用这个应用的动作。只有一两句话的写进动作的 describe，不单写一份。
+  - replace('services.exams') 整个代替 App 自带的一项，能代替的见 /sdk/points.ts 的 Replaceable，每一项都写着换掉以后要补什么。只在用户明确要换掉那一项时用，停用应用自带的就回来：
+    - services.*、today.tiles.*、tabs.* 是服务页图标、今天页磁贴、底栏的一格，换上的就是这个应用，不用另写；换磁贴的要写 tile。
+    - agenda.sources.*、today.now.*、calendar.* 是日程与待办里的一类、「此刻」里的一类、写进系统日历的一类，用下面的 provide 列自己的。
+    - reminders.* 是一类提醒，换掉以后 App 不再发，由应用用 notify 发。
+    - remi.tools.*、remi.skills.*、remi.memory 是 Remi 的工具、做法说明、记忆，用 action（always: true）、skill、after 补上。
+    - 同一件事在几处都有（考试在服务页、今天页、日程、「此刻」、提醒里都有），用户说「换掉」时把相关的几处一起换，不要只换一处，留下两份对不上的。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、考试、成绩、学分、校园卡、预约、申请、报修、访客、活动、通知、食堂与场馆人数、空教室、缴费、评教、新闻、校历都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。学校的记录（预约、申请、报修、访客、活动、通知）能去掉、换先后、改写着的字，不能新加；存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
   - provide('agenda.todos@1', () => 要列的几件) 把应用自己的事列进 RUCGo 的待办页，provide('agenda.events@1', ({ from, to }) => …) 列进日程页。由数据决定有没有：没取的快递列着，取了就不再返回、自动消失。同一件事每次给同一个 id，点开就是这个应用。只用 stored 算；要联网的先由 every 或界面取好存下。改别处列的用 after。
+  - provide('today.now@1', ({ day }) => …) 在今天页最上面的「此刻」里加一张卡：只放到点要做、有始有终的事，不放常驻的信息。
+  - after('reminders.list@1', (items, { kind }) => …) 改 App 要发的提醒，after('calendar.events@1', (events, { scope }) => …) 改写进系统日历的日程：能去掉、换时间、改写着的字，不能加新的。
+  - after('app.colors@1', (colors, { dark }) => …) 换全 App 的强调色与底色，深浅两套分开给。只在用户要换 App 的颜色时用；底色上的字读不清的不会换上。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
   - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
 - 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。

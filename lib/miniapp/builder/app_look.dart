@@ -97,18 +97,20 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
     for (final h in hooks) if (h.name.startsWith(area) && (kind?.call(h.kind) ?? true)) h.name,
   ];
   final replaced = [...?(declared['replaces'] as List<Object?>?)?.whereType<String>()];
-  final data = [...of('data.'), ...of('reminders.'), ...of('calendar.'), ...of('agenda.', (k) => k != 'provide')];
-  final listed = of('agenda.', (k) => k == 'provide');
+  final data = [...of('data.'), ...of('reminders.'), ...of('calendar.'), ...of('today.', (k) => k != 'provide'), ...of('agenda.', (k) => k != 'provide')];
+  final listed = [...of('agenda.', (k) => k == 'provide'), ...of('today.', (k) => k == 'provide')];
+  final look = of('app.');
   final before = of('action.', (k) => k != 'after');
   final after = of('action.', (k) => k == 'after');
   final remi = of('agent.');
   final other = [
-    for (final h in hooks) if (!const ['data.', 'reminders.', 'calendar.', 'agenda.', 'action.', 'agent.'].any(h.name.startsWith)) h.name,
+    for (final h in hooks) if (!const ['data.', 'reminders.', 'calendar.', 'today.', 'agenda.', 'action.', 'agent.', 'app.'].any(h.name.startsWith)) h.name,
   ];
   return [
     if (replaced.isNotEmpty) (Icons.swap_horiz, '代替：${{for (final r in replaced) replaceablePlugins[r]?.name ?? r}.join('、')}'),
     if (pages.isNotEmpty) (Icons.web_asset_outlined, '接管整个页面，原内容可能不再显示：${said(pages)}'),
     if (spots.isNotEmpty) (Icons.dashboard_customize_outlined, '改动部分界面：${said(spots)}'),
+    if (look.isNotEmpty) (Icons.palette_outlined, '改动${said(look)}'),
     if (data.isNotEmpty) (Icons.edit_note, '改动数据的内容：${said(data)}'),
     if (listed.isNotEmpty) (Icons.playlist_add, '列出这个应用的内容：${said(listed)}'),
     if (before.isNotEmpty) (Icons.front_hand_outlined, '办理前检查，可阻止办理：${said(before)}'),
