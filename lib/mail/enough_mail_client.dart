@@ -271,7 +271,7 @@ class EnoughMailClient implements MailClient {
           final result = await client.uidFetchMessages(
             em.MessageSequence.fromIds(part, isUid: true),
             '(UID ENVELOPE FLAGS INTERNALDATE BODYSTRUCTURE '
-            'BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO LIST-UNSUBSCRIBE LIST-ID PRECEDENCE)])',
+            'BODY.PEEK[HEADER.FIELDS (REFERENCES IN-REPLY-TO LIST-UNSUBSCRIBE LIST-UNSUBSCRIBE-POST)])',
           );
           final openings = await _openings(client, result.messages);
           for (final m in result.messages) {
@@ -426,11 +426,6 @@ class EnoughMailClient implements MailClient {
           for (final id in _messageIds.allMatches(m.getHeaderValue(name) ?? '')) id[0]!,
       }.toList();
 
-  static bool _isBulk(em.MimeMessage m) =>
-      m.getHeaderValue('list-unsubscribe') != null ||
-      m.getHeaderValue('list-id') != null ||
-      const {'bulk', 'list', 'junk'}.contains(m.getHeaderValue('precedence')?.trim().toLowerCase());
-
   static MailSummary _summary(MailAccount account, String folder, int uid, em.MimeMessage m, {String preview = ''}) {
     final e = m.envelope;
     final from = _people(e?.from ?? m.from).firstOrNull ?? const MailPerson('');
@@ -452,7 +447,7 @@ class EnoughMailClient implements MailClient {
       flagged: m.isFlagged,
       answered: m.isAnswered,
       hasFiles: m.body != null && _files(m).isNotEmpty,
-      bulk: _isBulk(m),
+      unsubscribe: MailUnsubscribe.parse(m.getHeaderValue('list-unsubscribe'), m.getHeaderValue('list-unsubscribe-post')),
       preview: preview,
     );
   }

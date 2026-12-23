@@ -99,11 +99,11 @@ List<MailThread> threadsOf(List<MailSummary> mails, {List<MailSummary> others = 
 /// 列表的一段。
 enum MailDay { today, yesterday, earlier }
 
-/// 一段里的几行。[folded] 是收成一行的订阅，放在最新一封所在的那一段末尾。
+/// 一段里的几行。[folded] 是收成一行的订阅，在最新一封所在的那一段末尾占一行，点进去另看。
 typedef MailSection = ({MailDay day, List<MailThread> threads, List<MailThread> folded});
 
-/// 按天分段。[fold] 时订阅收在一起，不分在各天里。
-List<MailSection> sectionsOf(List<MailThread> threads, DateTime now, {bool fold = false}) {
+/// 按天分段。[fold] 说是的收在一起，不分在各天里。
+List<MailSection> sectionsOf(List<MailThread> threads, DateTime now, {bool Function(MailSummary mail)? fold}) {
   final today = DateTime(now.year, now.month, now.day);
   final yesterday = DateTime(now.year, now.month, now.day - 1);
   MailDay dayOf(MailThread t) => !t.latest.date.isBefore(today)
@@ -111,9 +111,8 @@ List<MailSection> sectionsOf(List<MailThread> threads, DateTime now, {bool fold 
       : !t.latest.date.isBefore(yesterday)
           ? MailDay.yesterday
           : MailDay.earlier;
-  // 只有一封时收起来没有意义。加了星标的是用户自己挑出来的，不收。
-  final bulk = [if (fold) for (final t in threads) if (t.latest.bulk && !t.flagged) t];
-  final folded = bulk.length < 2 ? const <MailThread>[] : bulk;
+  // 加了星标的是用户自己挑出来的，留在原处。
+  final folded = [if (fold != null) for (final t in threads) if (fold(t.latest) && !t.flagged) t];
   final hidden = {for (final t in folded) t.key};
   return [
     for (final day in MailDay.values)

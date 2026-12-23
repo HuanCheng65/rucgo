@@ -29,10 +29,9 @@ const mailBulkTint = Color(0xFF6F6862);
 
 /// 发件人的头像：名字的第一个字。[checked] 时翻成一个勾。
 class MailAvatar extends StatelessWidget {
-  const MailAvatar({super.key, required this.person, this.bulk = false, this.size = 40, this.checked = false, this.text});
+  const MailAvatar({super.key, required this.person, this.size = 40, this.checked = false, this.text});
 
   final MailPerson person;
-  final bool bulk;
   final double size;
   final bool checked;
 
@@ -58,7 +57,7 @@ class MailAvatar extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: checked ? c.textPrimary : (bulk ? mailBulkTint : tint(person)),
+          color: checked ? c.textPrimary : tint(person),
           shape: BoxShape.circle,
         ),
         child: RucSwitcher(
@@ -162,7 +161,6 @@ class MailTile extends StatelessWidget {
                         child: MailAvatar(
                           person: other ?? const MailPerson(''),
                           text: other == null ? '?' : null,
-                          bulk: mail.bulk,
                           checked: selected,
                         ),
                       ),

@@ -21,6 +21,7 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/handin.dart';
 import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/mail_tasks.dart';
+import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/ui/mail/mail_html.dart';
@@ -115,7 +116,7 @@ MailMessage _mail(
         date: at,
         seen: seen,
         flagged: flagged,
-        bulk: bulk,
+        unsubscribe: bulk ? MailUnsubscribe(link: Uri.parse('https://example.com/u/$uid'), oneClick: uid != 30) : null,
         hasFiles: files.isNotEmpty,
         messageId: '<$account$folder$uid@example.edu.cn>',
         references: references,
@@ -191,7 +192,7 @@ class _Reader implements ChatModel {
   }
 }
 
-Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail]}) async {
+Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail], Future<void> Function(Uri link)? post}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -211,6 +212,7 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       chatModelFactoryProvider.overrideWithValue((_) => model ?? _Reader()),
       assistantClockProvider.overrideWithValue(() => mailNow),
       mailClientProvider.overrideWithValue(mail),
+      if (post != null) unsubscribePostProvider.overrideWithValue(post),
       mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
       mailDeskProvider.overrideWith((ref) => deskOf(mail, accounts)),
       mailHtmlViewProvider.overrideWithValue((html, _) => Container(height: 200, color: Colors.white, alignment: Alignment.center, child: const Text('网页'))),
@@ -318,6 +320,76 @@ void main() {
     await _end(tester);
   });
 
+  testWidgets('订阅：收件箱里一行，另开一页按发件方排；退订先确认，成了能删掉以前的', (tester) async {
+    final asked = <Uri>[];
+    UnsubscribeFailure? failure;
+    final mails = [
+      ..._all(),
+      _mail(27, 'qq', const MailPerson('weekly@example.com', '示例周刊'), '上周推荐阅读', DateTime(2026, 12, 15, 7), '上周推荐阅读。', bulk: true),
+      _mail(26, 'qq', const MailPerson('shop@example.net', '示例书店'), '十二月书单', DateTime(2026, 12, 12, 7), '十二月书单。', bulk: true),
+    ];
+    await _show(tester, client: _client(mails), post: (link) async {
+      asked.add(link);
+      if (failure case final f?) throw f;
+    });
+    expect(find.text('示例周刊：本周推荐阅读'), findsOneWidget);
+    expect(find.text('上周推荐阅读'), findsNothing);
+    await tester.tap(find.text('订阅'));
+    await _settle(tester);
+    expect(find.text('示例周刊'), findsOneWidget);
+    expect(find.text('退订'), findsNWidgets(3));
+    await _shot(tester, 'subs');
+
+    failure = const UnsubscribeFailure(500);
+    await tester.tap(find.text('退订').first);
+    await _settle(tester);
+    expect(asked, isEmpty);
+    await _shot(tester, 'subs-ask');
+    await tester.tap(find.text('退订').last);
+    await _settle(tester);
+    expect(find.text('未能退订：对方服务器返回 500'), findsOneWidget);
+    expect(find.text('打开网页'), findsOneWidget);
+    expect(find.text('已退订'), findsNothing);
+
+    failure = null;
+    await tester.tap(find.text('退订').first);
+    await _settle(tester);
+    await tester.tap(find.text('退订').last);
+    await _settle(tester);
+    expect(find.text('已退订'), findsOneWidget);
+    await _shot(tester, 'subs-left');
+    await tester.tap(find.text('示例周刊'));
+    await _settle(tester);
+    expect(find.text('上周推荐阅读'), findsWidgets);
+    await _shot(tester, 'subs-sender');
+    await _back(tester);
+    await _settle(tester);
+    await tester.tap(find.text('删除旧邮件'));
+    await _settle(tester);
+    expect(find.text('示例周刊'), findsNothing);
+    expect(find.text('已删除 2 封邮件'), findsOneWidget);
+
+    // 只能在网页上退的，说清楚再打开。
+    await tester.tap(find.text('退订').first);
+    await _settle(tester);
+    expect(find.text('需要在对方的网页上退订。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+
+    await tester.tap(find.text('示例书店'));
+    await _settle(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+    await _settle(tester);
+    await tester.tap(find.text('移回收件箱'));
+    await _settle(tester);
+    expect(find.text('示例书店'), findsNothing);
+    await _back(tester);
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.text('十二月书单'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('示例书店'), findsOneWidget);
+    await _end(tester);
+  });
+
   testWidgets('逐帧：滑动删除、卡片收走、换文件夹', (tester) async {
     await _show(tester, prefs: const MailPrefs(todo: true));
     Future<void> film(String name, int frames) async {
@@ -361,11 +433,6 @@ void main() {
     await hand.up();
     await _settle(tester);
     expect(find.text('小组作业分工'), findsOneWidget);
-
-    await tester.tap(find.text('订阅'));
-    await _settle(tester);
-    expect(find.text('年度回顾'), findsWidgets);
-    await _shot(tester, 'box-fold');
 
     await tester.tap(find.text('收件箱'));
     await _settle(tester);

@@ -5,6 +5,54 @@ import 'package:flutter/foundation.dart';
 
 import 'mail_account.dart';
 
+/// 怎么退订（邮件头的 List-Unsubscribe 与 List-Unsubscribe-Post，RFC 2369、8058）。
+class MailUnsubscribe {
+  const MailUnsubscribe({this.link, this.oneClick = false, this.mail});
+
+  factory MailUnsubscribe.fromJson(Map<String, dynamic> json) => MailUnsubscribe(
+        link: switch (json['link']) { final String u => Uri.tryParse(u), _ => null },
+        oneClick: json['oneClick'] == true,
+        mail: switch (json['mail']) { final String u => Uri.tryParse(u), _ => null },
+      );
+
+  /// 从邮件头读，一条能用的地址都没有时为空。
+  static MailUnsubscribe? parse(String? header, String? post) {
+    if (header == null) return null;
+    Uri? link;
+    Uri? mail;
+    for (final m in RegExp('<([^<>]+)>').allMatches(header)) {
+      // 长地址在邮件头里会折行。
+      final uri = Uri.tryParse(m[1]!.replaceAll(RegExp(r'\s'), ''));
+      if (uri == null) continue;
+      if (uri.isScheme('mailto') && uri.path.contains('@')) mail ??= uri;
+      if (uri.host.isEmpty) continue;
+      // 有的同时给了 http 与 https 两条，用加密的。
+      if (uri.isScheme('https') && !(link?.isScheme('https') ?? false)) link = uri;
+      if (uri.isScheme('http')) link ??= uri;
+    }
+    if (link == null && mail == null) return null;
+    return MailUnsubscribe(
+      link: link,
+      oneClick: (link?.isScheme('https') ?? false) &&
+          (post ?? '').replaceAll(RegExp(r'\s'), '').toLowerCase() == 'list-unsubscribe=one-click',
+      mail: mail,
+    );
+  }
+
+  /// 退订的网页。[oneClick] 时向它发一个请求就退了，不用打开。
+  final Uri? link;
+  final bool oneClick;
+
+  /// 收退订邮件的地址，`mailto:`，可能带着规定的主题与正文。
+  final Uri? mail;
+
+  Map<String, dynamic> toJson() => {
+        'link': ?link?.toString(),
+        if (oneClick) 'oneClick': true,
+        'mail': ?mail?.toString(),
+      };
+}
+
 /// 列表里的一封邮件：信封上的内容，没有正文。
 @immutable
 class MailSummary {
@@ -24,7 +72,7 @@ class MailSummary {
     this.flagged = false,
     this.answered = false,
     this.hasFiles = false,
-    this.bulk = false,
+    this.unsubscribe,
     this.preview = '',
   });
 
@@ -48,7 +96,10 @@ class MailSummary {
         flagged: json['flagged'] == true,
         answered: json['answered'] == true,
         hasFiles: json['files'] == true,
-        bulk: json['bulk'] == true,
+        unsubscribe: switch (json['unsubscribe']) {
+          final Map<String, dynamic> u => MailUnsubscribe.fromJson(u),
+          _ => null,
+        },
         preview: json['preview'] as String? ?? '',
       );
 
@@ -91,8 +142,11 @@ class MailSummary {
 
   final bool hasFiles;
 
-  /// 邮件头里带着退订或列表标记：订阅、推广、系统群发。
-  final bool bulk;
+  /// 发件方给的退订办法，写在邮件头里。没有的不是订阅。
+  final MailUnsubscribe? unsubscribe;
+
+  /// 是不是订阅。只认能退订的：邮件列表、标着群发的，也可能是课程通知。
+  bool get bulk => unsubscribe != null;
 
   /// 正文开头的一小段，一行。
   final String preview;
@@ -116,7 +170,7 @@ class MailSummary {
         flagged: flagged ?? this.flagged,
         answered: answered ?? this.answered,
         hasFiles: hasFiles,
-        bulk: bulk,
+        unsubscribe: unsubscribe,
         preview: preview ?? this.preview,
       );
 
@@ -136,7 +190,7 @@ class MailSummary {
         if (flagged) 'flagged': true,
         if (answered) 'answered': true,
         if (hasFiles) 'files': true,
-        if (bulk) 'bulk': true,
+        'unsubscribe': ?unsubscribe?.toJson(),
         if (preview.isNotEmpty) 'preview': preview,
       };
 }

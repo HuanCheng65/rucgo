@@ -41,6 +41,8 @@ class MailPrefs {
     this.waiting = true,
     this.notify = const {},
     this.searches = const [],
+    this.kept = const [],
+    this.left = const {},
   });
 
   factory MailPrefs.decode(String? text) {
@@ -54,6 +56,8 @@ class MailPrefs {
       waiting: json['waiting'] as bool? ?? true,
       notify: (json['notify'] as Map<String, dynamic>? ?? const {}).cast<String, bool>(),
       searches: (json['searches'] as List? ?? const []).cast<String>(),
+      kept: (json['kept'] as List? ?? const []).cast<String>(),
+      left: (json['left'] as Map<String, dynamic>? ?? const {}).map((k, v) => MapEntry(k, DateTime.parse(v as String))),
     );
   }
 
@@ -76,10 +80,19 @@ class MailPrefs {
   /// 最近搜过的，新的在前。
   final List<String> searches;
 
+  /// 用户说不算订阅的发件地址，小写。
+  final List<String> kept;
+
+  /// 退订过的（[MailSender.key]）与退订的时刻。
+  final Map<String, DateTime> left;
+
+  /// 这一封算不算订阅。
+  bool subscribed(MailSummary mail) => mail.bulk && !kept.contains(mail.from.address.toLowerCase());
+
   /// 新邮件要不要通知：默认只有学校邮箱要。
   bool notifies(MailAccount account) => notify[account.id] ?? account.kind == MailKind.ruc;
 
-  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, Map<String, bool>? notify, List<String>? searches}) =>
+  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, Map<String, bool>? notify, List<String>? searches, List<String>? kept, Map<String, DateTime>? left}) =>
       MailPrefs(
         sender: sender ?? this.sender,
         signature: signature ?? this.signature,
@@ -88,6 +101,8 @@ class MailPrefs {
         waiting: waiting ?? this.waiting,
         notify: notify ?? this.notify,
         searches: searches ?? this.searches,
+        kept: kept ?? this.kept,
+        left: left ?? this.left,
       );
 
   String encode() => jsonEncode({
@@ -98,6 +113,8 @@ class MailPrefs {
         'waiting': waiting,
         'notify': notify,
         'searches': searches,
+        'kept': kept,
+        'left': {for (final e in left.entries) e.key: e.value.toIso8601String()},
       });
 }
 
@@ -505,7 +522,7 @@ class Mailbox extends Notifier<MailboxState> {
 /// 列表要的，从 [mailboxProvider] 算出来。
 @immutable
 class MailView {
-  const MailView({required this.threads, required this.received, required this.loading, required this.loaded, required this.more, this.error});
+  const MailView({required this.threads, required this.received, required this.loading, required this.loaded, required this.more, required this.unread, this.error});
 
   final List<MailThread> threads;
 
@@ -518,7 +535,8 @@ class MailView {
   final bool more;
   final Object? error;
 
-  int get unread => threads.where((t) => t.unread && !t.latest.bulk).length;
+  /// 没读过的几段，订阅不算。
+  final int unread;
 }
 
 final mailViewProvider = Provider.family<MailView, MailPlace>((ref, place) {
@@ -541,12 +559,15 @@ final mailViewProvider = Provider.family<MailView, MailPlace>((ref, place) {
   final received = live(boxes((f) => f.role == MailRole.inbox));
   final sent = live(boxes((f) => f.role == MailRole.sent));
   final mails = [for (final m in live(here)) if (!place.starred || m.flagged) m];
+  // 草稿、已发送、垃圾邮件一封一行。
+  final threads = place.role == MailRole.inbox
+      ? threadsOf(mails, others: sent)
+      : [for (final m in mails) MailThread(latest: m, mails: [m])]
+    ..sort((a, b) => b.latest.date.compareTo(a.latest.date));
+  final prefs = ref.watch(mailPrefsProvider);
   return MailView(
-    // 草稿、已发送、垃圾邮件一封一行。
-    threads: place.role == MailRole.inbox
-        ? threadsOf(mails, others: sent)
-        : [for (final m in mails) MailThread(latest: m, mails: [m])]
-      ..sort((a, b) => b.latest.date.compareTo(a.latest.date)),
+    threads: threads,
+    unread: threads.where((t) => t.unread && !prefs.subscribed(t.latest)).length,
     received: received,
     loading: here.any((e) => e.$2.loading),
     loaded: here.every((e) => e.$2.loaded),

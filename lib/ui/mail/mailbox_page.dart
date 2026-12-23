@@ -27,6 +27,7 @@ import 'mail_places.dart';
 import 'mail_prefs_page.dart';
 import 'mail_search_page.dart';
 import 'mail_settings.dart';
+import 'mail_subscriptions_page.dart';
 import 'mail_task_cards.dart';
 import 'mail_task_kinds.dart';
 import 'mail_tile.dart';
@@ -45,7 +46,6 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
   /// 选中的几段往来，按 [MailThread.key]。为空而 [_selecting] 为真是刚从菜单里开始选。
   final _selected = <String>{};
   bool _selecting = false;
-  bool _unfolded = false;
   bool _paging = false;
 
   late final _fade = AnimationController(vsync: this, duration: Motion.enter, value: 1);
@@ -87,7 +87,6 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
     if (place == _place) return;
     setState(() {
       _place = place;
-      _unfolded = false;
       _endSelect();
     });
     if (!Motion.reduced(context)) _fade.forward(from: 0);
@@ -155,7 +154,8 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
     final prefs = ref.watch(mailPrefsProvider);
     final now = ref.read(assistantClockProvider)();
     final inbox = _place == MailPlace(account: _place.account);
-    final sections = sectionsOf(view.threads, now, fold: prefs.fold && inbox);
+    final sections = sectionsOf(view.threads, now, fold: prefs.fold && inbox ? prefs.subscribed : null);
+    final shown = [for (final s in sections) ...s.threads];
     final account = accounts?.where((a) => a.id == _place.account).firstOrNull;
     final where = account != null
         ? mailAccountName(l10n, account)
@@ -211,14 +211,13 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                             onClose: () => setState(_endSelect),
                             actions: [
                               RucTextButton(
-                                label: _selected.length == view.threads.length ? l10n.mailSelectClear : l10n.mailSelectAll,
+                                label: _selected.length == shown.length ? l10n.mailSelectClear : l10n.mailSelectAll,
                                 color: context.colors.textPrimary,
                                 onPressed: () => setState(() {
-                                  if (_selected.length == view.threads.length) {
+                                  if (_selected.length == shown.length) {
                                     _selected.clear();
                                   } else {
-                                    _unfolded = true;
-                                    _selected.addAll([for (final t in view.threads) t.key]);
+                                    _selected.addAll([for (final t in shown) t.key]);
                                   }
                                 }),
                               ),
@@ -406,32 +405,10 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
         key: const ValueKey('bulk'),
         first: s.threads.isEmpty,
         last: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _FoldRow(threads: s.folded, open: _unfolded, onTap: () => setState(() => _unfolded = !_unfolded)),
-            RucExpand(
-              open: _unfolded,
-              builder: (_) => Column(
-                children: [
-                  for (final t in s.folded)
-                    MailTile(
-                      key: ValueKey(t.key),
-                      thread: t,
-                      now: now,
-                      dated: true,
-                      selecting: _selecting,
-                      selected: _selected.contains(t.key),
-                      onTap: () => _tap(t),
-                      onSelect: () => _toggle(t),
-                      onStar: () => unawaited(_star([t], !t.flagged)),
-                      onDelete: () => unawaited(deleteMail(context, t.here)),
-                      onToggleRead: () => unawaited(markMail(context, t.here, seen: t.unread)),
-                    ),
-                ],
-              ),
-            ),
-          ],
+        child: _FoldRow(
+          latest: s.folded.first.latest,
+          now: now,
+          onTap: _selecting ? null : () => unawaited(MailSubscriptionsPage.open(context, account: _place.account)),
         ),
       ));
     }
@@ -539,22 +516,20 @@ class _WriteButton extends StatelessWidget {
   }
 }
 
-/// 收成一行的订阅。
+/// 收成一行的订阅：写最新一封是谁发的、说什么，点进去看全部。
 class _FoldRow extends StatelessWidget {
-  const _FoldRow({required this.threads, required this.open, required this.onTap});
+  const _FoldRow({required this.latest, required this.now, required this.onTap});
 
-  final List<MailThread> threads;
-  final bool open;
-  final VoidCallback onTap;
+  final MailSummary latest;
+  final DateTime now;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    final names = {for (final x in threads) x.latest.from.label};
     return Semantics(
-      expanded: open,
       button: true,
       child: InkWell(
         onTap: onTap,
@@ -577,21 +552,24 @@ class _FoldRow extends StatelessWidget {
                     Row(
                       children: [
                         Expanded(child: Text(l10n.mailSubscriptions, style: t.rowTitle)),
-                        Text(l10n.mailCount(threads.length), style: t.rowMeta),
+                        Text(
+                          mailMoment(l10n, latest.date, now),
+                          style: t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 1),
-                    Text(names.join(l10n.listSeparator), style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    Text(
+                      l10n.mailSubscriptionLatest(latest.from.label, latest.subject.isEmpty ? l10n.mailNoSubject : latest.subject),
+                      style: t.rowMeta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: Gap.s),
-              AnimatedRotation(
-                turns: open ? 0.5 : 0,
-                duration: Motion.of(context, Motion.enter),
-                curve: Motion.enterCurve,
-                child: Icon(Icons.expand_more_rounded, size: 22, color: c.textTertiary),
-              ),
+              Icon(Icons.chevron_right_rounded, size: 22, color: c.textTertiary),
             ],
           ),
         ),

@@ -36,6 +36,7 @@ import 'mail_labels.dart';
 import 'mail_marks.dart';
 import 'mail_task_cards.dart' show MailPill;
 import 'mail_task_kinds.dart';
+import 'mail_subscriptions_page.dart';
 import 'mail_tile.dart';
 import 'mailbox_page.dart' show MailBar, MailBarItem;
 
@@ -347,6 +348,14 @@ class _MailPageState extends ConsumerState<MailPage> {
                             onTap: () => unawaited(_todo(latest)),
                           ),
                       ],
+                      if (!gone && !own && folder?.role != MailRole.junk && mail.unsubscribe != null)
+                        [
+                          RucMenuItem(
+                            icon: Icons.unsubscribe_outlined,
+                            label: l10n.mailUnsubscribe,
+                            onTap: () => unawaited(unsubscribeMail(context, mail)),
+                          ),
+                        ],
                       if (!blocked && !gone && !own)
                         [
                           RucMenuItem(
@@ -543,7 +552,7 @@ class _MailCardState extends State<_MailCard> {
                 padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l - 2, Gap.l, Gap.m),
                 child: Row(
                   children: [
-                    MailAvatar(person: mail.from, bulk: mail.bulk),
+                    MailAvatar(person: mail.from),
                     const SizedBox(width: Gap.m),
                     Expanded(
                       child: Column(

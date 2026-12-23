@@ -55,7 +55,7 @@ Future<void> watchMail({
       if (last == null) continue;
       final fresh = [
         for (final m in slice.mails)
-          if (m.uid > last && !m.seen && !m.bulk && !m.from.same(account.address)) m,
+          if (m.uid > last && !m.seen && !prefs.subscribed(m) && !m.from.same(account.address)) m,
       ]..sort((a, b) => a.uid.compareTo(b.uid));
       if (fresh.length > 3) {
         await port.showMail(

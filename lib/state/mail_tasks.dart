@@ -125,7 +125,8 @@ class MailTasksNotifier extends AsyncNotifier<MailTasks> {
 
   /// 看 [mails] 里没问过的。[kinds] 是认哪几种。
   Future<void> scan(Iterable<MailSummary> mails, List<IntakeSpec> kinds) async {
-    if (ref.read(mailPrefsProvider).todo != true) return;
+    final prefs = ref.read(mailPrefsProvider);
+    if (prefs.todo != true) return;
     final config = await ref.read(assistantConfigProvider.future);
     if (!config.llm.complete) return;
     await future;
@@ -135,7 +136,7 @@ class MailTasksNotifier extends AsyncNotifier<MailTasks> {
     final from = now.subtract(const Duration(days: days));
     final fresh = [
       for (final m in mails)
-        if (!m.bulk &&
+        if (!prefs.subscribed(m) &&
             m.date.isAfter(from) &&
             !state.requireValue.seen.containsKey(m.key) &&
             !accounts.any((a) => m.from.same(a.address)))

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,7 @@ import 'package:rucgo/mail/mailbox.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/ui/mail/mail_html.dart';
@@ -45,7 +47,7 @@ MailSummary _mail(
       date: date ?? mailNow.subtract(Duration(hours: 100 - uid)),
       messageId: '<$folder$uid>',
       references: references,
-      bulk: bulk,
+      unsubscribe: bulk ? MailUnsubscribe(link: Uri.parse('https://example.com/u'), oneClick: true) : null,
       flagged: flagged,
       seen: seen,
     );
@@ -72,7 +74,7 @@ void main() {
       expect([for (final m in threads.last.here) m.uid], [1, 3]);
     });
 
-    test('分段与订阅：两封以上才收成一行，加了星标的留在原处', () {
+    test('分段与订阅：收成一行，加了星标的留在原处', () {
       List<MailThread> of(List<MailSummary> m) => threadsOf(m);
       final yesterday = DateTime(2026, 12, 21, 23, 59);
       final sections = sectionsOf(
@@ -83,14 +85,13 @@ void main() {
           _mail(4, date: DateTime(2026, 12, 20, 23)),
         ]),
         mailNow,
-        fold: true,
+        fold: (m) => m.bulk,
       );
       expect([for (final s in sections) (s.day, s.threads.length, s.folded.length)], [
         (MailDay.today, 0, 2),
         (MailDay.yesterday, 1, 0),
         (MailDay.earlier, 1, 0),
       ]);
-      expect(sectionsOf(of([_mail(1, date: mailNow, bulk: true)]), mailNow, fold: true).single.folded, isEmpty);
     });
 
     test('有没有回音：回过的、问了事三天没回的；交作业和刚发的不说', () {
@@ -118,6 +119,79 @@ void main() {
       expect(all.cc, isEmpty);
       expect(forwardSubject('安排'), '转发：安排');
       expect(forwardSubject('Fwd: 安排'), 'Fwd: 安排');
+    });
+  });
+
+  group('订阅', () {
+    test('只认写了退订办法的；两种地址都给时取加密的；折行的也读得出', () {
+      expect(MailUnsubscribe.parse(null, null), isNull);
+      expect(MailUnsubscribe.parse('<ftp://example.com/x>', null), isNull);
+      final u = MailUnsubscribe.parse(
+          '<http://example.com/u>, <https://example.com/u?a=1&\r\n b=2>, <mailto:leave+7@example.com?subject=off>', 'List-Unsubscribe=One-Click')!;
+      expect(u.link.toString(), 'https://example.com/u?a=1&b=2');
+      expect(u.oneClick, isTrue);
+      expect(u.mail.toString(), 'mailto:leave+7@example.com?subject=off');
+      final back = MailUnsubscribe.fromJson(u.toJson());
+      expect((back.link, back.oneClick, back.mail), (u.link, u.oneClick, u.mail));
+      expect(MailUnsubscribe.parse('<http://example.com/u>', 'List-Unsubscribe=One-Click')!.oneClick, isFalse, reason: '一键退订要加密连接');
+      expect(UnsubscribeWay.of(MailUnsubscribe.parse('<https://example.com/u>, <mailto:a@example.com>', null)!), UnsubscribeWay.mail);
+      expect(UnsubscribeWay.of(MailUnsubscribe.parse('<https://example.com/u>', null)!), UnsubscribeWay.web);
+    });
+
+    test('发退订邮件：照对方规定的主题写，只发给那一个地址；记下已退订', () async {
+      final client = FakeMailClient();
+      final c = ProviderContainer(overrides: [
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+        assistantClockProvider.overrideWithValue(() => mailNow),
+        mailDeskProvider.overrideWith((ref) => deskOf(client, const [rucMail])),
+      ]);
+      addTearDown(c.dispose);
+      final mail = MailSummary(
+        account: 'ruc',
+        folder: 'INBOX',
+        uid: 1,
+        subject: '周刊',
+        from: const MailPerson('News@example.com', '周刊'),
+        date: mailNow,
+        unsubscribe: MailUnsubscribe.parse('<mailto:leave+7@example.com?cc=other@example.com&subject=off%20list+7>', null),
+      );
+      await c.read(mailSubscriptionsProvider).leave(mail);
+      final sent = client.sent.single;
+      expect([for (final p in sent.to) p.address], ['leave+7@example.com']);
+      expect(sent.cc, isEmpty);
+      expect(sent.subject, 'off list+7');
+      expect(sent.from.address, rucMail.address);
+      final prefs = MailPrefs.decode(c.read(mailPrefsProvider).encode());
+      expect(prefs.left['ruc news@example.com'], mailNow);
+
+      c.read(mailSubscriptionsProvider).keep(mail.from);
+      expect(c.read(mailPrefsProvider).subscribed(mail), isFalse);
+      c.read(mailSubscriptionsProvider).keep(mail.from, on: false);
+      expect(c.read(mailPrefsProvider).subscribed(mail), isTrue);
+    });
+
+    test('一键退订：发规定的内容；对方报错、让跳转都算没成', () async {
+      final server = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => server.close(force: true));
+      var status = 202;
+      final asked = <String>[];
+      server.listen((r) async {
+        asked.add('${r.method} ${r.headers.contentType?.mimeType} ${await utf8.decodeStream(r)}');
+        r.response.statusCode = status;
+        if (status == 302) r.response.headers.set('location', '/login');
+        await r.response.close();
+      });
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      final post = c.read(unsubscribePostProvider);
+      final uri = Uri.parse('http://127.0.0.1:${server.port}/u');
+      await post(uri);
+      expect(asked.single, 'POST application/x-www-form-urlencoded List-Unsubscribe=One-Click');
+      for (final bad in [302, 500]) {
+        status = bad;
+        await expectLater(post(uri), throwsA(isA<UnsubscribeFailure>().having((e) => e.status, 'status', bad)));
+      }
+      expect(asked, hasLength(3), reason: '不跟着跳转');
     });
   });
 
