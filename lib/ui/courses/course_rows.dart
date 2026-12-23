@@ -44,11 +44,14 @@ class CourseNone extends StatelessWidget {
 
 /// 一行：名字，下面一句，行尾的值与箭头。
 class CourseRow extends StatelessWidget {
-  const CourseRow({super.key, required this.title, this.meta, this.leading, this.value, this.busy = false, this.onTap});
+  const CourseRow({super.key, required this.title, this.meta, this.leading, this.value, this.action, this.busy = false, this.onTap});
 
   final String title;
   final String? meta;
   final Widget? leading;
+
+  /// 行尾的文字按钮，替掉 [value] 与箭头。
+  final ({String label, VoidCallback onTap})? action;
   final String? value;
 
   /// 正在取，行尾的箭头换成转圈。
@@ -66,8 +69,14 @@ class CourseRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (value case final value?) ...[Text(value, style: t.rowMeta), const SizedBox(width: Gap.s)],
-          if (busy)
+          if (value case final value? when action == null) ...[Text(value, style: t.rowMeta), const SizedBox(width: Gap.s)],
+          if (action case final action?)
+            // 按钮自带的留白伸到行的边距里，字与别的行右边对齐。好几行连着，不用红字。
+            Transform.translate(
+              offset: const Offset(Gap.m, 0),
+              child: RucTextButton(label: action.label, onPressed: action.onTap, color: context.colors.textPrimary),
+            )
+          else if (busy)
             const RucSpinner(size: 20)
           else
             Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),

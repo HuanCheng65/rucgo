@@ -21,6 +21,8 @@ import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../../state/obe.dart';
 import '../../systems/obe/obe.dart';
 import '../../systems/public_downloads.dart';
+import '../../agenda/book.dart' show CompleteTodo, ReopenTodo;
+import '../agenda/agenda_actions.dart';
 import '../agenda/agenda_format.dart';
 import '../assistant/assistant_model_page.dart' show SettingsInputRow;
 import '../async_view.dart' show signIn;
@@ -240,11 +242,18 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
   }
 }
 
+/// 把 [work] 标为已交，[done] 为假是撤销。标上时说一句，带「撤销」。
+Future<void> markObeWork(BuildContext context, WidgetRef ref, ObeWork work, {bool done = true}) {
+  final id = obeTodoId(work.id);
+  return changeAgenda(context, ref, [done ? CompleteTodo(id) : ReopenTodo(id)],
+      said: done ? L10n.of(context).obeMarkSaid : null);
+}
+
 /// 平台上的一项作业：要求、附件、提交状态。交要去平台上交。
 class ObeHomeworkPage extends ConsumerStatefulWidget {
   const ObeHomeworkPage({super.key, required this.id});
 
-  /// [ObeHomework.id]。
+  /// [ObeWork.id]。
   final String id;
 
   static Future<void> open(BuildContext context, String id) =>
@@ -261,7 +270,7 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final works = ref.watch(obeWorksProvider);
-    final work = works.value?.where((w) => w.homework.id == widget.id).firstOrNull;
+    final work = works.value?.where((w) => w.id == widget.id).firstOrNull;
     if (work == null) {
       return Scaffold(
         body: RucPage(title: '', large: false, children: [
@@ -311,18 +320,22 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
               for (final f in h.files) ObeFileRow(key: ValueKey(f.id), file: f),
             ]),
           ],
-          if (h.finished case final finished?) ...[
-            RucSectionLabel(text: l10n.obeName),
-            SettingsGroup(
-              first: true,
-              children: [
-                SettingsTile(
-                  title: l10n.obeStatus,
-                  trailing: Text(finished ? l10n.obeFinished : l10n.obeUnfinished, style: context.type.label),
-                ),
-              ],
-            ),
-          ],
+          RucSectionLabel(text: l10n.obeStatus),
+          SettingsGroup(
+            first: true,
+            footer: work.finished ? null : l10n.obeGroupNote,
+            children: [
+              SettingsTile(
+                title: work.finished ? l10n.obeFinished : work.marked ? l10n.obeMarked : l10n.obeUnfinished,
+                trailing: work.finished
+                    ? const SizedBox.shrink()
+                    : RucTextButton(
+                        label: work.marked ? l10n.obeUnmark : l10n.obeMark,
+                        onPressed: () => unawaited(markObeWork(context, ref, work, done: !work.marked)),
+                      ),
+              ),
+            ],
+          ),
           const SizedBox(height: Gap.xl),
         ],
       ),

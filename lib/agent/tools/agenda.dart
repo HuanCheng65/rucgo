@@ -28,6 +28,9 @@ import 'format.dart';
       // 要交的材料：在待办页点「去提交」，发出后自动消失。
       if (todo.source == AgendaSource.handin)
         'to_submit': true
+      // OBE 作业：平台不记组员代交，用户说交过了就可以标为完成。
+      else if (todo.source == AgendaSource.obe)
+        'can_complete': true
       // 学校系统里的：办完自动消失，这里勾不掉。
       else if (todo.source != AgendaSource.personal)
         'from_school': true,

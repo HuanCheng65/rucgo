@@ -195,6 +195,9 @@ void main() {
       expect(find.text('小组汇报材料'), findsNothing);
       expect(find.text('填写课程反馈问卷'), findsOneWidget);
       expect(find.text('归还借阅的图书'), findsNothing);
+      expect(find.text('课堂汇报材料'), findsNothing);
+      await tester.tap(find.text('已完成 2 项'));
+      await tester.pumpAndSettle();
       expect(find.text('课堂汇报材料'), findsOneWidget);
       expect(find.text('期中论文评语'), findsOneWidget);
       expect(find.text('调查数据使用说明'), findsNothing);
@@ -244,10 +247,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('大作业'), findsOneWidget);
       expect(find.text('合约实验'), findsNothing);
-      expect(find.text('未提交'), findsOneWidget);
+      // 截止了没交的留着，说不准是不是组员交了；交了的收起来。
+      expect(find.textContaining('已截止，未提交'), findsOneWidget);
+      expect(find.text('实验 2'), findsNothing);
       expect(find.text('5.讲义.pdf'), findsOneWidget);
       expect(find.text('6.讲义.pdf'), findsNothing);
       await _shot(tester, 'obe-course-${brightness.name}');
+      await tester.tap(find.text('标为已交'));
+      await tester.pumpAndSettle();
+      expect(find.text('实验 3'), findsNothing);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(find.text('实验 3'), findsOneWidget);
+      await tester.tap(find.text('标为已交'));
+      await tester.pumpAndSettle();
+      // 等提示条收走。
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('已完成 2 项'));
+      await tester.pumpAndSettle();
+      expect(find.text('已标记'), findsOneWidget);
+      expect(find.text('已提交'), findsOneWidget);
+      await _shot(tester, 'obe-done-${brightness.name}');
       await tester.ensureVisible(find.text('全部 7 个'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('全部 7 个'));
@@ -263,6 +284,10 @@ void main() {
       expect(find.text('未提交').hitTestable(), findsOneWidget);
       expect(find.text('前往 OBE 提交'), findsOneWidget);
       await _shot(tester, 'obe-work-${brightness.name}');
+      await tester.tap(find.text('标为已交').hitTestable());
+      await tester.pumpAndSettle();
+      expect(find.text('已标记').hitTestable(), findsOneWidget);
+      expect(find.text('在 OBE 中查看'), findsOneWidget);
     });
   }
 

@@ -2662,5 +2662,14 @@
   "@todoSkippedNext": {"placeholders": {"at": {"type": "String"}}},
   "agendaSaved": "Saved",
   "agendaSavedDropped": "{n, plural, one{Saved. 1 individual change was not kept} other{Saved. {n} individual changes were not kept}}",
-  "@agendaSavedDropped": {"placeholders": {"n": {"type": "int"}}}
+  "@agendaSavedDropped": {"placeholders": {"n": {"type": "int"}}},
+  "todoLapsed": "{due}, not submitted",
+  "obeLapsed": "Was due {due}, not submitted",
+  "obeDueAt": "Due {due}",
+  "obeMark": "Mark submitted",
+  "obeMarked": "Marked",
+  "obeMarkSaid": "Marked as submitted",
+  "obeUnmark": "Undo",
+  "obeGroupNote": "OBE doesn't record submissions by teammates. If a teammate submitted this, mark it here.",
+  "courseDone": "{n} completed"
 }

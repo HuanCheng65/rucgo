@@ -139,11 +139,11 @@ List<OpenWork> openWorks(List<Handin> handins, List<ObeWork> obe, DateTime now) 
       for (final w in obe)
         if (w.open(now))
           (
-            id: 'obe-${w.homework.id}',
+            id: w.id,
             title: w.homework.title,
             course: w.course.link,
             due: w.due,
-            open: (context) => ObeHomeworkPage.open(context, w.homework.id),
+            open: (context) => ObeHomeworkPage.open(context, w.id),
           ),
     ]..sort((a, b) => switch ((a.due?.deadline, b.due?.deadline)) {
         (final x?, final y?) => x.compareTo(y),

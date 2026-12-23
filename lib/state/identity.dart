@@ -29,6 +29,7 @@ import '../widgets/widget_snapshot.dart';
 import 'agenda_book.dart' show AgendaStore, agendaStoreProvider;
 import 'handin.dart' show HandinStore, handinStoreProvider;
 import 'obe.dart' show forgetObeAccounts;
+import 'obe_book.dart' show ObeStore, obeStoreProvider;
 import 'assistant_config.dart' show SecretStore, secretStoreProvider;
 import 'assistant.dart' show assistantMemoryProvider;
 import 'chat_history.dart' show chatStoreProvider;
@@ -91,6 +92,7 @@ final identitySwitchProvider = Provider<IdentitySwitch>(
     snapshots: ref.watch(snapshotStoreProvider),
     agenda: ref.watch(agendaStoreProvider),
     handins: ref.watch(handinStoreProvider),
+    obe: ref.watch(obeStoreProvider),
     secrets: ref.watch(secretStoreProvider),
   ),
   name: 'identitySwitch',
@@ -124,6 +126,7 @@ class IdentitySwitch {
     required this.snapshots,
     required this.agenda,
     required this.handins,
+    required this.obe,
     required this.secrets,
   });
 
@@ -148,6 +151,7 @@ class IdentitySwitch {
   /// 自己添加的日程与待办：是这个人的，退出时删掉；换身份（同一个人的另一个学号）不删。
   final AgendaStore agenda;
   final HandinStore handins;
+  final ObeStore obe;
 
   /// OBE 的学号与密码在这里，退出时删掉；按身份分开存，换身份不删。
   final SecretStore secrets;
@@ -201,6 +205,7 @@ class IdentitySwitch {
     await conversations.clear();
     await agenda.clear();
     await handins.clear();
+    await obe.clear();
     await forgetObeAccounts(secrets);
     await forgetAuthorization(preferences);
     await authLog.clear();

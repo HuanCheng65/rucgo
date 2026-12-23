@@ -3315,5 +3315,18 @@
   "@todoSkippedNext": {"placeholders": {"at": {"type": "String"}}},
   "agendaSaved": "已保存",
   "agendaSavedDropped": "已保存，{n} 次单独修改未保留",
-  "@agendaSavedDropped": {"placeholders": {"n": {"type": "int"}}}
+  "@agendaSavedDropped": {"placeholders": {"n": {"type": "int"}}},
+  "todoLapsed": "{due}，未提交",
+  "@todoLapsed": {"placeholders": {"due": {"type": "String"}}},
+  "obeLapsed": "{due} 已截止，未提交",
+  "@obeLapsed": {"placeholders": {"due": {"type": "String"}}},
+  "obeDueAt": "{due} 截止",
+  "@obeDueAt": {"placeholders": {"due": {"type": "String"}}},
+  "obeMark": "标为已交",
+  "obeMarked": "已标记",
+  "obeMarkSaid": "已标为已交",
+  "obeUnmark": "撤销",
+  "obeGroupNote": "平台不记录组员代交。小组作业由组员提交后，可在此标为已交。",
+  "courseDone": "已完成 {n} 项",
+  "@courseDone": {"placeholders": {"n": {"type": "int"}}}
 }

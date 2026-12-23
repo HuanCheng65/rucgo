@@ -31,7 +31,12 @@ import 'package:rucgo/state/agenda_book.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
+import 'package:rucgo/courses/obe_book.dart';
+import 'package:rucgo/courses/obe_match.dart';
 import 'package:rucgo/state/handin.dart';
+import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/state/obe_book.dart';
+import 'package:rucgo/systems/obe/obe.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -48,6 +53,7 @@ import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/agenda/event_editor.dart';
 import 'package:rucgo/ui/agenda/event_sheet.dart';
+import 'package:rucgo/ui/agenda/todo_row.dart';
 import 'package:rucgo/ui/agenda/todos_page.dart';
 import 'package:rucgo/ui/handin/handin_page.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
@@ -256,7 +262,7 @@ class _Store extends MemoryAgendaStore {
 }
 
 Future<_Store> _show(WidgetTester tester, Widget page,
-    {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true}) async {
+    {AgendaBook? book, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true, (ObeBook, List<ObeHomework>)? obe}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -266,6 +272,11 @@ Future<_Store> _show(WidgetTester tester, Widget page,
     overrides: [
       agendaStoreProvider.overrideWithValue(store),
       handinStoreProvider.overrideWithValue(_handins = MemoryHandinStore()),
+      if (obe case (final book, final works)) ...[
+        obeStoreProvider.overrideWithValue(MemoryObeStore(book)),
+        obeContentProvider.overrideWith((ref) async =>
+            [ObeCourseContent(course: const ObeCourse(id: 'x', name: '网络与通信'), homeworks: works)]),
+      ],
       preferencesProvider.overrideWithValue(MemoryPrefs({
         SettingKeys.locale: 'zh',
         AssistantKeys.provider: 'deepseek',
@@ -335,6 +346,25 @@ Future<_Store> _show(WidgetTester tester, Widget page,
 
 void main() {
   setUpAll(_loadFonts);
+
+  testWidgets('OBE 作业：能勾掉；截止了的单列在最后，不催', (tester) async {
+    ObeHomework work(String title, int days) => ObeHomework(
+        id: title, title: title, text: '', due: _today.add(Duration(days: days, hours: 22)), finished: false);
+    await _show(tester, const TodosPage(),
+        obe: (ObeBook(since: {'x': _today.subtract(const Duration(days: 30))}), [work('期末报告', 28), work('卫星通信', -8)]));
+    await tester.scrollUntilVisible(find.text('卫星通信'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('，未提交'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('卫星通信')).dy, greaterThan(tester.getTopLeft(find.text('期末报告')).dy));
+    await _shot(tester, 'todos-obe');
+    await tester.tap(find.descendant(
+        of: find.ancestor(of: find.text('卫星通信'), matching: find.byType(TodoRow)), matching: find.byType(TodoTick)));
+    // 圈画满了才动。
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('卫星通信'), findsNothing);
+    expect(find.text('已完成'), findsOneWidget);
+  });
 
   testWidgets('待办页：自己的与评教排在一起，勾选后进已完成，可以撤销', (tester) async {
     final store = await _show(tester, const TodosPage());

@@ -31,7 +31,10 @@ import 'course_rows.dart';
 import 'my_courses_page.dart' show openHandins, openWorks;
 import 'obe_pages.dart';
 
-/// 一门课：作业、待办、交过的、邮件。除了作业，没有的那几组不出现。
+/// 交了的一项。[at] 用来排次序。
+typedef _Done = ({DateTime at, bool past, Widget row});
+
+/// 一门课：作业、待办、课件、邮件。除了作业，没有的那几组不出现。
 class CoursePage extends ConsumerStatefulWidget {
   const CoursePage({super.key, required this.course});
 
@@ -51,6 +54,9 @@ class _CoursePageState extends ConsumerState<CoursePage> {
 
   /// 课件同样。
   bool _allDocs = false;
+
+  /// 截止了也交了的作业收着，点开再列。
+  bool _allDone = false;
 
   MyCourse get _course => widget.course;
 
@@ -74,7 +80,35 @@ class _CoursePageState extends ConsumerState<CoursePage> {
     final obe = [for (final w in ref.watch(obeWorksProvider).value ?? const <ObeWork>[]) if (_same(w.course)) w];
     final late = [for (final w in obe) if (w.overdue(now)) w]
       ..sort((a, b) => b.homework.due!.compareTo(a.homework.due!));
-    final finished = [for (final w in obe) if (w.finished) w];
+    // 交了的，截止之前留在外面，截止以后（没有截止的，交了就是）收成一行。
+    final done = <_Done>[
+      for (final h in sent)
+        (
+          at: h.due?.deadline ?? h.records.last.at,
+          past: h.due == null || !h.due!.deadline.isAfter(now),
+          row: CourseFileRow(
+            key: ValueKey(h.id),
+            file: h.records.last.files.firstOrNull?.name ?? '',
+            title: h.title,
+            meta: _time(l10n, h.records.last.at, now),
+            onTap: () => unawaited(HandinPage.open(context, h.id)),
+          ),
+        ),
+      for (final w in obe)
+        if (w.done)
+          (
+            at: w.homework.due ?? w.markedAt ?? w.homework.at ?? now,
+            past: w.homework.due == null || w.past(now),
+            row: CourseRow(
+              key: ValueKey(w.id),
+              title: w.homework.title,
+              meta: w.homework.due == null ? null : l10n.obeDueAt(_time(l10n, w.homework.due!, now)),
+              value: w.finished ? l10n.obeFinished : l10n.obeMarked,
+              onTap: () => unawaited(ObeHomeworkPage.open(context, w.id)),
+            ),
+          ),
+    ]..sort((a, b) => b.at.compareTo(a.at));
+    final past = [for (final d in done) if (d.past) d.row];
     final docs = [
       for (final m in ref.watch(obeMatchedProvider).value ?? const <ObeMatched>[])
         if (_same(m.course)) ...m.content.documents,
@@ -106,7 +140,7 @@ class _CoursePageState extends ConsumerState<CoursePage> {
           RucSectionLabel(text: l10n.courseWorks, first: true),
           if (book.hasError)
             RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
-          else if (works.isEmpty)
+          else if (works.isEmpty && late.isEmpty && done.isEmpty)
             CourseNone(book.hasValue ? l10n.courseWorksEmpty : '')
           else
             CourseGroup(children: [
@@ -117,6 +151,18 @@ class _CoursePageState extends ConsumerState<CoursePage> {
                   due: w.due,
                   onTap: () => unawaited(w.open(context)),
                 ),
+              for (final w in late)
+                CourseRow(
+                  key: ValueKey(w.id),
+                  title: w.homework.title,
+                  meta: l10n.obeLapsed(_time(l10n, w.homework.due!, now)),
+                  action: (label: l10n.obeMark, onTap: () => unawaited(markObeWork(context, ref, w))),
+                  onTap: () => unawaited(ObeHomeworkPage.open(context, w.id)),
+                ),
+              for (final d in done)
+                if (!d.past) d.row,
+              if (_allDone) ...past else if (past.isNotEmpty)
+                _all('done', l10n.courseDone(past.length), () => setState(() => _allDone = true)),
             ]),
           if (todos.isNotEmpty) ...[
             RucSectionLabel(text: l10n.todosTitle),
@@ -127,41 +173,6 @@ class _CoursePageState extends ConsumerState<CoursePage> {
                   title: t.title,
                   due: t.due,
                   onTap: () => unawaited(TodoSheet.open(context, t)),
-                ),
-            ]),
-          ],
-          if (late.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.courseOverdueGroup),
-            CourseGroup(children: [
-              for (final w in late)
-                CourseRow(
-                  key: ValueKey('obe-${w.homework.id}'),
-                  title: w.homework.title,
-                  meta: l10n.agendaDayTime(formatDate(l10n, w.homework.due!, now: now), clockText(w.homework.due!)),
-                  value: l10n.obeUnfinished,
-                  onTap: () => unawaited(ObeHomeworkPage.open(context, w.homework.id)),
-                ),
-            ]),
-          ],
-          if (sent.isNotEmpty || finished.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.courseSent),
-            CourseGroup(children: [
-              for (final h in sent)
-                CourseFileRow(
-                  key: ValueKey(h.id),
-                  file: h.records.last.files.firstOrNull?.name ?? '',
-                  title: h.title,
-                  meta: l10n.agendaDayTime(
-                      formatDate(l10n, h.records.last.at, now: now), clockText(h.records.last.at)),
-                  onTap: () => unawaited(HandinPage.open(context, h.id)),
-                ),
-              // 平台没写是什么时候交的。
-              for (final w in finished)
-                CourseRow(
-                  key: ValueKey('obe-${w.homework.id}'),
-                  title: w.homework.title,
-                  meta: l10n.obeName,
-                  onTap: () => unawaited(ObeHomeworkPage.open(context, w.homework.id)),
                 ),
             ]),
           ],
@@ -187,6 +198,9 @@ class _CoursePageState extends ConsumerState<CoursePage> {
 
   /// 课表里的课与平台上的课合成的一门，见 [obeMatchedProvider]。
   bool _same(MyCourse other) => other.ids.any(_course.ids.contains);
+
+  static String _time(L10n l10n, DateTime at, DateTime now) =>
+      l10n.agendaDayTime(formatDate(l10n, at, now: now), clockText(at));
 
   Widget _all(String key, String text, VoidCallback onTap) => InkWell(
         key: ValueKey(key),

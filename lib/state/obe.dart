@@ -1,6 +1,7 @@
 /// 课程平台 OBE：账号，各门课的作业与课件，以及它们在待办里的样子。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' show log;
 
@@ -15,6 +16,7 @@ import 'assistant_config.dart' show SecretStore, secretStoreProvider;
 import 'dependencies.dart';
 import 'identity.dart' show accountProvider;
 import 'my_courses.dart';
+import 'obe_book.dart';
 import 'portal.dart' show storedTermProvider;
 import 'sources.dart';
 
@@ -67,6 +69,11 @@ class ObeAccountNotifier extends AsyncNotifier<ObeAccount?> {
   Future<void> signOut() async {
     await ref.read(obeClientProvider).forget();
     await _save(null);
+    // 不再替这个账号提醒。标过的留着，再登录还认。
+    await ref
+        .read(obeBookProvider.notifier)
+        .edit((book) => book.seen(const [], const [], DateTime.now()))
+        .onError((error, stack) => log('没清掉排提醒的作业', name: 'obe', error: error, stackTrace: stack));
     ref.read(_signInsProvider.notifier).bump();
   }
 }
@@ -150,7 +157,7 @@ final obeMatchedProvider = Provider.autoDispose<AsyncValue<List<ObeMatched>>>((r
 
 /// 一项作业和它属于哪门课。
 class ObeWork {
-  const ObeWork({required this.course, required this.obeCourse, required this.homework});
+  const ObeWork({required this.course, required this.obeCourse, required this.homework, this.markedAt});
 
   final MyCourse course;
 
@@ -158,42 +165,103 @@ class ObeWork {
   final String obeCourse;
   final ObeHomework homework;
 
+  /// 用户什么时候标为已交的，没标过是 null。
+  final DateTime? markedAt;
+
+  String get id => '$obeCourse-${homework.id}';
+
+  /// 平台标了已提交。
   bool get finished => homework.finished ?? false;
-  bool overdue(DateTime now) => !finished && homework.due != null && !homework.due!.isAfter(now);
-  bool open(DateTime now) => !finished && !overdue(now);
+
+  /// 平台没标，用户自己标了：小组作业由组员交，平台上看不出来。
+  bool get marked => !finished && markedAt != null;
+  bool get done => finished || marked;
+  bool past(DateTime now) => homework.due != null && !homework.due!.isAfter(now);
+  bool overdue(DateTime now) => !done && past(now);
+  bool open(DateTime now) => !done && !past(now);
   TodoDue? get due => homework.due == null ? null : TodoDue.at(homework.due!);
 }
 
-final obeWorksProvider = Provider.autoDispose<AsyncValue<List<ObeWork>>>(
-  (ref) => ref.watch(obeMatchedProvider).whenData((matched) => [
+final obeWorksProvider = Provider.autoDispose<AsyncValue<List<ObeWork>>>((ref) {
+  final book = ref.watch(obeBookProvider);
+  // 标过的读出来之前不列，免得标过的闪一下。读坏了照常列，标的时候会说存不下去。
+  if (!book.hasValue && !book.hasError) return const AsyncLoading();
+  final marked = book.value?.marked ?? const {};
+  final matched = ref.watch(obeMatchedProvider);
+  final works = matched.whenData((matched) => [
         for (final (:course, :content) in matched)
-          for (final h in content.homeworks) ObeWork(course: course, obeCourse: content.course.id, homework: h),
-      ]),
-  name: 'obeWorks',
-);
+          for (final h in content.homeworks)
+            ObeWork(
+              course: course,
+              obeCourse: content.course.id,
+              homework: h,
+              markedAt: marked['${content.course.id}-${h.id}'],
+            ),
+      ]);
+  if (matched case AsyncData(:final value, isLoading: false) when value.isNotEmpty) {
+    final now = DateTime.now();
+    final courses = [for (final m in value) m.content.course.id];
+    final upcoming = [
+      for (final w in works.requireValue)
+        if (!w.finished && w.homework.due != null && !w.past(now))
+          (id: w.id, title: w.homework.title, course: w.course.link, due: w.homework.due!),
+    ];
+    scheduleMicrotask(() {
+      if (!ref.mounted) return;
+      unawaited(ref
+          .read(obeBookProvider.notifier)
+          .edit((book) => book.seen(courses, upcoming, now))
+          .onError((error, stack) => log('取到的作业没存下来', name: 'obe', error: error, stackTrace: stack)));
+    });
+  }
+  return works;
+}, name: 'obeWorks');
 
-/// 没交、没过截止的在待办页各占一行，在平台上交了就消失。
+/// 没交的在待办页各占一行，在平台上交了就消失，用户也可以自己标为已交。
 final obeTodoSource = TodoSource(
   id: AgendaSource.obe,
   todos: _todosProvider,
+  stored: _storedProvider,
   failed: (l10n) => l10n.obeTodosFailed,
   retry: (container) => container.invalidate(obeContentProvider),
+  settle: (container, todo, {required done}) => container.read(obeBookProvider.notifier).edit(
+      (book) => book.mark(todo.substring(AgendaSource.obe.length + 1), done ? DateTime.now() : null)),
 );
+
+AgendaTodo _todo(String id, String title, AgendaLink course, DateTime? due, {DateTime? doneAt, bool lapsed = false}) =>
+    AgendaTodo(
+      id: obeTodoId(id),
+      title: title,
+      source: AgendaSource.obe,
+      about: [course],
+      open: AgendaSource.obe,
+      openId: id,
+      can: const {AgendaCan.complete, AgendaCan.hide},
+      due: due == null ? null : TodoDue.at(due),
+      doneAt: doneAt,
+      lapsed: lapsed,
+    );
+
+/// [ObeWork.id] 在待办里的编号。
+String obeTodoId(String work) => '${AgendaSource.obe}:$work';
 
 final _todosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
   final now = DateTime.now();
+  final since = ref.watch(obeBookProvider.select((b) => b.value?.since)) ?? const {};
+  // 接上平台以前就截止了的只在课程页，不一下子全进来。
+  bool listed(ObeWork w) =>
+      !w.past(now) || (since[w.obeCourse]?.isBefore(w.homework.due!) ?? false) || w.markedAt != null;
   return ref.watch(obeWorksProvider).whenData((works) => [
         for (final w in works)
-          if (w.open(now))
-            AgendaTodo(
-              id: '${AgendaSource.obe}:${w.homework.id}',
-              title: w.homework.title,
-              source: AgendaSource.obe,
-              about: [w.course.link],
-              open: AgendaSource.obe,
-              openId: w.homework.id,
-              can: const {AgendaCan.hide},
-              due: w.due,
-            ),
+          if (!w.finished && listed(w))
+            _todo(w.id, w.homework.title, w.course.link, w.homework.due, doneAt: w.markedAt, lapsed: w.overdue(now)),
       ]);
 }, name: 'obeTodos');
+
+final _storedProvider = Provider<AsyncValue<List<AgendaTodo>>>(
+  (ref) => ref.watch(obeBookProvider).whenData((book) => [
+        for (final u in book.upcoming)
+          if (!book.marked.containsKey(u.id)) _todo(u.id, u.title, u.course, u.due),
+      ]),
+  name: 'obeStoredTodos',
+);

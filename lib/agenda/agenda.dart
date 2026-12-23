@@ -183,6 +183,7 @@ class AgendaTodo extends AgendaItem {
     this.doneAt,
     this.note,
     this.origin,
+    this.lapsed = false,
   });
 
   /// 没有截止为 null。
@@ -194,6 +195,10 @@ class AgendaTodo extends AgendaItem {
   /// 用户自己的备注。
   final String? note;
   final TodoOrigin? origin;
+
+  /// 截止了，来源却说不准交没交（小组作业由组员交，平台不记）。留着等用户说清，排在最后，
+  /// 不用强调色，也不算紧急。
+  final bool lapsed;
 
   bool get done => doneAt != null;
 
@@ -211,6 +216,7 @@ class AgendaTodo extends AgendaItem {
         doneAt: doneAt,
         note: note,
         origin: origin,
+        lapsed: lapsed,
       );
 }
 
