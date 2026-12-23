@@ -49,7 +49,7 @@ final _lecture = ActivitySummary(
   campus: null,
   awardsPoints: true, points: 5,
   progress: '报名中',
-  registration: '进行中',
+  registration: '进行中', seats: Seats.left,
   capacity: 200,
   registered: 50,
 );
@@ -111,7 +111,7 @@ void main() {
       final context = _context(_activities(calls: []));
       final upcoming = _json(await _call(context, const ActivitySearchTool(), {}));
       expect(upcoming['activities'], [
-        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'points': 5},
+        {'id': 'ac_1', 'name': _lecture.name, 'time': '2026-12-03（周四）14:00-16:00', 'place': '明德堂', 'kind': '形势与政策讲座', 'registration': '进行中', 'seats_left': true, 'points': 5},
       ]);
       expect(upcoming['view'], '<list refs="ac_1"/>');
       final scores = _json(await _call(context, const ActivitySearchTool(), {'scope': 'scores'}));
@@ -133,7 +133,7 @@ void main() {
             campus: null,
             awardsPoints: false, points: null,
             progress: '报名中',
-            registration: '进行中',
+            registration: '进行中', seats: Seats.left,
             capacity: 100,
             registered: 0,
           );

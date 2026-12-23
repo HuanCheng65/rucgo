@@ -73,7 +73,7 @@ class World {
 
   static final _lecture = ActivitySummary(
     id: 7, name: '数字经济前沿讲座', begin: DateTime(2026, 12, 3, 14), end: DateTime(2026, 12, 3, 16), location: '明德堂', poster: null,
-    type: const ActivityType(95, 22, 108), campus: null, awardsPoints: true, points: 5, progress: '报名中', registration: '进行中', capacity: 200, registered: 50,
+    type: const ActivityType(95, 22, 108), campus: null, awardsPoints: true, points: 5, progress: '报名中', registration: '进行中', seats: Seats.left, capacity: 200, registered: 50,
   );
 
   static const matterId = 354;

@@ -76,6 +76,16 @@ void main() {
       expect(a.poster?.host, 'xwzx.ruc.edu.cn');
     });
 
+    test('名额：看 register_status，不看 registname；不用报名的不说名额', () {
+      final seats = {for (final r in _rows('xwzx_search')) r['aid']: ActivitySummary.fromJson(r).seats};
+      expect(seats[49607], Seats.left);
+      // registname 同样写「进行中」，名额已经满了。
+      expect(seats[49215], Seats.full);
+      // 写「已满员」，其实不用报名。
+      expect(seats[49553], isNull);
+      expect(seats[49413], isNull);
+    });
+
     test('没填校区是 null；没有小类子类是 null，不是 0', () {
       final rows = _rows('xwzx_search');
       expect(ActivitySummary.fromJson(rows[1]).campus, isNull);

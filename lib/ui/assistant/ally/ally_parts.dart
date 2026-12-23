@@ -285,16 +285,20 @@ class QuietTile extends StatelessWidget {
     );
     return SettingsTile(
       title: l10n.allyQuiet,
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          hour(l10n.allyQuietFrom, choices.quietFrom, (h) => onChanged(choices.copyWith(quietFrom: h))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.s),
-            child: Text(l10n.allyTo, style: t.rowMeta),
-          ),
-          hour(l10n.allyQuietUntil, choices.quietUntil, (h) => onChanged(choices.copyWith(quietUntil: h))),
-        ],
+      // 两个时刻和标题同在一行：字号再大也只放大到这里，窄屏才放得下。
+      trailing: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.2,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            hour(l10n.allyQuietFrom, choices.quietFrom, (h) => onChanged(choices.copyWith(quietFrom: h))),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.s),
+              child: Text(l10n.allyTo, style: t.rowMeta),
+            ),
+            hour(l10n.allyQuietUntil, choices.quietUntil, (h) => onChanged(choices.copyWith(quietUntil: h))),
+          ],
+        ),
       ),
     );
   }

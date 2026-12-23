@@ -113,13 +113,15 @@ class _Activities implements ActivitiesRepository {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ActivitySummary _activity(int id, DateTime begin, {String registration = '进行中'}) => ActivitySummary.fromJson({
+ActivitySummary _activity(int id, DateTime begin, {bool seats = true}) => ActivitySummary.fromJson({
   ..._activityRow,
   'aid': id,
   'aname': '活动$id',
   'begintime': begin.toIso8601String().replaceFirst('T', ' ').substring(0, 19),
   'endtime': begin.add(const Duration(hours: 2)).toIso8601String().replaceFirst('T', ' ').substring(0, 19),
-  'registname': registration,
+  'registname': '进行中',
+  'needregist': 1,
+  'register_status': seats ? 1 : 0,
 });
 
 final _zh = lookupL10n(const Locale('zh'));
@@ -327,7 +329,7 @@ void main() {
   test('学校通知：新发的写进简报，连不上的不耽误；说过的不再给；感兴趣才带活动', () async {
     await make(['创新杯开始报名。', '今天没有课。']);
     news.items = [_item('创新杯竞赛通知', DateTime(2026, 12, 23)), _item('去年的通知', DateTime(2025, 12, 1))];
-    activities = [_activity(1, DateTime(2026, 12, 25, 14)), _activity(2, DateTime(2026, 12, 25, 14), registration: '已满员'), _activity(3, DateTime(2026, 12, 25, 14))];
+    activities = [_activity(1, DateTime(2026, 12, 25, 14)), _activity(2, DateTime(2026, 12, 25, 14), seats: false), _activity(3, DateTime(2026, 12, 25, 14))];
     final subscriptions = container.read(newsSubscriptionsProvider.notifier);
     await subscriptions.setAll([for (final id in ['info.xygg', 'youth.ggl']) _catalog.channel(id)!.source], on: true);
     await container.read(proactiveProvider.notifier).save(const ProactiveChoices(interests: {ProactiveInterest.contest}));

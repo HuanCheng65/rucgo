@@ -90,7 +90,7 @@ List<ActivitySummary> freshActivities(Iterable<ActivitySummary> all, Seen seen, 
   final until = DateTime(now.year, now.month, now.day + _activityDays + 1);
   return [
     for (final a in all)
-      if (a.registration == ActivityFilter.openRegistration &&
+      if (a.seats == Seats.left &&
           a.begin.isAfter(now) &&
           a.begin.isBefore(until) &&
           seen.before(activityKey(a.id), Seen.briefed))
@@ -153,7 +153,7 @@ class CampusFeed {
     return (open: upcoming, tomorrow: [for (final a in joined) if (ymd(a.begin) == tomorrow) a]);
   }
 
-  /// [all] 里前几个用户自己真能报上的：列表写着能报的，名额可能按人群分，以各活动自己的报名状态为准。
+  /// [all] 里前几个用户自己真能报上的：列表写着能报的，已经报了的、名额按人群分的，以各活动自己的报名状态为准。
   Future<List<ActivitySummary>> joinable(List<ActivitySummary> all) async {
     final repo = _ref.read(activitiesRepositoryProvider);
     Future<ActivitySummary?> check(ActivitySummary a) async {
