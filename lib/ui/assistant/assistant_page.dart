@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../plugins/builtin/one_chat/welcome.dart';
 import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../agent/tools/format.dart' show hm;
@@ -27,8 +28,10 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/proactive.dart';
 import '../../state/assistant_prefill.dart';
+import '../../state/chat_history.dart' show chatStoreProvider;
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
+import '../../state/ally_chats.dart';
 import '../../state/past_chats.dart';
 import '../../state/tasks.dart';
 import '../failure.dart';
@@ -39,6 +42,7 @@ import '../../voice/voice_session.dart';
 import '../../state/term_calendar.dart';
 import '../../systems/portal/identity.dart';
 import '../today/tiles/tile_specs.dart';
+import 'ally/ally_intro.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
@@ -199,6 +203,23 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   /// 以前的各段：开着的这段逐字更新时它不跟着重建，所以留着同一个。
   late final _pastView = _PastView(nav: widget.nav, placeKey: _placeKey, found: _found, onSettled: _wake);
 
+  /// 第一次见面：大 Remi 先打个招呼，过一会儿飞进标题、开始介绍自己。
+  Timer? _meeting;
+
+  void _meet(bool due) {
+    if (!due) {
+      _meeting?.cancel();
+      _meeting = null;
+      return;
+    }
+    _meeting ??= Timer(const Duration(milliseconds: 1500), () {
+      _fly();
+      _follow = true;
+      _wake();
+      unawaited(ref.read(allyWelcomeProvider.notifier).introduce(L10n.of(context)));
+    });
+  }
+
   /// 一句话都没说过。
   bool _isEmpty(ChatState chat, PastChats? past) =>
       chat.turns.isEmpty && (past == null || (past.ready && past.shown.isEmpty && past.more.isEmpty));
@@ -294,6 +315,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   @override
   void dispose() {
+    _meeting?.cancel();
     widget.listenRequests?.removeListener(_onListenRequest);
     _voice.removeListener(_onVoice);
     // 离开助手页：这里在说的、在识别的都不要了。
@@ -404,6 +426,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   Future<void> _openSearch() async {
     final picked = await ChatSearchPage.open(context);
     if (picked == null || !mounted) return;
+    // 启用 Remi Ally 以前的对话不在这一页里，单独打开看。
+    final chats = ref.read(allyChatsProvider.notifier).of(await ref.read(chatStoreProvider).all());
+    if (!mounted) return;
+    if (picked.chat != ref.read(_chat.notifier).conversation && !chats.any((c) => c.id == picked.chat)) {
+      return _OldChatPage.open(context, widget.nav, chat: picked.chat, at: picked.at);
+    }
     _follow = false;
     _found.value = null;
     await ref.read(pastChatsProvider.notifier).loadUntil(picked.chat);
@@ -590,13 +618,17 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final last = chat.turns.lastOrNull;
     // 最近这一问放着一份没发出的邮件草稿：接着说的多半是怎么改它。
     final drafting = last is ReplyTurn && last.cards.any((card) => card is MailDraftCard && card.draft.editable);
+    final welcome = widget.continuous ? ref.watch(allyWelcomeProvider) : null;
+    final meeting = widget.active && ready && empty && past != null && past.ready && welcome!.stage == WelcomeStage.hello;
+    _meet(meeting);
     final suggestions = switch (last) {
+      ReplyTurn(source: welcomeSource || weekSource) => welcome?.suggestions ?? const <String>[],
       ReplyTurn(status: ReplyStatus.done, :final suggestions) when suggestions.isNotEmpty => suggestions,
       _ => const <String>[],
     };
     // 空页的示例：只用已经在内存里的校历，不为它去取。
     final level = ref.watch(accountProvider).value?.current.level;
-    final examples = !empty || widget.task != null
+    final examples = !empty || widget.task != null || welcome?.stage == WelcomeStage.hello
         ? const <String>[]
         : [
             for (final e in introExamples(
@@ -624,6 +656,14 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         ? dayBreaks(chat.turns, after: past!.shown.lastOrNull?.turns)
         : const <int, DateTime>{};
     final places = widget.continuous ? _places(chat.turns, {}) : const <int, DateTime>{};
+    // 整段对话从自我介绍开始：标题就是那句招呼，当天不写「今天」。
+    final introduced = past != null &&
+        past.more.isEmpty &&
+        ((past.shown.firstOrNull?.turns ?? chat.turns).firstOrNull is ReplyTurn &&
+            ((past.shown.firstOrNull?.turns ?? chat.turns).first as ReplyTurn).source == welcomeSource);
+    if (introduced && past.shown.isEmpty && DateUtils.isSameDay(breaks[0], ref.read(assistantClockProvider)())) {
+      breaks.remove(0);
+    }
 
     final children = <Widget>[
       if (config case AsyncError(:final error))
@@ -661,11 +701,25 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onRetry: chat.busy ? null : (id) => ref.read(_chat.notifier).retry(id),
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
+                    revealIntro: welcome?.stage == WelcomeStage.looking,
                   ),
               }),
             ),
           ),
         ],
+      if (ready && welcome?.stage == WelcomeStage.looking && last is ReplyTurn && last.source == welcomeSource)
+        AllyRise(
+          wait: AllyWelcome.introTakes - const Duration(milliseconds: 600),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
+            child: RucShimmerText(
+              l10n.allyLooking,
+              style: context.type.body,
+              base: context.colors.textTertiary,
+              highlight: context.colors.textPrimary,
+            ),
+          ),
+        ),
     ];
 
     final live = Column(
@@ -734,7 +788,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                               ),
                             ),
                             const SizedBox(width: Gap.s),
-                            Flexible(child: Text(taskName ?? l10n.assistantName, style: context.type.pageTitle)),
+                            Flexible(
+                              child: Text(
+                                taskName ?? (introduced ? l10n.assistantHello : l10n.assistantName),
+                                style: context.type.pageTitle,
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -959,7 +1018,10 @@ Widget _place(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifier
 
 /// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
 class _PastView extends ConsumerWidget {
-  const _PastView({required this.nav, required this.placeKey, required this.found, required this.onSettled});
+  const _PastView({required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only});
+
+  /// 只看这一段，不看接在上面的各段。
+  final PastChat? only;
 
   final TodayNav nav;
   final GlobalKey Function(DateTime at) placeKey;
@@ -970,7 +1032,7 @@ class _PastView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final chats = ref.watch(pastChatsProvider).shown;
+    final chats = switch (only) { final chat? => [chat], null => ref.watch(pastChatsProvider).shown };
     ref.listen(pastChatsProvider, (_, _) => onSettled());
     final features = {
       for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id,
@@ -979,7 +1041,8 @@ class _PastView extends ConsumerWidget {
     final taken = <DateTime>{};
     List<ChatTurn>? before;
     for (final chat in chats) {
-      final breaks = dayBreaks(chat.turns, after: before);
+      // 单独看一段时标题已经写了日期，点日期删当天对话也不是说它。
+      final breaks = only == null ? dayBreaks(chat.turns, after: before) : const <int, DateTime>{};
       before = chat.turns;
       final places = _places(chat.turns, taken);
       var seen = <String, ViewItem>{};
@@ -1011,6 +1074,75 @@ class _PastView extends ConsumerWidget {
       children: [
         for (final child in children) Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
       ],
+    );
+  }
+}
+
+/// 启用 Remi Ally 以前的一段对话，从搜索里点进来，只看。
+class _OldChatPage extends ConsumerStatefulWidget {
+  const _OldChatPage({required this.nav, required this.chat, required this.at});
+
+  static Future<void> open(BuildContext context, TodayNav nav, {required String chat, required DateTime at}) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _OldChatPage(nav: nav, chat: chat, at: at)));
+
+  final TodayNav nav;
+  final String chat;
+
+  /// 点的是哪一问，打开后停在那里。
+  final DateTime at;
+
+  @override
+  ConsumerState<_OldChatPage> createState() => _OldChatPageState();
+}
+
+class _OldChatPageState extends ConsumerState<_OldChatPage> {
+  final _keys = <DateTime, GlobalKey>{};
+  final _found = ValueNotifier<DateTime?>(null);
+  late Future<PastChat?> _read = _load();
+
+  GlobalKey _key(DateTime at) => _keys[at] ??= GlobalKey();
+
+  Future<PastChat?> _load() async {
+    await Future<void>.value();
+    if (!mounted) return null;
+    final chat = await ref.read(pastChatsProvider.notifier).read(widget.chat, l10n: L10n.of(context));
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final target = _key(widget.at).currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(target, alignment: 0.15);
+      _found.value = widget.at;
+    });
+    return chat;
+  }
+
+  @override
+  void dispose() {
+    _found.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Scaffold(
+      body: RucPage(
+        title: chatDayName(l10n, widget.at, now: ref.read(assistantClockProvider)()),
+        large: false,
+        padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
+        children: [
+          FutureBuilder(
+            future: _read,
+            builder: (context, read) => switch (read) {
+              AsyncSnapshot(:final error?) =>
+                RucFailure(error: error, onRetry: () => setState(() => _read = _load())),
+              AsyncSnapshot(data: final chat?) =>
+                _PastView(nav: widget.nav, placeKey: _key, found: _found, onSettled: () {}, only: chat),
+              AsyncSnapshot(connectionState: ConnectionState.done) => RucMessage(text: l10n.chatHistoryNoMatch),
+              _ => RucMessage.loading(),
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1243,9 +1375,13 @@ class _Reply extends StatelessWidget {
     required this.onRetry,
     required this.onAnswer,
     required this.onOther,
+    this.revealIntro = false,
   });
 
   final ReplyTurn reply;
+
+  /// 自我介绍刚说出来，一行一行出现。
+  final bool revealIntro;
   final TodayNav nav;
 
   /// 前几问给了编号的数据，见 [layoutAnswer]。
@@ -1265,6 +1401,7 @@ class _Reply extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (reply.source == welcomeSource) return AllyIntro(text: reply.text, reveal: revealIntro);
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;

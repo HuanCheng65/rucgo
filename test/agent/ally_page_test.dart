@@ -12,15 +12,18 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/plugins/builtin/one_chat/welcome.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/ally_sources.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart' show chatStoreProvider;
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/news.dart';
@@ -29,6 +32,7 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/systems/news/site_catalog.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/ally/ally_page.dart';
+import 'package:rucgo/ui/assistant/assistant_page.dart' show openRemiTab;
 
 import '../support/reminders.dart';
 
@@ -93,6 +97,7 @@ void main() {
         assistantConfigProvider.overrideWith(_Ready.new),
         preferencesProvider.overrideWithValue(prefs),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
         siteCatalogProvider.overrideWith((ref) async => _catalog),
         accountProvider.overrideWith((ref) async => const Account(identities: [_student], currentCode: '1')),
         reminderSchedulerProvider.overrideWithValue(
@@ -217,6 +222,25 @@ void main() {
     await settle(tester);
     expect(container.read(newsSubscriptionsProvider), isEmpty);
     expect(PluginSwitches.isOn(allyPluginId, byDefault: false), isTrue);
+  });
+
+  testWidgets('点「完成」：退到最外层，切到 Remi，等它打招呼', (tester) async {
+    var opened = 0;
+    openRemiTab = () => opened++;
+    addTearDown(() => openRemiTab = null);
+    await show(tester);
+    await tester.tap(find.byType(AllyEntry));
+    await settle(tester);
+    await tester.tap(find.text('开始使用'));
+    await settle(tester);
+    for (final label in ['继续', '继续', '完成']) {
+      await tester.tap(find.text(label));
+      await settle(tester);
+    }
+    expect(opened, 1);
+    expect(find.byType(AllyEntry), findsOneWidget);
+    expect(find.byType(AllyPage), findsNothing);
+    expect(container.read(allyWelcomeProvider).stage, WelcomeStage.hello);
   });
 
   testWidgets('窄屏、大字号不溢出', (tester) async {

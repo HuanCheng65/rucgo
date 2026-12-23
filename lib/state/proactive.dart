@@ -13,6 +13,10 @@ import 'dependencies.dart';
 const briefingSource = 'builtin.one_chat.briefing';
 const changesSource = 'builtin.one_chat.changes';
 
+/// 第一次见面：自我介绍，与接下来几天的安排。
+const welcomeSource = 'builtin.one_chat.welcome';
+const weekSource = 'builtin.one_chat.week';
+
 /// Remi Ally 这个插件的编号。
 const allyPluginId = 'builtin.one_chat';
 
@@ -38,7 +42,10 @@ abstract final class ProactiveKeys {
   /// 看过哪些学校通知与活动，见 `Seen`。
   static const seen = 'proactive.seen';
 
-  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen};
+  /// 哪几段时间启用着 Remi Ally，见 `AllyChats`。
+  static const spans = 'proactive.spans';
+
+  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen, spans};
 }
 
 /// 主动程度。

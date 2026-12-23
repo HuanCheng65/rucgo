@@ -14,10 +14,12 @@ import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
 import '../plugins/kernel.dart';
+import 'ally_chats.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
 import 'chat_log.dart' show MessagePosted, lastMoved;
 import 'plugins.dart';
+import 'proactive.dart' show allyOnProvider;
 
 /// 要往一段对话里接新的一条时，那段现在的样子。
 class SplitInput {
@@ -132,7 +134,7 @@ class Conversations {
     if (to != null && to != chat.conversation && !all.any((c) => c.id == to)) throw StateError('没有编号为 $to 的对话');
 
     final now = _ref.read(assistantClockProvider)();
-    final latest = to ?? chat.conversation ?? all.firstOrNull?.id;
+    final latest = to ?? chat.conversation ?? _open(all).firstOrNull?.id;
     var target = latest;
     if (to == null && latest != null && await _split(latest, now)) target = null;
 
@@ -156,6 +158,10 @@ class Conversations {
     if (!_arrivals.isClosed) _arrivals.add(target);
     return target;
   }
+
+  /// 能往里接的：启用着 Remi Ally 时只有它自己的那些。
+  List<ChatSummary> _open(List<ChatSummary> all) =>
+      _ref.read(allyOnProvider) ? _ref.read(allyChatsProvider.notifier).of(all) : all;
 
   Future<bool> _split(String id, DateTime now) async {
     final open = _ref.read(assistantChatProvider.notifier).conversation == id;

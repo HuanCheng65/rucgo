@@ -3,7 +3,7 @@
 /// 存着的仍是一段一段的，格式与原来一样，停用后回到原来的用法。隔久了、太长了由
 /// [conversationSplit] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上没办完的事
 /// （[Handoff]）与最近几天说过的话（[pickEarlier]），核对授权看的是同一份（[agentEarlierWords]）。加的这段只在发出时有，不写进
-/// 对话记录。每日简报与变化提醒见 [Proactive]。
+/// 对话记录。启用以前、停用期间的对话不接进来（[AllyChats]）。每日简报与变化提醒见 [Proactive]。
 library;
 
 import 'dart:async';
@@ -15,13 +15,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../agent/agent_run.dart';
 import '../../../agent/chat.dart';
 import '../../../agent/agent_session.dart' show AgentSession;
-import '../../../agent/chat_store.dart' show ChatStore, chatHistory;
+import '../../../agent/chat_store.dart' show ChatStore, ChatSummary, chatHistory;
 import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
 import '../../../agent/llm_client.dart' show LlmConfig;
 import '../../../agent/model_usage.dart';
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
+import '../../../state/ally_chats.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
@@ -185,11 +186,13 @@ class OneChatPlugin extends Plugin {
 
   ChatStore get _store => _ref.read(chatStoreProvider);
 
+  Future<List<ChatSummary>> _mine() async => _ref.read(allyChatsProvider.notifier).of(await _store.all());
+
   /// [conversation] 开头带什么：[before] 以前写好的交接单，与最近几天说过的话。之后才写好的不算，
   /// 重新打开时带的才与当时一样。[catchUp] 为真时，前一段还没写交接单就补一份，给以后的段用。
   Future<EarlierWords> _pick(String conversation, {required DateTime before, bool catchUp = false}) async {
     final oldest = DateTime(before.year, before.month, before.day - (earlierDays - 1));
-    final all = [for (final c in await _store.all()) if (c.id != conversation) c];
+    final all = [for (final c in await _mine()) if (c.id != conversation) c];
     final logs = <String, List<TaskLogEntry>>{
       for (final c in all)
         if (!c.updated.isBefore(oldest)) c.id: await _store.log(c.id),
@@ -210,7 +213,7 @@ class OneChatPlugin extends Plugin {
 
   /// 给主动说话的那几次看的：先把最近那段的交接单写好，再照新的一段那样带。
   Future<String> _recent() async {
-    if ((await _store.all()).firstOrNull case final last?) await _write(last.id);
+    if ((await _mine()).firstOrNull case final last?) await _write(last.id);
     return (await _pick('', before: _now())).text;
   }
 

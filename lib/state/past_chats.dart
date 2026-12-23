@@ -19,6 +19,7 @@ import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../l10n/l10n.dart';
 import '../plugins/kernel.dart' show Kernel;
+import 'ally_chats.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
 import 'chat_log.dart';
@@ -71,6 +72,8 @@ class PastChatsNotifier extends Notifier<PastChats> {
   @override
   PastChats build() {
     ref.watch(chatStoreProvider);
+    // 重新启用了：从头来。
+    ref.watch(allyChatsProvider);
     _starting = null;
     _loading = null;
     ref.listen(chatDeletionsProvider, (_, _) => unawaited(_forgetDeleted()));
@@ -100,7 +103,7 @@ class PastChatsNotifier extends Notifier<PastChats> {
       now: ref.read(assistantClockProvider)(),
       except: _chat.conversation,
     );
-    final all = await _store.all();
+    final all = ref.read(allyChatsProvider.notifier).of(await _store.all());
     final latest = all.firstOrNull;
     if (latest != null && _chat.conversation == null && !await _over(latest)) {
       // 打不开的留着往上翻，不挡住接着说。
@@ -204,6 +207,9 @@ class PastChatsNotifier extends Notifier<PastChats> {
       return null;
     }
   }
+
+  /// 单独读一段，不接进来：搜索里点了启用 Remi Ally 以前的对话。
+  Future<PastChat?> read(String id, {required L10n l10n}) => _restore(id, l10n);
 
   Future<PastChat?> _restore(String id, L10n l10n) async {
     final log = await _store.log(id);

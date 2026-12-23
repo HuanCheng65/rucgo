@@ -10,6 +10,7 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../agent/followups.dart';
 import '../../../agent/prompt.dart' show identityName;
 import '../../../agent/tools/format.dart';
 import '../../../agent/views.dart' show hideComponentTags;
@@ -86,6 +87,24 @@ const changesPrompt = '''
 </judge>
 
 不用告诉用户时，只输出「无」。需要告诉时写一到三句话：什么变了，对用户有什么影响，建议怎么做。
+
+$_voice''';
+
+const weekPrompt = '''
+你是 Remi，RUCGo（中国人民大学学生用的校园 App）里的助手。用户刚启用 Remi Ally，你已经介绍过自己，现在接着说接下来七天的安排。这是第一次见面，写得短。
+
+<content>
+- 只说一件最要紧的事：先看七天内有没有考试，再看有没有等用户处理的申请或邮件里的事，再看有没有课特别满或整天空着的日子。
+- 有考试时写明时间、课程和地点，再说考试以前哪几段时间没有课、可以用来复习。空闲时间只按 <schedule> 推算。
+- 都没有时用一句话说明，如「这周没有考试，也没有要赶的截止日期，可以轻松一点。」<exams> 里写着没有查到时，不要说没有考试。
+- 一到三句话，需要时加一个列表，不超过 100 字。不说你查看了什么，不说以后会做什么，不介绍自己。
+- 已经过去的不说。日期写「周五」或「12 月 25 日」，时间写「14:00」。
+</content>
+
+<suggestions_format>
+正文之后另起一行，写两条用户可能接着说的话，和正文有关，是查询、预约或记事这类你能办的，每条不超过 10 个字：
+<suggestions>["找周三下午的研讨室","帮我记一件事"]</suggestions>
+</suggestions_format>
 
 $_voice''';
 
@@ -224,6 +243,37 @@ class Proactive {
     await _keepSeen(seen.mark([for (final n in old == null ? all : news) n.key], Seen.glanced));
   }
 
+  /// 第一次见面时说接下来几天的安排。资料都给齐，不用再查，等得短。
+  Future<({String text, List<String> suggestions})> week(Future<String> Function(BackgroundAsk ask) ask) async {
+    final now = _ref.read(assistantClockProvider)();
+    final (:snapshot, :days) = await _look();
+    final answer = splitSuggestions(await ask(BackgroundAsk(
+      system: weekPrompt,
+      opening: [
+        '<schedule>\n${[
+          for (final d in days)
+            '${ymd(d.day)}（${weekdayName(d.day)}）：${[
+              for (final e in d.events)
+                _flat([e.allDay ? '全天' : '${hm(e.from)}-${hm(e.to)}', e.title, e.location].where((t) => t.isNotEmpty).join(' ')),
+            ].join('；').orNone}',
+        ].join('\n')}\n</schedule>',
+        '<exams>\n${switch (snapshot.exams) {
+          null => '没有查到考试安排',
+          final all => all.values.map((e) => '- ${_flat(e)}').join('\n').orNone,
+        }}\n</exams>',
+        '<applications>\n${switch (snapshot.applications) {
+          null => '没有查到申请',
+          final all => all.values.map((a) => '- ${_flat(a)}').join('\n').orNone,
+        }}\n</applications>',
+        await _opening(now, changes: const [], news: const []),
+      ].join('\n\n'),
+      maxRounds: 1,
+    )));
+    final text = _clean(answer.text);
+    if (nothingToSay(text)) throw const FormatException('没有写出安排');
+    return (text: text, suggestions: answer.suggestions);
+  }
+
   Seen _seen() => Seen.decode(_ref.read(preferencesProvider).getString(ProactiveKeys.seen));
 
   Future<void> _keepSeen(Seen seen) => _ref.read(preferencesProvider).setString(ProactiveKeys.seen, seen.encode());
@@ -328,4 +378,8 @@ class Proactive {
 
   /// 组件要有查到的数据才画得出来，这里没有，写了也去掉。
   static String _clean(String text) => hideComponentTags(text).trim();
+}
+
+extension on String {
+  String get orNone => isEmpty ? '无' : this;
 }

@@ -8,19 +8,23 @@ import '../../../design/motion_kit.dart';
 import '../../../design/page.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
+import '../../../plugins/builtin/one_chat/welcome.dart';
 import '../../../plugins/switches.dart';
+import '../../../state/ally_chats.dart';
 import '../../../state/ally_sources.dart';
 import '../../../state/news.dart';
 import '../../../state/proactive.dart';
 import '../../../state/reminders.dart';
 import '../../../state/dependencies.dart';
 import '../../async_view.dart';
+import '../assistant_page.dart' show openRemiTab;
 import '../../settings/settings_widgets.dart';
 import 'ally_parts.dart';
 
 /// 第一次启用时的三步：关注的学校通知、感兴趣的内容、主动程度与免打扰时段。
 ///
-/// 点「完成」才一起存下并启用；中途退出什么都不改。启用后返回真。
+/// 点「完成」才一起存下并启用，直接去对话页（见 [AllyWelcome]）；中途退出什么都不改。
+/// 没有外壳可切时返回真。
 class AllyGuidePage extends ConsumerStatefulWidget {
   const AllyGuidePage({super.key});
 
@@ -73,6 +77,7 @@ class _AllyGuidePageState extends ConsumerState<AllyGuidePage> {
       await subscriptions.setAll([for (final u in all) if (chosen.contains(u.name) && !u.subscribedIn(keys)) ...u.sources], on: true);
     }
     await ref.read(proactiveProvider.notifier).save(_choices);
+    await ref.read(allyChatsProvider.notifier).begin();
     unawaited(PluginSwitches.set(allyPluginId, true));
     final scheduler = ref.read(reminderSchedulerProvider);
     if (!scheduler.settings.permissionAsked) {
@@ -80,7 +85,14 @@ class _AllyGuidePageState extends ConsumerState<AllyGuidePage> {
       if (!await scheduler.port.enabled()) await scheduler.port.request();
       if (mounted) ref.invalidate(notificationsAllowedProvider);
     }
-    if (mounted) Navigator.of(context).pop(true);
+    await ref.read(allyWelcomeProvider.notifier).begin();
+    if (!mounted) return;
+    if (openRemiTab case final open?) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      open();
+    } else {
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override

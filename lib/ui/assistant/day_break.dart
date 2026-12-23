@@ -5,6 +5,7 @@ import '../../design/dialogs.dart';
 import '../../design/menu.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/ally_chats.dart';
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../format.dart';
@@ -80,7 +81,7 @@ class DayBreak extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = L10n.of(context);
     final chat = ref.read(assistantChatProvider.notifier);
-    final all = await ref.read(chatStoreProvider).all();
+    final all = ref.read(allyChatsProvider.notifier).of(await ref.read(chatStoreProvider).all());
     if (!context.mounted) return;
     final started = [for (final c in all) if (DateUtils.isSameDay(c.started, day)) c.id];
     // 那天只有前一天夜里接过来的一段：删的是整段，说清楚。

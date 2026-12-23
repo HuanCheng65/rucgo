@@ -8,12 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../design/components.dart';
 import '../../../design/dialogs.dart';
-import '../../../design/motion.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/page.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/switches.dart';
+import '../../../plugins/builtin/one_chat/welcome.dart';
+import '../../../state/ally_chats.dart';
 import '../../../state/ally_sources.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
@@ -27,6 +28,7 @@ import '../assistant_model_page.dart' show ModelSettingsPage;
 import '../remi.dart';
 import '../tasks_page.dart';
 import 'ally_guide_page.dart';
+import 'ally_intro.dart';
 import 'ally_mark.dart';
 import 'ally_parts.dart';
 
@@ -129,13 +131,13 @@ class _IntroState extends ConsumerState<_Intro> {
                     const SizedBox(height: Gap.xxl),
                     const AllyMark(height: 28, reveal: true),
                     const SizedBox(height: Gap.xxl),
-                    _Rise(order: 2, child: Text(l10n.allyHeadline, style: t.pageTitle.copyWith(fontSize: 26))),
+                    AllyRise(wait: const Duration(milliseconds: 140), child: Text(l10n.allyHeadline, style: t.pageTitle.copyWith(fontSize: 26))),
                     const SizedBox(height: Gap.s),
-                    _Rise(order: 3, child: Text(l10n.allyIntro, style: t.body.copyWith(color: c.textSecondary))),
+                    AllyRise(wait: const Duration(milliseconds: 210), child: Text(l10n.allyIntro, style: t.body.copyWith(color: c.textSecondary))),
                     const SizedBox(height: Gap.xxl),
                     for (final (i, (icon, name, note)) in abilities.indexed)
-                      _Rise(
-                        order: 4 + i,
+                      AllyRise(
+                        wait: Duration(milliseconds: 70 * (4 + i)),
                         child: Padding(
                           padding: const EdgeInsets.only(bottom: Gap.xl),
                           child: Row(
@@ -176,31 +178,6 @@ class _IntroState extends ConsumerState<_Intro> {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// 依次往上浮现一小段。
-class _Rise extends StatelessWidget {
-  const _Rise({required this.order, required this.child});
-
-  final int order;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (Motion.reduced(context)) return child;
-    final wait = order * 70;
-    const rise = 420;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: wait + rise),
-      curve: Interval(wait / (wait + rise), 1, curve: Motion.enterCurve),
-      builder: (context, v, child) => Opacity(
-        opacity: v,
-        child: Transform.translate(offset: Offset(0, 10 * (1 - v)), child: child),
-      ),
-      child: child,
     );
   }
 }
@@ -281,7 +258,7 @@ class _Settings extends ConsumerWidget {
           ),
           SettingsGroup(
             children: [
-              SettingsTile(title: l10n.allyOff, destructive: true, onTap: () => _off(context, l10n)),
+              SettingsTile(title: l10n.allyOff, destructive: true, onTap: () => _off(context, ref, l10n)),
             ],
           ),
         ],
@@ -289,8 +266,10 @@ class _Settings extends ConsumerWidget {
     );
   }
 
-  Future<void> _off(BuildContext context, L10n l10n) async {
+  Future<void> _off(BuildContext context, WidgetRef ref, L10n l10n) async {
     final navigator = Navigator.of(context);
+    final chats = ref.read(allyChatsProvider.notifier);
+    final welcome = ref.read(allyWelcomeProvider.notifier);
     final off = await showRucConfirm(
       context,
       title: l10n.allyOff,
@@ -302,6 +281,8 @@ class _Settings extends ConsumerWidget {
     // 先退回上一页再停用：停用后这一页会换成介绍，退场时不该看到它一闪。
     navigator.pop();
     unawaited(PluginSwitches.set(allyPluginId, false));
+    welcome.cancel();
+    unawaited(chats.end());
   }
 }
 
