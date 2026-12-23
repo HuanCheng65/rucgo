@@ -10,7 +10,7 @@ import 'blocks.dart';
 import 'details.dart';
 import 'ui.dart';
 
-/// 一节课：课表周网格上的一块、按天看的一行用同一份数据。
+/// 日程页的一节课。
 class LessonProps {
   const LessonProps({
     required this.name,
@@ -86,62 +86,28 @@ final lessonShape = {
 
 const _lesson = {'ref': 'Lesson'};
 
-/// 课表周网格上的一块课。地方小，插件加东西要放得下。
-const timetableBlock = ItemPoint<LessonProps>(
-  'timetable.block@1',
+/// 日程页的一节课：周视图的一块、按天看的一条都是它。
+const agendaLesson = ItemPoint<LessonProps>(
+  'agenda.lesson@1',
   toJson: _lessonJson,
   type: _lesson,
-  describe: '课表周网格上的一块课。地方小，加的东西要放得下。',
-  edits: ['name', 'room', 'color'],
-);
-
-/// 按天看时的一节课。
-const timetableLesson = ItemPoint<LessonProps>(
-  'timetable.lesson@1',
-  toJson: _lessonJson,
-  type: _lesson,
-  describe: '按天看课表时的一节课。',
+  describe: '日程页的一节课，周视图、按天看都是它。周视图的一块很小，加的东西要短。',
   edits: ['name', 'room', 'teachers', 'color'],
+  corner: true,
 );
-
-/// 周网格的一块、按天看的一条共用。
-final lessonSlots = ItemSlots<LessonProps>('timetable.lesson', timetableLesson, '课表上的一节课（周网格、按天看都有）', corner: true);
-
-/// 每一种列表项里的空位：放在哪一种里（`…@1` 的名字）→ 几个空位。
-final itemSlots = <String, List<SlotPoint<Object?>>>{
-  timetableLesson.name: lessonSlots.all,
-  agendaEvent.name: eventSlots.all,
-  todoItem.name: todoSlots.all,
-  noticeItem.name: noticeSlots.all,
-  activityItem.name: activitySlots.all,
-  bookingItem.name: bookingSlots.all,
-  communityItem.name: communitySlots.all,
-  applicationItem.name: applicationSlots.all,
-  repairItem.name: repairSlots.all,
-  visitorItem.name: visitorSlots.all,
-  cardTradeBlock.name: tradeSlots.all,
-  gradeBlock.name: gradeSlots.all,
-  examBlock.name: examSlots.all,
-};
-
-/// 空位在哪一种列表项里；不是列表项里的空位就是它自己。
-String slotOwner(String name) => _slotOwners[name] ?? name;
-final _slotOwners = {
-  for (final MapEntry(:key, :value) in itemSlots.entries)
-    for (final s in value) s.name: key,
-};
 
 /// Remi 设置里一个空插槽：插件往里放自己的设置分组。
 const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe: 'Remi 设置里的一个空位：放这个应用自己的一组设置。');
 
-/// App 的各个整页。编号与服务页的功能（ui/services/features.dart）、`page.open` 的一致。
+/// App 的各个整页。编号与服务页的功能（ui/services/features.dart）、`page.open` 的一致，只有日程页在
+/// 那两处仍叫 timetable（已发布的应用在用）。
 /// 打开页面都要经它们的 [PagePoint.of]，test/plugins/pages_test.dart 查有没有漏的。
 ///
 /// 设置页不在里面：插件把别的页面换坏了，用户总要有一处原样的地方能停用它。
 abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
   static const services = PlainPage('page.services@1', describe: '服务页。');
-  static const timetable = PlainPage('page.timetable@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
+  static const agenda = PlainPage('page.agenda@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
   static const todos = PlainPage('page.todos@1', describe: '待办页。');
   static const myCourses = PlainPage('page.myCourses@1', describe: '我的课程页。');
   static const mail = PlainPage('page.mail@1', describe: '邮件页（收件箱）。');
@@ -197,7 +163,7 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, timetable, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
     reserveHall, reserveRoom, hallApply, remi,
   ];
 }
@@ -256,8 +222,8 @@ Object? _aboveJson(AboveBarProps p) => {'tab': p.tab};
 
 /// 开放给迷你应用包的界面组件。SDK 里的 WrapPoints 由它生成（plugin_types.dart）。
 final openWrapPoints = <WrapPoint<Object?>>[
-  timetableBlock, timetableLesson, remiSettings, remiButton, aboveBar,
-  ...dataBlocks, ...listItems, for (final s in itemSlots.values) ...s, ...detailSlots, ...AppPages.all,
+  agendaLesson, remiSettings, remiButton, aboveBar,
+  ...dataBlocks, ...listItems, ...detailSlots, ...AppPages.all,
 ];
 
 /// 开放给迷你应用包的界面组件的名字。
@@ -265,20 +231,13 @@ final miniAppWrapPoints = {for (final p in openWrapPoints) p.name};
 
 /// 检查模式（rucgo check）试画 wrap 用的样例数据：每个包装点几份。整页只有一份，没列在 [_pageSamples] 里的不带数据。
 final wrapSamples = <String, List<Object?>>{
-  for (final MapEntry(:key, :value) in itemSlots.entries)
-    for (final s in value) s.name: _itemSamples[key]!,
   for (final p in AppPages.all) p.name: [_pageSamples[p.name]],
-  ..._itemSamples,
+  agendaLesson.name: [_earlyLesson, _lateLesson],
+  ...dataBlockSamples,
+  ...detailSamples,
   'remi.settings@1': [null],
   'remi.button@1': [{'listening': false}, {'listening': true}],
   'shell.above-bar@1': [{'tab': 'today'}],
-};
-
-const _itemSamples = <String, List<Object?>>{
-  'timetable.block@1': [_earlyLesson, _lateLesson],
-  'timetable.lesson@1': [_earlyLesson, _lateLesson],
-  ...dataBlockSamples,
-  ...detailSamples,
 };
 
 const _earlyLesson = {

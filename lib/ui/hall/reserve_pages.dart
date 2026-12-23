@@ -528,7 +528,6 @@ class ReserveOrdersPage extends ConsumerWidget {
                 last: i == orders.length - 1,
                 child: PluginWrap.item(
                   point: communityItem,
-                  slots: communitySlots,
                   rowInset: Gap.l,
                   data: o,
                   builder: (context, item) => Padding(
@@ -540,7 +539,6 @@ class ReserveOrdersPage extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               item.withAfterTitle(
-                                context,
                                 Text(
                                   item.text('name', o.resourceName),
                                   style: item.title(t.rowTitle.copyWith(color: c.textPrimary)),

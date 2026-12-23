@@ -83,7 +83,7 @@ class EventSheet extends ConsumerWidget {
       children: [
         RucSheetGroup(children: [for (final (label, value) in facts) RucSheetFact(label: label, value: value)]),
         if (course case final course?)
-          PluginSlot(point: courseDetail, data: course)
+          PluginSlot(point: lessonDetail, data: course)
         else
           PluginSlot(point: eventDetail, data: event),
         if (event.kind != EventKind.calendar)

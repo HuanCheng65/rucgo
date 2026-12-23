@@ -56,7 +56,6 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
                           last: i == records.length - 1,
                           child: PluginWrap.item(
                             point: bookingItem,
-                            slots: bookingSlots,
                             rowInset: Gap.l + 2,
                             data: record,
                             builder: (_, item) => _Row(
@@ -151,7 +150,6 @@ class _Row extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 item.withAfterTitle(
-                  context,
                   Text(item.text('room', record.roomName), style: item.title(t.rowTitle)),
                 ),
                 const SizedBox(height: Gap.xs),

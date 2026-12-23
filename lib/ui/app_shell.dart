@@ -373,7 +373,7 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   late final _nav = TodayNav(
-    openTimetable: () => _go('timetable', () => AppPages.timetable(const TimetablePage())),
+    openTimetable: () => _go('timetable', () => AppPages.agenda(const TimetablePage())),
     openCard: () => _go('card', () => AppPages.card(const CardPage(active: true))),
     openAssistant: _openAssistant,
   );
@@ -566,7 +566,7 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 外壳里的一页。
   Widget _page(String tab, MediaQueryData media) => switch (tab) {
         'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
-        'timetable' => AppPages.timetable(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
+        'timetable' => AppPages.agenda(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
         'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
         'news' => AppPages.news(const NewsFeedPage()),
         'services' => AppPages.services(ServicesPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),

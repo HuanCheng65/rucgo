@@ -26,9 +26,6 @@ var __app = (() => {
     default: () => Home
   });
 
-  // sdk/points.ts
-  var SLOTS = /* @__PURE__ */ new Set(["remi.settings@1", "shell.above-bar@1", "timetable.lesson.after-title@1", "timetable.lesson.below-info@1", "timetable.lesson.top-right@1", "agenda.event.after-title@1", "agenda.event.below-info@1", "agenda.event.top-right@1", "agenda.todo.after-title@1", "agenda.todo.below-info@1", "notices.item.after-title@1", "notices.item.below-info@1", "activities.item.after-title@1", "activities.item.below-info@1", "bookings.item.after-title@1", "bookings.item.below-info@1", "spaces.item.after-title@1", "spaces.item.below-info@1", "hall.application.after-title@1", "hall.application.below-info@1", "repair.ticket.after-title@1", "repair.ticket.below-info@1", "visitor.booking.after-title@1", "visitor.booking.below-info@1", "card.trade.after-title@1", "card.trade.below-info@1", "grades.course.after-title@1", "grades.course.below-info@1", "exams.exam.after-title@1", "exams.exam.below-info@1", "timetable.course.detail@1", "agenda.event.detail@1", "agenda.todo.detail@1", "grades.course.detail@1", "notices.detail@1", "activities.detail@1", "hall.application.detail@1", "repair.ticket.detail@1", "visitor.booking.detail@1"]);
-
   // sdk/rucgo.ts
   var g = globalThis;
   var rt = g.rucgo;
@@ -761,19 +758,20 @@ var __app = (() => {
     return a(input);
   }
   function Original(props = {}) {
-    return g.__h("Original", props);
+    return g.__h("Original", props, props.children);
   }
   Original.open = () => {
   };
+  var part = (name) => (props) => g.__h(`Original.${name}`, null, props.children);
+  Original.AfterTitle = part("AfterTitle");
+  Original.BelowInfo = part("BelowInfo");
+  Original.TopRight = part("TopRight");
   var wraps = /* @__PURE__ */ new Map();
-  function fill(point, fn) {
-    if (!SLOTS.has(point)) throw new Error(`${point} 不是空位，fill 能用的见 /sdk/points.ts 的 Slots；要改原来的内容用 wrap`);
-    place(point, (props) => fn(props));
-  }
-  function place(point, fn) {
+  var twice = /* @__PURE__ */ new Set();
+  function wrap(point, fn) {
     const again = wraps.has(point);
     wraps.set(point, fn);
-    if (again) return;
+    if (again) return void twice.add(point);
     declarations.wraps.push(point);
     if (point.startsWith("page.")) return rt.page(point, ({ data }) => wraps.get(point)(data, Original));
     if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
@@ -815,6 +813,10 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (twice.has(point)) {
+        out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
+        continue;
+      }
       out[point] = (samples[point] ?? [null]).map((props) => {
         const before = unsaved.size;
         try {
@@ -1052,11 +1054,11 @@ var __app = (() => {
   var absences = stored("absences", []);
   var keyOf = (c) => c.course ?? c.name;
   var of = (course) => absences.filter((a) => a.course === course);
-  fill("timetable.lesson.below-info@1", (lesson) => {
+  wrap("agenda.lesson@1", (lesson, Original2) => {
     const count = of(keyOf(lesson)).length;
-    return count > 0 && /* @__PURE__ */ __h(Text, null, `缺 ${count} 次`);
+    return /* @__PURE__ */ __h(Original2, null, /* @__PURE__ */ __h(Original2.BelowInfo, null, count > 0 && /* @__PURE__ */ __h(Text, null, `缺 ${count} 次`)));
   });
-  fill("timetable.course.detail@1", (c) => /* @__PURE__ */ __h(Row, { title: "缺勤", value: `${of(keyOf(c)).length} 次`, onPress: () => open(Records, { detail: c }) }));
+  wrap("agenda.lesson.detail@1", (c, Original2) => /* @__PURE__ */ __h(Original2, null, /* @__PURE__ */ __h(Row, { title: "缺勤", value: `${of(keyOf(c)).length} 次`, onPress: () => open(Records, { detail: c }) })));
   function add(c, date) {
     absences.push({ id: `${keyOf(c)} ${date}`, course: keyOf(c), name: c.name, date });
   }

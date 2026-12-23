@@ -51,7 +51,6 @@ class VisitorPage extends ConsumerWidget {
                 last: i == list.length - 1,
                 child: PluginWrap.item(
                   point: visitorItem,
-                  slots: visitorSlots,
                   rowInset: Gap.l,
                   data: b,
                   onOpen: () => _BookingSheet.open(context, b),
@@ -162,7 +161,6 @@ class _BookingRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   item.withAfterTitle(
-                    context,
                     Text(
                       item.text('name', b.name),
                       style: item.title(t.rowTitle),

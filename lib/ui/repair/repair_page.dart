@@ -214,7 +214,6 @@ class _OpenCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => PluginWrap.item(
     point: repairItem,
-    slots: repairSlots,
     data: ticket,
     onOpen: () => _push(context, RepairDetailPage(ticket: ticket)),
     builder: (context, item) => _card(context, ref, item),
@@ -241,7 +240,6 @@ class _OpenCard extends ConsumerWidget {
                 Text(repairFormTitle(l10n, ticket.kind), style: t.rowMeta),
                 const SizedBox(height: Gap.xs),
                 item.withAfterTitle(
-                  context,
                   RucSwitcher(
                     fast: true,
                     child: Text(
@@ -264,7 +262,7 @@ class _OpenCard extends ConsumerWidget {
                     Text(repairStateLabel(l10n, ticket.state), style: t.button),
                     // 卡片高度是定死的，应用加的和这一行并排，超出的裁掉。
                     Expanded(
-                      child: !PluginSlot.used(context, item.slots.belowInfo)
+                      child: !item.added.containsKey(ItemPlace.belowInfo)
                           ? const SizedBox.shrink()
                           : ClipRect(
                               child: SizedBox(
@@ -482,7 +480,7 @@ class _Row extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ) case final name)
-                    item?.withAfterTitle(context, name) ?? name,
+                    item?.withAfterTitle(name) ?? name,
                   const SizedBox(height: 2),
                   Text(meta, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ?item?.belowInfo(),
@@ -540,7 +538,6 @@ class _TicketRow extends ConsumerWidget {
     void open() => _push(context, RepairDetailPage(ticket: ticket));
     return PluginWrap.item(
       point: repairItem,
-      slots: repairSlots,
       rowInset: Gap.l,
       data: ticket,
       onOpen: open,

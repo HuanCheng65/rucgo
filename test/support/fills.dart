@@ -1,4 +1,4 @@
-/// 往每一种列表项的空位里都放东西，拿真实页面看放得下、放得对。给了 ITEM_SHOTS（一个文件夹）就存图。
+/// 往每一种列表项的每个位置都放东西，拿真实页面看放得下、放得对。给了 ITEM_SHOTS（一个文件夹）就存图。
 library;
 
 import 'dart:io';
@@ -32,11 +32,14 @@ Future<void> installFills(WidgetTester tester, {String? source}) async {
     _kernel = null;
     host.dispose();
   });
-  String fill(String point) {
-    if (point.contains('.after-title')) return "wrap('$point', () => h('Badge', { text: '后', tone: 'warning' }));";
-    if (point.contains('.below-info')) return "wrap('$point', () => h('Text', { text: '下面一行' }));";
-    return "wrap('$point', () => h('Icon', { name: 'star' }));";
-  }
+  const parts = {
+    ItemPlace.afterTitle: "h('Badge', { text: '后', tone: 'warning' })",
+    ItemPlace.belowInfo: "h('Text', { text: '下面一行' })",
+    ItemPlace.topRight: "h('Icon', { name: 'star' })",
+  };
+  String fill(ItemPoint<Object?> p) =>
+      "wrap('${p.name}', (_, Original) => h(Original, null, "
+      "${p.places.map((x) => "h('${x.node}', null, ${parts[x]})").join(', ')}));";
 
   await tester.runAsync(() async {
     if (_shots != null) {
@@ -51,7 +54,7 @@ Future<void> installFills(WidgetTester tester, {String? source}) async {
     }
     await kernel.install(JsPlugin(
       id: 'fills',
-      source: source ?? [for (final slots in itemSlots.values) for (final s in slots) fill(s.name)].join('\n'),
+      source: source ?? openWrapPoints.whereType<ItemPoint<Object?>>().map(fill).join('\n'),
       codecs: const {},
       host: host,
       wraps: miniAppWrapPoints,
@@ -81,7 +84,7 @@ Future<void> expectFills(WidgetTester tester, String name, {int? n}) async {
     for (final e in found.evaluate()) {
       final item = find.ancestor(
         of: find.byElementPredicate((x) => x == e),
-        matching: find.byWidgetPredicate((w) => w is PluginWrap && w.slots != null),
+        matching: find.byWidgetPredicate((w) => w is PluginWrap && w.point is ItemPoint),
       );
       final outer = tester.getRect(item.first), inner = tester.getRect(find.byElementPredicate((x) => x == e));
       expect(outer.inflate(0.5).contains(inner.topLeft) && outer.inflate(0.5).contains(inner.bottomRight), isTrue,

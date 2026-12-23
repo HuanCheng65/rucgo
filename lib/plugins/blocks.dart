@@ -67,10 +67,6 @@ const examBlock = ItemPoint<Exam>(
   edits: ['course', 'time', 'room'],
 );
 
-final tradeSlots = ItemSlots<Trade>('card.trade', cardTradeBlock, '一笔校园卡流水');
-final gradeSlots = ItemSlots<GradeProps>('grades.course', gradeBlock, '成绩页的一门课');
-final examSlots = ItemSlots<Exam>('exams.exam', examBlock, '考试安排页的一场考试');
-
 const dataBlocks = <WrapPoint<Object?>>[cardBalanceBlock, cardPowerBlock, cardTradeBlock, gradeBlock, examBlock];
 
 const dataBlockSamples = <String, List<Object?>>{

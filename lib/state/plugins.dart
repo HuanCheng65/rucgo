@@ -351,22 +351,8 @@ final jsHostProvider = Provider<JsHost>((ref) {
 const demoTimetablePluginSource = r'''
 const early = (p) => p.fromPeriod <= 2;
 
-// 周网格的一块：地方小，只在底下加一个小标签。
-wrap('timetable.block@1', (props, Original) =>
-  early(props)
-    ? h('Stack', { dir: 'column', gap: 'xs' }, h(Original, { flex: 1 }), h('Badge', { text: '早八', tone: 'warning' }))
-    : h(Original));
-
-// 按天看的一节：下面加一行提醒。
-wrap('timetable.lesson@1', (props, Original) =>
-  early(props)
-    ? h('Stack', { dir: 'column', gap: 's' },
-        h(Original),
-        h('Box', { bg: 'surface', radius: 'card', pad: 'l' },
-          h('Stack', { dir: 'row', gap: 's', align: 'center' },
-            h('Icon', { name: 'alarm', tone: 'warning', size: 18 }),
-            h('Text', { text: '早八，' + (props.room ? '去' + props.room + '，' : '') + '记得早点出门', role: 'bodyMedium' }))))
-    : h(Original));
+wrap('agenda.lesson@1', (lesson, Original) =>
+  h(Original, lesson, early(lesson) && h('Original.AfterTitle', null, h('Badge', { text: '早八', tone: 'warning' }))));
 ''';
 
 final demoTimetablePluginProvider = Provider<JsPlugin>(
@@ -374,7 +360,7 @@ final demoTimetablePluginProvider = Provider<JsPlugin>(
     id: 'demo.early-class',
     source: demoTimetablePluginSource,
     codecs: const {},
-    wraps: {timetableBlock.name, timetableLesson.name},
+    wraps: {agendaLesson.name},
     host: ref.watch(jsHostProvider),
   ),
 );

@@ -66,14 +66,13 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
                       last: i == applications.length - 1,
                       child: PluginWrap.item(
                         point: applicationItem,
-                        slots: applicationSlots,
                         rowInset: Gap.l,
                         data: a,
                         onOpen: () => _open(context, a),
                         builder: (context, item) => RucListRow(
                           title: item.text('name', a.name),
                           titleStyle: item.title(context.type.rowTitle),
-                          titleEnd: item.titleEnd(context),
+                          titleEnd: item.titleEnd(),
                           below: item.belowInfo(),
                           meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
                           marked: _updated.contains(a.watchKey),

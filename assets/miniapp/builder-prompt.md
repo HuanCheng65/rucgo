@@ -63,16 +63,23 @@
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 用户要做的事、有时间的安排交给 RUCGo 的待办页和日程页，不另做一套清单和提醒：用户明确要加的（「把这几项作业加进待办」）用 todos.add、agenda.add，之后归用户管，截止前 RUCGo 会提醒；跟着应用数据自己来去的用 provide。同一件事只选一种。读用户已有的安排用 todos.list、agenda.events。
-- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 fill / wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。按下面的顺序选，前一种做得到就不用后一种：
-  1. 只是加东西的用 fill，放进 App 留好的空位，原来的内容不动：
-     - 显示次数、标记、一句提示：放进列表里的一条或课程块里面，fill('timetable.lesson.below-info@1', (lesson) => missed(lesson) > 0 && <Text>{`缺 ${missed(lesson)} 次`}</Text>)。每种列表项都有 after-title（标题后面）、below-info（说明下面），课和日程还有 top-right（右上角）。只放一两个 Text、Badge、Icon，字色字号由 App 定，不用写。课表的周网格和按天看是同一处，写一次两边都有。
-     - 记录、备注、开关这类要操作的：放进详情（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客），fill('timetable.course.detail@1', (c) => <Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} />)。加几行 Row、一组 Section 或一两个按钮。
-     - 这一条不用加的交回 null 或 false。
-  2. 要改原来写着的字、变淡、划掉、换课程颜色的用 wrap，写在 Original 上：wrap('timetable.block@1', (lesson, Original) => <Original {...lesson} room="立德楼 302" dimmed />)。只改这一处显示的，能改哪些见 Edits；要让提醒、磁贴、日历一起变的用 after 改数据。课表周网格 timetable.block@1 与按天看 timetable.lesson@1 要分别写。
-  3. 用户要换掉一条的样子时，wrap 里不用 Original，自己画：底色 <Box bg={lesson.color}>，点开原来的详情 onPress={Original.open}。
-  4. 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
-  - 全部位置和交给你的数据见 /sdk/points.ts：空位是 Slots，能包的组件是 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
-  - fill 和 wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
+- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。wrap 改一个组件，Original 是它原来的样子：改原来写着的写在属性上，往里加东西写在 Original 里面。
+  ```tsx
+  wrap('agenda.lesson@1', (lesson, Original) => (
+    <Original {...lesson} dimmed={skipped(lesson)}>
+      <Original.BelowInfo>{missed(lesson) > 0 && <Text>{`缺 ${missed(lesson)} 次`}</Text>}</Original.BelowInfo>
+    </Original>
+  ));
+  ```
+  交回什么就显示什么：没写 Original，原来的内容就整个没有了。同一处只写一个 wrap，几件事写在一起。
+  - 显示次数、标记、一句提示：放进列表里的一条。Original.AfterTitle 是标题后面，Original.BelowInfo 是原来的说明下面，课和日程还有 Original.TopRight 右上角。只放一两个 Text、Badge、Icon，字色字号由 App 定，不用写。没有要加的写 false 或 null，不占地方。
+  - 记录、备注、开关这类要操作的：加进详情（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客），几行 Row、一组 Section 或一两个按钮直接写在 Original 里面：wrap('agenda.lesson.detail@1', (c, Original) => <Original><Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} /></Original>)。
+  - 改原来写着的字、变淡、划掉、换课程颜色：<Original {...lesson} room="立德楼 302" dimmed />。只改这一处显示的，能改哪些见 Edits；要让提醒、磁贴、日历一起变的用 after 改数据。
+  - 用户要换掉一条的样子时，才不用 Original，自己画：底色 <Box bg={lesson.color}>，点开原来的详情 onPress={Original.open}。
+  - 日程页的周视图和按天看是同一个组件，写一次两边都有。
+  - 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
+  - 能改的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
+  - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。
   - after('data.timetable@1', (table) => 改过的课表) 改 App 用的数据：课表、日程、校园卡、电量、成绩都有一个 data.* 服务。改一处，页面、磁贴、提醒、小组件、系统日历、Remi 一起变（调课只改课表，日程里的课会自己跟上）。存的仍是学校原样，停用应用就恢复。交回新的对象，不改动传进来的；已有的项留着 id，新加的不写 id。只用传进来的数据和 stored 算，不要在里面再取同一份学校数据（会互相等到超时）。只在用户明确要改数据时用，不要替用户编造余额、成绩。
@@ -247,8 +254,7 @@ export default function Home() {
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
-- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
-- fill<K extends keyof Slots & string>(point: K, fn: (props: Slots[K]) => Drawn): void  // 往 App 的空位（point）里放东西，原来的内容不动，由 App 让出地方
+- Original(props?: { flex?: number | undefined; children?: Child; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints & string>(point: K, fn: (props: WrapPoints[K], Original: OriginalOf<K>) => Drawn): void  // 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
 - provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失

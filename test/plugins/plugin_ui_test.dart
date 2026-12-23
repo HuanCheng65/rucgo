@@ -42,7 +42,7 @@ class _RebuildState extends State<_Rebuild> {
 }
 
 JsPlugin _plugin(JsHost host, String source, {String id = 'demo'}) =>
-    JsPlugin(id: id, source: source, codecs: const {}, wraps: {timetableBlock.name, timetableLesson.name}, host: host);
+    JsPlugin(id: id, source: source, codecs: const {}, wraps: {agendaLesson.name}, host: host);
 
 final _shots = Platform.environment['PLUGIN_SHOTS'];
 
@@ -107,7 +107,7 @@ void main() {
       if (m.fromPeriod <= 2) m,
   ];
 
-  testWidgets('装上插件：早八的课块下面多一个标签，撤掉就回原样', (tester) async {
+  testWidgets('装上插件：早八的课块多一个标签，撤掉就回原样', (tester) async {
     await pump(tester, grid());
     expect(find.text('早八'), findsNothing);
     expect(early, isNotEmpty);
@@ -126,11 +126,27 @@ void main() {
 
   testWidgets('插件出错：这一块画原样，连着 3 次就停用', (tester) async {
     await pump(tester, grid());
-    final plugin = _plugin(host, "wrap('timetable.block@1', (p, Original) => { throw new Error('坏了'); })");
+    final plugin = _plugin(host, "wrap('agenda.lesson@1', (p, Original) => { throw new Error('坏了'); })");
     await tester.runAsync(() => kernel.install(plugin));
     await tester.pumpAndSettle();
     expect(find.text(timetable.courseOf(early.first).courseName), findsWidgets);
     expect(kernel.isActive(plugin.id), isFalse);
+  });
+
+  testWidgets('两个应用往同一处放：依次排开，各改各的都在；什么都没加的不占位置', (tester) async {
+    await tester.runAsync(() async {
+      await kernel.install(_plugin(host, "wrap('agenda.lesson@1', (l, O) => h(O, { name: '改名' }, h('Original.BelowInfo', null, h('Text', { text: '甲' }))))", id: 'a'));
+      await kernel.install(_plugin(host, "wrap('agenda.lesson@1', (l, O) => h(O, { dimmed: true }, h('Original.BelowInfo', null, h('Text', { text: '乙' + l.name })), h('Original.AfterTitle', null, false)))", id: 'b'));
+    });
+    await pump(tester, grid());
+    final first = find.text('甲').first, second = find.text('乙改名').first;
+    expect(find.text('甲').evaluate().length, find.text('乙改名').evaluate().length);
+    expect(tester.getTopLeft(second).dy, greaterThan(tester.getTopLeft(first).dy));
+    expect(find.text('改名'), findsWidgets);
+    final item = tester.widget<PluginWrap<LessonProps>>(find.ancestor(of: first, matching: find.byType(PluginWrap<LessonProps>)).first);
+    expect(item.point, agendaLesson);
+    expect(find.byType(Badge), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('build 耗时：没插件 / 装了插件（第一次算）/ 装了插件（记住的结果）', (tester) async {
@@ -184,7 +200,7 @@ void main() {
             for (final p in items())
               SizedBox(
                 height: 60,
-                child: PluginWrap(point: timetableBlock, data: p, child: Text(p.name)),
+                child: PluginWrap(point: agendaLesson, data: p, child: Text(p.name)),
               ),
           ],
         ),
@@ -203,7 +219,7 @@ void main() {
     final none = await rebuild(200);
     // 读教室：数据一变就得重新调 JS。
     const roomBadge =
-        "wrap('timetable.block@1', (p, Original) => h('Stack', { dir: 'column', gap: 'xs' }, h(Original, { flex: 1 }), h('Badge', { text: p.room })))";
+        "wrap('agenda.lesson@1', (p, Original) => h('Stack', { dir: 'column', gap: 'xs' }, h(Original, { flex: 1 }), h('Badge', { text: p.room })))";
     final rooms = _plugin(host, roomBadge);
     await tester.runAsync(() => kernel.install(rooms));
     final sw = Stopwatch()..start();

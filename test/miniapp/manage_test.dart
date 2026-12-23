@@ -60,7 +60,7 @@ void main() {
         // 写盘一件接一件，头一件要在真时钟里。
         UserApps.useRoot(dir);
         await add('early', '早八标记', 'alarm', '在课表中标出早八的课', {}, {
-          'wraps': ['timetable.block@1'],
+          'wraps': ['agenda.lesson@1'],
         });
         await add('parcels', '取快递', 'package', '从短信整理取件码', {
           'permissions': {
@@ -128,7 +128,7 @@ void main() {
       );
       await settle();
       expect(find.text('出错停用'), findsOneWidget);
-      expect(find.text('改动：课表'), findsOneWidget);
+      expect(find.text('改动：日程'), findsOneWidget);
       await shot('list');
 
       // 出错停用的：说时间，重新启用就清掉。

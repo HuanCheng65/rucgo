@@ -438,7 +438,6 @@ class ActivityCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       item.withAfterTitle(
-                        context,
                         Text(
                           item.text('name', name),
                           style: item.title(t.rowTitle),
@@ -474,7 +473,6 @@ class ActivityCard extends StatelessWidget {
     );
     return PluginWrap.item(
       point: activityItem,
-      slots: activitySlots,
       data: (id: id, name: name, begin: begin, end: end, location: location),
       onOpen: () => _open(context, id, name),
       builder: (_, item) => card(item),

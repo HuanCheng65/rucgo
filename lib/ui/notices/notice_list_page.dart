@@ -193,14 +193,13 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
               last: index == items.length - 1 && items.length >= first.total,
               child: PluginWrap.item(
                 point: noticeItem,
-                slots: noticeSlots,
                 rowInset: Gap.l,
                 data: notice,
                 onOpen: () => openNotice(context, notice),
                 builder: (context, item) => RucListRow(
                   title: item.text('title', notice.title),
                   titleStyle: item.title(context.type.rowTitle),
-                  titleEnd: item.titleEnd(context),
+                  titleEnd: item.titleEnd(),
                   below: item.belowInfo(),
                   meta: l10n.noticeMeta(
                       item.text('org', notice.org), formatMoment(l10n, notice.publishedAt)),

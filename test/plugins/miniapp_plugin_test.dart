@@ -111,28 +111,27 @@ void main() {
   JsWrapper wrapper(String point) => kernel.wrappers(point).single.$2 as JsWrapper;
 
   test('界面线程那份同步画出 wrap，早八才加标签', () {
-    final slot = wrapper('timetable.lesson.after-title@1');
-    expect(_find(slot.render(lesson), 'Badge')?['p'], containsPair('text', '早八'));
-    expect(slot.render(afternoon), isNull);
-    final row = wrapper('timetable.lesson@1');
-    expect(_find(row.render(lesson), 'Original'), isNotNull);
-    expect(row.render(afternoon), {'t': 'Original', 'p': <String, dynamic>{}, 'c': <dynamic>[]});
+    final row = wrapper('agenda.lesson@1');
+    expect(_find(row.render(lesson), 'Badge')?['p'], containsPair('text', '早八'));
+    expect(_find(row.render(afternoon), 'Original'), isNotNull);
+    expect(_find(row.render(afternoon), 'Badge'), isNull);
   });
 
   testWidgets('wrap 里的按钮交给后台那份跑，存了以后界面这份跟着变', (tester) async {
     await tester.pumpWidget(const SizedBox());
     final context = tester.element(find.byType(SizedBox));
     await tester.runAsync(() async {
-    final row = wrapper('timetable.lesson@1');
-    final tree = row.render(lesson);
-    final button = _find(tree, 'Button')!;
-    final handler = (button['p'] as Map)['onPress'] as Map;
+    final row = wrapper('agenda.lesson@1');
+    expect(_find(row.render(lesson), 'Badge'), isNotNull);
+    final detail = wrapper('agenda.lesson.detail@1');
+    final toggle = _find(detail.render(lesson), 'Toggle')!;
+    final handler = (toggle['p'] as Map)['onChange'] as Map;
     var touched = 0;
     void changed() => touched++;
     kernel.addChangeListener(changed);
 
-    row.event(context, lesson, handler[r'$h'] as int, null);
-    expect(sent.single, startsWith('wrap:timetable.lesson@1\n'));
+    detail.event(context, lesson, handler[r'$h'] as int, false);
+    expect(sent.single, startsWith('wrap:agenda.lesson.detail@1\n'));
     await background.whenIdle();
     await pumpEventQueue();
 
@@ -141,8 +140,7 @@ void main() {
     });
     expect(touched, greaterThan(0), reason: '包过的组件要重画');
     // 记住的旧结果作废：同样的数据，这次画回原样。
-    expect(row.render(lesson), {'t': 'Original', 'p': <String, dynamic>{}, 'c': <dynamic>[]});
-    expect(wrapper('timetable.lesson.after-title@1').render(lesson), isNull);
+    expect(_find(row.render(lesson), 'Badge'), isNull);
     kernel.removeChangeListener(changed);
     });
   });
@@ -201,7 +199,7 @@ globalThis.__top = [base, word, page].join(' ');
     await kernel.install(plugin);
     expect(plugin.surface!.slow, isFalse);
     expect(plugin.surface!.run("if (__top !== 'https://a.ruc.edu.cn/x 早 8') throw new Error(__top)"), isTrue);
-    expect(_find(wrapper('timetable.lesson.after-title@1').render(lesson), 'Badge'), isNotNull);
+    expect(_find(wrapper('agenda.lesson@1').render(lesson), 'Badge'), isNotNull);
     // ignore: avoid_print
     print('界面线程那份载入：${plugin.surface!.startupMicros! ~/ 1000} ms');
   });
@@ -222,7 +220,7 @@ globalThis.__top = [base, word, page].join(' ');
     final surface = plugin.surface!;
     expect(surface.run('while (true) {}'), isFalse);
     expect(surface.slow, isTrue);
-    expect(wrapper('timetable.lesson.after-title@1').render(lesson), isNull, reason: '画原样');
+    expect(wrapper('agenda.lesson@1').render(lesson), isNull, reason: '画原样');
     CallerStores.changes.add((
       earlyApp.caller,
       {
@@ -237,8 +235,8 @@ globalThis.__top = [base, word, page].join(' ');
     }
     expect(surface.slow, isFalse);
     expect(kernel.generation, greaterThan(generation), reason: '包过的组件要重画');
-    expect(_find(wrapper('timetable.lesson.after-title@1').render(lesson), 'Badge'), isNotNull);
-    expect(_find(wrapper('timetable.lesson.after-title@1').render({...lesson, 'name': '数据库'}), 'Badge'), isNull);
+    expect(_find(wrapper('agenda.lesson@1').render(lesson), 'Badge'), isNotNull);
+    expect(_find(wrapper('agenda.lesson@1').render({...lesson, 'name': '数据库'}), 'Badge'), isNull);
     await kernel.uninstall(earlyApp.caller);
   });
 

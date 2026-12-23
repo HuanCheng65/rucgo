@@ -21,7 +21,7 @@ import 'ui.dart';
 
 /// 具名的类型：名字 → (说明, 形状)。
 final pluginNamedTypes = <String, (String, Object?)>{
-  'Lesson': ('课表上的一节课（课表周网格上的一块、按天看的一行）。color 是这门课的颜色，用在 <Box bg={lesson.color}>，里面的字自动用配套的字色。', lessonShape),
+  'Lesson': ('日程页的一节课。color 是这门课的颜色，用在 <Box bg={lesson.color}>，里面的字自动用配套的字色。', lessonShape),
   'PromptInput': ('Remi 组提示时的输入。features 是开着的功能（名字对说明）。', promptInputShape),
   'PromptSection': ('Remi 提示里的一段。', promptSectionShape),
   'CourseMeeting': ('一门课每周的一次上课。', timetableMeetingShape),
@@ -118,9 +118,8 @@ String pluginTypings() {
       ..writeln();
   }
   b
-    ..writeln('/** App 里能包住的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */')
+    ..writeln('/** App 里能改的组件：名字对交给你的数据。名字带版本，数据改了会升版本。 */')
     ..writeln('export interface WrapPoints {');
-  final slots = openWrapPoints.whereType<SlotPoint<Object?>>().toList();
   void list(Iterable<WrapPoint<Object?>> points) {
     for (final p in points) {
       if (p.describe.isNotEmpty) b.writeln('  /** ${p.describe} */');
@@ -128,13 +127,15 @@ String pluginTypings() {
     }
   }
 
-  list(openWrapPoints.where((p) => p is! SlotPoint));
+  list(openWrapPoints);
   b
     ..writeln('}')
     ..writeln()
-    ..writeln('/** App 里能用 fill 往里放东西的空位：名字对交给你的数据。 */')
-    ..writeln('export interface Slots {');
-  list(slots);
+    ..writeln('/** 列表里的一条、日程页的一块里，能往哪几个位置放东西：写成 <Original.AfterTitle>…</Original.AfterTitle>。 */')
+    ..writeln('export interface Places {');
+  for (final p in openWrapPoints.whereType<ItemPoint<Object?>>()) {
+    b.writeln("  '${p.name}': ${p.places.map((x) => "'${x.label}'").join(' | ')};");
+  }
   b
     ..writeln('}')
     ..writeln()
@@ -146,8 +147,6 @@ String pluginTypings() {
   }
   b
     ..writeln('}')
-    ..writeln()
-    ..writeln('export const SLOTS = new Set<string>(${jsonEncode([for (final s in slots) s.name])});')
     ..writeln()
     ..writeln('/** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */')
     ..writeln('export interface Services {');

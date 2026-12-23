@@ -1524,7 +1524,6 @@ class TimetableGrid extends StatelessWidget {
                       child: wrapEvent(
                         event,
                         planned.lessonOf(event),
-                        block: true,
                         onOpen: () => planned.onEvent(event),
                         (item) => _Block(
                           item: item,
@@ -1547,8 +1546,7 @@ class TimetableGrid extends StatelessWidget {
               height:
                   (meeting.toPeriod - meeting.fromPeriod + 1) * _rowHeight - 3,
               child: PluginWrap.item(
-                point: timetableBlock,
-                slots: lessonSlots,
+                point: agendaLesson,
                 data: lessonProps(
                   meeting,
                   timetable.courseOf(meeting),
@@ -1800,8 +1798,6 @@ class _Block extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
-    final slots = item.slots;
-    final added = slots.all.any((s) => PluginSlot.used(context, s));
     Widget name(int lines) => Text(
       title,
       style: item.title(t.cellTitle.copyWith(color: look.text)),
@@ -1824,7 +1820,7 @@ class _Block extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(5, 5, 4, 5),
-          child: !added
+          child: item.added.isEmpty
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2010,8 +2006,7 @@ class TimetableDayView extends StatelessWidget {
         else
           for (final meeting in meetings) ...[
             PluginWrap.item(
-              point: timetableLesson,
-              slots: lessonSlots,
+              point: agendaLesson,
               data: lessonProps(
                 meeting,
                 timetable.courseOf(meeting),
@@ -2161,7 +2156,6 @@ class _Lesson extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     item.withAfterTitle(
-                      context,
                       ink: tint.text,
                       Text(
                         item.text('name', course.courseName),
@@ -2259,7 +2253,7 @@ class _CourseSheet extends StatelessWidget {
       children: [
         if (when.isNotEmpty) RucSheetGroup(children: when),
         PluginSlot(
-          point: courseDetail,
+          point: lessonDetail,
           data: courseProps(course, block == null ? null : lessonProps(block, course, week: week)),
         ),
         TodosAbout(link: AgendaLink(to: courseId(course.className), title: course.courseName)),

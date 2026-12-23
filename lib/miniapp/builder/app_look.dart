@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
-import '../../plugins/points.dart' show isPagePoint, slotOwner;
+import '../../plugins/points.dart' show isPagePoint;
 import '../../capabilities/permissions.dart' show AppPermission;
 import '../permissions.dart' show changeReadOf, everyText;
 import '../render.dart' show miniIcon;
@@ -87,8 +87,8 @@ List<(IconData, String)> changeLines(Map<String, Object?> declared) {
       (h) => (kind: h['kind'] as String? ?? '', name: h['name'] as String? ?? ''),
     ),
   };
-  // 同一处的几个点说法一样（课表的周网格与按天看），只说一次。
-  String said(Iterable<String> names) => {for (final n in names) changeNames[slotOwner(n)] ?? n}.join('、');
+  // 同一处的几个点说法一样（日程页的课与别的日程），只说一次。
+  String said(Iterable<String> names) => {for (final n in names) changeNames[n] ?? n}.join('、');
   final pages = wraps.where(isPagePoint).toList();
   final spots = wraps.where((w) => !isPagePoint(w)).toList();
   Iterable<String> of(String area, [bool Function(String kind)? kind]) => [
@@ -123,14 +123,13 @@ List<String> changedPlaces(Map<String, Object?> manifest, {AppPermission? permis
   ];
   return {
     for (final n in names)
-      if (permission == null || changeReadOf(n)?.$1 == permission) changeNames[slotOwner(n)] ?? n,
+      if (permission == null || changeReadOf(n)?.$1 == permission) changeNames[n] ?? n,
   }.toList();
 }
 
-/// 开放给应用改的每一处怎么叫；列表项里的空位照那种列表项叫（[slotOwner]）。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
+/// 开放给应用改的每一处怎么叫。新开放一处就要在这里写上，test/miniapp/change_lines_test.dart 查。
 const changeNames = {
-  'timetable.block@1': '课表',
-  'timetable.lesson@1': '课表',
+  'agenda.lesson@1': '日程',
   'remi.settings@1': 'Remi 设置',
   'remi.button@1': 'Remi 按钮',
   'shell.above-bar@1': '底栏上方',
@@ -139,7 +138,6 @@ const changeNames = {
   'card.trade@1': '校园卡流水',
   'grades.course@1': '成绩',
   'exams.exam@1': '考试安排',
-  'agenda.block@1': '日程',
   'agenda.event@1': '日程',
   'agenda.todo@1': '待办',
   'notices.item@1': '学校通知',
@@ -149,7 +147,7 @@ const changeNames = {
   'hall.application@1': '我的申请',
   'repair.ticket@1': '报修',
   'visitor.booking@1': '访客预约',
-  'timetable.course.detail@1': '课程详情',
+  'agenda.lesson.detail@1': '课程详情',
   'agenda.event.detail@1': '日程详情',
   'agenda.todo.detail@1': '待办详情',
   'grades.course.detail@1': '成绩',
@@ -160,7 +158,7 @@ const changeNames = {
   'visitor.booking.detail@1': '访客预约',
   'page.today@1': '今天',
   'page.services@1': '服务',
-  'page.timetable@1': '日程',
+  'page.agenda@1': '日程',
   'page.todos@1': '待办',
   'page.myCourses@1': '我的课程',
   'page.mail@1': '邮件',

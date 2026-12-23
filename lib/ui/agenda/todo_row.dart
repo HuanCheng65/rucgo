@@ -74,7 +74,6 @@ class _TodoRowState extends ConsumerState<TodoRow> {
   @override
   Widget build(BuildContext context) => PluginWrap.item(
     point: todoItem,
-    slots: todoSlots,
     rowInset: TodoTick.width,
     data: widget.todo,
     onOpen: _open,
@@ -157,7 +156,6 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     item.withAfterTitle(
-                      context,
                       AnimatedDefaultTextStyle(
                       duration: Motion.press,
                       curve: Motion.pressCurve,

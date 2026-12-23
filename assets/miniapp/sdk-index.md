@@ -26,8 +26,7 @@
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; }): View<T>
 - action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; }, run: (input: I) => R | Promise<…
 - remoteApp(id: string): { view<T extends object>(name: string): T; action<I, R = void>(name: string): (input: I) => Promise<R>; }  // 别的应用（`import … from 'app:parcels'` 由打包工具换成这个）
-- Original(props?: { flex?: number | undefined; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
-- fill<K extends keyof Slots & string>(point: K, fn: (props: Slots[K]) => Drawn): void  // 往 App 的空位（point）里放东西，原来的内容不动，由 App 让出地方
+- Original(props?: { flex?: number | undefined; children?: Child; }): RucElement  // wrap 里的原组件：放在哪里，App 原来的样子就画在哪里
 - wrap<K extends keyof WrapPoints & string>(point: K, fn: (props: WrapPoints[K], Original: OriginalOf<K>) => Drawn): void  // 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子
 - after<K extends keyof Services>(name: K, fn: (result: Services[K][1], args: Services[K][0]) => Services[K][1] | Promise<Services[K][1]>): void  // App 的服务给出结果之后，改它再交出去：fn(结果, 参数) 返回改过的结果
 - provide<K extends keyof Lists>(name: K, fn: (args: Lists[K][0]) => Lists[K][1][] | Promise<Lists[K][1][]>): void  // 往 App 的列表里加这个应用自己的几项：fn(参数) 返回全部要列的，用到的 stored 变了会重算，不再返回的就从列表里 消失

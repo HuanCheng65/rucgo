@@ -524,7 +524,7 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
   : h(Original));''';
     await tester.runAsync(() => kernel.install(JsPlugin(
           id: 'demo',
-          source: mark('timetable.block@1') + mark('timetable.lesson@1'),
+          source: mark('agenda.lesson@1'),
           codecs: const {},
           host: host,
           wraps: miniAppWrapPoints,
@@ -562,12 +562,12 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
 
   testWidgets('改原来写着的：换教室、变淡、划掉、换颜色；整个重画的点开还是原来的详情', (tester) async {
     await installFills(tester, source: '''
-wrap('timetable.block@1', (l, Original) => l.name === '网络与通信'
+wrap('agenda.lesson@1', (l, Original) => l.name === '网络与通信'
   ? h(Original, Object.assign({}, l, { room: '立德 0302', dimmed: true, struck: true }))
   : l.name === '数据库系统'
     ? h('Box', { bg: l.color, radius: 'inner', pad: 'xs', onPress: { \$h: -1 } }, h('Text', { text: '重画 ' + l.name }))
     : h(Original, Object.assign({}, l, { color: 'course1' })));
-wrap('agenda.block@1', (e, Original) => h(Original, { title: '改了标题' }));
+wrap('agenda.event@1', (e, Original) => h(Original, { title: '改了标题' }));
 wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.title }));''');
     await _show(tester, const TimetablePage());
     expect(find.text('立德 0302'), findsWidgets);

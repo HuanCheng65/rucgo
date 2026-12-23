@@ -238,7 +238,6 @@ class TradeRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 item.withAfterTitle(
-                  context,
                   Text(item.text('merchant', trade.merchant),
                       style: item.title(t.rowTitle),
                       maxLines: 1,
@@ -259,7 +258,6 @@ class TradeRow extends StatelessWidget {
     );
     return PluginWrap.item(
       point: cardTradeBlock,
-      slots: tradeSlots,
       rowInset: Gap.l + 2,
       data: trade,
       builder: (_, item) => row(item),

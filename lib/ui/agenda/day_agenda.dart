@@ -98,25 +98,20 @@ class DayAgenda extends StatelessWidget {
 }
 
 /// 日程里的一条让插件包一层。[lesson] 是一节课时交给插件的样子；别的日程、对不上节次的课为 null，照日程交。
-/// [block] 是周网格上的一块，否则是按天看的一条。
-/// 两种用同一套空位的名字，[build] 不用分。
 Widget wrapEvent(
   AgendaEvent event,
   LessonProps? lesson,
   Widget Function(PluginItem<Object?> item) build, {
   required VoidCallback onOpen,
-  bool block = false,
 }) => lesson == null
     ? PluginWrap.item(
-        point: block ? agendaBlock : agendaEvent,
-        slots: eventSlots,
+        point: agendaEvent,
         data: event,
         onOpen: onOpen,
         builder: (_, item) => build(item),
       )
     : PluginWrap.item(
-        point: block ? timetableBlock : timetableLesson,
-        slots: lessonSlots,
+        point: agendaLesson,
         data: lesson,
         onOpen: onOpen,
         builder: (_, item) => build(item),
@@ -186,7 +181,6 @@ class _EventBlock extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     item.withAfterTitle(
-                      context,
                       ink: look.text,
                       Text(
                         item.text(lesson ? 'name' : 'title', event.title),

@@ -17,7 +17,6 @@ import 'package:flutter/widgets.dart';
 
 import '../capabilities/capability.dart';
 import '../capabilities/permissions.dart';
-import '../plugins/points.dart' show slotOwner;
 import '../plugins/switches.dart';
 import 'apps.dart';
 
@@ -613,16 +612,14 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
   };
 }
 
-/// [name] 这一处会带着哪些数据；列表项里的空位和那种列表项一样。
-(AppPermission, String)? changeReadOf(Object? name) => name is String ? changeReads[slotOwner(name)] : null;
+/// [name] 这一处会带着哪些数据。
+(AppPermission, String)? changeReadOf(Object? name) => name is String ? changeReads[name] : null;
 
 /// 改动 App 的哪一处会带着哪些数据交给应用：包装点、服务的名字 → 权限与范围。
 const changeReads = <String, (AppPermission, String)>{
-  'timetable.block@1': (AppPermission.schedule, 'timetable'),
-  'timetable.lesson@1': (AppPermission.schedule, 'timetable'),
+  'agenda.lesson@1': (AppPermission.schedule, 'timetable'),
   'exams.exam@1': (AppPermission.schedule, 'exams'),
-  'timetable.course.detail@1': (AppPermission.schedule, 'timetable'),
-  'agenda.block@1': (AppPermission.schedule, 'agenda'),
+  'agenda.lesson.detail@1': (AppPermission.schedule, 'timetable'),
   'agenda.event@1': (AppPermission.schedule, 'agenda'),
   'agenda.event.detail@1': (AppPermission.schedule, 'agenda'),
   'agenda.todo@1': (AppPermission.todos, 'todos'),

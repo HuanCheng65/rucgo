@@ -88,13 +88,24 @@ class MiniRenderer {
 
   List<Widget> children(MiniNode n) => [for (final c in n.children) build(c)];
 
+  /// 放进详情时照一行画的。
+  static const _rows = {'Row', 'Toggle'};
+
+  /// 放进 App 里的几块：拆开一次交回的几块、`Original` 和它的位置，丢掉空的。
+  static Iterable<MiniNode> _loose(MiniNode n) sync* {
+    if (n.type == 'Pieces' || n.type == 'Original' || n.type.startsWith('Original.')) {
+      for (final c in n.children) {
+        yield* _loose(c);
+      }
+    } else if (n.type != 'Empty') {
+      yield n;
+    }
+  }
+
   /// 放进 App 空位里的一块（见 plugins/ui.dart 的 SlotPoint）：行自成一组，分组照所在的面板或页面画，
   /// 积木留出边距。
   Widget pieces(MiniNode root, {required bool sheet}) {
-    final items = [
-      for (final c in root.type == 'Pieces' ? root.children : [root])
-        if (c.type != 'Empty') c,
-    ];
+    final items = [..._loose(root)];
     if (items.isEmpty) return const SizedBox.shrink();
     Widget group(String? title, List<MiniNode> kids) => sheet
         ? RucSheetGroup(
@@ -125,7 +136,7 @@ class MiniRenderer {
     }
 
     for (final n in items) {
-      if (n.type == 'Row') {
+      if (_rows.contains(n.type)) {
         rows.add(n);
         continue;
       }
@@ -151,10 +162,10 @@ class MiniRenderer {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final n in root.type == 'Pieces' ? root.children : [root])
-            if (n.type == 'Row')
+          for (final n in _loose(root))
+            if (_rows.contains(n.type))
               _At(place: _Place.card, child: build(n))
-            else if (n.type != 'Empty')
+            else
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
                 child: _At(place: _Place.nested, child: build(n)),
@@ -162,11 +173,10 @@ class MiniRenderer {
         ],
       );
 
-  /// 放进一条里面的空位（课程块、列表项）：[across] 横着排，否则竖着排、靠左，都只占自己的大小。
+  /// 放进一条里面的一个位置（课程块、列表项）：[across] 横着排，否则竖着排、靠左，都只占自己的大小。
   Widget small(MiniNode root, {required bool across}) {
     final kids = [
-      for (final n in root.type == 'Pieces' ? root.children : [root])
-        if (n.type != 'Empty') _At(place: _Place.inline, child: build(n)),
+      for (final n in _loose(root)) _At(place: _Place.inline, child: build(n)),
     ];
     if (kids.length == 1) return kids.single;
     return across

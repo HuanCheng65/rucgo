@@ -250,7 +250,6 @@ class _UndergradTerm extends StatelessWidget {
             last: i == term.courses.length - 1,
             child: PluginWrap.item(
               point: gradeBlock,
-              slots: gradeSlots,
               rowInset: Gap.l + 2,
               data: (term: term.name, course: course),
               builder: (_, item) => _CourseRow(
@@ -311,7 +310,6 @@ class _TermGrades extends StatelessWidget {
             last: i == grades.length - 1,
             child: PluginWrap.item(
               point: gradeBlock,
-              slots: gradeSlots,
               rowInset: Gap.l + 2,
               data: (term: term.name, course: grade),
               builder: (_, item) => _GradeRow(item: item, grade: grade, term: term.name),
@@ -406,7 +404,6 @@ class _CourseRowState extends State<_CourseRow> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       item.withAfterTitle(
-                        context,
                         Text(item.text('course', widget.title), style: item.title(t.rowTitle)),
                       ),
                       const SizedBox(height: 2),

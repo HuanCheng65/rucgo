@@ -1,6 +1,6 @@
-// 缺勤记录：课程详情里加一行「缺勤」，点开记录或删除；课表的课程块里标出缺过几次。
-// 示例应用，用来试课程块与详情里的空位，和放进 App 页面里的按钮打开应用自己的页面。
-import { stored, fill, open, confirm, format, type CourseDetail } from 'rucgo';
+// 缺勤记录：课程详情里加一行「缺勤」，点开记录或删除；日程页的课程块里标出缺过几次。
+// 示例应用，用来试往课程块与详情里加东西，和放进 App 页面里的按钮打开应用自己的页面。
+import { stored, wrap, open, confirm, format, type CourseDetail } from 'rucgo';
 import { Page, Section, Row, Text, Button } from 'rucgo/ui';
 
 interface Absence {
@@ -17,13 +17,19 @@ const absences = stored<Absence[]>('absences', []);
 const keyOf = (c: { course?: string; name: string }) => c.course ?? c.name;
 const of = (course: string) => absences.filter((a) => a.course === course);
 
-fill('timetable.lesson.below-info@1', (lesson) => {
+wrap('agenda.lesson@1', (lesson, Original) => {
   const count = of(keyOf(lesson)).length;
-  return count > 0 && <Text>{`缺 ${count} 次`}</Text>;
+  return (
+    <Original>
+      <Original.BelowInfo>{count > 0 && <Text>{`缺 ${count} 次`}</Text>}</Original.BelowInfo>
+    </Original>
+  );
 });
 
-fill('timetable.course.detail@1', (c) => (
-  <Row title="缺勤" value={`${of(keyOf(c)).length} 次`} onPress={() => open(Records, { detail: c })} />
+wrap('agenda.lesson.detail@1', (c, Original) => (
+  <Original>
+    <Row title="缺勤" value={`${of(keyOf(c)).length} 次`} onPress={() => open(Records, { detail: c })} />
+  </Original>
 ));
 
 function add(c: CourseDetail, date: string) {

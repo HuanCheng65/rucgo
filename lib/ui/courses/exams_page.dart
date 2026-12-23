@@ -111,7 +111,6 @@ class _Batch extends StatelessWidget {
               last: i == list.length - 1,
               child: PluginWrap.item(
                 point: examBlock,
-                slots: examSlots,
                 rowInset: Gap.l,
                 data: exam,
                 builder: (_, item) => _ExamRow(item: item, exam: exam),
@@ -170,7 +169,7 @@ class _ExamRow extends StatelessWidget {
                             style: t.badge.copyWith(color: c.warning)),
                       ),
                     ],
-                    ?item.titleEnd(context),
+                    ?item.titleEnd(),
                   ],
                 ),
                 const SizedBox(height: Gap.xs),

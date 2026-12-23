@@ -10,8 +10,8 @@
   "uses": [],
   "tile": false,
   "wraps": [
-    "timetable.lesson.after-title@1",
-    "timetable.lesson@1"
+    "agenda.lesson@1",
+    "agenda.lesson.detail@1"
   ],
   "hooks": [
     {
