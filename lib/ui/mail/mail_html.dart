@@ -14,6 +14,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_text.dart';
 import '../browser/browser.dart';
+import '../browser/web_texture.dart';
 import 'mail_task_cards.dart' show MailPill;
 
 /// 有版式的邮件怎么画。测试里没有网页内核，换成别的。
@@ -69,9 +70,6 @@ class MailHtml extends StatefulWidget {
 }
 
 class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin {
-  /// 画面最多多少像素高。再高有的手机画不出来，也太占内存。
-  static const _maxPixels = 8192.0;
-
   late final String _page = cleanHtml(widget.html);
   double? _height;
   double _scale = 1;
@@ -109,7 +107,7 @@ class _MailHtmlState extends State<MailHtml> with AutomaticKeepAliveClientMixin 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final limit = _maxPixels / MediaQuery.devicePixelRatioOf(context);
+    final limit = maxWebTexture / MediaQuery.devicePixelRatioOf(context);
     final height = _height;
     final cut = height != null && height > limit;
     return Column(
