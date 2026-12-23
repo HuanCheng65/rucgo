@@ -1,7 +1,11 @@
 import '../agenda/agenda.dart';
 import '../agenda/book.dart';
+import '../courses/my_course.dart';
+import '../courses/obe_match.dart';
+import '../handin/handin.dart';
 import '../state/activities.dart' show ScoreBreakdown;
 import '../state/evaluation.dart' show EvaluationRound;
+import '../state/obe.dart' show ObeWork;
 import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking_site.dart';
@@ -31,6 +35,17 @@ import '../systems/undergraduate/transcript.dart';
 import '../systems/visitor/visitor.dart';
 import 'campus/session.dart';
 import 'terms.dart';
+
+/// 各门课的作业与课件。[connected] 是登录过课程平台 OBE；[matched] 里有课件；[failed] 是没取到的
+/// 几样，名字对原因。
+typedef CourseWork = ({
+  bool connected,
+  List<MyCourse> courses,
+  List<ObeWork> works,
+  List<ObeMatched> matched,
+  List<Handin> handins,
+  Map<String, Object> failed,
+});
 
 /// 工具取数的口子。
 ///
@@ -103,6 +118,9 @@ abstract interface class AssistantData {
 
   /// 研究生的学分进度：培养方案、成绩、本学期课表合起来算。本科没有可取的接口。
   Future<CreditProgress> creditProgress();
+
+  /// 本学期各门课的作业与课件。
+  Future<CourseWork> courseWork();
 
   /// 全校课程查询的学期清单（新的在前）与默认学期，本科查教务，其余查研究生系统。
   Future<({List<Term> terms, Term initial})> courseTerms();

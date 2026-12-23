@@ -47,6 +47,7 @@ import 'activities.dart';
 import 'agenda.dart';
 import 'booking.dart';
 import 'canteen.dart';
+import 'course_work.dart';
 import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'evaluation.dart';
@@ -537,6 +538,9 @@ class ProviderAssistantData implements AssistantData {
     final failed = [for (final s in todos.sources) if (s.status == SourceStatus.failed) s];
     return (open: todos.open, done: todos.done, failed: failed);
   }
+
+  @override
+  Future<CourseWork> courseWork() => readCourseWork(_container);
 
   @override
   Future<List<AgendaEvent>> agendaAhead() => _get(agendaAheadProvider.future);

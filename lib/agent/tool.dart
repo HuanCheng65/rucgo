@@ -244,6 +244,9 @@ abstract final class Sites {
   /// 学务中心（活动报名、素拓积分）。
   static const activities = 'activities';
 
+  /// 课程平台 OBE。
+  static const obe = 'obe';
+
   /// 人大通（访客预约）。
   static const visitor = 'visitor';
 }

@@ -134,6 +134,7 @@ final List<StepTopic> _topics = [
   const CampusImageTopic('全景'),
   CardTopic(month: DateTime(2026, 11)),
   const CreditProgressTopic(),
+  const CourseWorkTopic('数据库'),
   const CourseSearchTopic('数据'),
   const FinanceTopic(),
   const CrowdTopic(),

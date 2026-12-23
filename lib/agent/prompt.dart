@@ -13,6 +13,7 @@ import 'tools/card_loss.dart';
 import 'tools/card_overview.dart';
 import 'tools/classroom_free.dart';
 import 'tools/course_search.dart';
+import 'tools/course_work.dart';
 import 'tools/crowd_now.dart';
 import 'tools/place_search.dart';
 import 'tools/route_plan.dart';
@@ -72,6 +73,7 @@ List<AgentTool> deferredTools() => const [
       HallFillTool(),
       HallSubmitTool(),
       ActivityJoinTool(),
+      CourseWorkTool(),
       DegreeProgressTool(),
       FinanceOverviewTool(),
       CrowdNowTool(),
@@ -172,11 +174,12 @@ const _tools = '''
 - 办事申请、报修：先 hall_search，再 hall_fill；用户要求提交时用 hall_submit；进度用 hall_status。
 - 学校的通知、规章、办事指南和部门信息：campus_search，正文用 campus_read。
 - 地点、附近的店铺：place_search。路线和用时：route_plan。天气：weather。
-- 需要反复使用的小工具，如记账、提醒、按自己的规则计算：build_app。只问一次的问题直接回答。
+- 需要反复使用的小工具，如记账、按自己的规则计算；或者要改 App 的页面，如在课表上加标记：build_app。用户要求制作时直接调用。只问一次的问题直接回答。
 
 以下工具没有列出参数。需要时先用 find_tools 按工具名查询参数，再在 run_code 中用 tools.名字(参数) 调用；同一段对话中查过的不用再查。没有查过之前，不要说办不了。
 - space_book 预约空间；hall_fill 填写申请表和报修单；hall_submit 提交申请；activity_join 报名活动。前一步的结果会附上它们的参数，不用另查。
 - activity_search 学务活动：近期讲座、有素拓积分的活动、「我报了哪些」「素拓分多少」
+- course_work 课程的作业、作业要求和课件：「数据库作业什么时候交」「还有哪些作业没交」「老师传了什么课件」
 - degree_progress 学分进度：还差多少学分、哪些课没修、「够不够毕业」
 - finance_overview 缴费与发放：「学费交清了吗」、奖助学金和津贴是否发放
 - crowd_now 当前人数：「哪个食堂人少」「健身房挤不挤」
