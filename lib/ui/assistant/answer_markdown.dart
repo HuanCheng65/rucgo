@@ -68,6 +68,12 @@ List<AnswerBlock> parseAnswer(String text, {bool streaming = false}) {
   return out;
 }
 
+/// 去掉代码与标题的记号，留下字。没被要求只用三种 Markdown 的模型（写应用的）常带着它们。
+String withoutCodeMarks(String text) => text.replaceAll(RegExp(r'^[ \t]*(#+[ \t]*|```.*$)|`', multiLine: true), '');
+
+/// 排成一行、去掉标记的样子，给只占一两行的地方用。
+String plainAnswer(String text) => [for (final b in parseAnswer(withoutCodeMarks(text))) b.text].join(' ');
+
 void _blocks(List<md.Node> nodes, int indent, List<AnswerBlock> out) {
   for (final node in nodes) {
     switch (node) {

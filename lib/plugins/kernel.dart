@@ -442,11 +442,14 @@ class Kernel {
   }
 
   /// 包装点等不走 [call] 的地方报告插件出错/正常，同样连续出错 3 次停用。
-  void reportFailure(Plugin plugin, Object error) => _failed(plugin, error);
+  /// [at] 是界面上的哪一处：各处各数各的，这一处好了不抵别处的错。
+  void reportFailure(Plugin plugin, Object error, {String at = ''}) => _failed(plugin, error, at);
 
-  void reportSuccess(Plugin plugin) => _succeeded(plugin);
+  void reportSuccess(Plugin plugin, {String at = ''}) => _succeeded(plugin, at);
   final _entries = <String, _Entry>{};
-  final _errors = <String, int>{};
+
+  /// 插件 → 哪一处 → 连着出了几次错。服务的调用合在一处（空字符串）。
+  final _errors = <String, Map<String, int>>{};
 
   /// 最近的调用追踪，调试页用。
   final traces = <CallTrace>[];
@@ -516,7 +519,7 @@ class Kernel {
 
     void done() {
       entry.starting = false;
-      _errors[entry.plugin.id] = 0;
+      _errors.remove(entry.plugin.id);
       touch();
       _settle();
     }
@@ -604,22 +607,41 @@ class Kernel {
   /// 开关一个已知的插件：开着就装上，关着就撤掉。
   Future<void> setEnabled(Plugin plugin, bool enabled) => enabled ? install(plugin) : uninstall(plugin.id);
 
-  void _failed(Plugin plugin, Object error) {
+  void _failed(Plugin plugin, Object error, [String at = '']) {
     if (!_entries.containsKey(plugin.id)) {
-      _parent?._failed(plugin, error);
+      _parent?._failed(plugin, error, at);
       return;
     }
     onFailure?.call(plugin.id, error);
-    final n = (_errors[plugin.id] ?? 0) + 1;
-    _errors[plugin.id] = n;
+    final counts = _errors[plugin.id] ??= {};
+    final n = counts[at] = (counts[at] ?? 0) + 1;
     if (n >= maxConsecutiveErrors && plugin.trust == Trust.user) {
       unawaited(uninstall(plugin.id));
       onAutoDisabled?.call(plugin.id, error);
     }
   }
 
-  void _succeeded(Plugin plugin) =>
-      _entries.containsKey(plugin.id) ? _errors[plugin.id] = 0 : _parent?._succeeded(plugin);
+  void _succeeded(Plugin plugin, [String at = '']) {
+    if (!_entries.containsKey(plugin.id)) return _parent?._succeeded(plugin, at);
+    _errors[plugin.id]?.remove(at);
+  }
+
+  /// 用户装的插件各自往 [method] 里给了什么，一处 provide 一份，不经过别人的 after。读不出来的是
+  /// null，不计它出错。
+  Map<String, List<List<T>>?> given<A, T>(ListMethod<A, T> method, A args) {
+    final out = <String, List<List<T>>?>{};
+    for (final p in _all((k) => k._providers, method.name)) {
+      if (p.plugin.trust != Trust.user) continue;
+      final id = p.plugin.id;
+      if (out.containsKey(id) && out[id] == null) continue;
+      try {
+        out[id] = [...?out[id], (p.fn as dynamic)(args) as List<T>];
+      } on Object {
+        out[id] = null;
+      }
+    }
+    return out;
+  }
 
   /// 调一个服务方法：先按登记顺序一层层往里（先装的在最外层），最里面是最后提供的实现。
   Future<R> call<A, R>(Method<A, R> method, A args) => method._invoke(this, args);

@@ -12,6 +12,7 @@ import '../l10n/l10n.dart';
 import '../miniapp/builder/build_job.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/assistant.dart';
+import 'assistant/answer_markdown.dart' show plainAnswer;
 import 'assistant/assistant_labels.dart';
 
 final liveChannelProvider = Provider<LiveChannel>((ref) => PlatformLive(), name: 'liveChannel');
@@ -109,7 +110,7 @@ LiveNote? buildResultNote(BuildJob job, int key) {
     return LiveNote(
       key: key,
       title: '「${job.name}」已完成',
-      text: said.isEmpty ? '可以预览和添加了' : said,
+      text: said.isEmpty ? '可以预览和添加了' : plainAnswer(said),
       target: OpenBuild(job.projectName),
       ongoing: false,
       alert: true,

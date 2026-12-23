@@ -264,8 +264,14 @@ class _PluggedPageState<D> extends State<PluggedPage<D>> {
 
 /// 不在 build 里当场算、自己是一个活界面的包装（迷你应用接管的整页）。
 abstract interface class LiveWrapper {
-  /// [original] 是里面一层；出错时画它，并交给 [failed]。
-  Widget build(Object? data, Widget original, {ScrollController? controller, required void Function(Object) failed});
+  /// [original] 是里面一层；出错时画它，并交给 [failed]。没出错、用到关掉的叫 [worked]。
+  Widget build(
+    Object? data,
+    Widget original, {
+    ScrollController? controller,
+    required void Function(Object) failed,
+    required void Function() worked,
+  });
 }
 
 typedef WidgetWrapper<D> = Widget Function(BuildContext context, D data, Widget original);
@@ -449,10 +455,13 @@ class PluginWrap<D> extends StatelessWidget {
             json,
             inner(const {}, const {}),
             controller: controller,
-            failed: (e) => scheduleMicrotask(() => kernel.reportFailure(plugin, e)),
+            failed: (e) => scheduleMicrotask(() => kernel.reportFailure(plugin, e, at: point.name)),
+            worked: () => kernel.reportSuccess(plugin, at: point.name),
           );
         case final JsWrapper js:
           final tree = js.render(json);
+          // 引擎超时作废时也交回 null，那不算好了。
+          if (tree != null || !js.plugin.slow) kernel.reportSuccess(plugin, at: point.name);
           if (tree is! Map) return null;
           // 详情里 Original 是空的：什么都没加。
           if (slot != null && tree['t'] == 'Original' && ((tree['c'] as List?) ?? const []).isEmpty) return null;
@@ -466,7 +475,7 @@ class PluginWrap<D> extends StatelessWidget {
       }
     } on Object catch (e) {
       // 停用会改内核，放到这一帧之后。
-      scheduleMicrotask(() => kernel.reportFailure(plugin, e));
+      scheduleMicrotask(() => kernel.reportFailure(plugin, e, at: point.name));
     }
     return null;
   }

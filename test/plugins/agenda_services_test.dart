@@ -2,10 +2,12 @@
 //
 // 日程与待办对迷你应用开放：示例应用「借还登记」（miniapps/examples/loans）把自己的事列进去、改考试的
 // 标题；用能力添加、修改，只碰得到自己加的；用户勾选了它知道；它公开的动作做完交回结果。
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/agenda/book.dart';
@@ -21,13 +23,18 @@ import 'package:rucgo/events/event_observer.dart';
 import 'package:rucgo/miniapp/exports.dart';
 import 'package:rucgo/miniapp/hosts.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/plugins/miniapp_plugin.dart' show MiniAppHookCalls;
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/state/academic.dart';
 import 'package:rucgo/state/agenda.dart';
 import 'package:rucgo/state/agenda_book.dart';
+import 'package:rucgo/state/app_agenda.dart';
 import 'package:rucgo/state/booking.dart';
 import 'package:rucgo/state/capabilities.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
+import 'package:rucgo/state/snapshots.dart';
+import 'package:rucgo/systems/cache.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 
@@ -49,6 +56,20 @@ class _Caller implements CapabilityCaller {
   Future<bool> confirm(Capability capability, String summary) async => false;
 }
 
+class _Disk implements SnapshotStore {
+  final saved = <String, Object?>{};
+
+  @override
+  Future<Cached<Object?>?> read(String key) async =>
+      saved.containsKey(key) ? Cached(value: jsonDecode(jsonEncode(saved[key])), fetchedAt: DateTime.now()) : null;
+  @override
+  Future<void> write(String key, Object? body, {required DateTime at}) async => saved[key] = body;
+  @override
+  Future<void> remove(String key) async => saved.remove(key);
+  @override
+  Future<void> clear() async => saved.clear();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -59,11 +80,12 @@ void main() {
   /// 还在写盘的，删临时目录之前要等它们。
   final writing = <Future<void>>[];
 
-  ProviderContainer open() {
+  ProviderContainer open([List<Override> more = const []]) {
     final c = ProviderContainer(
       retry: (_, _) => null,
       observers: [EventObserver(log, arrived: (_, kinds) async => arrived.add(kinds), track: writing.add)],
       overrides: [
+        ...more,
         todoSourcesProvider.overrideWithValue(const []),
         storedTermProvider.overrideWith((ref) async => null),
         scheduleCoursesProvider.overrideWith((ref) async => const {}),
@@ -117,6 +139,8 @@ void main() {
 
   tearDown(() async {
     UserApps.installed = const [];
+    // 上一条里还在等的不要拖着下一条。
+    MiniAppHookCalls.drop(loansApp.caller);
     MiniAppHosts.stopAll();
     await pumpEventQueue();
     await Future.wait(writing);
@@ -157,6 +181,53 @@ void main() {
     addTearDown(() => PluginSwitches.set(loansApp.caller, true));
     await until(() => todos().length == 1 && events().length == 1);
     expect(events().single.title, '数据库系统');
+  });
+
+  test('应用列的存一份给提醒、小组件、系统日历；算不出来照上次的，停用就没了', () async {
+    await save([loan(meet: '${ymd(_day)}T18:00')]);
+    UserApps.installed = const [loansApp];
+    final disk = _Disk();
+    ProviderContainer again() => open([snapshotStoreProvider.overrideWithValue(disk)]);
+    (List<String>, List<String>) read(ProviderContainer c) {
+      final stored = c.read(storedAgendaProvider).value;
+      return (
+        [for (final t in stored?.todos ?? const <AgendaTodo>[]) t.title],
+        [for (final e in stored?.events(_day, _day) ?? const <AgendaEvent>[]) '${e.title} ${e.start.hour} ${e.place}'],
+      );
+    }
+
+    final c = again();
+    await keepStoredAgenda(c);
+    keepAppAgenda(c);
+    await until(() => read(c).$1.isNotEmpty);
+    expect(read(c).$1, ['归还相机']);
+    expect(read(c).$2, ['归还相机 18 学生会']);
+    final todo = c.read(storedAgendaProvider).requireValue.todos.single;
+    expect((todo.id, todo.due!.day, todo.open), ('app:loans:7', _day, 'app:loans'));
+    await until(() => disk.saved.isNotEmpty);
+
+    final hidden = await c.read(agendaChangeProvider)([HideItem(todo.id)]);
+    await until(() => read(c).$1.isEmpty);
+    await c.read(agendaChangeProvider)(hidden.undo);
+
+    // 后台另起的一份：应用还没跑，读存着的就有。
+    final next = again();
+    await keepStoredAgenda(next);
+    expect(read(next).$2, ['归还相机 18 学生会']);
+
+    // 应用跑不起来：照上次的。
+    final broken = again();
+    broken.read(pluginKernelProvider);
+    await pluginsSettled(broken.read(pluginKernelProvider));
+    await broken.read(pluginKernelProvider).uninstall(loansApp.caller);
+    await broken.read(appAgendaProvider.notifier).refresh();
+    await keepStoredAgenda(broken);
+    expect(read(broken).$1, ['归还相机']);
+
+    await PluginSwitches.set(loansApp.caller, false);
+    addTearDown(() => PluginSwitches.set(loansApp.caller, true));
+    await until(() => read(c).$1.isEmpty && read(c).$2.isEmpty);
+    await until(() => (disk.saved.values.single! as Map)['data'].isEmpty as bool);
   });
 
   test('能力：读到全部，只改得了自己加的；用户勾选、恢复、删除它都收得到', () async {

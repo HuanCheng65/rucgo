@@ -588,7 +588,7 @@ export interface Services {
   /** 全部成绩。 */
   'data.grades@1': [{
   }, GradeItem[]];
-  /** 没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒与桌面小组件照原来的。 */
+  /** 没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。 */
   'agenda.todos@1': [{
   }, AgendaTodo[]];
   /** 一段日子里课以外的日程：考试、预约、自己添加的。课在 data.timetable@1、data.schedule@1 里改。 */

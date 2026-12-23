@@ -397,7 +397,7 @@ const openServices = [
   ),
   ServiceType(
     'agenda.todos@1',
-    describe: '没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒与桌面小组件照原来的。',
+    describe: '没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。',
     args: <String, Object?>{},
     result: {
       'list': {'ref': 'AgendaTodo'},

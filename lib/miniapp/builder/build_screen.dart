@@ -26,7 +26,9 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/assistant_config.dart';
+import '../../ui/assistant/answer_markdown.dart' show plainAnswer, withoutCodeMarks;
 import '../../ui/assistant/assistant_model_page.dart' show ModelSettingsPage;
+import '../../ui/assistant/streaming_text.dart';
 import '../app_view.dart';
 import '../apps.dart';
 import '../browser/web_host.dart' show webPanelViewType;
@@ -372,7 +374,12 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
               padding: const EdgeInsets.only(bottom: Gap.m),
               child: switch (item) {
                 BuildSaid(:final text, :final pictures) => _Bubble(text, pictures: pictures),
-                BuildReply(:final text) => Text(text.toString().trim(), style: t.body.copyWith(height: 1.6)),
+                BuildReply(:final text) => StreamingText(
+                  key: ObjectKey(item),
+                  text: withoutCodeMarks(text.toString()).trim(),
+                  style: t.body.copyWith(height: 1.6),
+                  streaming: job.running && identical(item, last),
+                ),
                 BuildVersion(:final number, :final note) => _VersionCard(
                   job: job,
                   number: number,
@@ -520,7 +527,7 @@ class _VersionMenu extends StatelessWidget {
           RucMenuItem(label: job.versions.isEmpty ? '草稿' : '最新', selected: n == null, onTap: () => onVersion(null)),
           for (final v in job.versions.reversed)
             RucMenuItem(
-              label: v.note.isEmpty ? '第 ${v.number} 版' : '第 ${v.number} 版 · ${v.note}',
+              label: v.note.isEmpty ? '第 ${v.number} 版' : '第 ${v.number} 版 · ${plainAnswer(v.note)}',
               selected: n == v.number,
               onTap: () => onVersion(v.number),
             ),
@@ -1068,7 +1075,7 @@ class _VersionCard extends StatelessWidget {
                     children: [
                       Text('第 $number 版', style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
                       if (note.isNotEmpty)
-                        Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
+                        Text(plainAnswer(note), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowMeta),
                     ],
                   ),
                 ),

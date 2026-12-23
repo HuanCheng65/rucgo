@@ -160,6 +160,10 @@ class MiniAppPlugin extends Plugin {
 
   /// 正在跑几个 after / before。
   var _calls = 0;
+
+  /// 都跑完了叫一声。
+  void Function()? _drained;
+  static const _maxRedo = 3;
   Map<String, Object?> _pushed = const {};
   Kernel? _kernel;
 
@@ -190,19 +194,43 @@ class MiniAppPlugin extends Plugin {
               : run());
         } finally {
           _calls--;
+          if (_calls == 0) _drained?.call();
         }
       });
       if (codec.kept) kept.add((codec.method, expire));
     }
     if (kept.isNotEmpty) {
-      _keptChanges = CallerStores.changes.stream.listen((e) {
-        // 处理函数自己存东西不算：不然它跑一次就要重算一次，停不下来。
-        if (e.$1 != app.caller || _calls > 0) return;
+      void recompute() {
         for (final (service, expire) in kept) {
           expire();
           scope.changed(service);
         }
+      }
+
+      // 正在算的时候存的，分不清是处理函数自己存的还是用户这时改的：算完再补算一遍。补算时存的
+      // 内容与上次一样就停；每次都存得不一样的（如计数），最多连着补 [_maxRedo] 遍。
+      Map<String, Object?>? during;
+      String? redone;
+      var redos = 0;
+      _keptChanges = CallerStores.changes.stream.listen((e) {
+        if (e.$1 != app.caller) return;
+        if (_calls > 0) {
+          during = e.$2;
+          return;
+        }
+        redos = 0;
+        recompute();
       });
+      _drained = () {
+        final data = during;
+        during = null;
+        if (data == null || redos >= _maxRedo) return;
+        final text = jsonEncode(data);
+        if (text == redone) return;
+        redone = text;
+        redos++;
+        recompute();
+      };
     }
     for (final w in this.wraps) {
       if (!points.contains(w)) throw PolicyError('${app.id} 想包的界面 $w 不存在或不对应用开放');
@@ -233,8 +261,10 @@ class MiniAppPlugin extends Plugin {
       onWrapEvent: (context, point, props, handler, value) {
         final action = 'wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}';
         // 应用起不来：和它在别处出错一样报给内核。
-        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at)))
-            .catchError((Object e) => _kernel?.reportFailure(this, e)));
+        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at))).then(
+          (_) => _kernel?.reportSuccess(this, at: 'tap'),
+          onError: (Object e) => _kernel?.reportFailure(this, e, at: 'tap'),
+        ));
       },
     );
     try {
@@ -303,6 +333,7 @@ class MiniAppPlugin extends Plugin {
 
   @override
   Future<void> dispose() async {
+    _drained = null;
     MiniAppHookCalls.drop(app.caller);
     _reviving?.cancel();
     await _changes?.cancel();

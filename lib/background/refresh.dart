@@ -23,6 +23,7 @@ import '../reminders/reminder_plan.dart' show HomeworkNotice;
 import '../reminders/reminder_scheduler.dart';
 import '../state/academic.dart';
 import '../state/agenda.dart';
+import '../state/app_agenda.dart';
 import '../state/booking.dart';
 import '../state/dependencies.dart';
 import '../state/grade_watch.dart';
@@ -84,6 +85,8 @@ void warmUp(ProviderContainer c) {
   }
   // 本机的日程与待办：改了就重排提醒、重写小组件、同步系统日历。
   keepStoredAgenda(c).ignore();
+  // 迷你应用列的变了，也跟着变。
+  keepAppAgenda(c);
   // 打开 App 时查一遍自动任务（说明：打开 App 时也会检查）。登录态没了是预料之中的：
   // 前台别处会提示重新登录，任务下一遍再查。别的错交给 Zone 的错误处理。
   unawaited(runTaskBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
@@ -118,6 +121,7 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
   } else {
     await keepStoredAgenda(c);
   }
+  await c.read(appAgendaProvider.notifier).refresh();
   try {
     final level = (await c.read(accountProvider.future)).current.level;
     // 按依赖与让出点分成若干批：批内互相独立的数据源并发拉取，缩短移动网络无线电与

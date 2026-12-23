@@ -13,6 +13,7 @@ import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../ui/assistant/answer_markdown.dart' show plainAnswer;
 import '../apps.dart';
 import '../manage/app_care.dart';
 import '../manage/app_page.dart';
@@ -129,7 +130,7 @@ class _UserAppVersionsPageState extends ConsumerState<UserAppVersionsPage> {
                   last: i == list.length - 1,
                   child: RucListRow(
                     title: '第 ${v.number} 版',
-                    meta: [if (v.note.isNotEmpty) v.note, format.format(v.at)].join('\n'),
+                    meta: [if (v.note.isNotEmpty) plainAnswer(v.note), format.format(v.at)].join('\n'),
                     badge: v.number == _current ? '当前' : null,
                     trailing: _restoring == v.number
                         ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))

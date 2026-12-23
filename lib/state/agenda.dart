@@ -24,6 +24,7 @@ import '../systems/portal/schedule.dart';
 import '../ui/repair/repair_common.dart' show repairFormTitle;
 import 'academic.dart';
 import 'agenda_book.dart';
+import 'app_agenda.dart';
 import 'booking.dart';
 import 'evaluation.dart';
 import 'finance.dart';
@@ -321,7 +322,7 @@ Future<void> refreshTodoSources(WidgetRef ref) async {
 
 /// 存在本机的日程与待办，读它不联网。提醒、桌面小组件、系统日历用这一份。
 class StoredAgenda {
-  const StoredAgenda({required this.book, required this.holidays, required this.todos});
+  const StoredAgenda({required this.book, required this.holidays, required this.todos, this.given = const []});
 
   final AgendaBook book;
   final Set<DateTime> holidays;
@@ -329,9 +330,15 @@ class StoredAgenda {
   /// 没做完的。跟着课走的截止用上次算好存下的。
   final List<AgendaTodo> todos;
 
-  /// 自己添加的日程，从 [from] 到 [to]（含）。
-  List<AgendaEvent> events(DateTime from, DateTime to) =>
-      [for (final e in book.events.values) ...e.between(from, to, holidays: holidays)];
+  /// 迷你应用列的日程。
+  final List<AgendaEvent> given;
+
+  /// 自己添加的与迷你应用列的日程，从 [from] 到 [to]（含）。
+  List<AgendaEvent> events(DateTime from, DateTime to) => [
+        for (final e in book.events.values) ...e.between(from, to, holidays: holidays),
+        for (final e in given)
+          if (e.start.isBefore(addDays(to, 1)) && (e.end.isAfter(from) || e.start == from)) e,
+      ];
 }
 
 /// 只在 [keepStoredAgenda] 之后跟着本机的改动更新。各处都读完了才有值；日程与待办读坏了是
@@ -339,22 +346,27 @@ class StoredAgenda {
 final storedAgendaProvider = Provider<AsyncValue<StoredAgenda>>((ref) {
   final book = ref.watch(agendaBookProvider);
   final term = ref.watch(storedTermProvider);
+  final apps = ref.watch(appAgendaProvider);
   final others = [
     for (final s in ref.watch(todoSourcesProvider))
       if (s.stored case final stored?) ref.watch(stored),
   ];
   bool reading(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
-  if (reading(term) || others.any(reading)) return const AsyncLoading();
+  if (reading(term) || reading(apps) || others.any(reading)) return const AsyncLoading();
   final holidays = _holidays(ref);
   return book.whenData((book) {
     final moved = [for (final v in others) ...v.value ?? const <AgendaTodo>[]];
     final ids = {for (final t in moved) t.id};
-    return StoredAgenda(book: book, holidays: holidays, todos: [
+    final given = [...?apps.value?.values];
+    return StoredAgenda(book: book, holidays: holidays, given: [for (final a in given) ...a.events], todos: [
       for (final t in moved)
         if (!t.done && !book.hidden.contains(t.id)) t,
       for (final stored in book.todos.values)
         for (final t in stored.items())
           if (!t.done && !ids.contains(t.origin?.sameAs)) t,
+      for (final a in given)
+        for (final t in a.todos)
+          if (!book.hidden.contains(t.id)) t,
     ]);
   });
 }, name: 'storedAgenda');
