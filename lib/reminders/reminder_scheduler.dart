@@ -275,6 +275,24 @@ class ReminderScheduler {
         return true;
       });
 
+  /// Remi 主动说了一段。[at] 在以后的排到那时，否则现在就发。[slot] 是当天第几条：不同的不互相盖掉。
+  Future<void> notifyRemi({required String title, required String body, required int slot, DateTime? at}) =>
+      _serial(ReminderKind.remi, () async {
+        if (!settings.isOn(ReminderKind.remi) || !await port.enabled()) return;
+        final l10n = _l10n;
+        final now = _clock();
+        final later = at != null && at.isAfter(now);
+        final reminder = Reminder(
+          id: ReminderKind.remi.idBase + slot,
+          kind: ReminderKind.remi,
+          at: later ? at : now,
+          title: title,
+          body: body,
+          target: const OpenRemi(),
+        );
+        later ? await port.schedule(_quiet(reminder, at), l10n) : await _deliver(reminder, l10n);
+      });
+
   /// 后台取数撞上登录失效（[secondFactor] 为 true 是要二次身份验证）：发一条，当天
   /// 不再发。已排好的上课、预约提醒不动。
   Future<void> noticeSignIn({required bool secondFactor}) async {

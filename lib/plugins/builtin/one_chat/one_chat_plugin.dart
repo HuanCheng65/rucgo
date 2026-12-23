@@ -3,7 +3,7 @@
 /// 存着的仍是一段一段的，格式与原来一样，停用后回到原来的用法。隔久了、太长了由
 /// [conversationSplit] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上没办完的事
 /// （[Handoff]）与最近几天说过的话（[pickEarlier]），核对授权看的是同一份（[agentEarlierWords]）。加的这段只在发出时有，不写进
-/// 对话记录。
+/// 对话记录。每日简报与变化提醒见 [Proactive]。
 library;
 
 import 'dart:async';
@@ -25,15 +25,18 @@ import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
 import '../../../state/past_chats.dart';
+import '../../../state/proactive.dart' show allyPluginId;
 import '../../../ui/assistant/assistant_page.dart';
 import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../../agent_services.dart';
 import '../../kernel.dart';
 import '../../points.dart';
+import '../../triggers.dart';
 import '../../ui.dart';
 import 'earlier.dart';
 import 'handoff.dart';
 import 'leave_watch.dart';
+import 'proactive.dart';
 import 'search_tool.dart';
 
 const _earlierSection = '''
@@ -75,7 +78,7 @@ bool shouldSplit(SplitInput input, {required bool open, required ({int rest, int
 class OneChatPlugin extends Plugin {
   OneChatPlugin(this._ref);
 
-  static const pluginId = 'builtin.one_chat';
+  static const pluginId = allyPluginId;
 
   final Ref _ref;
 
@@ -95,7 +98,9 @@ class OneChatPlugin extends Plugin {
 
   @override
   void setup(PluginScope scope) {
+    final proactive = Proactive(_ref, recent: _recent);
     scope
+      ..contribute(agentTriggers, (_) => proactive.triggers)
       ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])
       ..after(
@@ -199,6 +204,12 @@ class OneChatPlugin extends Plugin {
       questions: words.questions,
       chats: {...handoff.sources, ...words.chats},
     );
+  }
+
+  /// 给主动说话的那几次看的：先把最近那段的交接单写好，再照新的一段那样带。
+  Future<String> _recent() async {
+    if ((await _store.all()).firstOrNull case final last?) await _write(last.id);
+    return (await _pick('', before: _now())).text;
   }
 
   /// [before] 以前最后写好、还能用的一份。抄过用户删掉的对话的不能用；因为过了保存期限才没有的不算删掉。

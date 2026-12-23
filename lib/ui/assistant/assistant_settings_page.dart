@@ -12,6 +12,7 @@ import '../../plugins/builtin/one_chat/one_chat_plugin.dart';
 import '../../plugins/points.dart';
 import '../../plugins/switches.dart';
 import '../../plugins/ui.dart';
+import '../../state/proactive.dart';
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/mail.dart';
@@ -165,25 +166,41 @@ class _Groups extends ConsumerWidget {
 }
 
 /// 还在试用的新做法，关了就回到原来的样子。
-class _BetaGroup extends StatelessWidget {
+class _BetaGroup extends ConsumerWidget {
   const _BetaGroup();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     return ListenableBuilder(
       listenable: PluginSwitches.changes,
-      builder: (context, _) => SettingsGroup(
-        label: l10n.betaGroup,
-        footer: l10n.oneChatNote,
-        children: [
-          SettingsSwitchTile(
-            title: l10n.oneChatTitle,
-            value: PluginSwitches.isOn(OneChatPlugin.pluginId, byDefault: false),
-            onChanged: (on) => PluginSwitches.set(OneChatPlugin.pluginId, on),
-          ),
-        ],
-      ),
+      builder: (context, _) {
+        final on = PluginSwitches.isOn(OneChatPlugin.pluginId, byDefault: false);
+        final proactive = ref.watch(proactiveProvider);
+        return SettingsGroup(
+          label: l10n.betaGroup,
+          footer: on ? l10n.proactiveNote : l10n.oneChatNote,
+          children: [
+            SettingsSwitchTile(
+              title: l10n.oneChatTitle,
+              value: on,
+              onChanged: (on) => PluginSwitches.set(OneChatPlugin.pluginId, on),
+            ),
+            if (on) ...[
+              SettingsSwitchTile(
+                title: l10n.proactiveBriefing,
+                value: proactive.briefing,
+                onChanged: (on) => ref.read(proactiveProvider.notifier).setBriefing(on),
+              ),
+              SettingsSwitchTile(
+                title: l10n.proactiveChanges,
+                value: proactive.changes,
+                onChanged: (on) => ref.read(proactiveProvider.notifier).setChanges(on),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }

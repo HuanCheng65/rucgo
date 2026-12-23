@@ -11,6 +11,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import '../../plugins/points.dart';
 import '../entries.dart';
+import '../../agent/tools/format.dart' show hm;
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
@@ -24,6 +25,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/proactive.dart';
 import '../../state/assistant_prefill.dart';
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
@@ -1265,7 +1267,13 @@ class _Reply extends StatelessWidget {
     final t = context.type;
     final running = reply.status == ReplyStatus.running;
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
-    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
+    // Remi 主动说的一条：过程行写它是什么、几点说的。
+    final proactive = switch (reply.source) {
+      briefingSource => l10n.proactiveBriefing,
+      changesSource => l10n.proactiveChanges,
+      _ => null,
+    };
+    final trace = proactive != null || reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
@@ -1298,7 +1306,21 @@ class _Reply extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (trace)
+        if (proactive != null)
+          Padding(
+            padding: inset,
+            child: Row(
+              children: [
+                const Remi(size: 18, mood: RemiMood.done),
+                const SizedBox(width: Gap.s),
+                Text(
+                  [proactive, if (reply.started case final at?) hm(at)].join(' '),
+                  style: t.rowMeta.copyWith(color: c.textSecondary),
+                ),
+              ],
+            ),
+          )
+        else if (trace)
           Padding(
             padding: inset,
             child: StepTrace(

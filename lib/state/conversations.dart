@@ -71,13 +71,21 @@ class KeepConversationPlugin extends Plugin {
 String conversationName(DateTime at) =>
     '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
 
-final conversationsProvider = Provider<Conversations>(Conversations.new, name: 'conversations');
+final conversationsProvider = Provider<Conversations>((ref) {
+  final conversations = Conversations(ref);
+  ref.onDispose(conversations._arrivals.close);
+  return conversations;
+}, name: 'conversations');
 
 class Conversations {
   Conversations(this._ref);
 
   final Ref _ref;
   Future<void> _tail = Future.value();
+  final _arrivals = StreamController<String>.broadcast();
+
+  /// 往没打开的一段里放进了一条，给出那段的编号：开着的页面据此显示出来。
+  Stream<String> get arrivals => _arrivals.stream;
 
   ChatStore get _store => _ref.read(chatStoreProvider);
 
@@ -145,11 +153,14 @@ class Conversations {
     }
     await _store.append(target!, PostedEntry(now, source: source, key: key, text: text));
     _ref.invalidate(chatListProvider);
+    if (!_arrivals.isClosed) _arrivals.add(target);
     return target;
   }
 
   Future<bool> _split(String id, DateTime now) async {
     final open = _ref.read(assistantChatProvider.notifier).conversation == id;
+    // 正在回答的那段不断开，答完再接上。
+    if (open && _ref.read(assistantChatProvider).busy) return false;
     final log = open ? const <TaskLogEntry>[] : await _store.log(id);
     final events = open ? _ref.read(assistantChatProvider.notifier).events : null;
     final history = open ? _ref.read(assistantChatProvider).history : chatHistory(log);

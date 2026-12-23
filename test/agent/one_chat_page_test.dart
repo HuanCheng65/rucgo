@@ -30,7 +30,9 @@ import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/state/conversations.dart';
 import 'package:rucgo/state/plugins.dart';
+import 'package:rucgo/state/proactive.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
@@ -320,8 +322,34 @@ void main() {
     await tester.tap(find.text('Remi Ally'));
     await settle(tester);
     expect(kernel.isInstalled(OneChatPlugin.pluginId), isTrue);
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -300));
+    await settle(tester);
+    await _shot(tester, '11-settings-on');
+    await tester.tap(find.text('变化提醒'));
+    await settle(tester);
+    expect(container.read(proactiveProvider), (briefing: true, changes: false));
     expect(tester.takeException(), isNull);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('页面开着时发来简报：原来的接在上面，新的一条写着是什么、几点（${brightness.name}）', (tester) async {
+      now = DateTime(2026, 12, 23, 21, 10);
+      await store.append('a', _turn(now, '周五下午六人讨论，帮我记着找地方', '好，周五上午我提醒你。讨论室要提前一天约，最晚明天订。'));
+      await show(tester, const [], brightness: brightness);
+      now = DateTime(2026, 12, 24, 7, 4);
+      await tester.runAsync(() => container.read(conversationsProvider).post(
+            source: briefingSource,
+            key: '2026-12-24',
+            text: '今天只有上午 10:00 的网络与通信，在明德楼 0301，下午整段空着。\n\n'
+                '最要紧的是把**周五下午的讨论室**订下来，六个人的房间今天不约就来不及了。你说过不想去太远的地方，可以先看立德楼。',
+          ));
+      await settle(tester);
+      expect(find.text('每日简报 07:04'), findsOneWidget);
+      expect(find.text('周五下午六人讨论，帮我记着找地方'), findsOneWidget);
+      await _shot(tester, '12-briefing-${brightness.name}');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('离开 App：写一份交接单存进这段的记录', (tester) async {
     // 每次请求都从剧本的第一轮答起。

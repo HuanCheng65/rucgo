@@ -74,6 +74,8 @@ class PastChatsNotifier extends Notifier<PastChats> {
     _starting = null;
     _loading = null;
     ref.listen(chatDeletionsProvider, (_, _) => unawaited(_forgetDeleted()));
+    final arrivals = ref.read(conversationsProvider).arrivals.listen((id) => unawaited(_arrived(id)));
+    ref.onDispose(arrivals.cancel);
     _live = (id: _chat.conversation, saved: _chat.saving);
     // 开着的那段换掉了（另起一段、删掉）：它原来的样子留在上面。
     ref.listen(assistantChatProvider, (before, _) {
@@ -121,6 +123,25 @@ class PastChatsNotifier extends Notifier<PastChats> {
       log: log,
       open: latestCards(log).values.lastOrNull?.any(_reopens) ?? false,
     );
+  }
+
+  /// 别处往没打开的 [id] 里放进了一条。是新的一段就换成它开着，原来那段接到上面。页面还没打开过的
+  /// 不管，打开时自会读到。
+  Future<void> _arrived(String id) async {
+    final l10n = _l10n;
+    if (_starting == null || l10n == null) return;
+    await _starting;
+    await _loading;
+    if (!ref.mounted || _chat.conversation == id || state.more.any((c) => c.id == id)) return;
+    if (state.shown.any((c) => c.id == id)) return _settle(id);
+    if (!ref.read(assistantChatProvider).busy) {
+      await _guard(() => _chat.openChat(id, l10n: l10n, mainCampus: _mainCampus));
+    }
+    if (!ref.mounted || _chat.conversation == id) return;
+    // 用户正好问了一句，已经另起一段：放进来的这条接在它上面。
+    if (await _guard(() => _restore(id, l10n)) case final chat? when ref.mounted) {
+      state = state.copyWith(shown: [...state.shown, chat]);
+    }
   }
 
   /// 再读一批更早的。
