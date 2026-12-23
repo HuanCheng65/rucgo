@@ -28,7 +28,7 @@ import '../intake/add_sheet.dart';
 import '../mail/mail_labels.dart';
 import '../mail/mail_page.dart';
 import 'course_rows.dart';
-import 'my_courses_page.dart' show openHandins, openWorks;
+import 'my_courses_page.dart' show lateWorks, openHandins, openWorks;
 import 'obe_pages.dart';
 
 /// 交了的一项。[at] 用来排次序。
@@ -78,8 +78,7 @@ class _CoursePageState extends ConsumerState<CoursePage> {
     final sent = [for (final h in handins) if (h.done) h]
       ..sort((a, b) => b.records.last.at.compareTo(a.records.last.at));
     final obe = [for (final w in ref.watch(obeWorksProvider).value ?? const <ObeWork>[]) if (_same(w.course)) w];
-    final late = [for (final w in obe) if (w.overdue(now)) w]
-      ..sort((a, b) => b.homework.due!.compareTo(a.homework.due!));
+    final late = lateWorks(obe, now);
     // 交了的，截止之前留在外面，截止以后（没有截止的，交了就是）收成一行。
     final done = <_Done>[
       for (final h in sent)
@@ -152,13 +151,7 @@ class _CoursePageState extends ConsumerState<CoursePage> {
                   onTap: () => unawaited(w.open(context)),
                 ),
               for (final w in late)
-                CourseRow(
-                  key: ValueKey(w.id),
-                  title: w.homework.title,
-                  meta: l10n.obeLapsed(_time(l10n, w.homework.due!, now)),
-                  action: (label: l10n.obeMark, onTap: () => unawaited(markObeWork(context, ref, w))),
-                  onTap: () => unawaited(ObeHomeworkPage.open(context, w.id)),
-                ),
+                ObeLateRow(key: ValueKey(w.id), work: w),
               for (final d in done)
                 if (!d.past) d.row,
               if (_allDone) ...past else if (past.isNotEmpty)
@@ -202,11 +195,8 @@ class _CoursePageState extends ConsumerState<CoursePage> {
   static String _time(L10n l10n, DateTime at, DateTime now) =>
       l10n.agendaDayTime(formatDate(l10n, at, now: now), clockText(at));
 
-  Widget _all(String key, String text, VoidCallback onTap) => InkWell(
-        key: ValueKey(key),
-        onTap: onTap,
-        child: SizedBox(height: 48, child: Center(child: Text(text, style: context.type.label))),
-      );
+  Widget _all(String key, String text, VoidCallback onTap) =>
+      CourseMoreRow(key: ValueKey(key), text: text, onTap: onTap);
 
   Widget _mails(L10n l10n, DateTime now, AsyncValue<MailFound> found, List<MailSummary> mails) {
     void retry() => ref.invalidate(courseMailsProvider);

@@ -23,12 +23,21 @@ import 'course_page.dart';
 import 'course_rows.dart';
 import 'obe_pages.dart';
 
-/// 我的课程：各门课没交的作业，下面是本学期的课。
-class MyCoursesPage extends ConsumerWidget {
+/// 我的课程：各门课没交的作业，截止了还没说清交没交的，下面是本学期的课。
+class MyCoursesPage extends ConsumerStatefulWidget {
   const MyCoursesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyCoursesPage> createState() => _MyCoursesPageState();
+}
+
+class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
+  /// 截止了的先列几项，刚接上平台时可能有一整学期的。
+  static const _lateShown = 3;
+  bool _allLate = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final courses = ref.watch(myCoursesProvider);
     final book = ref.watch(handinBookProvider);
@@ -38,6 +47,7 @@ class MyCoursesPage extends ConsumerWidget {
     // 要重新登录的写在下面「课程平台」那一行。
     final obeFailed = obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired;
     final obeWorks = ref.watch(obeWorksProvider).value ?? const <ObeWork>[];
+    final late = lateWorks(obeWorks, now);
     final works = openWorks(openHandins(book.value?.handins.values ?? const []), obeWorks, now);
     // 平台上有、课表里没有的课，排在课表的课后面。
     final others = [
@@ -78,6 +88,19 @@ class MyCoursesPage extends ConsumerWidget {
                 ),
             ]),
           if (obeFailed) ObeProblem(error: obe.error!),
+          if (late.isNotEmpty) ...[
+            RucSectionLabel(text: l10n.courseOverdue),
+            CourseGroup(children: [
+              for (final w in _allLate ? late : late.take(_lateShown))
+                ObeLateRow(key: ValueKey(w.id), work: w, course: w.course.name),
+              if (!_allLate && late.length > _lateShown)
+                CourseMoreRow(
+                  key: const ValueKey('late'),
+                  text: l10n.courseShowAllWorks(late.length),
+                  onTap: () => setState(() => _allLate = true),
+                ),
+            ]),
+          ],
           RucSectionLabel(text: l10n.courseThisTerm),
           RucAsync(
             value: courses,
@@ -90,7 +113,8 @@ class MyCoursesPage extends ConsumerWidget {
                         key: ValueKey(course.ids.first),
                         title: course.name,
                         meta: slotsText(l10n, course.slots),
-                        value: switch (works.where((w) => course.owns(w.course)).length) {
+                        value: switch (works.where((w) => course.owns(w.course)).length +
+                            late.where((w) => course.owns(w.course.link)).length) {
                           0 => null,
                           final n => l10n.courseWorkCount(n),
                         },
@@ -116,6 +140,10 @@ class MyCoursesPage extends ConsumerWidget {
     );
   }
 }
+
+/// 平台上截止了、平台与用户都没说交了的，刚截止的在前。
+List<ObeWork> lateWorks(List<ObeWork> works, DateTime now) => [for (final w in works) if (w.overdue(now)) w]
+  ..sort((a, b) => b.homework.due!.compareTo(a.homework.due!));
 
 /// 有课程、还没交的，次序不管，见 [openWorks]。
 List<Handin> openHandins(Iterable<Handin> handins) => [

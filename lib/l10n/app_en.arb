@@ -2664,6 +2664,8 @@
   "agendaSavedDropped": "{n, plural, one{Saved. 1 individual change was not kept} other{Saved. {n} individual changes were not kept}}",
   "@agendaSavedDropped": {"placeholders": {"n": {"type": "int"}}},
   "todoLapsed": "{due}, not submitted",
+  "obeLateIn": "{course}, {due}",
+  "courseShowAllWorks": "Show all {n}",
   "obeLapsed": "Was due {due}, not submitted",
   "obeDueAt": "Due {due}",
   "obeMark": "Mark submitted",

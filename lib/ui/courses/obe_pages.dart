@@ -249,6 +249,33 @@ Future<void> markObeWork(BuildContext context, WidgetRef ref, ObeWork work, {boo
       said: done ? L10n.of(context).obeMarkSaid : null);
 }
 
+/// 截止了、不知道交没交的一项，行尾可以标为已交。
+class ObeLateRow extends ConsumerWidget {
+  const ObeLateRow({super.key, required this.work, this.course});
+
+  final ObeWork work;
+
+  /// 哪门课的。已经在那门课里时不写。
+  final String? course;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final due = work.homework.due!;
+    final at = l10n.agendaDayTime(formatDate(l10n, due, now: DateTime.now()), clockText(due));
+    return CourseRow(
+      title: work.homework.title,
+      // 列在「已截止」下面的不再写一遍已截止。
+      meta: switch (course) {
+        null => l10n.obeLapsed(at),
+        final course => l10n.obeLateIn(course, at),
+      },
+      action: (label: l10n.obeMark, onTap: () => unawaited(markObeWork(context, ref, work))),
+      onTap: () => unawaited(ObeHomeworkPage.open(context, work.id)),
+    );
+  }
+}
+
 /// 平台上的一项作业：要求、附件、提交状态。交要去平台上交。
 class ObeHomeworkPage extends ConsumerStatefulWidget {
   const ObeHomeworkPage({super.key, required this.id});

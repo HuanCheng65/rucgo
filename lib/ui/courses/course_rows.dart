@@ -86,6 +86,20 @@ class CourseRow extends StatelessWidget {
   }
 }
 
+/// 一组里先列几行，点它列出其余的。
+class CourseMoreRow extends StatelessWidget {
+  const CourseMoreRow({super.key, required this.text, required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: SizedBox(height: 48, child: Center(child: Text(text, style: context.type.label))),
+      );
+}
+
 /// 一个文件，或以文件代表的一次提交。
 class CourseFileRow extends StatelessWidget {
   const CourseFileRow({super.key, required this.file, required this.title, required this.meta, this.busy = false, this.onTap});

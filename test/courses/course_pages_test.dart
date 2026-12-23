@@ -230,12 +230,21 @@ void main() {
       final titles = ['实验 4 查询分析', '小组汇报材料', '合约实验', '大作业', '期末论文'];
       final ys = [for (final t in titles) tester.getTopLeft(find.text(t)).dy];
       expect(ys, [...ys]..sort());
-      // 过了截止的、交了的、往期课的都不在这里。
-      for (final t in ['实验 3', '实验 2', '往期作业', '程序设计 2026']) {
+      // 交了的、往期课的都不在这里。
+      for (final t in ['实验 2', '往期作业', '程序设计 2026']) {
         expect(find.text(t), findsNothing);
       }
-      expect(find.text('2 项作业'), findsOneWidget);
+      // 截止了没说清的在下面单列，可以就地标为已交。
+      expect(tester.getTopLeft(find.text('实验 3')).dy, greaterThan(ys.last));
+      expect(find.text('已截止'), findsOneWidget);
+      expect(find.text('标为已交'), findsOneWidget);
       await _shot(tester, 'obe-home-${brightness.name}');
+      await tester.tap(find.text('标为已交'));
+      await tester.pumpAndSettle();
+      expect(find.text('已截止'), findsNothing);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(find.text('已截止'), findsOneWidget);
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -600));
       await tester.pumpAndSettle();
       // 对不上课表的单独一门。
