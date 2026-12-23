@@ -369,6 +369,9 @@ class PluginWrap<D> extends StatelessWidget {
   /// 包的是列表里的一行时，行里的字从左边多远开始：应用加在它上面、下面的小块照这个对齐。
   final double? rowInset;
 
+  /// 交给 JS 插件的数据。
+  Object? get json => point.toJson(data);
+
   /// 最里面：App 原来的样子，带上应用在 `<Original />` 上改的、放进去的。
   Widget _original([Map<String, Object?> changes = const {}, Map<ItemPlace, List<Widget>> added = const {}]) {
     final builder = this.builder;
@@ -383,7 +386,7 @@ class PluginWrap<D> extends StatelessWidget {
     final kernel = context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel;
     final wrappers = kernel?.wrappers(point.name) ?? const [];
     if (kernel == null || wrappers.isEmpty) return _original();
-    final json = point.toJson(data);
+    final json = this.json;
     if (point case final SlotPoint<D> slot) {
       // 空位里几个应用各放各的，依次排开。
       final filled = [
@@ -490,6 +493,7 @@ class _JsTree extends StatefulWidget {
 
 class _JsTreeState extends State<_JsTree> {
   static final _nodes = Expando<MiniNode>();
+  static MiniNode nodeOf(Map<dynamic, dynamic> tree) => _nodes[tree] ??= miniNodeFromJson(tree);
   final _motions = MiniMotions();
 
   @override
@@ -500,7 +504,7 @@ class _JsTreeState extends State<_JsTree> {
 
   @override
   Widget build(BuildContext context) {
-    final root = _nodes[widget.tree] ??= miniNodeFromJson(widget.tree);
+    final root = nodeOf(widget.tree);
     late final MiniRenderer renderer;
     renderer = MiniRenderer(
       send: widget.send,
@@ -518,6 +522,52 @@ class _JsTreeState extends State<_JsTree> {
       final slot => renderer.pieces(root, sheet: slot == SlotPlace.sheet),
     };
   }
+}
+
+/// 界面上的一处包装点，和插件在这一处交回的树。
+class PluginMark {
+  PluginMark._(this.element, this.point, this.onOpen);
+
+  final Element element;
+  final WrapPoint<Object?> point;
+
+  /// 打开它的详情；不是列表里的一条、或没有详情时为空。
+  final VoidCallback? onOpen;
+
+  /// 每个插件画的一层，外层在前：树，和按钮点了交给谁。
+  final layers = <({MiniNode tree, MiniEventSink send})>[];
+
+  /// 插件真的加了、改了什么：交回的只是原样不算，[props] 是交给插件的数据。
+  bool changed(Object? props) => layers.any((l) =>
+      l.tree.type != 'Empty' &&
+      (l.tree.type != 'Original' || _drawn(l.tree) || originalChanges(props, l.tree.props).isNotEmpty));
+
+  static bool _drawn(MiniNode n) => n.children.any(
+    (c) => c.type != 'Empty' && ((ItemPlace.of(c.type) == null && c.type != 'Group' && c.type != 'Pieces') || _drawn(c)),
+  );
+
+  /// 交给插件的数据。
+  Object? get props => (element.widget as PluginWrap<Object?>).json;
+}
+
+/// [root] 下面现在画着的包装点，从上到下。制作迷你应用时在后台试画页面用。
+List<PluginMark> pluginMarks(Element root) {
+  final out = <PluginMark>[];
+  void visit(Element e, PluginMark? near) {
+    switch (e.widget) {
+      case final PluginWrap<Object?> w:
+        out.add(near = PluginMark._(e, w.point, w.onOpen));
+      case final _JsTree t:
+        near?.layers.add((tree: _JsTreeState.nodeOf(t.tree), send: t.send));
+      // 压在下面、没在看的不算。
+      case Offstage(offstage: true):
+        return;
+    }
+    e.visitChildren((c) => visit(c, near));
+  }
+
+  visit(root, null);
+  return out;
 }
 
 var _nextId = 1;

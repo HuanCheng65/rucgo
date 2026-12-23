@@ -14,7 +14,7 @@ export type HostCall =
   | { op: 'run'; code: string; file: string }
   /** 用最新的草稿重开预览。 */
   | { op: 'open'; code: string }
-  /** 操作预览：ui、tap、set、back、logs、store、call、hook、shot。 */
+  /** 操作预览：ui、tap、set、back、logs、store、call、hook、page、shot。 */
   | { op: 'dev'; name: string; args: string[] }
   /** 浏览器：open、back、snapshot、click、fill、press、source、eval、net、shot。 */
   | { op: 'web'; name: string; args: string[] };
@@ -39,6 +39,7 @@ const DEV: Record<string, string> = {
   store: 'rucgo store [键]    预览存下的数据',
   call: "rucgo call <接口> [参数 JSON]  调应用的 view（看现在的值）或 action（跑一次）",
   hook: "rucgo hook [服务名] [JSON]  拿预览里存下的数据试跑 after、before、provide，看改了什么、拦不拦；JSON 换掉给它的数据",
+  page: 'rucgo page [包装点] [--tap <编号> [值]] [--shot]  在后台打开真的 App 页面，看 wrap 加的东西出现了几处；--tap 点应用自己加的，--shot 附上图',
   shot: 'rucgo shot          截正在看的那一页的第一屏，图附在结果后面（花得多，排版、配色要看时再用）',
 };
 
