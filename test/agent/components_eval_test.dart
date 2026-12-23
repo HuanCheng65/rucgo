@@ -112,6 +112,8 @@ FakeData _data({required bool existing}) {
   );
 }
 
+Future<String> _runtime() => File('assets/miniapp/runtime.js').readAsString();
+
 void main() {
   final env = Platform.environment;
   final base = env['RUCGO_LLM_BASE_URL'], key = env['RUCGO_LLM_KEY'], model = env['RUCGO_LLM_MODEL'];
@@ -127,7 +129,11 @@ void main() {
       now: _now,
       auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
     );
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
+    final box = ToolBox(
+      assistantTools(memory: false, directory: testDirectory),
+      deferred: deferredTools(),
+      codeRuntime: _runtime,
+      context: context, authorization: testAuthSession(context.auth));
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
         jsonDecode((await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)))).content) as Map<String, dynamic>;
     final day = await call('day_overview', {'date': '2026-12-01'});
@@ -137,9 +143,9 @@ void main() {
     expect(first['id'], 'sp_1');
     expect(first['last_purpose'], '学习讨论');
     final booked = await call('space_book', {'space': 'sp_1', 'date': '2026-12-01', 'from': '16:00', 'to': '18:00', 'purpose': '学习讨论'});
-    expect(booked['booked'], true);
+    expect(booked['status'], 'done');
     expect(booked['id'], 'bk_1');
-    expect(booked['view'], contains('<list title="同一时段还能约" refs="sp_2"/>'));
+    expect(booked['view'], contains('<list title="同一时段还可预约" refs="sp_2"/>'));
     final card = await call('card_overview', {});
     expect(card['view'], '<compare refs="bal_1 pw_1"/>');
     final notices = await call('campus_search', {'query': '离校'});
@@ -153,7 +159,11 @@ void main() {
       now: _now,
       auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
     );
-    final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
+    final box = ToolBox(
+      assistantTools(memory: false, directory: testDirectory),
+      deferred: deferredTools(),
+      codeRuntime: _runtime,
+      context: context, authorization: testAuthSession(context.auth));
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
     expect(out['view'], '<list refs="bk_1"/>');
   });
@@ -168,11 +178,15 @@ void main() {
         now: _now,
         auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible)),
       );
-      final box = ToolBox(assistantTools(memory: false, directory: testDirectory), context: context, authorization: testAuthSession(context.auth));
+      final box = ToolBox(
+      assistantTools(memory: false, directory: testDirectory),
+      deferred: deferredTools(),
+      codeRuntime: _runtime,
+      context: context, authorization: testAuthSession(context.auth));
       final loop = AgentLoop(model: client, tools: box);
       final history = [
         ChatMessage.system(systemPrompt(memory: false, features: const {'booking': '空间预约'})),
-        ChatMessage.user(userMessage(now: _now, level: StudyLevel.undergraduate, events: const [], text: say)),
+        ChatMessage.user(userMessage(now: _now, opening: [contextBlock(level: StudyLevel.undergraduate)], text: say)),
       ];
       final text = StringBuffer();
       await for (final e in loop.run(history, cancelled: Completer<void>().future)) {

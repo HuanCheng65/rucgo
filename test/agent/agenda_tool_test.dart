@@ -210,7 +210,7 @@ void main() {
     expect((d['overdue_todos'] as List).single['title'], '过期的');
     expect(((d['days'] as List).single['todos'] as List).single['title'], '今天的');
     expect(d['view'], contains('title="待办"'));
-    expect((d['missing'] as List).map((m) => m['what']), contains(contains('评教')));
+    expect((d['unavailable'] as List).map((m) => m['what']), contains(contains('评教')));
     expect(o.counts[DataKind.todos], 2);
   });
 

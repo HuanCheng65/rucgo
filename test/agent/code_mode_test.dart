@@ -150,7 +150,7 @@ try { await tools.card_trades({}); } catch (e) { return '接住了：' + e.messa
 
     (run, _) = await _code(_box(), "return 'x'.repeat(30000);");
     final r = jsonDecode(run.content) as Map;
-    expect(r['truncated'], contains('只交回前'));
+    expect(r['note'], contains('只返回前'));
   });
 
   test('find_tools 按关键词找到不在列表里的工具，代码里调得到', () async {
@@ -203,7 +203,7 @@ return out;
     expect(done, ['1', '2', '3']);
     final result = jsonDecode(run.content)['result'] as List;
     expect(result.last['waiting_for_user'], 4);
-    expect(result.last['authorization'], contains('一段代码里直接办理'));
+    expect(result.last['note'], contains('一段代码里直接办理'));
     // 下一段代码重新计数。
     await _code(box, 'return await tools.mark({ n: 5 });');
     expect(done, ['1', '2', '3', '5']);

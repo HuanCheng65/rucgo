@@ -201,7 +201,7 @@ void main() {
     test('Key 不对：写进 missing，说清去设置里检查', () async {
       final amap = _Amap((_) => {'status': '0', 'info': 'INVALID_USER_KEY', 'infocode': '10001'});
       final (out, data) = await run({'query': '打印店', 'near': '人民大学'}, key: 'bad', amap: amap);
-      final missing = (data['missing']! as List).single as Map;
+      final missing = (data['unavailable']! as List).single as Map;
       expect(missing['reason'], contains('Key 不对'));
       expect(missing['reason'], contains('设置 › 位置与地图 › 高德地图'));
       expect(out.missing, {DataKind.places});

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -114,6 +116,10 @@ void main() {
     final sent = model.requests.last;
     expect(sent.last.role, ChatRole.tool);
     expect(sent.last.toolCallId, 'a1');
+    // 回答可能隔天才来：带上此刻，「明天」才换算得对。
+    final answer = jsonDecode(sent.last.content) as Map<String, dynamic>;
+    expect(answer['answer'], '14:00');
+    expect(answer['now'], matches(RegExp(r'^\d{4}-\d{2}-\d{2} 周. \d{2}:\d{2}')));
     expect(sent.where((m) => m.role == ChatRole.user), hasLength(1));
   });
 }

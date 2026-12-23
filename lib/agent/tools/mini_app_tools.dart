@@ -131,7 +131,7 @@ class AppActionTool extends WriteTool with _AppExport {
   @override
   String get description => '迷你应用「${app.name}」公开的动作：$what。'
       '${_write ? '会改应用以外的东西，撤不回。' : '只改这个应用自己的数据。'}'
-      '是否要用户先确认由 App 按授权设置决定：done 为 true 是应用已做完；有 error 是没做成，把原因告诉用户；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+      '结果中有 error 时没有完成，把原因告诉用户。';
 
   @override
   Map<String, Object?> get parameters {
@@ -146,7 +146,7 @@ class AppActionTool extends WriteTool with _AppExport {
   }
 
   @override
-  String get returns => '{done: boolean, error?: string, ${declared['output'] == null ? '' : 'result?: ${schemaToTs(declared['output'])}, '}note?: string, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
+  String get returns => '{$actionReturns, error?: string${declared['output'] == null ? '' : ', result?: ${schemaToTs(declared['output'])}'}}';
 
   @override
   Consequence get consequence => _write ? Consequence.irreversible : Consequence.reversible;
@@ -162,9 +162,9 @@ class AppActionTool extends WriteTool with _AppExport {
     Future<ToolOutput> attempt() async {
       final (:known, :result) = await source.run(app.id, export, input);
       return ToolOutput(data: {
-        'done': true,
+        'status': 'done',
         'result': ?result,
-        if (!known) 'note': '已交给应用「${app.name}」，做成没有以应用里显示的为准。',
+        if (!known) 'note': '已交给应用「${app.name}」，是否完成以应用中的显示为准。',
       });
     }
 
@@ -172,7 +172,7 @@ class AppActionTool extends WriteTool with _AppExport {
       try {
         return await attempt();
       } on AppActionFailed catch (e) {
-        return ToolOutput(data: {'done': false, 'error': e.message});
+        return ToolOutput(data: {'error': e.message});
       }
     }
 
@@ -198,8 +198,7 @@ class AppActionTool extends WriteTool with _AppExport {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'done': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「执行」后才会交给应用。不要说已经办好。',
+            ...waiting('执行'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );

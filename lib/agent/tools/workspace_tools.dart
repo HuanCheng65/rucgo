@@ -52,8 +52,8 @@ class WorkspaceReadTool extends _FileTool {
   String get name => FileTools.readName;
 
   @override
-  String get description => '读工作区里的一个文件，按行编号交回。一次最多 ${FileTools.maxLines} 行或 50 KB，'
-      '没读完的会说明从哪一行接着读（offset）。读 /skills 下的做法说明、/work 里存下的结果和自己写的文件用它。';
+  String get description => '''
+读取工作区中的一个文件，返回内容带行号。每次最多 2000 行或 50 KB；没有读完时，结果会给出继续读取的 offset。''';
 
   @override
   Map<String, Object?> get parameters => FileTools.readParameters;
@@ -72,8 +72,8 @@ class WorkspaceWriteTool extends _FileTool {
   String get name => FileTools.writeName;
 
   @override
-  String get description => '在工作区里写一个文件：不存在就新建（缺的文件夹一起建），存在就整个覆盖。'
-      '只有 /work 能写，相对路径从 /work 算。改已有文件的一部分用 edit。';
+  String get description => '''
+在 /work 中写入一个文件。文件不存在时新建，已存在时整个覆盖。只修改一部分时用 edit。''';
 
   @override
   Map<String, Object?> get parameters => FileTools.writeParameters;
@@ -92,7 +92,9 @@ class WorkspaceEditTool extends _FileTool {
   String get name => FileTools.editName;
 
   @override
-  String get description => '${FileTools.editDescription}只有 /work 里的文件能改。';
+  String get description => '''
+替换 /work 中一个文件的部分内容，可以一次替换多处。
+每个 oldText 必须与原文逐字一致，并且在文件中只出现一次。各处不能重叠，相邻的修改合并为一处。''';
 
   @override
   Map<String, Object?> get parameters => FileTools.editParameters;
@@ -111,10 +113,9 @@ class WorkspaceBashTool extends _FileTool {
   String get name => FileTools.bashName;
 
   @override
-  String get description => '在工作区里跑 bash 命令，当前目录是 /work。'
-      '有 ls、cat、grep、rg、sed、awk、jq、find、sort、wc、diff 这些常用命令，管道、重定向照常用；'
-      '没有 python、node，没有网络，装不了包。要算东西用 run_code，学校的数据用工具取。'
-      '输出太长的只交回开头，要看全部就重定向到 /work 里的文件，再用 read 分段读。';
+  String get description => '''
+在工作区中运行 bash 命令，当前目录是 /work。可以使用 ls、cat、grep、rg、sed、awk、jq、find、sort、wc、diff。没有 python、node 和网络；计算用 run_code。
+输出过长时只返回开头，需要全部内容时重定向到文件，再用 read 读取。''';
 
   @override
   Map<String, Object?> get parameters => FileTools.bashParameters;

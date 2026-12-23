@@ -114,7 +114,7 @@ void main() {
     final parts = await sessionPrompt(k6, input);
     expect(parts.systemText, contains('<style>'));
     expect(parts.tools.map((t) => t.name), contains('memory_save'));
-    expect((await k6.call(agentPromptTurn, input)).map((t) => t.id), ['meeting', 'memory']);
+    expect((await k6.call(agentPromptTurn, input)).map((t) => t.id), ['meeting']);
     results.add('系统提示约 ${(parts.systemText.length / 1000).toStringAsFixed(1)} 千字');
     results.add(await _measure('JS 改系统提示（记住，命中）  session', (_) => k6.call(agentPromptSession, input), n: 500));
     results.add(

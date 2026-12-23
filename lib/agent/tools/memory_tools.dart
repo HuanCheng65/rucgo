@@ -27,16 +27,16 @@ class MemorySaveTool extends AgentTool {
   String get name => 'memory_save';
 
   @override
-  String get description => '记下一条以后用得上的、关于这位用户的事，或改写一条已有的（给 id）。'
-      'text 是一句完整的话，写清是什么（如「约研讨间常和 2023000001、2023000002 一起」「自习喜欢图书馆三层」）。'
-      '用户说「记住」时一定要记；改了主意、发现记错了，用 id 改写那一条，不要另记一条互相矛盾的。'
-      '不要记课表、预约、余额、成绩这类随时能从学校系统查到的东西，也不要记一次性的事。';
+  String get description => '''
+记住一条关于用户的事，或传入 id 改写已有的一条。用户说「记住」时必须调用。
+- text：一句完整的话，如「自习常去图书馆三层」。
+与已有记忆矛盾时改写那一条，不要新增。随时能从学校系统查到的数据和一次性的事不要记。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'text': {'type': 'string', 'description': '要记的那句话'},
+          'text': {'type': 'string', 'description': '要记住的内容'},
           'id': {'type': 'string', 'description': '要改写的那一条的编号（mem_ 开头）；新记一条就不给'},
         },
         'required': ['text'],
@@ -76,8 +76,9 @@ class MemorySearchTool extends AgentTool {
   String get name => 'memory_search';
 
   @override
-  String get description => '按关键词查以前记下的关于这位用户的事（<memory> 里只有一行摘要，细节和没列出的在这里查）。'
-      'query 是空格分开的几个词，每个词都出现的才算；不给 query 就列出最近的几条。';
+  String get description => '''
+按关键词查询关于用户的记忆。<memory> 中只有摘要，需要细节时使用。
+- query：多个词用空格分隔，需要同时出现；不传时返回最近几条。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -122,7 +123,8 @@ class MemoryDeleteTool extends AgentTool {
   String get name => 'memory_delete';
 
   @override
-  String get description => '删掉一条记错了、过时了或用户要求忘掉的记忆。id 是 mem_ 开头的编号。';
+  String get description => '''
+删除一条记忆。记忆有误、已经过时，或用户要求忘记时使用。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -164,8 +166,9 @@ class ConversationSearchTool extends AgentTool {
   String get name => 'conversation_search';
 
   @override
-  String get description => '按关键词查以前和这位用户的对话（用户的原话与你的回答）。'
-      '用户提到「上次」「之前说过」的事、而 <memory> 里没有时用。query 是空格分开的几个词，每个词都出现在同一问一答里的才算。';
+  String get description => '''
+按关键词查询以前与用户的对话。用户提到「上次」「之前说过」、而 <memory> 中没有时使用。
+- query：多个词用空格分隔，需要出现在同一次问答中。''';
 
   @override
   Map<String, Object?> get parameters => {

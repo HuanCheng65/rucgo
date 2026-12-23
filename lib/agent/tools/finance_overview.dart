@@ -22,14 +22,11 @@ class FinanceOverviewTool extends AgentTool {
   String get returns => '{fees: {year: number, item: string, due: string, paid: string, owed: string, note?: string}[], owed_now: string, payouts: {months: {month: string /* YYYY-MM */, net: string, items: {name: string, category: string, gross: string, tax?: string, net: string}[]}[], net_total: string}}（金额是元，字符串）';
 
   @override
-  String get description =>
-      '查学费等缴费情况，以及奖学金、助学金、助教助管津贴、劳务费等发放到账。'
-      '问「学费交了没有」「还欠多少钱」「奖学金发了吗」「这个月助学金到账没有」「今年拿了多少补助」时用。'
-      'include 可选 fees 缴费、payouts 发放，不给就都要。'
-      'year 只看这一年申报的发放；keyword 只看发放项目或名称里含这几个字的（如「奖学金」「助教」「劳务」）。都不给时列最近 $recentMonths 个有发放的月份。'
-      '缴费按收费年度列出应收、实收、欠费；owed_now 是已到缴费时间还没交清的合计（以后学年的学费不算）。'
-      '发放的月份是学校申报的月份，不是到账日。金额单位是元，net 是实发。'
-      '财务系统只在校园网里能连上；连不上时给上次取到的数据，stale 写着取到的时间，回答时要说明这一点。';
+  String get description => '''
+查询学费等费用的缴纳情况，以及奖学金、助学金、津贴和劳务费的发放记录。金额单位是元。
+- include：fees 缴费、payouts 发放；不传时都查。
+- year、keyword：筛选发放记录，如 2026、「奖学金」。
+发放的月份是学校申报的月份，不是到账日期。结果中有 stale 时，说明数据的查询时间。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -38,7 +35,7 @@ class FinanceOverviewTool extends AgentTool {
       'include': {
         'type': 'array',
         'items': {'type': 'string', 'enum': _parts.toList()},
-        'description': '只要其中一项时给出',
+        'description': '只需要其中一项时传入',
       },
       'year': {'type': 'integer', 'description': '只看这一年申报的发放，如 2026'},
       'keyword': {'type': 'string', 'description': '只看发放项目或名称里含这几个字的'},

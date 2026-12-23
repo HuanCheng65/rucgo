@@ -31,19 +31,13 @@ class VisitorBookTool extends WriteTool {
 
   @override
   String get returns =>
-      '只查选项时：{campuses: string[], gates?, days?, needs_approver?, approvers?, purposes: string[], past_visitors: {id: string /* pv_ */, name, phone?, id_number?}[], booked: false, note}；预约时：{booked: boolean, booked_entries?: string[], missing?, problems?, waiting_for_user?: string, not_authorized?: string, how_to_pass?: string}';
+      '只查选项时：{campuses: string[], gates?, days?, needs_approver?, approvers?, purposes: string[], past_visitors: {id: string /* pv_ */, name, phone?, id_number?}[], next: string}；预约时：{$actionReturns, problems?: string[], booked?: string[] /* 已预约的访客和日期 */, not_booked?: string, approval?: string}';
 
   @override
-  String get description => '替用户预约访客入校（人大通）。用户说「帮我朋友约明天进校」「给我爸妈预约周六入校」时用。'
-      '不给 visitors 时只列出往期访客（编号 pv_）、可选的校区、校门、事由与是否要审批，不预约。各参数的来源：'
-      'visitors（用户给）：往期访客给 {"past": "pv_…"}；新访客给 {"name", "phone", "id_number"}，可加 "id_type"（身份证、护照、其他，默认身份证）与 "plate"（车牌）。'
-      '姓名、手机号、证件号只能来自用户的原话或往期访客，不能编；用户说「上次那位」时先不给 visitors 列出往期访客，再用 ask_user 让用户选。'
-      'campus（可推断）：校区名，只有一个可选时不用给；'
-      'dates（用户给）：来访的日子 YYYY-MM-DD，可以几天，「明天」按 <context> 换算，只能约规则里 days 天以内的；'
-      'gates（可推断）：入校的校门名，只有一个时不用给，几个时用 ask_user 问；'
-      'purpose（用户给）：事由，取 purposes 之一，选「其他」时 purpose_detail 写明；'
-      'approvers（用户给）：结果里 needs_approver 为 true 时要给审批人姓名，用 ask_user 从 approvers 里问。'
-      '缺了的会写在 missing 里。是否要用户先确认由 App 决定：booked 为 true 是已预约（卡上有「取消预约」）；有 waiting_for_user 是放到了待确认卡片上，照结果如实说。';
+  String get description => '''
+预约访客入校。不传 visitors 时返回可选项和往期访客，不会预约。
+- visitors：往期访客传 {"past": "pv_…"}；新访客传 name、phone、id_number，可以加 id_type 和 plate。只能来自用户的原话或往期访客。
+- dates、campus、gates、purpose、approvers：取值见返回的可选项。purpose 为「其他」时传 purpose_detail。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -59,7 +53,7 @@ class VisitorBookTool extends WriteTool {
                 'phone': {'type': 'string'},
                 'id_number': {'type': 'string'},
                 'id_type': {'type': 'string', 'enum': ['身份证', '护照', '其他']},
-                'plate': {'type': 'string', 'description': '车牌号，开车来时给'},
+                'plate': {'type': 'string', 'description': '车牌号，开车来访时传入'},
               },
             },
           },
@@ -120,9 +114,8 @@ class VisitorBookTool extends WriteTool {
     final rawVisitors = args.raw['visitors'];
     if (rawVisitors == null) {
       return NoAction(ToolOutput(data: {
-        'booked': false,
         ...info,
-        'note': '只列出了可选的内容，没有预约。问清访客、日子、事由后再调用。',
+        'next': '以上是可选内容，没有预约。用户说过的直接采用，事由选意思最接近的一项；没有说过的先问，再传入 visitors 等参数预约。',
       }));
     }
     if (rawVisitors is! List) throw const ToolArgumentError('visitors 应是数组');
@@ -216,11 +209,11 @@ class VisitorBookTool extends WriteTool {
     if (rules != null && days.isNotEmpty) checkVisitorDays(rules, days, context.today);
     if (missing.isNotEmpty || problems.isNotEmpty) {
       return NoAction(ToolOutput(data: {
-        'booked': false,
+        'status': 'incomplete',
         if (missing.isNotEmpty) 'missing': missing,
         if (problems.isNotEmpty) 'problems': problems,
         ...info,
-        'note': '没有预约。补齐后再调用。',
+        'next': '没有预约。补齐后再调用。',
       }));
     }
 
@@ -272,13 +265,13 @@ class VisitorBookTool extends WriteTool {
         cards: [card],
         counts: {DataKind.visitorBookings: added.length},
         data: {
-          'booked': added.isNotEmpty,
-          'booked_entries': [for (final b in added) '${b.name} ${ymd(b.start)}'],
+          'status': 'done',
+          'booked': [for (final b in added) '${b.name} ${ymd(b.start)}'],
           'not_booked': ?done.problem,
           if (done.unread)
-            'note': '已经提交了，但暂时读不到预约记录，不要再提交一次。请用户到访客页核对。'
-          else if (added.isEmpty && done.problem == null) 'note': '学校说提交成功，但预约记录里没有找到新的这几条，卡上不给取消。请用户到访客页核对。',
-          if (rules!.needsApprover) 'approval': '这一天要审批，审批通过后才生效。',
+            'note': '已提交，但暂时读不到预约记录。不要重复提交，请用户到访客页核对。'
+          else if (added.isEmpty && done.problem == null) 'note': '学校系统提示提交成功，但预约记录中没有找到，卡片上不能取消。请用户到访客页核对。',
+          if (rules!.needsApprover) 'approval': '需要审批，通过后才生效。',
           'view': viewLine(ViewLayout.group, [id]),
         },
       );
@@ -302,8 +295,7 @@ class VisitorBookTool extends WriteTool {
           items: {id: PendingActionItem(card)},
           cards: [card],
           data: {
-            'booked': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「预约」后才会提交。不要说已经约好。',
+            ...waiting('预约'),
             'view': viewLine(ViewLayout.group, [id]),
           },
         );

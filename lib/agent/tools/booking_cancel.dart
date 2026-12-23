@@ -21,16 +21,17 @@ class BookingCancelTool extends WriteTool {
   String get name => 'booking_cancel';
 
   @override
-  String get description => '取消用户自己的预约：空间预约（研讨间、自习室、成长空间）、活动报名、访客预约。'
-      '不给 booking 时列出还能取消的，每条一个编号 bk_1、bk_2……，kind 写明是哪一种；访客预约同一次提交的几天、几位一起取消；'
-      '给了 booking 时取消那一条。用户要求取消时才给 booking。是否要用户先确认由 App 决定：'
-      '结果里 cancelled 为 true 是已取消；有 waiting_for_user 是放到了待确认卡片上、用户按「取消预约」才取消，照结果如实说，不要说已经取消。';
+  String get description => '''
+取消用户的空间预约、活动报名或访客预约。
+- 不传 booking：列出可以取消的预约，不会取消。
+- 传入 booking：取消这一条。只在用户要求取消时传入。
+同一次提交的访客预约会一起取消，包括其中的几位访客和几天。取消后无法恢复。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'booking': {'type': 'string', 'description': '要取消的那条预约，给 bk_ 编号；不给就列出能取消的'},
+          'booking': {'type': 'string', 'description': '要取消的那条预约，给 bk_ 编号；不传时列出能取消的'},
         },
       };
 
@@ -95,7 +96,7 @@ class BookingCancelTool extends WriteTool {
         await done.cancel();
         final card = CancelBookingCard(done);
         return ToolOutput(
-          data: {'cancelled': true, 'booking': describe, 'view': viewLine(ViewLayout.group, [ref])},
+          data: {'status': 'done', 'booking': describe, 'view': viewLine(ViewLayout.group, [ref])},
           cards: [card],
           items: {ref: CancelItem(card)},
         );
@@ -104,8 +105,7 @@ class BookingCancelTool extends WriteTool {
         final card = CancelBookingCard(cancellation(pending: confirm));
         return ToolOutput(
           data: {
-            'cancelled': false,
-            'waiting_for_user': '已在回复下方放好待确认卡片，用户按「取消预约」后才会取消。不要说已经取消。',
+            ...waiting('取消预约'),
             'view': viewLine(ViewLayout.group, [ref]),
           },
           cards: [card],
@@ -201,7 +201,7 @@ class BookingCancelTool extends WriteTool {
         if (views.isNotEmpty) 'view': viewLine(ViewLayout.list, views.keys.toList()),
         'bookings': items,
         if (items.isEmpty && missing.isEmpty) 'note': '没有能取消的预约',
-        if (missing.isNotEmpty) 'missing': missing,
+        if (missing.isNotEmpty) 'unavailable': missing,
       },
       counts: {DataKind.reservations: items.length},
       missing: missingKinds,

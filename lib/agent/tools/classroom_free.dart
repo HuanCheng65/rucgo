@@ -18,10 +18,10 @@ class ClassroomFreeTool extends AgentTool {
   String get returns => '{date: string, results: ({period: string, building: string, free: number, rooms: string[]} | {period: string, buildings: {name: string, campus: string, free: number}[]})[]}（给了 building 是前一种，没给是后一种）';
 
   @override
-  String get description => '查空教室（上自习用，不需要预约）。问「现在哪有空教室」「明天上午公教一楼有没有空教室」时用。'
-      'date 是哪一天（YYYY-MM-DD），不给就是今天；period 是第几大节（从 1 起）；'
-      '不给 period 时，查今天就从还没结束的下一个大节查起，查别的日子就查全天每个大节。'
-      'building 是教学楼名称里的关键字，给了就列出那栋楼空着的教室，不给就列出各楼空几间。';
+  String get description => '''
+查询空闲教室，不需要预约。
+- date 默认今天。period 是第几大节；不传时，今天从下一大节开始，其他日期查全天。
+- building：教学楼名称中的关键字，传入时返回具体教室，不传时返回各楼的数量。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -29,7 +29,7 @@ class ClassroomFreeTool extends AgentTool {
         'properties': {
           'date': {'type': 'string', 'description': '哪一天，YYYY-MM-DD'},
           'period': {'type': 'integer', 'description': '第几大节，从 1 起'},
-          'building': {'type': 'string', 'description': '教学楼名称里的关键字'},
+          'building': {'type': 'string', 'description': '教学楼名称里的关键词'},
         },
       };
 

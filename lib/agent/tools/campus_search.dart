@@ -33,31 +33,24 @@ class CampusSearchTool extends AgentTool {
   String get name => 'campus_search';
 
   @override
-  String get description => '搜学校的通知和网页。分两路查，结果分开给，各带条数（count）：\n'
-      '- portal（门户通知）：学校和各部门发给全校的正式通知。放假、校历调整、任免、考试和各类全校性的安排只在这里发布。'
-      '按发布时间排，置顶的在前（标了 pinned）。只按标题字面匹配，不拆词；几个词用空格隔开时每个词分别查，命中的词多的排在前面。\n'
-      '- web（全站搜索）：三百多个学院、部门网站上的文章，如通知、公示、讲座、办事指南、规章、部门介绍。模糊匹配，会拆词，按相关度排。\n'
-      '一路 count 为 0 就是这一路没有搜到；取不到的写在 missing 里。\n'
-      'query 是关键词，几个词用空格隔开（如「研究生 学业奖学金」）。门户只认标题里的字面，关键词宜短，用标题里会出现的词。'
-      '不给 query 时看门户最新的通知（含置顶）。'
-      'since 只要这天及以后发布的（YYYY-MM-DD）；不给时只搜近一年；给 all 不限时间。'
-      '用户问往年、以前、历年的事，或近一年的结果太少时，放宽 since 或用 all 不限时间再搜一次；'
-      'site 只在全站搜索里搜某个单位（不查门户），取值是下面目录里的 id。'
-      '每条有编号 n_1、n_2……，用 campus_read 读正文；用到哪条，在那句话的句末标上它的编号 [n_1]，用户点标注就能打开原文。'
-      '回答里用到某条的内容时，在那句话末尾标上它的编号，如 [n_1]；只看了搜索摘要、没读正文的也可以标。'
-      '标了 open_only 的（公众号文章、校外网站）读不了，只能交给用户打开。\n'
-      '结果不够时看下面的目录，找到管这件事的单位，用 site 只搜它，'
-      '或者用 campus_read 读「目录:<id>」拿到它的通知列表、栏目和电话，再读通知列表页、栏目页。'
-      '有的单位不在全站搜索里（如研究生院、学工部），只能翻它的通知列表。\n'
-      '目录（id 名称（别名）：管什么）：\n${directory.brief}';
+  String get description => '''
+搜索学校的通知和网页，两类结果分开返回：
+- portal 门户通知：学校和各部门面向全校的正式通知。放假、校历、任免、考试等全校性安排只在这里发布。只匹配标题中的原词，多个词分别匹配。
+- web 全站搜索：各学院、部门网站上的通知、公示、讲座、办事指南和规章。按相关度排序。
+query 用标题中可能出现的短词；不传时返回最新的门户通知。
+默认只搜索近一年。查询往年的内容或结果太少时，把 since 提前，或传 all。
+正文用 campus_read 读取。
+结果中的 units 是可能负责这件事的单位。结果不够时，用 site 只搜索其中一个单位，或用 campus_read 读取「目录:<id>」查看它的通知列表、栏目和电话。units 中没有合适的，再从目录中选择。
+目录（id 名称）：
+${directory.brief}''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'query': {'type': 'string', 'description': '关键词，几个词用空格隔开；不给时看门户最新的通知'},
-          'since': {'type': 'string', 'description': '只要这天及以后发布的，YYYY-MM-DD；all 不限时间；不给时只搜近一年'},
-          'site': {'type': 'string', 'description': '只在全站搜索里搜目录里的这个单位，给它的 id'},
+          'query': {'type': 'string', 'description': '关键词，多个词用空格分开；不传时看门户最新的通知'},
+          'since': {'type': 'string', 'description': '只包含这天及以后发布的，YYYY-MM-DD；all 不限时间；不传时只搜近一年'},
+          'site': {'type': 'string', 'description': '只搜索目录中的这个单位，传它的 id'},
         },
       };
 
@@ -83,8 +76,8 @@ class CampusSearchTool extends AgentTool {
     if (entry != null && entry.siteIds.isEmpty) {
       entry.urls.forEach(session.allow);
       return ToolOutput(data: {
-        'note': '${entry.name}不在全站搜索里${entry.searchNote == null ? '' : '（${entry.searchNote}）'}。'
-            '请用 campus_read 读它的${entry.notices != null ? '通知列表' : '首页'}，在列表里找。',
+        'note': '${entry.name}不在全站搜索中${entry.searchNote == null ? '' : '（${entry.searchNote}）'}。'
+            '用 campus_read 读取它的${entry.notices != null ? '通知列表' : '首页'}，在其中查找。',
         'read': (entry.notices ?? entry.home).toString(),
       });
     }
@@ -171,6 +164,7 @@ class CampusSearchTool extends AgentTool {
       });
     }
     final shown = views.keys.toList();
+    final units = entry != null || query == null ? const <SiteEntry>[] : directory.inCharge(query);
     return ToolOutput(
       items: views,
       data: {
@@ -180,9 +174,10 @@ class CampusSearchTool extends AgentTool {
         if (notices != null) 'portal': {'count': portalEntries.length, 'results': portalEntries},
         if (hits != null) 'web': {'count': webEntries.length, 'results': webEntries},
         if (shown.isEmpty)
-          'note': '没有搜到。可以换个说法再搜；或者按目录找到管这件事的单位，用 site 只搜它，或用 campus_read 读它的通知列表。',
-        if (months != null) 'range': '全站搜索只搜了近 $months 个月；要更早的，放宽 since 或给 all 不限时间',
-        if (missingEntries.isNotEmpty) 'missing': missingEntries,
+          'note': '没有找到。换一个说法再搜索，或用 site 只搜索负责的单位，或用 campus_read 读取它的通知列表。',
+        if (months != null) 'range': '全站搜索只包含近 $months 个月。需要更早的内容时，把 since 提前或传 all。',
+        if (units.isNotEmpty) 'units': [for (final u in units) {'id': u.id, 'name': u.name, 'does': u.does}],
+        if (missingEntries.isNotEmpty) 'unavailable': missingEntries,
       },
       counts: {
         if (notices != null) DataKind.notices: notes.length,
@@ -228,7 +223,7 @@ class CampusSearchTool extends AgentTool {
   }
 
   static String _openOnly(Uri url) =>
-      url.host == 'mp.weixin.qq.com' ? '公众号文章，读不了，要用户自己看时在句末标上编号' : '不是学校网站，读不了，要用户自己看时在句末标上编号';
+      url.host == 'mp.weixin.qq.com' ? '公众号文章，无法读取。需要用户查看原文时，在句末标注编号。' : '不是学校网站，无法读取。需要用户查看原文时，在句末标注编号。';
 
   /// 一页全站搜索。挂搜索页的几个站轮换：一个连不上、出错或者回来的页面认不出，换下一个。
   Future<List<SearchHit>> _search(

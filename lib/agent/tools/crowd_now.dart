@@ -20,12 +20,11 @@ class CrowdNowTool extends AgentTool {
   String get returns => '{canteens?: {campus: string, window: string, updated: string, places: {name: string, people: number, peak: number, level: string}[]}, gyms?: {name: string, inside?: number, today?: number, this_hour_in?: number}[], missing?: object[]}（places 按人数从少到多排）';
 
   @override
-  String get description =>
-      '查食堂和体育场馆此刻的人数。问「现在食堂人多吗」「去哪个食堂人少」「健身房现在人多不多」「游泳馆现在去挤吗」时用。'
-      'include 可选 canteens 食堂、gyms 体育场馆，不给就都要。campus 是食堂所在校区：中关村或通州，不给是中关村。'
-      '食堂人数是最近半小时里刷卡消费的人，window 是统计的时段；level 按此刻人数占历史最多时的比例分：宽松、一般、拥挤、非常拥挤。'
-      '场馆只有装了闸机的几处有数（都在中关村：世纪馆健身房、操房、瑜伽室、动感单车室，游泳馆泳池），inside 是此刻在馆人数，today 是今天进馆人次；'
-      '没有 inside 的是今天还没有进出记录（闭馆或刚开馆）。';
+  String get description => '''
+查询食堂和体育场馆的当前人数。
+- include：canteens 食堂、gyms 场馆；不传时都查。
+- campus：食堂所在校区，默认中关村。
+食堂人数是最近半小时的刷卡人数。场馆没有 inside 时，表示今天还没有进出记录。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -34,9 +33,9 @@ class CrowdNowTool extends AgentTool {
       'include': {
         'type': 'array',
         'items': {'type': 'string', 'enum': _parts.toList()},
-        'description': '只要其中一项时给出',
+        'description': '只需要其中一项时传入',
       },
-      'campus': {'type': 'string', 'enum': _campuses.keys.toList(), 'description': '食堂所在校区，不给是中关村'},
+      'campus': {'type': 'string', 'enum': _campuses.keys.toList(), 'description': '食堂所在校区，不传时是中关村'},
     },
   };
 
@@ -116,7 +115,7 @@ class CrowdNowTool extends AgentTool {
       }
     }
 
-    if (missing.isNotEmpty) result['missing'] = missing;
+    if (missing.isNotEmpty) result['unavailable'] = missing;
     if (near != null) result['distance'] = near.basis;
     return ToolOutput(
       data: result,

@@ -292,8 +292,9 @@ void main() {
           '任务：立德研讨室\n'
           '原话：\n'
           '- 「${_said.text}」（2026-11-30 09:50）\n'
-          '结束：没有定，原话要办的办完了用 task_done 结束\n'
+          '结束：用户没有说明，办完后用 task_done 结束\n'
           '上次笔记：11月30日 已看过，没有空位\n'
+          '规则：\n$taskRules\n'
           '</task_run>');
       expect(env.budget.left, 19);
       final task = (await env.store.get('1'))!;
@@ -414,9 +415,10 @@ void main() {
       await env.store.append('1', TaskCardEntry(of.add(const Duration(minutes: 6)), of: of, index: 1, outcome: CardOutcome.declined));
       await env.runner().run('1');
       expect(env.blocks.single, endsWith('上次笔记：无\n'
-          '上次以后用户在卡片上：\n'
+          '上次唤醒以后，用户在卡片上的操作：\n'
           '- 用户撤销了约下的 立德 310 2026-12-04（周五）18:00-20:00\n'
           '- 用户对这一步选了暂不办理：预约立德 312\n'
+          '规则：\n$taskRules\n'
           '</task_run>'));
       await env.store.append('1', TaskMessagesEntry(_firstWake, [ChatMessage.user('…'), ChatMessage.assistant('好的')]));
       expect(unreportedCardNotes(await env.store.log('1')), isEmpty);

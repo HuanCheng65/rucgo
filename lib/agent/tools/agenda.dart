@@ -98,15 +98,16 @@ class AgendaChangeTool extends AgentTool {
   String get name => 'agenda_change';
 
   @override
-  String get returns => '{done: true, items: [{id, title, due?|date?, time?}], view: string}';
+  String get returns => '{status: "done", items: {id: string, title: string, due?: string, date?: string, time?: string}[], view: string}';
 
   @override
-  String get description => '添加、修改、完成、删除用户的待办，以及用户自己添加的日程。要用户去做、有做完的时候的是待办（交作业、'
-      '取东西）；到点发生的是日程（组会、讲座、聚餐）。只存在本机，直接生效，卡片上能撤销，不用先问。'
-      '用户说「记一下」「加个待办」「下周三交」，或贴来一段通知、群消息让你整理时用；几件事放在一次调用里。'
-      '改、完成、删除要先有 td_ 或 ev_ 编号，用 day_overview 查（include 只给 todos 列出全部待办）。'
-      '学校系统里的待办（from_school）和要交的材料（to_submit，用户在待办页点「去提交」）、迷你应用列的（from_app，在那个应用里办）办完自动消失，只能 hide；课、考试、预约不在这里改。'
-      '用户要的是到点提醒、定时替他办，用 task_create。';
+  String get description => '''
+添加、修改、完成、删除用户的待办和自己添加的日程。用户说「记一下」「下周三交」，或粘贴通知、群消息要求整理时使用，不用先问；多件事放在一次调用中。
+- 需要用户去做、有完成之时的是待办，如交作业、取东西；到时间发生的是日程，如组会、讲座、聚餐。
+- 时间按原文换算，原文没有写的不补。
+- 修改、完成、删除前，先用 day_overview 查到 td_ 或 ev_ 编号。
+- 带 from_school、to_submit 或 from_app 的待办完成后自动消失，只能隐藏（hide）。课程、考试和预约不能在这里修改。
+- 到时间提醒或定时办理用 task_create。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -118,28 +119,28 @@ class AgendaChangeTool extends AgentTool {
               'type': 'object',
               'properties': {
                 'action': {'type': 'string', 'enum': _actions.toList()},
-                'id': {'type': 'string', 'description': '改哪一条，td_ 或 ev_ 编号；添加时不给'},
+                'id': {'type': 'string', 'description': '改哪一条，td_ 或 ev_ 编号；添加时不传'},
                 'title': {'type': 'string', 'description': '简短的一句，只写做什么事，不带时间'},
                 'due': {
                   'type': 'string',
-                  'description': '待办的截止：YYYY-MM-DD，说了钟点的写 YYYY-MM-DD HH:MM；用户没说就不给；改成没有截止写 none',
+                  'description': '待办的截止：YYYY-MM-DD，说了钟点的写 YYYY-MM-DD HH:MM；用户没有说明时不传；改成没有截止写 none',
                 },
                 'before': {
                   'type': 'string',
-                  'description': '待办在某门课的下一节、或某条日程开始前截止时给：课程名或 ev_ 编号，不用再给 due',
+                  'description': '待办在某门课的下一节、或某条日程开始前截止时传入：课程名或 ev_ 编号，不用再传 due',
                 },
                 'about': {'type': 'string', 'description': '待办关联的课程名或 ev_ 编号'},
                 'date': {'type': 'string', 'description': '日程在哪天，YYYY-MM-DD'},
-                'start': {'type': 'string', 'description': '日程几点开始，HH:MM；全天的不给'},
-                'end': {'type': 'string', 'description': '日程几点结束，HH:MM；没说就不给，按一小时算'},
+                'start': {'type': 'string', 'description': '日程几点开始，HH:MM；全天的不传'},
+                'end': {'type': 'string', 'description': '日程几点结束，HH:MM；没有说明时不传，按一小时算'},
                 'end_date': {'type': 'string', 'description': '跨天的日程最后一天，YYYY-MM-DD'},
                 'place': {'type': 'string', 'description': '日程的地点；去掉写空字符串'},
-                'note': {'type': 'string', 'description': '待办的备注，用户说了要记的细节才给'},
+                'note': {'type': 'string', 'description': '待办的备注，用户说了要记的细节才传'},
                 'quote': {'type': 'string', 'description': '从用户贴来的原文整理时，原文里与这件事有关的话，逐字抄全，写到的要求都要有'},
                 'source': {'type': 'string', 'description': '从邮件或通知整理时，那一封、那一条的 n_ 编号'},
                 'repeat': {
                   'type': 'object',
-                  'description': '重复的给，第一次由 due 或 date 决定。update 时给就是换规则，与改别的分成两项',
+                  'description': '重复时传入，第一次由 due 或 date 决定。update 时传入就是换规则，与改别的分成两项',
                   'properties': {
                     'every': {
                       'type': 'string',
@@ -160,7 +161,7 @@ class AgendaChangeTool extends AgentTool {
                 'scope': {
                   'type': 'string',
                   'enum': ['one', 'following', 'all'],
-                  'description': '改、删重复的一条时必给：仅这次、这次及以后、全部。用户没说清就先问；待办没有 all 可改',
+                  'description': '改、删重复的一条时必传：仅这次、这次及以后、全部。用户没说清就先问；待办不支持 all',
                 },
               },
               'required': ['action'],
@@ -250,7 +251,7 @@ class AgendaChangeTool extends AgentTool {
       items: {id: ActionResultItem(card), for (final s in shown) if (s.ref case (final id, final item)) id: item},
       cards: [card],
       data: {
-        'done': true,
+        'status': 'done',
         'items': [for (final s in shown) s.data],
         if (result.dropped.isNotEmpty) 'no_longer_scheduled': [for (final d in result.dropped) ymd(d)],
         'view': viewLine(ViewLayout.group, [id]),
