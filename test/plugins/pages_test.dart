@@ -65,6 +65,7 @@ void main() {
   late Map<String, Object?> store;
   late CapabilityRegistry registry;
 
+  setUp(allowExamples);
   setUp(() {
     // 上一个测试里读到一半的资源，它的 Future 在这个测试里等不到。
     rootBundle.clear();

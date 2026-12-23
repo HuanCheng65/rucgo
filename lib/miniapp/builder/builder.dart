@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show AssetBundle;
 
 import '../../agent/llm_client.dart';
 import '../../agent/tool.dart' show ImageSupport;
+import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
 import '../../plugins/kernel.dart' show Kernel;
@@ -74,6 +75,7 @@ class AppBuilder {
     final tools = BuildTools(
       ws,
       scopes: {for (final c in registry.all) c.scope, for (final id in others.keys) 'app:$id'},
+      sdk: sdk['rucgo.ts'],
     );
     await tools.reload();
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
@@ -116,15 +118,42 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
   };
   final list = registry.all.where((c) => c.consequence != Consequence.forbidden).toList()
     ..sort((a, b) => a.name.compareTo(b.name));
-  final scopes = {for (final c in list) if (c.scope.isNotEmpty) c.scope}.toList()..sort();
+  final scopes = {
+    for (final c in list)
+      if (c.scope.isNotEmpty && permissionOf(c.name) == null) c.scope,
+  }.toList()..sort();
+  String declare(Capability c) => switch (permissionOf(c.name)) {
+    final p? => 'permissions.${p.id}',
+    null => c.scope.isEmpty ? '不用声明' : c.scope,
+  };
   return [
     '# 能力目录',
     '',
-    'SDK 里的函数背后就是这些能力。app.json 的 scopes 写用到的权限；没声明的调用会被拒（denied）。',
+    'SDK 里的函数背后就是这些能力，用到的要在 app.json 里声明，没声明的调用会被拒（denied）。',
+    '下面标着 permissions.xxx 的写进 permissions，其余的写进 scopes。',
     '',
-    '可用的权限：${scopes.join('、')}',
+    'scopes 可以写：${scopes.join('、')}',
     '',
-    for (final c in list) '- ${c.id}  权限 ${c.scope.isEmpty ? '不用声明' : c.scope}  ${level(c.consequence)}  ${c.description}',
+    '## 权限（permissions）',
+    '',
+    '第一次用到时 App 会弹窗问用户，写在这里的用途原样显示。api 2 起这样写：',
+    '',
+    '```json',
+    '"api": $miniAppApi,',
+    '"permissions": {',
+    '  "sms": { "use": "整理取件码，按驿站分组", "background": "有新快递时提醒" },',
+    '  "notify": "新到快递、截止提醒"',
+    '}',
+    '```',
+    '',
+    for (final p in AppPermission.values) '- ${p.id}：${_permissionDocs[p]}',
+    '',
+    ('不在界面上时也要读的（sms.on、on、every 里读的）写 background，没写的在后台读不到。'
+        '用户没有允许时报 not_permitted；permission(\'sms\') 能看状态、再次请求（见 /sdk/rucgo.ts）。'),
+    '',
+    '## 能力',
+    '',
+    for (final c in list) '- ${c.id}  声明 ${declare(c)}  ${level(c.consequence)}  ${c.description}',
     '',
     '## 联网（fetch）',
     '',
@@ -132,7 +161,7 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     '',
     '- `net:<主机>`：匿名访问，如 net:api.example.com；net:*.example.com 是它的各个子域名（不含 example.com 本身）。',
     ('- `school:<主机>`：以用户的身份访问学校系统，只能是 ruc.edu.cn 下的具体主机，如 school:jw.ruc.edu.cn。'
-        '统一身份认证、微人大、WebVPN 的登录由 App 代走，过期自动重新登录；这几个登录地址本身不能声明。'),
+        'permissions 里还要写 school 和用途。统一身份认证、微人大、WebVPN 的登录由 App 代走，过期自动重新登录；这几个登录地址本身不能声明。'),
     '',
     ('用户在添加应用时会看到这些主机。失败时 e.code 是 denied（没声明）、not_signed_in（用户没登录）、'
         'needs_verification（要用户去 App 里做二次验证）；连不上是 TypeError。'),
@@ -148,7 +177,7 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     if (apps.isNotEmpty) ...[
       '## 别的应用',
       '',
-      ('这些已安装的应用有对外接口，可以 `import { 名字 } from \'app:<应用编号>\'`，权限写 `app:<应用编号>`。'
+      ('这些已安装的应用有对外接口，可以 `import { 名字 } from \'app:<应用编号>\'`，scopes 写 `app:<应用编号>`，permissions 写 apps 和用途。'
           '各自导出了什么见 /sdk/apps.d.ts。'),
       '',
       for (final id in [...apps]..sort()) '- app:$id',
@@ -156,3 +185,17 @@ String capabilityDocs(CapabilityRegistry registry, {Iterable<String> apps = cons
     ],
   ].join('\n');
 }
+
+const _permissionDocs = {
+  AppPermission.sms: '短信',
+  AppPermission.schedule: '课表、考试、日程',
+  AppPermission.grades: '成绩、学分进度',
+  AppPermission.card: '校园卡余额与状态、宿舍电量',
+  AppPermission.payments: '校园卡流水与账单、缴费与发放',
+  AppPermission.records: '空间预约、办事大厅申请、报修、访客、参加过的活动、评教',
+  AppPermission.me: '姓名、学号与院系',
+  AppPermission.apps: '别的应用的对外数据与动作（scopes 里还要写 app:<编号>）',
+  AppPermission.school: '以用户的身份访问学校网站（scopes 里还要写 school:<主机>）',
+  AppPermission.notify: '发送通知。要先在界面上调 permission(\'notify\').request()；没有允许时不发、不报错',
+  AppPermission.ai: '调用用户设置的模型',
+};

@@ -98,13 +98,14 @@ class MiniRenderer {
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
 
-  Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0}) {
+  /// [banner] 是 App 加在标题下面的一条（见 permission_banner.dart）。
+  Widget page(MiniNode root, {List<Widget> extra = const [], double bottom = 0, Widget? banner}) {
     // 运行时的根是页面栈：这里只画首页，压上去的页见 [MiniPages]。
     if (root.type == 'Pages') {
-      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra);
+      return root.children.isEmpty ? const SizedBox.shrink() : page(root.children.first, extra: extra, banner: banner);
     }
     // 最外层的标签栏：当前那一格的页，底部浮着标签栏。
-    if (root.type == 'Tabs') return _MiniTabs(n: root, r: this, extra: extra);
+    if (root.type == 'Tabs') return _MiniTabs(n: root, r: this, extra: extra, banner: banner);
     // 面板单独截图时（调试工具）：照面板的样子画在空页上。
     if (root.type == 'Sheet') {
       return Builder(
@@ -150,6 +151,7 @@ class MiniRenderer {
           ...extra,
         ],
         slivers: [
+          if (banner != null) SliverToBoxAdapter(key: const ValueKey('banner'), child: banner),
           // 长列表各自是一段 sliver；其余连着的放进一列，增删、显隐都有过渡（见 MiniAnimatedColumn）。
           for (final (i, run) in _runs(root.children).indexed)
             if (run.single?.type == 'VList')
@@ -1765,11 +1767,12 @@ class _IconButton extends StatelessWidget {
 
 /// 应用最外层的标签栏（Tabs）：上面是当前那一格的页，底部浮着和 App 底栏同一种玻璃的标签栏。
 class _MiniTabs extends StatelessWidget {
-  const _MiniTabs({required this.n, required this.r, required this.extra});
+  const _MiniTabs({required this.n, required this.r, required this.extra, this.banner});
 
   final MiniNode n;
   final MiniRenderer r;
   final List<Widget> extra;
+  final Widget? banner;
 
   static const barHeight = 62.0;
 
@@ -1787,7 +1790,7 @@ class _MiniTabs extends StatelessWidget {
         Positioned.fill(
           child: current == null
               ? const SizedBox.shrink()
-              : r.page(current, extra: extra, bottom: barHeight + floatGap),
+              : r.page(current, extra: extra, banner: banner, bottom: barHeight + floatGap),
         ),
         Positioned(
           left: 0,

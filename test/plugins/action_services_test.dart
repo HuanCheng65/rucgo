@@ -144,6 +144,7 @@ void main() {
   late _Reserve reserve;
   late ProviderContainer container;
 
+  setUp(allowExamples);
   setUp(() {
     rootBundle.clear();
     dir = Directory.systemTemp.createTempSync('bookguard');

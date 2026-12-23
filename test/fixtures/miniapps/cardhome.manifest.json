@@ -3,9 +3,13 @@
   "name": "餐费预算",
   "icon": "restaurant",
   "description": "校园卡页换成本月餐费还剩多少",
+  "api": 2,
+  "permissions": {
+    "card": "显示余额",
+    "payments": "统计本月餐费"
+  },
   "scopes": [
     "store",
-    "card:read",
     "pages"
   ],
   "uses": [],

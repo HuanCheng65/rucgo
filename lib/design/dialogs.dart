@@ -65,6 +65,37 @@ Future<T?> showRucDialog<T>(
       ),
     );
 
+/// 几个选项一样重、必须选一个的对话框（迷你应用要一项权限）：都是浅灰底，点外面不关，按返回得到
+/// null。[vertical] 时照给的先后上下排，否则等宽并排。
+Future<T?> showRucQuestion<T>(
+  BuildContext context, {
+  Widget? leading,
+  required String title,
+  Widget? content,
+  required List<RucDialogAction<T>> actions,
+  required bool vertical,
+}) =>
+    _push<T>(
+      context,
+      barrierDismissible: false,
+      builder: (dialog) => _RucDialog(
+        leading: leading,
+        title: title,
+        body: null,
+        content: content,
+        scrollable: true,
+        vertical: vertical,
+        actions: [
+          for (final action in actions)
+            _DialogButton(
+              label: action.label,
+              kind: _Kind.secondary,
+              onPressed: () => Navigator.of(dialog).pop(action.value),
+            ),
+        ],
+      ),
+    );
+
 /// 要用户拿主意的确认框。点了 [confirm] 得到真；点 [dismiss] 或点外面关上得到假。
 ///
 /// 文案的规矩见设计规范「按钮写动作」：[title] 写动作本身、不带问号，[confirm] 与它
@@ -183,6 +214,39 @@ _RucDialogRoute<T> _route<T>(
       builder: builder,
     );
 
+/// 对话框的标题。一行放不下时在「名字」后面断开，不把动作拆成两半（「读取余额与电 / 量」）。
+class _Title extends StatelessWidget {
+  const _Title(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final at = text.indexOf('」') + 1;
+    if (at == 0 || at == text.length) return Text(text, style: style);
+    double width(String s) {
+      final p = TextPainter(
+        text: TextSpan(text: s, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final w = p.width;
+      p.dispose();
+      return w;
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final (head, tail) = (text.substring(0, at), text.substring(at));
+        final fits = width(text) <= box.maxWidth || width(head) > box.maxWidth || width(tail) > box.maxWidth;
+        return Text(fits ? text : '$head\n$tail', semanticsLabel: text, style: style);
+      },
+    );
+  }
+}
+
 class _RucDialog extends StatelessWidget {
   const _RucDialog({
     required this.title,
@@ -190,7 +254,15 @@ class _RucDialog extends StatelessWidget {
     required this.scrollable,
     required this.vertical,
     required this.actions,
+    this.leading,
+    this.content,
   });
+
+  /// 标题上面的图标。
+  final Widget? leading;
+
+  /// 正文不是一段字时用它。
+  final Widget? content;
 
   final String? title;
   final String? body;
@@ -206,7 +278,7 @@ class _RucDialog extends StatelessWidget {
     final t = context.type;
     final title = this.title;
     final body = this.body;
-    final text = body == null ? null : Text(body, style: t.body);
+    final text = content ?? (body == null ? null : Text(body, style: t.body));
 
     // 安全区由 DialogRoute 让出。
     return Center(
@@ -234,7 +306,8 @@ class _RucDialog extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (title != null) Text(title, style: t.heading),
+                          if (leading case final leading?) ...[leading, const SizedBox(height: Gap.l)],
+                          if (title != null) _Title(title, style: t.heading),
                           if (title != null && text != null) const SizedBox(height: Gap.s),
                           if (text != null)
                             scrollable ? Flexible(child: SingleChildScrollView(child: text)) : text,

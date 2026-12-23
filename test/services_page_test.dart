@@ -100,7 +100,7 @@ void main() {
     await tester.enterText(find.byType(TextField), '电费');
     await tester.pump();
 
-    expect(find.text('应用'), findsOneWidget);
+    expect(find.text('功能'), findsOneWidget);
     expect(_label('电费'), findsOneWidget);
   });
 

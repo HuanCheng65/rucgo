@@ -8,6 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../miniapp/hosts.dart';
+import '../miniapp/manage/app_page.dart';
+import '../miniapp/manage/manage_parts.dart' show pushManage;
+import '../state/campus_actions.dart' show rootNavigatorProvider;
 import '../auth/topology.dart';
 import '../background/refresh.dart';
 import '../background/worker.dart';
@@ -214,12 +218,21 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(showUpdateSheet(context));
       }
     });
+    // 应用替用户检查一件要办的事时，权限弹窗开在最外层。
+    MiniAppHosts.rootContext = () => ref.read(rootNavigatorProvider).currentContext;
     // 应用改 App 的部分连续出错、被停用了：记下来，告诉用户。
     stopFailedApps(ref.read(pluginKernelProvider), (app) {
       // 可能正在画这一帧，提示放到之后。
       WidgetsBinding.instance
         ..addPostFrameCallback((_) {
-          if (mounted) ScaffoldMessenger.of(context).showRucSnackBar(L10n.of(context).appChangesFailed(app.name));
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showRucSnackBar(
+              L10n.of(context).appChangesFailed(app.name),
+              action: SnackBarAction(
+                label: L10n.of(context).appChangesFailedView,
+                onPressed: () => pushManage(context, MiniAppManagePage(id: app.id)),
+              ),
+            );
         })
         ..scheduleFrame();
     });

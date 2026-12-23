@@ -10,6 +10,7 @@ library;
 
 import 'dart:convert';
 
+import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
 
@@ -83,6 +84,11 @@ class StudioSandbox {
         }
     }
     final capability = registry.lookup(name);
+    // 权限没写进 app.json 的，试跑时就报出来。别的声明交付前核对。
+    final own = {...?declared?.call()};
+    if (own.contains(DeclaredPermissions.strict) && permissionOf(capability.name) != null) {
+      if (undeclared(capability, null, own) case final why?) throw CapabilityError(CapabilityError.denied, why);
+    }
     if (capability.consequence == Consequence.read) {
       return registry.call(name, args, _caller);
     }
@@ -182,12 +188,12 @@ class StudioSandbox {
   static Object? _copy(Object? v) => v == null ? null : jsonDecode(jsonEncode(v));
 }
 
-/// app.json 的文本里声明的权限；写错或没写时为空。
+/// app.json 的文本里声明的，交给能力层核对的样子；写错或没写时为空。
 List<String> appScopes(String? appJson) {
   if (appJson == null) return const [];
   try {
     return switch (jsonDecode(appJson)) {
-      {'scopes': final List<Object?> list} => [for (final s in list) if (s is String) s],
+      final Map<String, Object?> json => [...DeclaredPermissions.of(json).granted],
       _ => const [],
     };
   } on FormatException {

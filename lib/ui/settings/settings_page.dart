@@ -5,6 +5,9 @@ import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../miniapp/manage/apps_page.dart';
+import '../../miniapp/user_apps.dart';
+import '../../plugins/switches.dart';
 import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/reminders.dart';
@@ -182,6 +185,23 @@ class _Categories extends ConsumerWidget {
             title: l10n.assistantName,
             value: assistant == null ? null : assistantModelSummary(l10n, assistant),
             onTap: () => AssistantSettingsPage.open(context),
+          ),
+          ListenableBuilder(
+            listenable: Listenable.merge([UserApps.changes, PluginSwitches.changes]),
+            builder: (context, _) {
+              final failed = allMiniApps.where((a) => PluginSwitches.failed(a.caller)).length;
+              return SettingsCategoryRow(
+                icon: icon(hues.miniApps, Icons.extension_rounded),
+                title: l10n.settingsMiniApps,
+                value: failed > 0
+                    ? l10n.settingsMiniAppsFailed(failed)
+                    : allMiniApps.isEmpty
+                    ? null
+                    : l10n.settingsMiniAppsCount(allMiniApps.length),
+                valueColor: failed > 0 ? c.warning : null,
+                onTap: () => push(const MiniAppsPage()),
+              );
+            },
           ),
           SettingsCategoryRow(
             icon: icon(hues.card, Icons.credit_card_rounded),

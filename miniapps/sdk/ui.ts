@@ -3,7 +3,7 @@
 // 让常见写法更短。颜色、间距、圆角、字号只能用下面这几个名字，样式由 App 统一。
 
 /// <reference path="./jsx.d.ts" />
-import { open, state, type Component, type Resource } from './rucgo';
+import { open, state, __refusal, type Component, type Resource } from './rucgo';
 
 const { h, Fragment } = globalThis as any;
 
@@ -280,13 +280,17 @@ export const Loading = native<{}>('Loading');
 
 /**
  * resource 取来的数据：加载中显示转圈，出错显示原因和「重试」，有数据就交给 children。
- * 重取时保留旧数据；重取出错时在旧数据上面提示。
+ * 重取时保留旧数据；重取出错时在旧数据上面提示。用户没有允许这项权限时显示「未允许…」和「允许」；
+ * 有别的办法可用（手动添加）时，先看 permission() 换成自己的界面。
  *
  *   <Loaded value={rooms}>{(list) => list.map((r) => <Row key={r.id} title={r.name} />)}</Loaded>
  */
 export function Loaded<T>({ value, children }: { value: Resource<T>; children: (data: T) => Child }): JSX.Element {
   const render = Array.isArray(children) ? (children as any)[0] : children;
-  const error = value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
+  const access = __refusal(value.error);
+  const error = access
+    ? h('Message', { kind: 'info', text: value.error!, actionLabel: '允许', onAction: () => access.request().then((s) => { if (s === 'granted') value.reload(); }) })
+    : value.error && h('Message', { kind: 'error', text: value.error, actionLabel: '重试', onAction: value.reload });
   if (value.data == null) return value.error ? error : h('Loading', {});
   return h(Fragment, {}, error || null, render(value.data));
 }

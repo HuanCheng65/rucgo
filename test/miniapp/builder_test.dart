@@ -76,7 +76,7 @@ export default function Home() {
 }
 ''';
 
-const _json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "scopes": ["store"]}';
+const _json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "api": 2, "scopes": ["store"]}';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -291,7 +291,7 @@ void main() {
 
     await tools.run(BuildTools.writeName, {
       'path': 'app.json',
-      'content': '{"id": "counter", "name": "快递数", "icon": "add", "description": "待取快递数", "scopes": ["app:parcels"]}',
+      'content': '{"id": "counter", "name": "快递数", "icon": "add", "description": "待取快递数", "api": 2, "permissions": {"apps": "统计待取快递"}, "scopes": ["app:parcels"]}',
     });
     const app = '''
 import { waiting, markPicked } from 'app:parcels';
@@ -323,7 +323,7 @@ export default function Home() {
     final good = await tools.run(BuildTools.bashName, {'command': 'rucgo check'});
     expect(good.text, isNot(contains('error')));
     expect(
-      BuildTools.appJsonProblems('{"id": "counter", "name": "快递数", "description": "x", "scopes": ["app:parcels"]}',
+      BuildTools.appJsonProblems('{"id": "counter", "name": "快递数", "description": "x", "api": 2, "permissions": {"apps": "统计待取快递"}, "scopes": ["app:parcels"]}',
           scopes: tools.scopes),
       isEmpty,
     );
@@ -387,19 +387,17 @@ export default function Home() {
     expect(BuildTools.appJsonProblems(_json, scopes: {'store'}), isEmpty);
     expect(BuildTools.appJsonProblems(_json, scopes: {'notify'}).single, contains('没有「store」'));
     expect(BuildTools.appJsonProblems('{"id": "A b"}').join(), allOf(contains('id 只能用'), contains('缺少 name')));
-    String withScopes(String scopes) => '{"id": "web", "name": "网", "description": "x", "scopes": [$scopes]}';
+    String withScopes(String scopes) => '{"id": "web", "name": "网", "description": "x", "api": 2, "permissions": {"school": "查成绩"}, "scopes": [$scopes]}';
     expect(BuildTools.appJsonProblems(withScopes('"net:api.example.com", "net:*.example.com", "school:jw.ruc.edu.cn"'), scopes: {}),
         isEmpty);
     expect(BuildTools.appJsonProblems(withScopes('"net:https://api.example.com/x"'), scopes: {}).single, contains('只写主机名'));
     expect(BuildTools.appJsonProblems(withScopes('"school:*.ruc.edu.cn"'), scopes: {}).single, contains('具体主机'));
   });
 
-  test('权限单把联网的声明并成两行', () {
+  test('添加时只列不另外问的：网站并成一行，用到时问的不在里面', () {
     final lines = scopeLines({'notify', 'net:api.example.com', 'net:*.example.com', 'school:jw.ruc.edu.cn', 'school:xw.ruc.edu.cn'});
     expect([for (final (_, text) in lines) text], [
-      '能以你的身份访问学校系统：jw.ruc.edu.cn、xw.ruc.edu.cn',
-      '能联网访问：example.com 的各个子站、api.example.com',
-      '发送通知',
+      '访问网站：example.com 的子网站、api.example.com',
     ]);
   });
 }

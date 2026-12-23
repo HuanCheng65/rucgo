@@ -168,9 +168,20 @@ class MiniAppHost extends ChangeNotifier {
   /// 有新短信等：叫应用再看一眼。
   void wake() => _send(('wake',));
 
+  /// 用户最近一次点按应用里的东西是什么时候。列表要行、改值不算。
+  DateTime? _tappedAt;
+
+  /// 用户刚点了应用里的按钮：拒绝过的权限，这时应用才能请 App 再问一次。
+  bool get justTapped => switch (_tappedAt) {
+    null => false,
+    final at => DateTime.now().difference(at) < const Duration(seconds: 1),
+  };
+
   /// 用户操作或列表要行。[surface] 是在哪处界面上。
-  void event(int handler, [Object? value, String surface = 'app']) =>
-      _send(('event', handler, value == null ? null : jsonEncode(value), surface));
+  void event(int handler, [Object? value, String surface = 'app']) {
+    if (value == null) _tappedAt = DateTime.now();
+    _send(('event', handler, value == null ? null : jsonEncode(value), surface));
+  }
 
   /// 等到应用没事可做（没有待跑的步、没有在办的能力调用），最多等 [timeout]。出错也算完。
   Future<void> whenIdle({Duration timeout = const Duration(seconds: 20)}) {

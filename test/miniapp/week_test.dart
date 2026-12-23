@@ -72,6 +72,8 @@ Map<String, Object?> _timetable() {
 }
 
 void main() {
+  setUp(allowExamples);
+
   test('SVG 路径', () {
     final tri = parseSvgPath('M0 0 L10 0 L10 10 Z');
     expect(tri.contains(const Offset(8, 2)), isTrue);

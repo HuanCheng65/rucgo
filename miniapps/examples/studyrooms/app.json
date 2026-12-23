@@ -3,12 +3,10 @@
   "name": "研讨间",
   "icon": "room",
   "description": "成长空间时段有空位时提醒，确认后预约",
-  "scopes": [
-    "store",
-    "notify",
-    "tile",
-    "spaces:read",
-    "spaces:book",
-    "pages"
-  ]
+  "api": 2,
+  "permissions": {
+    "records": "显示已约的研讨间",
+    "notify": "有空位时提醒"
+  },
+  "scopes": ["store", "tile", "spaces:read", "spaces:book", "pages"]
 }

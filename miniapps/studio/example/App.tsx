@@ -1,9 +1,9 @@
 // 电费提醒：显示宿舍剩余电量，低于设定值时通知。
-import { stored, state, resource, channels, notifications, tile, every, card, errorMessage } from 'rucgo';
-import { Page, Section, Row, Field, Stat, Text, Tile, Loaded } from 'rucgo/ui';
+import { stored, state, resource, channels, notifications, tile, every, card, permission, errorMessage } from 'rucgo';
+import { Page, Section, Row, Field, Toggle, Stat, Text, Tile, Loaded } from 'rucgo/ui';
 
 // 存在本机的数据：直接改，界面和通知自动跟着变。改名会丢数据，key 定了就别动。
-const settings = stored('settings', { below: 20 });
+const settings = stored('settings', { remind: false, below: 20 });
 // 不存盘的状态：写法一样，只是关掉应用就没了。
 const last = state({ kwh: null as number | null, error: null as string | null });
 
@@ -23,7 +23,7 @@ channels({ low: { name: '电量不足', kind: 'reminder' } });
 
 // 通知是从数据算出来的：此刻该有哪些就返回哪些，不用自己发和撤。
 notifications(() =>
-  last.kwh != null && last.kwh < settings.below
+  settings.remind && last.kwh != null && last.kwh < settings.below
     ? [{ id: 'low', channel: 'low', title: `剩余电量 ${last.kwh} kWh`, body: '低于提醒值，请及时充值。' }]
     : [],
 );
@@ -38,6 +38,11 @@ tile(({ w }) => (
   </Tile>
 ));
 
+// 通知第一次多半在后台发，那时不能询问用户：打开提醒时就请求授权，不允许就不打开。
+async function setRemind(on: boolean) {
+  settings.remind = on && (await permission('notify').request()) === 'granted';
+}
+
 export default function Home() {
   const dorm = resource(() => card.dorm());
   return (
@@ -50,8 +55,11 @@ export default function Home() {
         )}
       </Loaded>
       <Section title="提醒">
-        <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
-          onChange={(v) => { if (v != null) settings.below = v; }} />
+        <Toggle label="电量低时提醒" value={settings.remind} onChange={setRemind} />
+        {settings.remind && (
+          <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
+            onChange={(v) => { if (v != null) settings.below = v; }} />
+        )}
       </Section>
     </Page>
   );

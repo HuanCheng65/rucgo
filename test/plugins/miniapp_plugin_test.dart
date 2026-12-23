@@ -55,6 +55,7 @@ void main() {
   late Map<String, Object?> store;
   late List<String> sent;
 
+  setUp(allowExamples);
   setUp(() async {
     kernel = Kernel();
     jsHost = JsHost();

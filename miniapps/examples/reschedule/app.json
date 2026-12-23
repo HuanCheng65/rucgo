@@ -3,5 +3,9 @@
   "name": "调课",
   "icon": "event_repeat",
   "description": "记下临时调课、停课，课表、日程和上课提醒一起改",
-  "scopes": ["store", "academic:read"]
+  "api": 2,
+  "permissions": {
+    "schedule": "选择要调整的课"
+  },
+  "scopes": ["store"]
 }

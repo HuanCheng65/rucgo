@@ -21,8 +21,10 @@
 //   media.pick()                      让用户选图，<Image src={'media:' + id} />、image(id) 交给模型
 //
 // 底下的能力（store、notify、sms、clipboard、places、spaces 和学校数据）也可以直接调，都返回 Promise。失败时
-// 拒绝，错误带 code：not_signed_in、needs_verification、not_available、school_error、declined、denied、limited、
-// retired、invalid、failed。
+// 拒绝，错误带 code：not_signed_in、needs_verification、not_available、school_error、not_permitted、declined、denied、
+// limited、retired、invalid、failed。
+//
+// 用户的数据第一次用到时 App 会弹窗问，Promise 等用户选完再继续；没有允许是 not_permitted，见 permission()。
 
 /// <reference path="./jsx.d.ts" />
 
@@ -129,9 +131,19 @@ export interface Resource<T> {
   reload: () => void;
 }
 
+/** 「未允许读取短信」这句话说的是哪项权限（Loaded 用它给出「允许」）。 */
+const refusals = new Map<string, string>();
+export const __refusal = (message: string | null): PermissionState | null => {
+  const key = message && refusals.get(message);
+  if (!key) return null;
+  const at = key.indexOf(':');
+  return at < 0 ? permission(key as PermissionName) : permission(key.slice(0, at) as 'school', key.slice(at + 1));
+};
+
 /** 能力失败时给人看的那句话。 */
 export function errorMessage(e: unknown): string {
-  const code = (e as CapabilityError)?.code;
+  const { code, permission: key } = (e ?? {}) as CapabilityError;
+  if (code === 'not_permitted' && key) refusals.set((e as Error).message, key);
   if (code === 'not_signed_in') return '登录已过期，请重新登录';
   if (code === 'denied') return '没有使用这项功能的权限';
   if (code === 'not_available') return (e as Error)?.message || '此设备不支持这项功能';
@@ -290,14 +302,80 @@ export function toast(text: string, options?: { action: string; onAction: () => 
 
 /**
  * 能力调用（与 fetch）失败时错误上的 code。not_signed_in：用户在 App 里没登录或登录失效；
- * needs_verification：统一身份认证要用户先做二次验证；network：连不上（fetch 里照标准是 TypeError）。
+ * needs_verification：统一身份认证要用户先做二次验证；not_permitted：用户没有允许这项权限（permission 是哪一项）；
+ * declined：用户在办理的确认框里取消了；denied：app.json 里没有声明；network：连不上（fetch 里照标准是 TypeError）。
  */
 export type ErrorCode =
-  | 'not_signed_in' | 'needs_verification' | 'not_available' | 'school_error' | 'declined' | 'denied' | 'limited'
+  | 'not_signed_in' | 'needs_verification' | 'not_available' | 'school_error' | 'not_permitted' | 'declined' | 'denied' | 'limited'
   | 'retired' | 'invalid' | 'failed' | 'network';
 export interface CapabilityError extends Error {
   code: ErrorCode;
+  /** not_permitted 时是哪一项，如 'sms'、'school:lib.ruc.edu.cn'。 */
+  permission?: string;
 }
+
+/** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
+export type PermissionName =
+  | 'sms' | 'schedule' | 'grades' | 'card' | 'payments' | 'records' | 'me' | 'notify' | 'ai';
+
+export interface PermissionState {
+  /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
+  status: 'granted' | 'denied' | 'unasked';
+  /** 在后台时（sms.on、every、on）能不能用。 */
+  background: boolean;
+  /**
+   * 请用户授权，返回之后的状态。用户拒绝过的，只有在按钮的 onPress 里调才会再弹窗。
+   */
+  request: () => Promise<'granted' | 'denied' | 'unasked'>;
+}
+
+const permissionCells = new Map<string, { state: PermissionState; refresh: () => void }>();
+
+/**
+ * 一项权限的状态，用户在别处改了也会跟着变。读数据不用先调它：App 会在第一次用到时问。
+ * 通知要自己请求：第一条通知多半在后台发，那时弹不了窗，所以在用户打开提醒时调
+ * permission('notify').request()；在后台调用模型的也一样，先请求 'ai'。
+ * 读数据没有允许时想换一种界面，才看它：
+ *
+ *   const access = permission('sms');
+ *   {access.status === 'denied'
+ *     ? <Message text="未允许读取短信" detail="可手动添加取件码" actionLabel="允许读取" onAction={access.request} />
+ *     : <ParcelList />}
+ *
+ * 学校网站按主机、别的应用按编号分开：permission('school', 'lib.ruc.edu.cn')、permission('apps', 'parcels')。
+ */
+export function permission(name: PermissionName): PermissionState;
+export function permission(name: 'school' | 'apps', target: string): PermissionState;
+export function permission(name: string, target?: string): PermissionState {
+  const key = target ? `${name}:${target}` : name;
+  const known = permissionCells.get(key);
+  if (known) return known.state;
+  let ready = !!g.__surface;
+  const apply = (r: { status: PermissionState['status']; background: boolean }) => {
+    cell.status = r.status;
+    cell.background = r.background;
+    return r.status;
+  };
+  const refresh = () => call('permission.get@1', { permission: name, target }).then(apply);
+  const first = ready ? null : refresh().catch(() => {}).then(() => { ready = true; });
+  const cell = rt.reactive(
+    { status: 'unasked' as PermissionState['status'], background: false },
+    { gate: () => (ready ? null : first) },
+  ).proxy;
+  const state: PermissionState = {
+    get status() { return cell.status; },
+    get background() { return cell.background; },
+    // 状态还没读到时也能请求。
+    request: () => call('permission.request@1', { permission: name, target }).then(apply),
+  };
+  permissionCells.set(key, { state, refresh: () => void refresh().catch(() => {}) });
+  return state;
+}
+
+// 用户改了选择时 App 会叫醒应用。
+rt.onWake(() => {
+  for (const c of permissionCells.values()) c.refresh();
+});
 
 const iso = (d: Date | string | undefined) => (d instanceof Date ? d.toISOString() : d);
 
@@ -315,6 +393,14 @@ export const store = {
   keys: (): Promise<string[]> => call('store.keys@1'),
 };
 
+// 用户没有允许通知：不发，也不算出错。记下来，允许了再补。
+let notifyRefused = false;
+const quietly = (p: Promise<void>): Promise<void> =>
+  p.catch((e: CapabilityError) => {
+    if (e.code !== 'not_permitted') throw e;
+    notifyRefused = true;
+  });
+
 /** 发通知时带上的渠道：{ key, name, kind }，不给就走应用的默认渠道。 */
 export interface ChannelRef {
   key: string;
@@ -322,14 +408,15 @@ export interface ChannelRef {
   kind: ChannelKind;
 }
 
+/** 立即、常驻、定时的通知。发之前要在界面上请求过授权（permission('notify').request()），没有允许时不发，也不报错。一般用 notifications() 从数据算，不直接调。 */
 export const notify = {
   send: (title: string, body?: string, key?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
-    call('notify.send@1', { title, body, key, actions, channel }),
+    quietly(call('notify.send@1', { title, body, key, actions, channel })),
   pin: (key: string, title: string, body?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
-    call('notify.pin@1', { key, title, body, actions, channel }),
+    quietly(call('notify.pin@1', { key, title, body, actions, channel })),
   schedule: (key: string, at: Date, title: string, body?: string, actions?: NotifyButton[], channel?: ChannelRef): Promise<void> =>
-    call('notify.schedule@1', { key, at: iso(at), title, body, actions, channel }),
-  cancel: (key: string): Promise<void> => call('notify.cancel@1', { key }),
+    quietly(call('notify.schedule@1', { key, at: iso(at), title, body, actions, channel })),
+  cancel: (key: string): Promise<void> => quietly(call('notify.cancel@1', { key })),
 };
 
 export const clipboard = {
@@ -627,7 +714,7 @@ interface Ai {
 }
 
 /**
- * 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）。每个应用每天最多 50 次。
+ * 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）。每个应用每天最多 50 次。
  *   const code = await ai`从 ${text} 里找出取件码`.as(s.string())
  *   for await (const e of ai`总结 ${notes}`) if (e.type === 'text') state.summary = e.text
  *   const r = await ai.generate({ system, messages: [{ role: 'user', content: [image(p), '这是什么'] }] })
@@ -689,7 +776,7 @@ export interface MyBooking {
   cancellable: boolean;
 }
 
-/** 成长空间（学生社区宿舍楼里的研讨室、活动室）。要声明 spaces:read，约要 spaces:book。 */
+/** 成长空间（学生社区宿舍楼里的研讨室、活动室）。scopes 写 spaces:read，约要 spaces:book；看我的预约在 permissions 里写 records。 */
 export const spaces = {
   rooms: (): Promise<Room[]> => call('spaces.rooms@1'),
   /** 从 from（YYYY-MM-DD，默认今天）起 days 天（默认 7，最多 14）。 */
@@ -722,7 +809,7 @@ export interface Profile {
   organization: string;
 }
 
-/** 当前身份。要声明 me:read。 */
+/** 当前身份。要在 permissions 里写 me。 */
 export const me = {
   profile: (): Promise<Profile> => call('me.profile.get@1'),
 };
@@ -738,7 +825,7 @@ export interface CalendarEvent {
   allDay: boolean;
 }
 
-/** 门户日程（课、考试、会议、个人日程）。要声明 calendar:read。 */
+/** 门户日程（课、考试、会议、个人日程）。要在 permissions 里写 schedule。 */
 export const calendar = {
   /** 从 from（默认今天）起 days 天（默认 7，最多 31）。 */
   events: ({ from, days }: { from?: string; days?: number } = {}): Promise<CalendarEvent[]> =>
@@ -787,7 +874,7 @@ export interface CourseOffering {
   sessions: { weekday: number | null; firstPeriod: number | null; lastPeriod: number | null; weeks: string; room: string }[];
 }
 
-/** 考试、成绩、培养方案、全校开课。要声明 academic:read。身份没有的一项报 not_available。 */
+/** 课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）。身份没有的一项报 not_available。 */
 export const academic = {
   /** 本科生本学期的考试。只能在 App 打开时取。 */
   exams: (): Promise<Exam[]> => call('academic.exams.list@1'),
@@ -871,7 +958,7 @@ export interface Dorm {
   pricePerKwh: number | null;
 }
 
-/** 校园卡与宿舍电费。要声明 card:read，挂失、解挂要 card:loss。month 写 YYYY-MM，默认本月。 */
+/** 校园卡与宿舍电费。余额、电量在 permissions 里写 card，流水、账单写 payments；挂失、解挂在 scopes 里写 card:loss。month 写 YYYY-MM，默认本月。 */
 export const card = {
   account: (): Promise<CardAccount> => call('card.account.get@1'),
   trades: (month?: string): Promise<Trade[]> => call('card.trades.list@1', { month }),
@@ -886,7 +973,7 @@ export const card = {
   cancelLoss: (): Promise<void> => call('card.loss.cancel@1'),
 };
 
-/** 缴费与发放。要声明 finance:read。 */
+/** 缴费与发放。要在 permissions 里写 payments。 */
 export const finance = {
   records: (): Promise<{
     fees: { year: number; item: string; due: number; paid: number; owed: number }[];
@@ -943,7 +1030,7 @@ export interface BookingForm {
 }
 
 /**
- * 图书馆、教室等预约平台（成长空间见 spaces）。要声明 spaces:read，预约、取消要 spaces:book。
+ * 图书馆、教室等预约平台（成长空间见 spaces）。scopes 写 spaces:read，预约、取消要 spaces:book；看我的预约在 permissions 里写 records。
  * 找房间：venues → types(场馆) → dates(类型) → rooms(类型, 日期)；约之前用 form(房间) 看要填什么。
  */
 export const bookings = {
@@ -996,7 +1083,7 @@ export interface Activity {
   registered: number;
 }
 
-/** 校园活动。要声明 activities:read，报名、取消要 activities:join。 */
+/** 校园活动。scopes 写 activities:read，报名、取消要 activities:join；参加过的在 permissions 里写 records。 */
 export const activities = {
   upcoming: (): Promise<Activity[]> => call('activities.list@1'),
   /** 参加过的，从晚到早，limit 默认 20、最多 50。 */
@@ -1011,7 +1098,7 @@ export const activities = {
   cancel: (id: number): Promise<{ message: string }> => call('activities.cancel@1', { id }),
 };
 
-/** 办事大厅。要声明 hall:read，撤回要 hall:revoke。发起申请用 openPage('hall.apply', { matter: id })。 */
+/** 办事大厅。找事项在 scopes 里写 hall:read，我的申请在 permissions 里写 records，撤回要 scopes 的 hall:revoke。发起申请用 openPage('hall.apply', { matter: id })。 */
 export const hall = {
   /** online 为 false 的只能线下或扫码办理。 */
   search: (keyword: string, limit?: number): Promise<{ id: number; name: string; departments: string[]; online: boolean }[]> =>
@@ -1043,7 +1130,7 @@ export interface RepairForm {
   }[];
 }
 
-/** 报修：network 网络、card 校园卡、billing 网费。要声明 repair:read，提交要 repair:submit。 */
+/** 报修：network 网络、card 校园卡、billing 网费。报修表在 scopes 里写 repair:read，报修记录在 permissions 里写 records，提交要 scopes 的 repair:submit。 */
 export const repair = {
   /** 这张表要填什么。栏目由学校定，按它画界面，不要写死。 */
   form: (kind: RepairKind): Promise<RepairForm> => call('repair.form.get@1', { kind }),
@@ -1086,7 +1173,7 @@ export type Visitor = (
   workUnit?: string;
 };
 
-/** 替访客预约入校。要声明 visitor:read，预约、取消要 visitor:book。预约记录不含访客电话。 */
+/** 替访客预约入校。可选项在 scopes 里写 visitor:read，预约记录、往期访客在 permissions 里写 records，预约、取消要 scopes 的 visitor:book。预约记录不含访客电话。 */
 export const visitors = {
   options: (campus?: string): Promise<VisitorOptions> => call('visitor.options.get@1', { campus }),
   /** 以前约过的访客，phone、idNumber 只有末四位。 */
@@ -1130,7 +1217,7 @@ export type EvaluationAnswers = Record<
   { options?: string[]; optionText?: Record<string, string>; text?: string; second?: string }
 >;
 
-/** 期末评教。要声明 evaluation:read，保存、提交要 evaluation:submit。先保存、再提交，提交后不能改。 */
+/** 期末评教。批次在 scopes 里写 evaluation:read，课程与问卷在 permissions 里写 records，保存、提交要 scopes 的 evaluation:submit。先保存、再提交，提交后不能改。 */
 export const evaluation = {
   /** distinctRequired 为 true 的，一门课各题不能都选同一档；supported 为 false 的要在网页上评。 */
   batches: (): Promise<{
@@ -1376,7 +1463,7 @@ export const sms = {
     smsListeners.push({ filter, handle });
     declarations.sms.push(filter.contains);
   },
-  /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
+  /** 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'。 */
   get error(): ErrorCode | null {
     return smsState.error;
   },
@@ -1486,19 +1573,19 @@ export interface RepairEvent extends StateEvent {
 }
 
 export interface Events {
-  /** 要声明 card:read。 */
+  /** permissions 写 payments。 */
   'card.trade': CardTradeEvent;
   /** 要声明 notices:read。 */
   notice: NoticeEvent;
-  /** 要声明 academic:read。 */
+  /** permissions 写 grades。 */
   grade: GradeEvent;
-  /** 要声明 spaces:read。 */
+  /** permissions 写 records。 */
   booking: BookingEvent;
-  /** 要声明 hall:read。 */
+  /** permissions 写 records。 */
   application: ApplicationEvent;
-  /** 要声明 repair:read。 */
+  /** permissions 写 records。 */
   repair: RepairEvent;
-  /** 要声明 sms:read。 */
+  /** permissions 写 sms。 */
   sms: Sms;
 }
 
@@ -1591,7 +1678,7 @@ async function scanListener(l: (typeof eventListeners)[number]) {
   }
 }
 
-/** 读数的名字：dorm.power 宿舍剩余电量（度），card.balance 校园卡余额（分）。都要声明 card:read。 */
+/** 读数的名字：dorm.power 宿舍剩余电量（度），card.balance 校园卡余额（分）。都要在 permissions 里写 card。 */
 export type ReadingName = 'dorm.power' | 'card.balance';
 
 /**
@@ -1659,13 +1746,25 @@ let pendingActions: { id: string; tries: number }[] = [];
 const sentNotifications = stored<Record<string, string>>('$notify', {});
 
 /**
- * 通知栏此刻该有的通知。fn 用到的数据一变就重算：新的发出去，变了的更新，没了的撤掉。
+ * 通知栏此刻该有的通知。要先请求授权，见 permission()。fn 用到的数据一变就重算：新的发出去，变了的更新，没了的撤掉。
  * 到期提醒也写在这里（给 at），件处理掉了、提醒时间改了，都会跟着撤或改期。
  */
 export function notifications(fn: () => Maybe<NotificationSpec>[]): void {
   notificationsFn = fn;
   notificationsDirty = true;
 }
+
+// 用户不允许了通知，App 会把发过的都撤掉；后来又允许了，该有的重新发一遍。
+rt.onWake(() => {
+  if (!notifyRefused && !Object.keys(sentNotifications).length) return;
+  call('permission.get@1', { permission: 'notify' }).then((r: PermissionState) => {
+    const refused = notifyRefused;
+    notifyRefused = r.status !== 'granted';
+    if (!refused || notifyRefused) return;
+    for (const id of Object.keys(sentNotifications)) delete sentNotifications[id];
+    notificationsDirty = true;
+  }, () => {});
+});
 
 const signature = (n: NotificationSpec) =>
   JSON.stringify([n.title, n.body ?? '', !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? '']);
@@ -1714,6 +1813,11 @@ function reconcile() {
 const everyJobs: { minutes: number; run: () => unknown }[] = [];
 const lastRun = stored<Record<string, number>>('$every', {});
 const runningJobs = new Set<number>();
+const refusedJobs = new Set<number>();
+rt.onWake(() => {
+  for (const i of refusedJobs) lastRun[i] = 0;
+  refusedJobs.clear();
+});
 
 /**
  * 隔 minutes 分钟跑一次 run（比如去学校系统看一眼）。App 没开着时也跑：后台最短 15 分钟
@@ -1741,6 +1845,8 @@ async function runJob(i: number) {
   try {
     await everyJobs[i].run();
   } catch (e) {
+    // 用户还没允许在后台读：允许了马上补一遍。
+    if ((e as CapabilityError)?.code === 'not_permitted') refusedJobs.add(i);
     console.warn(`定时任务出错：${(e as Error)?.message ?? e}`);
   } finally {
     runningJobs.delete(i);
@@ -2117,6 +2223,12 @@ export function stop(reason: string, options: { canContinue?: boolean } = {}): n
   throw new Stop(reason, options.canContinue ?? false);
 }
 
+/** 第 i 个处理函数什么都没改时该交回的。办理类的 before 不拦就是空。 */
+function unchanged(i: number, args: unknown, result: unknown) {
+  const { kind, name } = declarations.hooks[i];
+  return name.startsWith('action.') ? undefined : kind === 'after' ? result : args;
+}
+
 /** App 调了这个应用的 after/before：编号是 `hook:第几个`，换行后是 {call, args, result}。 */
 function runHook(id: string) {
   const nl = id.indexOf('\n');
@@ -2128,7 +2240,11 @@ function runHook(id: string) {
     .then(() => hooks[i](args, result))
     .then(
       (v) => done(true, v),
-      (e) => done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e)),
+      (e) =>
+        // 用户没有允许它读要用的数据：当作这个应用不参与，不拦住用户，也不算出错。
+        (e as CapabilityError)?.code === 'not_permitted'
+          ? done(true, unchanged(i, args, result))
+          : done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e)),
     );
 }
 

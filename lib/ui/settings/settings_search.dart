@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/llm_client.dart';
 import '../../l10n/l10n.dart';
+import '../../miniapp/manage/apps_page.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
@@ -126,6 +127,7 @@ List<SettingsEntry> settingsIndex(
       l10n.reminderApplications,
       l10n.reminderTasks,
     ]),
+    ...page([l10n.settingsMiniApps], MiniAppsPage.new, ['权限管理', '使用记录']),
     ...page(
       [l10n.calendarSettingsTitle],
       CalendarSyncPage.new,

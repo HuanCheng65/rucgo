@@ -936,9 +936,10 @@
     try { t.fn.apply(null, t.args); } catch (e) { report(e); }
   };
 
-  function RucgoError(code, message) {
+  function RucgoError(code, message, permission) {
     var e = new Error(message || code);
     e.code = code;
+    if (permission) e.permission = permission;
     return e;
   }
 
@@ -1040,7 +1041,7 @@
     if (!p) return;
     delete pending[id];
     var v = json === undefined ? null : JSON.parse(json);
-    if (ok) p.resolve(v); else p.reject(RucgoError(v.code, v.message));
+    if (ok) p.resolve(v); else p.reject(RucgoError(v.code, v.message, v.permission));
   };
 
   // 能力途中送来的一段。宿主调完这个会跑待办任务再 __settle 收尾（监听里常有 await）。

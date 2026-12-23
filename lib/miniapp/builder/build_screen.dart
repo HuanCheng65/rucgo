@@ -28,6 +28,7 @@ import '../app_view.dart';
 import '../apps.dart';
 import '../browser/web_host.dart' show webPanelViewType;
 import '../browser/web_devtool.dart';
+import '../permissions.dart';
 import '../studio/devtool.dart' show MiniPreview;
 import 'app_look.dart';
 import 'build_job.dart';
@@ -1430,10 +1431,19 @@ class _InstallSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
-    final lines = [
-      ...scopeLines(plan.scopes),
-      if (plan.runsInBackground) (Icons.schedule, '后台定时运行'),
-    ];
+    final declared = plan.permissions;
+    final app = MiniAppManifest(
+      id: plan.appJson['id'] as String? ?? '',
+      name: name,
+      icon: Icons.widgets_outlined,
+      scopes: declared.granted,
+      api: declared.api,
+      purposes: declared.purposes,
+    );
+    // 用到时会问的，与不问、添加了就能做的，分开列。
+    final asked = [for (final n in appNeeds(app, plan.declared)) if (n.declared) n.need];
+    final lines = scopeLines(declared.scopes);
+    final background = backgroundLines(plan.declared);
     final changes = changeLines(plan.declared);
     return RucSheetFrame(
       header: Row(
@@ -1468,14 +1478,27 @@ class _InstallSheet extends StatelessWidget {
         ],
       ),
       children: [
-        if (lines.isNotEmpty)
-          RucSheetGroup(
-            children: [for (final (icon, label) in lines) RucSheetOption(icon: icon, label: label)],
-          ),
         if (changes.isNotEmpty)
           RucSheetGroup(
-            label: '改动 App',
+            label: '对 RUCGo 的改动',
             children: [for (final (icon, label) in changes) RucSheetOption(icon: icon, label: label)],
+          ),
+        if (asked.isNotEmpty)
+          RucSheetGroup(
+            label: '使用时询问',
+            children: [
+              for (final need in asked) RucSheetOption(icon: permissionIcon(need.permission), label: permissionName(need)),
+            ],
+          ),
+        if (lines.isNotEmpty)
+          RucSheetGroup(
+            label: '其他',
+            children: [for (final (icon, label) in lines) RucSheetOption(icon: icon, label: label)],
+          ),
+        if (background.isNotEmpty)
+          RucSheetGroup(
+            label: '后台',
+            children: [for (final (icon, label) in background) RucSheetOption(icon: icon, label: label)],
           ),
       ],
     );

@@ -319,8 +319,10 @@ class SettingsHues {
     required this.storage,
     required this.about,
     required this.location,
+    required this.miniApps,
   });
 
+  final Color miniApps;
   final Color reminders;
   final Color calendar;
   final Color widgets;
@@ -346,6 +348,7 @@ class SettingsHues {
     storage: Color(0xFF77706A),
     about: Color(0xFF77706A),
     location: Color(0xFF2F6FDE),
+    miniApps: Color(0xFF1F8A8A),
   );
 
   static const dark = SettingsHues(
@@ -359,6 +362,7 @@ class SettingsHues {
     storage: Color(0xFF7A746E),
     about: Color(0xFF7A746E),
     location: Color(0xFF4A82E6),
+    miniApps: Color(0xFF2A9494),
   );
 }
 

@@ -129,6 +129,8 @@ class _Actions implements AppActions {
 }
 
 void main() {
+  setUp(allowExamples);
+
   test('收到短信、点通知按钮，都在后台办完', () async {
     final dir = await Directory.systemTemp.createTemp('miniapp-bg');
     addTearDown(() => dir.delete(recursive: true));

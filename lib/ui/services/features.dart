@@ -59,6 +59,7 @@ class AppFeature {
     this.offBarOnly = false,
     this.menu,
     this.unfinished = false,
+    this.faded = false,
   });
 
   /// 认它用的名字。也是「今天」页上同一个功能那块磁贴的名字，见 [todayTiles]。
@@ -82,11 +83,14 @@ class AppFeature {
   /// 服务页里才有它（设置 › 底栏）。
   final bool offBarOnly;
 
-  /// 长按弹出的菜单（不能固定到「今天」的才用，如制作中的应用的「删除」）。
-  final List<RucMenuItem> Function(BuildContext context)? menu;
+  /// 长按弹出的菜单（不能固定到「今天」的才用，如迷你应用的「管理」）。
+  final List<List<RucMenuItem>> Function(BuildContext context)? menu;
 
   /// 还没做完（制作中的应用）：图标角上标一支笔。
   final bool unfinished;
+
+  /// 停用了的迷你应用：图标和名字变淡。
+  final bool faded;
 
   bool availableTo(StudyLevel? level) =>
       !studentOnly || level == StudyLevel.undergraduate || level == StudyLevel.graduate;

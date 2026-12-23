@@ -43,14 +43,20 @@
 - 页面是组件：export default 的是首页，其他页面用 open(Settings) 压下一页，或 Page 的 actions 里写 to: Settings。短时的一件事（选一样、填几项）用 sheet(Picker) 从底部弹出，里面 close(结果) 关上并把结果交回（const r = await sheet(Picker)）。几块并列的功能用 Tabs 放在首页最外层，每一格一个 Page。
 - 反馈：做完的一句话用 toast('已续借', { action: '撤销', onAction })；删掉找不回、要交出去的先 await confirm({ title, message, action })；要用户读完的结果才用 notice。
 - 取异步数据：resource(() => card.dorm()) 配 <Loaded value={…}>，加载中、出错重试都由它处理；函数里读到的数据（比如选中的学期）变了自动重取。数据变了要做别的事（极少用到）才用 effect(() => …)，能从数据算出来的不要用 effect 去同步。
-- notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
+- 发通知前要先请求授权，见下面的权限。notifications(() => [...]) 返回此刻该有的通知，数据变了自动重算；channels({...}) 先声明渠道。
 - tile(({ w, h }) => <Tile>…</Tile>) 是「今天」页上的磁贴，按尺寸写结构。
 - every(分钟, fn) 定时跑（App 没开着也跑，最短 15 分钟）。sms.on({ contains: [...] }, fn) 收短信。
 - on('card.trade' | 'notice' | 'grade' | 'booking' | 'application' | 'repair', 筛选, fn) 有新的校园卡流水、门户通知，出了成绩，预约、办事申请、报修状态变了时调（App 没开着也会叫醒应用，约两小时比一次，从装上起算）；要等新记录的用它，不要用 every 自己去比。history('dorm.power' | 'card.balance', { days }) 读电量、余额这几天的读数，变化自己算。
-- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。scopes 写 ai。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
+- 要理解、整理、生成文字的（认短信里的取件码、给记录归类、写总结、看图）用模型：ai`从 ${text} 里找出取件码`.as(s.object({ code: s.string() }))，插进来的值自动当资料；要分类用 s.oneOf(...)。要边生成边显示的用 for await (const e of ai`…`) 拿过程（e.type === 'text' 时 e.text 是到目前为止的全文）；在用户点按钮或数据变了时问，结果存进数据，不要每次打开页面都问。多轮对话用 ai.chat()，要模型查东西给 tool(...)，复杂的用 ai.generate。permissions 写 ai 和用途；第一次调用时 App 会问用户，不允许时 e.code 是 not_permitted。规则能写清的（固定格式、关键词）用代码，不要调模型；每个应用每天最多 50 次，后台跑的地方先用代码筛过再问。
 - 要用户给图的，media.pick() 让用户选（只能在点按钮时调），返回的 id 存进数据，<Image src={'media:' + id} /> 显示，image(id) 交给模型；不用了 media.delete(id)。scopes 写 media。
 - SDK 没有的学校系统数据、外部网站的接口，用标准的 fetch 取（Request、Response、Headers、URL、URLSearchParams、AbortController、AbortSignal.timeout、TextDecoder 都和浏览器一样，见 /sdk/web.d.ts）。用到的主机要在 scopes 里声明：匿名访问写 net:api.example.com（net:*.example.com 是它的各个子域名），以用户身份访问学校系统写 school:jw.ruc.edu.cn（只能是 ruc.edu.cn 下的具体主机，统一身份认证、WebVPN 由 App 代走：请求被 302 跳到统一认证时，App 用用户的登录走完再回来）。有的系统没登录时接口只回 401、登录入口是网页脚本跳去统一认证，App 起不了头：这时应用自己 fetch('https://cas.ruc.edu.cn/cas/login?service=' + encodeURIComponent(回调地址))，回调地址照网页登录时跳的那个写，主机要用 school: 声明过；App 用用户的登录走完，res.url 是带着一次性票据（ticket 参数）的回调地址，再照网页的做法拿票据换令牌（rucgo web net 里看网页怎么换），存进 stored，之后的请求带上它，失效时重来一遍。统一认证的其他地址不能访问。Cookie 由 App 按应用自动保存，读不到也设不了；失败时看 e.code：denied 没声明、not_signed_in 用户没登录、needs_verification 要用户去 App 里做二次验证，连不上是 TypeError。GBK 的老页面用 new TextDecoder('gbk').decode(await res.arrayBuffer())。网页用 new DOMParser().parseFromString(html, 'text/html') 解析，再用 querySelectorAll、textContent 取数据；文档只读，链接是属性原文，要完整地址用 new URL(a.getAttribute('href'), res.url)；表单的隐藏字段用 new FormData(form) 一起带上。SDK 里有的数据（课表、成绩、校园卡……）用 SDK，不要自己抓。试跑（rucgo check）和预览里 fetch 真的联网：GET、HEAD 直接发；别的方法只在你用 rucgo tap、set、call 做的那一步里发，发之前 App 拿这一步（点的什么、在哪一页）核对用户说过的话，通过了才真的发。没通过的、不在这几步里的、rucgo run 里的，用 rucgo web 在网页上发出过的同一个请求（方法、地址、请求体都一样）拿当时录下的回应回答，没录到的报 denied；用回应回答时会列出浏览器当时带了、你的请求没带的头（如 X-Requested-With、Referer），照着补上。
 - 能替用户办的事：预约和取消空间（bookings、spaces）、活动报名（activities）、访客预约（visitors）、报修（repair）、挂失解挂（card）、评教（evaluation）、撤回申请（hall.revoke）。每次 App 会弹确认框写明要办什么，用户点了才办，所以只在用户点按钮时调，不要自己再 confirm 一次，也不要放进 every、on 里（后台一律当作不同意）。用户不同意时 e.code 是 declined，不当成出错；办完重新取一次列表。填办事大厅的申请用 openPage('hall.apply', { matter, values })，由用户核对后自己提交。这些事 SDK 里有的用 SDK，不要用 fetch 自己写请求。付款、改密码、绑银行卡不开放，用 openPage('card')、openPage('power')、openPage('netFee') 让用户自己办。
+- 用户的数据要用户允许：第一次用到时 App 弹窗问，你直接调就行，Promise 等用户选完再继续，不用先请求。app.json 的 permissions 给每一项写用途，弹窗上原样显示：
+  - 用途写这个应用拿它做什么，动词开头，不超过 16 个字，不带句号：「整理取件码，按驿站分组」。不写「用于提供服务」「需要此权限」。
+  - 应用不在界面上时也要读的（sms.on、every、on 里读的）写成 { "use": "整理取件码，按驿站分组", "background": "有新快递时提醒" }，background 写在后台读来做什么。没写的在后台读不到。
+  - 没有允许时调用报 not_permitted：Loaded 会显示「未允许…」和「允许」；没有这项数据应用仍有别的用法时（手动添加、先看存下的），用 permission('sms').status === 'denied' 换成你自己的界面。自己 catch 的地方把它和出错分开。
+  - 通知要自己请求：App 不会在发通知时弹窗，因为多半在后台，弹不了。在用户打开提醒、添加要提醒的东西时调 `await permission('notify').request()`，返回 'granted' 才算打开；整个应用就是为了提醒的，在它要读的数据允许之后请求。不要一打开就请求。没请求过或不允许时，通知不发、不报错。
+  - 模型（ai）在界面上用的不用请求，调用时会问；在 every、sms.on、on 里用的，也要先在界面上调 permission('ai').request()。
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 要改 App 自己已有的地方（「课表上标出早八」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after：
@@ -67,11 +73,11 @@
 /app/App.tsx
 ```tsx
 // 电费提醒：显示宿舍剩余电量，低于设定值时通知。
-import { stored, state, resource, channels, notifications, tile, every, card, errorMessage } from 'rucgo';
-import { Page, Section, Row, Field, Stat, Text, Tile, Loaded } from 'rucgo/ui';
+import { stored, state, resource, channels, notifications, tile, every, card, permission, errorMessage } from 'rucgo';
+import { Page, Section, Row, Field, Toggle, Stat, Text, Tile, Loaded } from 'rucgo/ui';
 
 // 存在本机的数据：直接改，界面和通知自动跟着变。改名会丢数据，key 定了就别动。
-const settings = stored('settings', { below: 20 });
+const settings = stored('settings', { remind: false, below: 20 });
 // 不存盘的状态：写法一样，只是关掉应用就没了。
 const last = state({ kwh: null as number | null, error: null as string | null });
 
@@ -91,7 +97,7 @@ channels({ low: { name: '电量不足', kind: 'reminder' } });
 
 // 通知是从数据算出来的：此刻该有哪些就返回哪些，不用自己发和撤。
 notifications(() =>
-  last.kwh != null && last.kwh < settings.below
+  settings.remind && last.kwh != null && last.kwh < settings.below
     ? [{ id: 'low', channel: 'low', title: `剩余电量 ${last.kwh} kWh`, body: '低于提醒值，请及时充值。' }]
     : [],
 );
@@ -106,6 +112,11 @@ tile(({ w }) => (
   </Tile>
 ));
 
+// 通知第一次多半在后台发，那时不能询问用户：打开提醒时就请求授权，不允许就不打开。
+async function setRemind(on: boolean) {
+  settings.remind = on && (await permission('notify').request()) === 'granted';
+}
+
 export default function Home() {
   const dorm = resource(() => card.dorm());
   return (
@@ -118,8 +129,11 @@ export default function Home() {
         )}
       </Loaded>
       <Section title="提醒">
-        <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
-          onChange={(v) => { if (v != null) settings.below = v; }} />
+        <Toggle label="电量低时提醒" value={settings.remind} onChange={setRemind} />
+        {settings.remind && (
+          <Field label="低于此值时提醒" type="number" unit="kWh" value={settings.below}
+            onChange={(v) => { if (v != null) settings.below = v; }} />
+        )}
       </Section>
     </Page>
   );
@@ -133,7 +147,12 @@ export default function Home() {
   "name": "电费提醒",
   "icon": "bolt",
   "description": "显示宿舍剩余电量，低于设定值时提醒",
-  "scopes": ["store", "notify", "tile", "card:read"]
+  "api": 2,
+  "permissions": {
+    "card": {"use": "显示宿舍剩余电量", "background": "电量低时提醒"},
+    "notify": "电量低于设定值时提醒"
+  },
+  "scopes": ["store", "tile"]
 }
 ```
 </app_model>
@@ -176,7 +195,7 @@ export default function Home() {
 - 磁贴、通知只在数据变了时重算：随日子变的（倒计时天数、逾期标红）用 now('day') 取此刻；只是显示「还有 2 天」「3 分钟前」的，用 Text 的 time 和 format，界面自己会走。
 - /docs/capabilities.md 里写着「只能在 App 打开时取」的能力，不要放进 every、on 这类后台会跑的地方，只在页面里取。
 - 想看有数据时的界面，就跑 rucgo check（试画用的是示例数据），不要往源码里塞假数据再改回来。
-- app.json 的 scopes 只写用到的权限，名字见 /docs/capabilities.md。
+- app.json 只写用到的：用户的数据、通知、模型写在 permissions 里并写用途，其余写在 scopes 里，名字见 /docs/capabilities.md。
 - 回复用户时说中文，简短，说清做了什么、怎么用、哪些是你替用户定的默认值。只写代码里确实做了的，按钮名、颜色、条件照代码里的写。
 - 做完就调用 finish，不要停下来等用户说「继续」。
 - 用户只是提问、讨论或者说「先不改」时，直接用文字回答，不改文件，也不调用 finish；finish 只用来交付改过的应用。
@@ -196,6 +215,7 @@ export default function Home() {
 - confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
 - notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
 - toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
+- permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -220,12 +240,14 @@ export default function Home() {
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
+- __refusal(message: string | null): PermissionState | null
 - back(): void  // 退回上一页（关上面板）
 - close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.schedule(key: string, at: Date, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -235,7 +257,7 @@ export default function Home() {
 - media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
 - media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
 - image(ref: string | Picked): ImageRef
-- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
@@ -247,7 +269,7 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
-academic：考试、成绩、培养方案、全校开课
+academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
 - academic.progress(): Promise<ProgramProgress>  // 研究生培养方案学分进度
@@ -319,7 +341,7 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - format.weekday(d: DateLike): string  // 星期：周三
 - by<T>(key: (x: T) => string | number | Date | null | undefined): (a: T, b: T) => number  // 排序用：list.sort(by((p) => p.deadline))
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
-- sms.error: ErrorCode | null  // 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'
+- sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）

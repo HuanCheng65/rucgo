@@ -13,6 +13,7 @@ import '../miniapp/background.dart' show MiniAppForeground;
 import '../miniapp/exports.dart' show loadMiniAppManifest;
 import '../miniapp/apps.dart';
 import '../miniapp/hosts.dart';
+import '../miniapp/permissions.dart';
 import '../miniapp/user_apps.dart';
 import '../capabilities/general/store.dart';
 import '../plugins/action_services.dart';
@@ -44,8 +45,10 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(SchoolActionsPlugin()));
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
-  UserApps.changes.addListener(entries.sync);
-  ref.onDispose(() => UserApps.changes.removeListener(entries.sync));
+  for (final changes in [UserApps.changes, PluginSwitches.changes]) {
+    changes.addListener(entries.sync);
+    ref.onDispose(() => changes.removeListener(entries.sync));
+  }
   entries.sync();
   // 记忆插件跟着身份换：旧实例撤掉，装新的。
   ref.listen(
@@ -75,6 +78,8 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   ref.onDispose(() => UserApps.changes.removeListener(apps.sync));
   PluginSwitches.changes.addListener(apps.sync);
   ref.onDispose(() => PluginSwitches.changes.removeListener(apps.sync));
+  AppPermissions.changes.addListener(apps.permissionsChanged);
+  ref.onDispose(() => AppPermissions.changes.removeListener(apps.permissionsChanged));
   _appsOf[kernel] = apps;
   // 换身份时能力、存储都换一套：开着的应用不能带过去。
   ref.onDispose(MiniAppHosts.stopAll);
@@ -141,16 +146,16 @@ class _AppEntries {
   _AppEntries(this.kernel);
 
   final Kernel kernel;
-  var _installed = const <MiniAppManifest>[];
+  var _installed = const <(MiniAppManifest, {bool on})>[];
 
   void sync() {
-    final want = allMiniApps;
+    final want = [for (final app in allMiniApps) (app, on: PluginSwitches.isOn(app.caller))];
     if (listEquals(want, _installed)) return;
-    for (final app in _installed) {
+    for (final (app, on: _) in _installed) {
       unawaited(kernel.uninstall(AppEntryPlugin(app).id));
     }
-    for (final app in want) {
-      unawaited(kernel.install(AppEntryPlugin(app)));
+    for (final (app, :on) in want) {
+      unawaited(kernel.install(AppEntryPlugin(app, on: on)));
     }
     _installed = want;
   }
@@ -166,6 +171,37 @@ class _MiniAppPlugins {
   final _installed = <String, String>{};
   Future<void>? _running;
   var _again = false;
+  var _denied = '';
+
+  /// 用户不允许了哪些：改动里带着这些数据的那几处不装，允许后再装上。
+  void permissionsChanged() {
+    final denied = _allDenied();
+    if (denied == _denied) return;
+    _denied = denied;
+    sync();
+  }
+
+  static String _allDenied() => [for (final app in allMiniApps) if (app.changesApp) ...[app.id, ..._deniedOf(app)]].join(' ');
+
+  static List<String> _deniedOf(MiniAppManifest app) => [
+    for (final MapEntry(:key, :value) in AppPermissions.grantsOf(app.caller).entries)
+      if (value.level == PermissionLevel.denied) key,
+  ]..sort();
+
+  /// 清单里去掉带着不允许的数据的改动。
+  static Map<String, Object?> _permitted(MiniAppManifest app, Map<String, Object?> manifest) {
+    final denied = _deniedOf(app).toSet();
+    bool ok(Object? name) => !denied.contains(changeReads[name]?.$1.id);
+    return {
+      ...manifest,
+      'wraps': [...(manifest['wraps'] as List<Object?>? ?? const []).where(ok)],
+      // 编译出的代码按次序认处理函数，去掉的留着位置。
+      'hooks': [
+        for (final h in manifest['hooks'] as List<Object?>? ?? const [])
+          if (h is Map && ok(h['name'])) h else null,
+      ],
+    };
+  }
 
   void sync() {
     if (_running != null) {
@@ -194,14 +230,16 @@ class _MiniAppPlugins {
   }
 
   Future<void> _sync() async {
+    _denied = _allDenied();
     final want = <String, (MiniAppManifest, Map<String, Object?>)>{};
     for (final app in allMiniApps) {
-      // 用户在应用菜单里停用了改动；装的时候没声明改动的（名册里没记）也不用读清单。
+      // 用户停用了它；装的时候没声明改动的（名册里没记）也不用读清单。
       if (!PluginSwitches.isOn(app.caller) || (app.userMade && !app.changesApp)) continue;
-      final manifest = await loadMiniAppManifest(app);
-      if (manifest == null) continue;
+      final read = await loadMiniAppManifest(app);
+      if (read == null) continue;
+      final manifest = _permitted(app, read);
       final wraps = manifest['wraps'] as List<Object?>? ?? const [];
-      final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+      final hooks = (manifest['hooks'] as List<Object?>? ?? const []).nonNulls;
       if (wraps.isNotEmpty || hooks.isNotEmpty) want[app.id] = (app, manifest);
     }
     for (final id in [..._installed.keys]) {
@@ -219,7 +257,7 @@ class _MiniAppPlugins {
         await kernel.install(plugin(app, manifest));
         // 有 after / before 的先起好后台那份：Remi 第一问就要用，冷启动来不及。
         // 接管了整页的也是：点开就要看见。
-        final hooks = manifest['hooks'] as List<Object?>? ?? const [];
+        final hooks = (manifest['hooks'] as List<Object?>? ?? const []).nonNulls;
         final pages = (manifest['wraps'] as List<Object?>? ?? const []).whereType<String>().any(isPagePoint);
         if ((hooks.isNotEmpty || pages) && ref.read(warmHooksProvider)) {
           unawaited(MiniAppHosts.start(app, ref.read(capabilityRegistryProvider)).then((_) {}, onError: (_) {}));
@@ -231,7 +269,7 @@ class _MiniAppPlugins {
     }
   }
 
-  String _versionOf(MiniAppManifest app) => '${app.bundlePath ?? app.bundleAsset}#${app.version}';
+  String _versionOf(MiniAppManifest app) => '${app.bundlePath ?? app.bundleAsset}#${app.version}#${_deniedOf(app).join(',')}';
 
   MiniAppPlugin plugin(MiniAppManifest app, Map<String, Object?> manifest) => MiniAppPlugin(
     app: app,
@@ -255,11 +293,11 @@ class _MiniAppPlugins {
 /// 应用改 App 的部分连续出错、被内核停用时：记进开关（重开 App 也不再装），再用 [tell] 告诉
 /// 用户。只在界面这边接，后台不写开关。
 void stopFailedApps(Kernel kernel, void Function(MiniAppManifest app) tell) {
-  kernel.onAutoDisabled = (id, _) {
+  kernel.onAutoDisabled = (id, error) {
     final app = miniAppByCaller(id);
     if (app == null) return;
     // 可能正在画这一帧，开关一变界面要重建，放到之后。
-    scheduleMicrotask(() => PluginSwitches.fail(id));
+    scheduleMicrotask(() => PluginSwitches.fail(id, error: error));
     tell(app);
   };
 }

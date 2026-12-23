@@ -19,6 +19,7 @@ import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
 import '../../agent/loop_plugins.dart' show loopKernel;
 import '../../agent/tools/build_app.dart' show AppBuildStarter;
+import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
 import '../../plugins/kernel.dart' show Blocked;
@@ -36,6 +37,7 @@ import '../browser/web_devtool.dart';
 import '../studio/devtool.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
+import '../permissions.dart';
 import '../user_apps.dart';
 import 'builder.dart';
 import 'session.dart';
@@ -555,12 +557,18 @@ class BuildJob extends ChangeNotifier implements WebGate {
       version: version,
       appJson: _json(saved['app.json'] ?? '{}'),
       bundle: code,
-      declared: (info['declared'] as Map?)?.cast<String, Object?>() ?? const {},
+      declared: {
+        ...?(info['declared'] as Map?)?.cast<String, Object?>(),
+        'reads': [...scanReads(await _sdk(), appSources(saved))],
+      },
       exports: (info['exports'] as Map?)?.cast<String, Object?>() ?? const {},
     );
   }
 
   InstallPlan? _plan;
+
+  static Future<String> _sdk() async =>
+      (jsonDecode(await rootBundle.loadString('assets/miniapp/sdk.json')) as Map)['rucgo.ts'] as String;
 
   /// 添加（新应用）或更新（已装上的）到 [plan]。
   Future<MiniAppManifest> install(InstallPlan plan) async {
@@ -646,7 +654,7 @@ class InstallPlan {
   final Map<String, Object?> declared;
   final Map<String, Object?> exports;
 
-  Set<String> get scopes => {...?(appJson['scopes'] as List<Object?>?)?.whereType<String>()};
+  DeclaredPermissions get permissions => DeclaredPermissions.of(appJson);
   bool get runsInBackground => declared['every'] is num;
 }
 

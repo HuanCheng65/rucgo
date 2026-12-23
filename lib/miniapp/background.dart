@@ -22,8 +22,10 @@ import 'package:timezone/timezone.dart' as tz;
 import '../background/isolate_lock.dart';
 import '../capabilities/campus/common.dart';
 import '../capabilities/capability.dart';
+import '../capabilities/permissions.dart';
 import '../capabilities/registry.dart';
 import '../reminders/reminder_plan.dart';
+import '../plugins/switches.dart';
 import '../services.dart';
 import '../state/plugins.dart' show warmHooksProvider;
 import '../state/settings.dart';
@@ -31,6 +33,7 @@ import '../state/capabilities.dart';
 import 'apps.dart';
 import 'engine.dart';
 import 'hosts.dart';
+import 'permissions.dart';
 import 'user_apps.dart';
 
 /// WorkManager 的任务名，安卓那边收到短信时排（packages/rucgo_device 的 SmsReceiver）。
@@ -56,13 +59,15 @@ const _answerWithin = Duration(seconds: 5);
 
 /// 一次叫醒交给哪些应用：给了 [caller] 就是那一个，否则是用到 [scope] 的全部内置应用。
 List<MiniAppManifest> _targets(String? caller, String? scope) => [
-      for (final app in allMiniApps)
+      // 停用了的不叫醒。
+      for (final app in allMiniApps.where((a) => PluginSwitches.isOn(a.caller)))
         if (caller != null
             ? app.caller == caller
             : scope == null ||
                 switch (scope) {
                   timerWake => app.every != null,
                   _ when scope.startsWith(eventWake) => app.events.contains(scope.substring(eventWake.length)),
+                  'sms:read' => app.scopes.contains(scope) || app.purposes.containsKey(AppPermission.sms),
                   _ => app.scopes.contains(scope),
                 })
           app,
@@ -130,9 +135,20 @@ Future<void> runMiniAppWithoutUi(MiniAppManifest app, CapabilityRegistry registr
   }
 }
 
-/// 没有界面可问：要用户确认的能力一律不做。
-class _BackgroundCaller implements CapabilityCaller {
-  _BackgroundCaller(this.app);
+/// 没有界面可问：要用户确认的能力一律不做，权限只认「始终允许」的。
+class _BackgroundCaller implements PermissionHolder {
+  _BackgroundCaller(this.app) : _gate = PermissionGate(app);
+
+  final PermissionGate _gate;
+
+  @override
+  Future<bool> permit(PermissionNeed need) => _gate.permit(need);
+
+  @override
+  Future<PermissionStatus> status(PermissionNeed need) async => _gate.status(need);
+
+  @override
+  Future<PermissionStatus> request(PermissionNeed need) async => _gate.status(need);
 
   final MiniAppManifest app;
 

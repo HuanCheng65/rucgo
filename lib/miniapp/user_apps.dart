@@ -19,9 +19,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../capabilities/platform.dart' show ChannelSmsInbox;
+import '../capabilities/permissions.dart';
 import '../plugins/switches.dart';
 import '../workspace/workspace.dart' show DirMount;
 import 'apps.dart';
+import 'permissions.dart';
 import 'render.dart' show miniIcon;
 import 'studio/project.dart';
 
@@ -45,6 +47,7 @@ abstract final class UserApps {
   static void useRoot(Directory dir) {
     _root = dir;
     PluginSwitches.useRoot(dir);
+    AppPermissions.useRoot(dir);
     installed = const [];
   }
 
@@ -64,6 +67,7 @@ abstract final class UserApps {
       debugPrint('读应用名册失败：$e');
       installed = const [];
     }
+    await AppPermissions.load(await root(), installed);
     changes.value++;
   }
 
@@ -72,13 +76,16 @@ abstract final class UserApps {
     if (id == null) return null;
     final dir = '${(await root()).path}/installed/$id';
     final every = j['every'] as int?;
+    final declared = DeclaredPermissions.of(j);
     return MiniAppManifest(
       id: id,
       name: j['name'] as String? ?? id,
       icon: miniIcon(j['icon'] as String?) ?? Icons.widgets_outlined,
       iconName: j['icon'] as String?,
       description: j['description'] as String?,
-      scopes: {...?(j['scopes'] as List<Object?>?)?.whereType<String>()},
+      scopes: declared.granted,
+      api: declared.api,
+      purposes: declared.purposes,
       every: every == null ? null : Duration(minutes: every),
       events: {...?(j['events'] as List<Object?>?)?.whereType<String>()},
       bundlePath: '$dir/app.js',
@@ -177,6 +184,8 @@ abstract final class UserApps {
       'icon': appJson['icon'],
       'description': appJson['description'],
       'scopes': appJson['scopes'],
+      'api': ?appJson['api'],
+      'permissions': ?appJson['permissions'],
       if (every is num && every.isFinite) 'every': every.round(),
       if (declared['events'] case final List<Object?> events when events.isNotEmpty) 'events': events.toSet().toList(),
       'project': project,
@@ -200,6 +209,7 @@ abstract final class UserApps {
     final app = byId(id);
     await _write([for (final a in await _entries()) if (a['id'] != id) a]);
     await PluginSwitches.forget(app?.caller ?? 'app:$id');
+    await AppPermissions.forget(app?.caller ?? 'app:$id');
     // 不再为它的短信叫醒后台。
     try {
       await ChannelSmsInbox.forPlatform?.unwatch(app?.caller ?? 'app:$id');

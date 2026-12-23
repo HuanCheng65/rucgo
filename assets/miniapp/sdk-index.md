@@ -13,6 +13,7 @@
 - confirm(options: { title?: string | undefined; message: string; action: string; cancel?: string | undefined; destructive?: boolean | undefined; }): Promise<boolean>  // 确认框：做不能撤回的事之前问一句
 - notice(options: { title?: string | undefined; message: string; close?: string | undefined; }): Promise<void>  // 提示框：用户必须读到的结果，一个按钮关上（默认「好」）
 - toast(text: string, options?: { action: string; onAction: () => void; } | undefined): void  // 底部一句话：做完一件事的回应（「已复制」「已删除」），几秒后自己收起
+- permission(name: PermissionName): PermissionState  // 一项权限的状态，用户在别处改了也会跟着变
 - tool<I = undefined>(options: { describe: string; input?: Schema<I> | undefined; }, run: (input: I) => unknown): Tool<I>
 - stored<T extends object>(key: string, initial: T, options?: StoredOptions<T>): T  // 存在本机的数据
 - on<K extends keyof Events>(kind: K, filter: K extends 'sms' ? SmsFilter : EventFilter<Events[K]> | null, handle: (event: Events[K]) => unknown): void  // 有新的 kind 事件（满足 filter 的）时调 handle，每条至少一次、按发生的先后
@@ -37,12 +38,14 @@
 - s.oneOf<const C extends readonly string[]>(...choices: C): Schema<C[number]>  // 几个文字选一个：s.oneOf('快递', '外卖', '其他')
 - s.object<F extends Record<string, Schema<any>>>(fields: F): Schema<{ [K in keyof F]: Infer<F[K]>; }>
 - s.list<F extends Record<string, Schema<any>> | Schema<any>>(item: F): Schema<(F extends Schema<infer T> ? T : { [K in keyof F]: Infer<F[K]>; })[]>
+- __refusal(message: string | null): PermissionState | null
 - back(): void  // 退回上一页（关上面板）
 - close(value?: unknown): void  // 关上这一页或面板，把 value 交给 open / sheet 的调用处
 - store.get(key: string): Promise<unknown>
 - store.set(key: string, value: unknown): Promise<void>
 - store.delete(key: string): Promise<void>
 - store.keys(): Promise<string[]>
+notify：立即、常驻、定时的通知
 - notify.send(title: string, body?: string | undefined, key?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.pin(key: string, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
 - notify.schedule(key: string, at: Date, title: string, body?: string | undefined, actions?: NotifyButton[] | undefined, channel?: ChannelRef | undefined): Promise<void>
@@ -52,7 +55,7 @@
 - media.pick(options?: { limit?: number | undefined; camera?: boolean | undefined; }): Promise<Picked[]>  // 让用户从相册选图（limit 最多几张，默认 1，最多 9）或拍一张（camera: true）
 - media.delete(id: string): Promise<boolean>  // 删掉选过的一张图
 - image(ref: string | Picked): ImageRef
-- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 scopes 写 ai）
+- ai(strings: TemplateStringsArray, ...values: unknown[]): Ask<string>  // 调用户在 Remi 设置里配的模型（要在 app.json 的 permissions 写 ai）
 - places.search(query: string, limit?: number | undefined): Promise<Place[]>
 spaces：成长空间（学生社区宿舍楼里的研讨室、活动室）
 - spaces.rooms(): Promise<Room[]>
@@ -64,7 +67,7 @@ me：当前身份
 - me.profile(): Promise<Profile>
 calendar：门户日程（课、考试、会议、个人日程）
 - calendar.events({ from, days }?: { from?: string | undefined; days?: number | undefined; }): Promise<CalendarEvent[]>  // 从 from（默认今天）起 days 天（默认 7，最多 31）
-academic：考试、成绩、培养方案、全校开课
+academic：课表、考试（permissions 写 schedule），成绩、培养方案（写 grades），空教室、全校开课（scopes 写 academic:read）
 - academic.exams(): Promise<Exam[]>  // 本科生本学期的考试
 - academic.grades(): Promise<{ gpa: number | null; courses: Grade[]; }>  // gpa 只有本科给
 - academic.progress(): Promise<ProgramProgress>  // 研究生培养方案学分进度
@@ -136,7 +139,7 @@ format：数、钱、日期写给人看，按 RUCGo 的写法（金额 ¥4.30、
 - format.weekday(d: DateLike): string  // 星期：周三
 - by<T>(key: (x: T) => string | number | Date | null | undefined): (a: T, b: T) => number  // 排序用：list.sort(by((p) => p.deadline))
 - sms.on(filter: SmsFilter, handle: (sms: Sms) => void): void  // 收到符合条件的短信时调 handle，每条只调一次（以后不会再交同一条）
-- sms.error: ErrorCode | null  // 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'
+- sms.error: ErrorCode | null  // 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'
 - sms.list({ since, contains, limit }?: { since?: Date | undefined; contains?: string[] | undefined; limit?: number | undefined; }): Promise<Sms[]>
 
 ## rucgo/ui（界面组件，源码 /sdk/ui.ts）

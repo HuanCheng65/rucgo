@@ -16,7 +16,7 @@ import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
-import 'package:rucgo/miniapp/builder/user_app_menu.dart';
+import 'package:rucgo/miniapp/manage/app_care.dart';
 import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 
@@ -95,7 +95,7 @@ export default function Home() {
 }
 ''';
 
-const _json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "scopes": ["store"]}';
+const _json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "api": 2, "scopes": ["store"]}';
 
 
 void main() {
@@ -154,7 +154,7 @@ void main() {
     expect(job.items.whereType<BuildStep>().map((s) => s.tool), ['write', 'write', 'bash', 'finish']);
 
     final plan = await job.plan();
-    expect(plan.scopes, {'store'});
+    expect(plan.permissions.scopes, {'store'});
     expect(plan.runsInBackground, isFalse);
     final app = await job.install(plan);
     expect(app.id, 'counter');

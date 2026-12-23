@@ -41,6 +41,13 @@ var __app = (() => {
   function state(initial, site) {
     return rt.state(initial, site);
   }
+  var refusals = /* @__PURE__ */ new Map();
+  var __refusal = (message) => {
+    const key = message && refusals.get(message);
+    if (!key) return null;
+    const at = key.indexOf(":");
+    return at < 0 ? permission(key) : permission(key.slice(0, at), key.slice(at + 1));
+  };
   var clock = rt.reactive({ second: 0, minute: 0, hour: 0, day: 0 }).proxy;
   var clockKeys = { second: -1, minute: -1, hour: -1, day: -1 };
   var clockUsed = /* @__PURE__ */ new Set();
@@ -85,6 +92,43 @@ var __app = (() => {
   function open(page, ...props) {
     return rt.open(page, props[0]);
   }
+  var permissionCells = /* @__PURE__ */ new Map();
+  function permission(name, target) {
+    const key = target ? `${name}:${target}` : name;
+    const known = permissionCells.get(key);
+    if (known) return known.state;
+    let ready2 = !!g.__surface;
+    const apply = (r) => {
+      cell.status = r.status;
+      cell.background = r.background;
+      return r.status;
+    };
+    const refresh2 = () => call("permission.get@1", { permission: name, target }).then(apply);
+    const first = ready2 ? null : refresh2().catch(() => {
+    }).then(() => {
+      ready2 = true;
+    });
+    const cell = rt.reactive(
+      { status: "unasked", background: false },
+      { gate: () => ready2 ? null : first }
+    ).proxy;
+    const state2 = {
+      get status() {
+        return cell.status;
+      },
+      get background() {
+        return cell.background;
+      },
+      // 状态还没读到时也能请求。
+      request: () => call("permission.request@1", { permission: name, target }).then(apply)
+    };
+    permissionCells.set(key, { state: state2, refresh: () => void refresh2().catch(() => {
+    }) });
+    return state2;
+  }
+  rt.onWake(() => {
+    for (const c of permissionCells.values()) c.refresh();
+  });
   var iso = (d) => d instanceof Date ? d.toISOString() : d;
   var store = {
     get: (key) => call("store.get@1", { key }),
@@ -92,11 +136,16 @@ var __app = (() => {
     delete: (key) => call("store.delete@1", { key }),
     keys: () => call("store.keys@1")
   };
+  var notifyRefused = false;
+  var quietly = (p) => p.catch((e) => {
+    if (e.code !== "not_permitted") throw e;
+    notifyRefused = true;
+  });
   var notify = {
-    send: (title, body, key, actions, channel) => call("notify.send@1", { title, body, key, actions, channel }),
-    pin: (key, title, body, actions, channel) => call("notify.pin@1", { key, title, body, actions, channel }),
-    schedule: (key, at, title, body, actions, channel) => call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel }),
-    cancel: (key) => call("notify.cancel@1", { key })
+    send: (title, body, key, actions, channel) => quietly(call("notify.send@1", { title, body, key, actions, channel })),
+    pin: (key, title, body, actions, channel) => quietly(call("notify.pin@1", { key, title, body, actions, channel })),
+    schedule: (key, at, title, body, actions, channel) => quietly(call("notify.schedule@1", { key, at: iso(at), title, body, actions, channel })),
+    cancel: (key) => quietly(call("notify.cancel@1", { key }))
   };
   function run(start) {
     let started;
@@ -336,7 +385,7 @@ var __app = (() => {
       smsListeners.push({ filter, handle });
       declarations.sms.push(filter.contains);
     },
-    /** 读短信的情况：没权限是 'declined'，设备读不了是 'not_available'。 */
+    /** 上次读短信的情况：用户没有允许是 'not_permitted'，手机系统没给短信权限是 'declined'，设备读不了是 'not_available'。 */
     get error() {
       return smsState.error;
     },
@@ -434,6 +483,17 @@ var __app = (() => {
   var current = {};
   var pendingActions = [];
   var sentNotifications = stored("$notify", {});
+  rt.onWake(() => {
+    if (!notifyRefused && !Object.keys(sentNotifications).length) return;
+    call("permission.get@1", { permission: "notify" }).then((r) => {
+      const refused = notifyRefused;
+      notifyRefused = r.status !== "granted";
+      if (!refused || notifyRefused) return;
+      for (const id of Object.keys(sentNotifications)) delete sentNotifications[id];
+      notificationsDirty = true;
+    }, () => {
+    });
+  });
   var signature = (n) => JSON.stringify([n.title, n.body ?? "", !!n.pinned, n.at ? +n.at : 0, (n.actions ?? []).map((a) => [a.label, !!a.open]), n.channel ?? ""]);
   function reconcile() {
     if (!notificationsFn || !notificationsDirty || rt.suspended()) return;
@@ -474,6 +534,11 @@ var __app = (() => {
   var everyJobs = [];
   var lastRun = stored("$every", {});
   var runningJobs = /* @__PURE__ */ new Set();
+  var refusedJobs = /* @__PURE__ */ new Set();
+  rt.onWake(() => {
+    for (const i of refusedJobs) lastRun[i] = 0;
+    refusedJobs.clear();
+  });
   async function runJob(i) {
     if (runningJobs.has(i)) return;
     runningJobs.add(i);
@@ -481,6 +546,7 @@ var __app = (() => {
     try {
       await everyJobs[i].run();
     } catch (e) {
+      if (e?.code === "not_permitted") refusedJobs.add(i);
       console.warn(`定时任务出错：${e?.message ?? e}`);
     } finally {
       runningJobs.delete(i);
@@ -676,6 +742,10 @@ var __app = (() => {
   function stop(reason, options = {}) {
     throw new Stop(reason, options.canContinue ?? false);
   }
+  function unchanged(i, args, result) {
+    const { kind, name } = declarations.hooks[i];
+    return name.startsWith("action.") ? void 0 : kind === "after" ? result : args;
+  }
   function runHook(id) {
     const nl = id.indexOf("\n");
     const i = Number(id.slice("hook:".length, nl));
@@ -684,7 +754,10 @@ var __app = (() => {
     });
     Promise.resolve().then(() => hooks[i](args, result)).then(
       (v) => done(true, v),
-      (e) => done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e))
+      (e) => (
+        // 用户没有允许它读要用的数据：当作这个应用不参与，不拦住用户，也不算出错。
+        e?.code === "not_permitted" ? done(true, unchanged(i, args, result)) : done(false, e instanceof Stop ? { stop: e.message, canContinue: e.canContinue } : String(e?.message ?? e))
+      )
     );
   }
   rt.onNotificationAction((id) => pendingActions.push({ id, tries: 0 }));
@@ -801,7 +874,10 @@ var __app = (() => {
   var Loading = native("Loading");
   function Loaded({ value, children }) {
     const render = Array.isArray(children) ? children[0] : children;
-    const error = value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
+    const access = __refusal(value.error);
+    const error = access ? h("Message", { kind: "info", text: value.error, actionLabel: "允许", onAction: () => access.request().then((s2) => {
+      if (s2 === "granted") value.reload();
+    }) }) : value.error && h("Message", { kind: "error", text: value.error, actionLabel: "重试", onAction: value.reload });
     if (value.data == null) return value.error ? error : h("Loading", {});
     return h(Fragment, {}, error || null, render(value.data));
   }

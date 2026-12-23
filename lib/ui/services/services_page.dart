@@ -199,17 +199,19 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             pinnable: false,
             unfinished: true,
             menu: (context) => [
-              RucMenuItem(
-                icon: Icons.edit_outlined,
-                label: '继续制作',
-                onTap: () => BuildScreen.open(context, ref, draft.project),
-              ),
-              RucMenuItem(
-                icon: Icons.delete_outline,
-                label: '删除',
-                destructive: true,
-                onTap: () => _deleteDraft(context, draft),
-              ),
+              [
+                RucMenuItem(
+                  icon: Icons.edit_outlined,
+                  label: '继续制作',
+                  onTap: () => BuildScreen.open(context, ref, draft.project),
+                ),
+                RucMenuItem(
+                  icon: Icons.delete_outline,
+                  label: '删除',
+                  destructive: true,
+                  onTap: () => _deleteDraft(context, draft),
+                ),
+              ],
             ],
           ),
         AppFeature(
@@ -376,12 +378,16 @@ class _FeatureGrid extends StatelessWidget {
                   : feature.menu != null
                   ? RucLongPressMenu(
                       semanticLabel: feature.label(l10n),
-                      groups: () => [feature.menu!(context)],
+                      groups: () => feature.menu!(context),
                       builder: (context, open) => _FeatureIcon(
                         icon: feature.icon,
                         label: feature.label(l10n),
                         unfinished: feature.unfinished,
-                        onTap: () => feature.open(context),
+                        faded: feature.faded,
+                        onTap: () {
+                          recordOpen(context, feature.id);
+                          feature.open(context);
+                        },
                         onLongPress: open,
                       ),
                     )
@@ -414,6 +420,7 @@ class _FeatureIcon extends StatelessWidget {
     this.onLongPress,
     this.badge,
     this.unfinished = false,
+    this.faded = false,
   });
 
   final IconData icon;
@@ -425,6 +432,9 @@ class _FeatureIcon extends StatelessWidget {
 
   /// 还没做完：右下角标一支笔，读屏念「制作中」。
   final bool unfinished;
+
+  /// 停用了：变淡，读屏念「已停用」。
+  final bool faded;
 
   /// 弹出固定菜单；不能固定的没有。
   final VoidCallback? onLongPress;
@@ -440,7 +450,9 @@ class _FeatureIcon extends StatelessWidget {
         customBorder: rucShape(Radii.control),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: Gap.s),
-          child: Column(
+          child: Opacity(
+            opacity: faded ? 0.4 : 1,
+            child: Column(
             children: [
               Stack(
                 clipBehavior: Clip.none,
@@ -491,11 +503,16 @@ class _FeatureIcon extends StatelessWidget {
             ),
             const SizedBox(height: Gap.s - 1),
             Text(label,
-                semanticsLabel: unfinished ? '$label，制作中' : null,
+                semanticsLabel: unfinished
+                    ? '$label，制作中'
+                    : faded
+                    ? '$label，已停用'
+                    : null,
                 style: context.type.rowMeta.copyWith(color: c.textPrimary),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis),
             ],
+          ),
           ),
         ),
       ),

@@ -1,4 +1,4 @@
-/// 用户做的应用顶栏右边的「⋯」：修改、版本记录、删除应用。
+/// 用户做的应用顶栏右边的「⋯」：管理、修改、版本记录、删除。
 library;
 
 import 'dart:async';
@@ -7,19 +7,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../capabilities/capability.dart';
-import '../../capabilities/registry.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
-import '../../state/capabilities.dart';
-import '../../state/today_tiles.dart';
 import '../apps.dart';
+import '../manage/app_care.dart';
+import '../manage/app_page.dart';
+import '../manage/manage_parts.dart' show pushManage;
 import '../studio/project.dart';
-import '../../plugins/switches.dart';
 import '../user_apps.dart';
 import 'build_job.dart';
 import 'build_screen.dart';
@@ -30,18 +28,17 @@ class UserAppMenu extends ConsumerWidget {
   final MiniAppManifest app;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => ValueListenableBuilder(
-    valueListenable: PluginSwitches.changes,
-    builder: (context, _, _) => _menu(context, ref, changing: PluginSwitches.isOn(app.caller)),
-  );
-
-  /// [changing] 是它对 App 的改动开着。
-  Widget _menu(BuildContext context, WidgetRef ref, {required bool changing}) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final project = app.project;
     return RucMenu(
       semanticLabel: '更多',
       groups: [
         [
+          RucMenuItem(
+            icon: Icons.tune,
+            label: '管理',
+            onTap: () => pushManage(context, MiniAppManagePage(id: app.id)),
+          ),
           RucMenuItem(
             icon: Icons.edit_outlined,
             label: '修改',
@@ -50,27 +47,15 @@ class UserAppMenu extends ConsumerWidget {
           RucMenuItem(
             icon: Icons.history,
             label: '版本记录',
-            onTap: project == null
-                ? null
-                : () => unawaited(
-                    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => UserAppVersionsPage(app: app))),
-                  ),
+            onTap: project == null ? null : () => pushManage(context, UserAppVersionsPage(app: app)),
           ),
         ],
-        if (app.changesApp)
-          [
-            RucMenuItem(
-              icon: Icons.tune,
-              label: changing ? '停用对 App 的改动' : '恢复对 App 的改动',
-              onTap: () => unawaited(PluginSwitches.set(app.caller, !changing)),
-            ),
-          ],
         [
           RucMenuItem(
             icon: Icons.delete_outline,
-            label: '删除应用',
+            label: '删除',
             destructive: true,
-            onTap: () => unawaited(_delete(context, ref)),
+            onTap: () => unawaited(_delete(context)),
           ),
         ],
       ],
@@ -78,55 +63,10 @@ class UserAppMenu extends ConsumerWidget {
     );
   }
 
-  Future<void> _delete(BuildContext context, WidgetRef ref) async {
-    final ok = await showRucConfirm(
-      context,
-      title: '删除「${app.name}」',
-      body: '应用和它存的数据都会删除，不能恢复。',
-      confirm: '删除',
-      dismiss: '取消',
-      destructive: true,
-    );
-    if (!ok || !context.mounted) return;
+  Future<void> _delete(BuildContext context) async {
     final nav = Navigator.of(context);
-    await deleteUserApp(ref.read(capabilityRegistryProvider), app);
-    await ref.read(todayTilesProvider.notifier).removeEverywhere(app.caller);
-    await miniAppTileStore.delete(app.caller);
-    if (app.project case final p?) ref.read(buildJobsProvider).forget(p);
-    nav.pop();
+    if (await confirmDeleteMiniApp(context, app)) nav.maybePop();
   }
-}
-
-/// 删掉应用与它存的数据。
-Future<void> deleteUserApp(CapabilityRegistry registry, MiniAppManifest app) async {
-  final caller = _StoreCaller(app);
-  try {
-    final keys = await registry.call('store.keys', const {}, caller);
-    for (final key in (keys as List<Object?>? ?? const []).whereType<String>()) {
-      await registry.call('store.delete', {'key': key}, caller);
-    }
-  } on Object catch (e) {
-    debugPrint('清应用数据失败：$e');
-  }
-  try {
-    await miniAppMedia.clear(app.caller);
-  } on Object catch (e) {
-    debugPrint('清应用的图失败：$e');
-  }
-  await UserApps.remove(app.id);
-}
-
-class _StoreCaller implements CapabilityCaller {
-  _StoreCaller(this.app);
-  final MiniAppManifest app;
-  @override
-  String get id => app.caller;
-  @override
-  String get name => app.name;
-  @override
-  Set<String> get scopes => const {'store'};
-  @override
-  Future<bool> confirm(Capability capability, String summary) async => false;
 }
 
 /// 版本记录：每版一行，改了什么、什么时候；点一行回到那一版。
@@ -173,7 +113,7 @@ class _UserAppVersionsPageState extends ConsumerState<UserAppVersionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final format = DateFormat('M 月 d 日 HH:mm');
+    final format = DateFormat('M月d日 HH:mm');
     return Scaffold(
       body: FutureBuilder(
         future: _versions,

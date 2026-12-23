@@ -3,9 +3,12 @@
   "name": "预约冲突提醒",
   "icon": "event_busy",
   "description": "预约空间前核对日程，时间冲突时先提醒",
+  "api": 2,
+  "permissions": {
+    "schedule": "预约前检查时间是否冲突"
+  },
   "scopes": [
-    "store",
-    "calendar:read"
+    "store"
   ],
   "uses": [],
   "tile": false,

@@ -10,13 +10,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../capabilities/permissions.dart';
 import '../design/components.dart';
 import '../design/page.dart';
+import '../plugins/switches.dart';
 import '../state/capabilities.dart';
 import 'app_view.dart';
 import 'builder/build_screen.dart';
 import 'builder/user_app_menu.dart';
 import 'hosts.dart';
+import 'manage/app_page.dart';
+import 'manage/manage_parts.dart' show pushManage;
+import 'permission_banner.dart';
+import 'permissions.dart';
 import 'render.dart' show MediaFiles;
 import 'user_apps.dart';
 
@@ -36,6 +42,8 @@ class MiniAppManifest {
     this.project,
     this.version,
     this.changesApp = false,
+    this.api = 1,
+    this.purposes = const {},
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
 
   /// 如 `parcels`。能力层里的调用方编号是 `app:parcels`。
@@ -47,7 +55,7 @@ class MiniAppManifest {
   IconData get activeIcon => _activeIcon ?? icon;
   final IconData? _activeIcon;
 
-  /// 用到的权限范围。内置应用随 App 一起审过，直接算用户同意。
+  /// 声明了什么（见 [DeclaredPermissions.granted]）。用户允许了没有另存在 permissions.dart。
   final Set<String> scopes;
 
   /// 应用用 every() 要定时跑时，最短的间隔（编译出的清单里的 every）。后台按它叫醒。
@@ -71,6 +79,11 @@ class MiniAppManifest {
   /// 这个应用改动 App（清单里有 wraps / hooks，见 lib/plugins/miniapp_plugin.dart）。
   final bool changesApp;
 
+  /// 照哪一版接口写的（app.json 的 api），见 capabilities/permissions.dart 的 [miniAppApi]。
+  final int api;
+
+  /// app.json 的 permissions：每项权限拿来做什么。
+  final Map<AppPermission, PermissionPurpose> purposes;
 
   bool get userMade => bundlePath != null;
 
@@ -96,6 +109,11 @@ Future<(String, String)> loadMiniAppCode(MiniAppManifest app) async => (
 /// 打开一个迷你应用。[action] 是通知按钮的编号。这个应用已经开着时回到它那一页、把按钮
 /// 交给它，不再开第二份（两份同时改一个存储会互相覆盖）。
 Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? action}) async {
+  // 停用了的打不开：去管理页，那里能启用、能看见为什么停。
+  if (!PluginSwitches.isOn(app.caller)) {
+    pushManage(context, MiniAppManagePage(id: app.id));
+    return;
+  }
   // 放在底栏上的应用：切到那一格。
   if (openTabbedMiniApp?.call(app, action) ?? false) return;
   final nav = Navigator.of(context);
@@ -128,17 +146,44 @@ final runningInBackground = <String, Future<void>>{};
 bool deliverToOpenMiniApp(MiniAppManifest app, String? action) =>
     (_live[app.id]?.isActive ?? false) && MiniAppHosts.deliver(app.id, action);
 
-class MiniAppScreen extends ConsumerStatefulWidget {
+/// 应用的界面。停用了就停下它，只留一句话（放在底栏上的、开着时在别处停用的）。
+class MiniAppScreen extends StatelessWidget {
   const MiniAppScreen({super.key, required this.app, this.action});
 
   final MiniAppManifest app;
   final String? action;
 
   @override
-  ConsumerState<MiniAppScreen> createState() => _MiniAppScreenState();
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: PluginSwitches.changes,
+    builder: (context, _) => PluginSwitches.isOn(app.caller)
+        ? _RunningApp(app: app, action: action)
+        : Scaffold(
+            body: RucPage(
+              title: app.name,
+              children: [
+                RucMessage(
+                  text: '已停用',
+                  actionLabel: '管理',
+                  onAction: () => pushManage(context, MiniAppManagePage(id: app.id)),
+                ),
+              ],
+            ),
+          ),
+  );
 }
 
-class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
+class _RunningApp extends ConsumerStatefulWidget {
+  const _RunningApp({required this.app, this.action});
+
+  final MiniAppManifest app;
+  final String? action;
+
+  @override
+  ConsumerState<_RunningApp> createState() => _RunningAppState();
+}
+
+class _RunningAppState extends ConsumerState<_RunningApp> {
   late MiniAppManifest _app = widget.app;
   late MiniAppLease _lease = _open();
   Route<Object?>? _route;
@@ -150,6 +195,8 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
   void initState() {
     super.initState();
     UserApps.changes.addListener(_installedChanged);
+    AppPermissions.touch(_app.caller);
+    unawaited(_lease.askToNotify().catchError((Object _) {}));
     if (widget.action case final action?) MiniAppHosts.deliver(_app.id, action);
   }
 
@@ -194,6 +241,8 @@ class _MiniAppScreenState extends ConsumerState<MiniAppScreen> {
           title: app.name,
           host: host,
           menu: menu,
+          // 新应用自己处理没有允许的情况；旧应用不认识，由 App 说明。
+          banner: app.api < 2 ? PermissionBanner(lease: _lease) : null,
           media: miniAppMediaFiles(app),
           onFix: switch (app.project) {
             final project? => (error) => unawaited(

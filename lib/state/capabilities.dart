@@ -32,6 +32,7 @@ import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
 import '../capabilities/capability.dart';
+import '../capabilities/permissions.dart';
 import '../capabilities/registry.dart';
 import '../background/worker.dart' show scheduleMiniAppClock;
 import '../capabilities/general/clock.dart';
@@ -85,6 +86,7 @@ CapabilityRegistry appCapabilities({
     ...exportCapabilities(ExportStore(root), MiniAppActions(() => registry)),
     ...eventCapabilities(appEventLog),
     ...pageCapabilities(() => pageOpener),
+    ...permissionCapabilities(),
     ...hookCapabilities(MiniAppHookCalls.answer),
     ...clockCapabilities(scheduleMiniAppClock),
     ...mediaCapabilities(miniAppMedia, () => mediaPicker),

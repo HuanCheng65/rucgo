@@ -1,7 +1,12 @@
 // 示例应用（miniapps/examples/）：不进 App，只给测试用。编译好的在 test/fixtures/miniapps/，
 // 由 miniapps 下 npm run build 生成。
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/capabilities/permissions.dart';
 import 'package:rucgo/miniapp/apps.dart';
+import 'package:rucgo/miniapp/permissions.dart';
 
 /// 取快递：读取件短信，取件码放在通知栏，快到期时提醒。
 const parcelsApp = MiniAppManifest(
@@ -9,7 +14,9 @@ const parcelsApp = MiniAppManifest(
   name: '取快递',
   icon: Icons.inventory_2_outlined,
   activeIcon: Icons.inventory_2,
-  scopes: {'store', 'notify', 'sms:read', 'clipboard', 'tile'},
+  scopes: {'store', 'clipboard', 'tile', 'can:sms', 'can:notify', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.sms: (use: '整理取件码，按驿站分组', background: '有新快递时提醒'), AppPermission.notify: (use: '新到快递、截止提醒', background: null)},
   bundlePath: 'test/fixtures/miniapps/parcels.js',
   manifestPath: 'test/fixtures/miniapps/parcels.manifest.json',
 );
@@ -20,7 +27,9 @@ const studyRoomsApp = MiniAppManifest(
   name: '研讨间',
   icon: Icons.meeting_room_outlined,
   activeIcon: Icons.meeting_room,
-  scopes: {'store', 'notify', 'tile', 'spaces:read', 'spaces:book'},
+  scopes: {'store', 'tile', 'spaces:read', 'spaces:book', 'can:records', 'can:notify', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.records: (use: '显示已约的研讨间', background: null), AppPermission.notify: (use: '有空位时提醒', background: null)},
   every: Duration(minutes: 15),
   bundlePath: 'test/fixtures/miniapps/studyrooms.js',
   manifestPath: 'test/fixtures/miniapps/studyrooms.manifest.json',
@@ -32,7 +41,9 @@ const weekApp = MiniAppManifest(
   name: '周课表',
   icon: Icons.calendar_today_outlined,
   activeIcon: Icons.calendar_today,
-  scopes: {'academic:read'},
+  scopes: {'can:schedule', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.schedule: (use: '显示一周的课', background: null)},
   bundlePath: 'test/fixtures/miniapps/week.js',
   manifestPath: 'test/fixtures/miniapps/week.manifest.json',
 );
@@ -43,7 +54,8 @@ const layoutApp = MiniAppManifest(
   name: '排版',
   icon: Icons.info_outline,
   activeIcon: Icons.info,
-  scopes: {},
+  scopes: {'api:2'},
+  api: 2,
   bundlePath: 'test/fixtures/miniapps/layout.js',
   manifestPath: 'test/fixtures/miniapps/layout.manifest.json',
 );
@@ -53,7 +65,9 @@ const rescheduleApp = MiniAppManifest(
   id: 'reschedule',
   name: '调课',
   icon: Icons.event_repeat,
-  scopes: {'store', 'academic:read'},
+  scopes: {'store', 'can:schedule', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.schedule: (use: '选择要调整的课', background: null)},
   bundlePath: 'test/fixtures/miniapps/reschedule.js',
   manifestPath: 'test/fixtures/miniapps/reschedule.manifest.json',
   changesApp: true,
@@ -64,7 +78,8 @@ const earlyApp = MiniAppManifest(
   id: 'early',
   name: '早八',
   icon: Icons.alarm,
-  scopes: {'store'},
+  scopes: {'store', 'api:2'},
+  api: 2,
   bundlePath: 'test/fixtures/miniapps/early.js',
   manifestPath: 'test/fixtures/miniapps/early.manifest.json',
 );
@@ -74,7 +89,9 @@ const cardHomeApp = MiniAppManifest(
   id: 'cardhome',
   name: '餐费预算',
   icon: Icons.restaurant,
-  scopes: {'store', 'card:read', 'pages'},
+  scopes: {'store', 'pages', 'can:card', 'can:payments', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.card: (use: '统计本月餐费', background: null), AppPermission.payments: (use: '统计本月餐费', background: null)},
   bundlePath: 'test/fixtures/miniapps/cardhome.js',
   manifestPath: 'test/fixtures/miniapps/cardhome.manifest.json',
   changesApp: true,
@@ -85,8 +102,22 @@ const bookGuardApp = MiniAppManifest(
   id: 'bookguard',
   name: '预约冲突提醒',
   icon: Icons.event_busy,
-  scopes: {'store', 'calendar:read'},
+  scopes: {'store', 'can:schedule', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.schedule: (use: '预约前检查时间是否冲突', background: null)},
   bundlePath: 'test/fixtures/miniapps/bookguard.js',
   manifestPath: 'test/fixtures/miniapps/bookguard.manifest.json',
   changesApp: true,
 );
+
+/// 用户都允许了（包括在后台时）。测应用本身的用例用；测授权的自己设。
+Future<void> allowExamples() async {
+  final dir = Directory.systemTemp.createTempSync('permissions');
+  addTearDown(() => dir.deleteSync(recursive: true));
+  AppPermissions.useRoot(dir);
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp]) {
+    for (final p in app.purposes.keys) {
+      await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
+    }
+  }
+}
