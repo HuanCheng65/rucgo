@@ -78,6 +78,7 @@ import 'live_updates.dart';
 import '../miniapp/background.dart';
 import '../miniapp/tiles.dart';
 import '../state/assistant_prefill.dart';
+import '../state/shared.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
 import '../state/plugged.dart';
@@ -409,6 +410,13 @@ class _AppShellState extends ConsumerState<AppShell>
     if (_promptDue.value && mounted) askNotificationsOnce(context, ref);
   }
 
+  /// 别的应用分享来的，放进 Remi 的输入条。
+  Future<void> _ask(String id, String text) async {
+    final files = await sharedFiles(id);
+    if (!mounted || (files.isEmpty && text.isEmpty)) return;
+    ref.read(assistantPrefillProvider.notifier).ask(text, files: files);
+  }
+
   /// 点开提醒通知或桌面小组件，去对应的那一页。没登录时那一页自己会给登录入口。
   ///
   /// 是二级页的就压在当前页上面：人可能正填着一张表，退回来还在。是标签页的只能先
@@ -433,6 +441,10 @@ class _AppShellState extends ConsumerState<AppShell>
         unawaited(BuildScreen.open(context, ref, project, action: action ?? target.action));
       case OpenRemi():
         _openAssistant();
+      case OpenAsk(:final files, :final text):
+        nav.popUntil((route) => route.isFirst);
+        _openAssistant();
+        unawaited(_ask(files, text));
       case OpenCourses(:final homework):
         feature('myCourses');
         if (homework != null) unawaited(ObeHomeworkPage.open(context, homework));
