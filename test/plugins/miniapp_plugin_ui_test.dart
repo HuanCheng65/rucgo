@@ -10,7 +10,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
-import 'package:rucgo/design/tokens.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/js_plugin.dart';
 
@@ -27,11 +26,9 @@ import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/miniapp/engine.dart';
 import 'package:rucgo/plugins/miniapp_plugin.dart';
 import 'package:rucgo/state/plugins.dart' show miniAppHookCodecs;
-import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/json.dart';
-import 'package:rucgo/systems/portal/schedule.dart';
-import 'package:rucgo/ui/timetable/timetable_page.dart';
+import '../support/schedule.dart';
 
 Timetable _timetable() => Timetable.fromJson(
   timetableBody(asJsonObject(File('test/fixtures/timetable.json').readAsStringSync())),
@@ -57,9 +54,6 @@ void main() {
   setUp(allowExamples);
 
   final timetable = _timetable();
-  final tints = const CourseTints.empty().reconcile([
-    for (final course in timetable.courses) course.classCode,
-  ], slotCount: CoursePalette.count);
   final runtime = File('assets/miniapp/runtime.js').readAsStringSync();
   final bundle = File('test/fixtures/miniapps/early.js').readAsStringSync();
   final manifest =
@@ -139,31 +133,17 @@ void main() {
       });
     }
 
-    Widget grid() => TimetableGrid(
-      timetable: timetable,
-      tints: tints,
-      notes: const CalendarNotes.empty(),
-      week: 1,
-      onWeek: (_) {},
-      onTap: (_) {},
-    );
+    final plan = planOf(timetable);
+    Widget grid() => weekOf(plan, 1);
     final first = early.first;
-    Widget day() => TimetableDayView(
-      timetable: timetable,
-      tints: tints,
-      notes: const CalendarNotes.empty(),
-      week: 1,
-      weekday: first.weekday,
-      onWeekday: (_) {},
-      onTap: (_) {},
-    );
+    Widget day() => weekOf(plan, 1, open: true);
 
     await show(grid());
     expect(find.text('早八'), findsNWidgets(early.length));
     await shot('app-grid');
 
     await show(day());
-    expect(find.text('早八'), findsNWidgets(early.where((m) => m.weekday == first.weekday).length));
+    expect(find.text('早八'), findsNWidgets(early.length));
     await shot('app-day');
 
     final name = timetable.courseOf(first).courseName;

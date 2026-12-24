@@ -30,7 +30,7 @@ const _fadeTail = 24.0;
 /// [large] 为假时没有大标题，标题始终在顶栏里——给标题本身很长、或者页面要把每
 /// 一寸高度让给内容的二级页（登录）。
 ///
-/// [pinned] 吸顶挂在顶栏下面，如搜索框、筛选条、课表的周次条。
+/// [pinned] 吸顶挂在顶栏下面，如搜索框、筛选条、日程页的上午、下午、晚上。
 ///
 /// 底部的留白由外层给（[MediaQuery.paddingOf] 的 bottom）：手势条，以及标签页上
 /// 悬浮的底栏，都算在里面，页面自己不算。
@@ -116,6 +116,17 @@ class RucPage extends StatefulWidget {
 
   @override
   State<RucPage> createState() => _RucPageState();
+}
+
+extension ScrollFromTop on ScrollMetrics {
+  /// 离内容顶端多远。日程页从今天往两头排，零点在中间，[pixels] 不等于它。
+  double get fromTop => pixels - minScrollExtent;
+}
+
+/// 标签页的滚动控制器。再点一次当前标签时默认回到顶部，页面可以改成去别处（[home]），
+/// 如日程页回到今天。
+class TabScrollController extends ScrollController {
+  VoidCallback? home;
 }
 
 /// 顶栏临时换成的样子，见 [RucPage.mode]。
@@ -212,7 +223,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
 
   bool _onScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    final y = n.metrics.pixels;
+    final y = n.metrics.fromTop;
     if (y != _scrollY) {
       _scrollY = y;
       _syncScroll();
@@ -233,7 +244,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
 
   /// 内容变短、位置被推回来时没有滚动通知，标题与顶栏要跟着回来，不然大标题一直是隐的。
   bool _onMetrics(ScrollMetricsNotification n) {
-    final y = n.metrics.pixels;
+    final y = n.metrics.fromTop;
     if (n.depth != 0 || n.metrics.axis != Axis.vertical || y == _scrollY) return false;
     _scrollY = y;
     _syncScroll();
@@ -603,6 +614,60 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
                               color: c.textPrimary),
                     ),
                   ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 顶栏右侧写着字的动作，如日程页的「今天」。用不上时收成零宽，同组的玻璃跟着变窄。
+class RucBarTextAction extends StatelessWidget implements RucBarItem {
+  const RucBarTextAction({super.key, required this.label, required this.shown, required this.onPressed});
+
+  final String label;
+  final ValueListenable<bool> shown;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder(
+      valueListenable: shown,
+      builder: (context, shown, child) => ExcludeSemantics(
+        excluding: !shown,
+        child: IgnorePointer(
+          ignoring: !shown,
+          child: ClipRect(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: shown ? 1 : 0),
+              duration: Motion.of(context, Motion.enter),
+              curve: Motion.enterCurve,
+              builder: (context, t, child) => Align(
+                alignment: Alignment.centerRight,
+                widthFactor: t,
+                child: Opacity(opacity: t, child: child),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+      child: Semantics(
+        button: true,
+        child: RucPressScale(
+          child: InkResponse(
+            onTap: onPressed,
+            radius: 24,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 54, minHeight: 44),
+              child: Center(
+                widthFactor: 1,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: Gap.m, right: Gap.s),
+                  child: Text(label, maxLines: 1, style: context.type.button.copyWith(fontSize: 14)),
                 ),
               ),
             ),

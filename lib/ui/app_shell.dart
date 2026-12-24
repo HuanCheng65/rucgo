@@ -134,8 +134,8 @@ class _AppShellState extends ConsumerState<AppShell>
   bool get _onRemi => _tab == _remi;
 
   /// 每个标签页一个，由外壳持有：再点一次当前标签时用它滚回顶部。
-  final _controllers = <String, ScrollController>{};
-  ScrollController _controller(String tab) => _controllers[tab] ??= ScrollController();
+  final _controllers = <String, TabScrollController>{};
+  TabScrollController _controller(String tab) => _controllers[tab] ??= TabScrollController();
 
   /// 底栏此刻往下让开了多少。只由当前标签页的滚动决定，与顶栏同一种跟手方式。
   /// 让开的距离要连同手势条一起算，在 build 里按当时的边距定。
@@ -506,9 +506,11 @@ class _AppShellState extends ConsumerState<AppShell>
     if (index != _tab) FrameRecorder.instance.mark('切标签 $_tab→$index');
     if (index == _tab && index == _remi) return;
     if (index == _tab) {
-      // 再点一次当前标签：回到顶部，大标题展开。
+      // 再点一次当前标签：回到顶部，大标题展开；日程页回到今天。
       final controller = _controller(index);
-      if (controller.hasClients) {
+      if (controller.home case final home?) {
+        home();
+      } else if (controller.hasClients) {
         if (Motion.reduced(context)) {
           controller.jumpTo(0);
         } else {
@@ -533,7 +535,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   /// 往下读时底栏跟着让开，往回滚时立刻跟着出来，按滚动的距离走。
   ///
-  /// 只认最外一层的纵向滚动：课表的横向翻周、页面里横着滚的胶囊条都不算。滚不了
+  /// 只认最外一层的纵向滚动：页面里横着滚的胶囊条不算。滚不了
   /// 多少的页面（不到两屏的余量）、回到顶部、到了底部时都显示——内容就这么点，把
   /// 底栏藏起来只会让人找不到它。
   bool _onScroll(ScrollNotification n) {
@@ -541,7 +543,7 @@ class _AppShellState extends ConsumerState<AppShell>
     if (_onRemi) return false;
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
     final m = n.metrics;
-    final room = m.maxScrollExtent < 240 || m.pixels < 40
+    final room = m.maxScrollExtent < 240 || m.fromTop < 40
         ? 0.0
         : double.infinity;
     switch (n) {

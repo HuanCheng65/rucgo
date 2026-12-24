@@ -133,11 +133,11 @@ void main() {
             network: () => hang.future,
             cache: () async => Cached(value: cached, fetchedAt: DateTime(2026, 11, 30))));
     await _wait(tester, 1);
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
 
     await _wait(tester, 46);
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
     expect(find.text('学校系统太久没有回应，再试一次'), findsOneWidget);
   });
 
@@ -147,7 +147,7 @@ void main() {
         cache: () async => throw const FormatException('旧格式'));
     await _show(tester, source);
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
     expect(source.fetches, 1);
   });
 
@@ -158,16 +158,16 @@ void main() {
         cache: () async => Cached(value: loaded, fetchedAt: DateTime(2026, 11, 30)));
     await _show(tester, source);
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
 
     final kernel = ProviderScope.containerOf(tester.element(find.byType(TimetablePage))).read(pluginKernelProvider);
     await kernel.install(_NoCourses());
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsNothing);
+    expect(find.text('并行计算'), findsNothing);
 
     await kernel.uninstall('test.none');
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
     expect(source.fetches, 1);
   });
 
@@ -187,7 +187,7 @@ void main() {
 
     hang.complete(_loaded());
     await tester.pumpAndSettle();
-    expect(find.text('并行计算01班'), findsWidgets);
+    expect(find.text('并行计算'), findsWidgets);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }

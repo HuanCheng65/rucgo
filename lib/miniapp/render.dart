@@ -2201,7 +2201,7 @@ class _Stack extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 包着 App 里高度固定的一块（周网格的一节课）：原来的样子会占满整块，加在它下面的就被挤出去看不见。
+    // 包着 App 里高度固定的一块：原来的样子会占满整块，加在它下面的就被挤出去看不见。
     // 没写 flex 的让它只占剩下的。
     if (n.children.any((k) => k.type == 'Original' && k.number('flex') == null)) {
       return LayoutBuilder(builder: (context, box) => _build(context, fixed: box.hasTightHeight));

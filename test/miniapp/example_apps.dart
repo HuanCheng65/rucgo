@@ -126,7 +126,7 @@ const absencesApp = MiniAppManifest(
   changesApp: true,
 );
 
-/// 早八：包课表（标出早八、按天看时加一行提醒），after 给 Remi 补一句。试改 App 用。
+/// 早八：包课表（标出早八、课程详情里加一个开关），after 给 Remi 补一句。试改 App 用。
 const earlyApp = MiniAppManifest(
   id: 'early',
   name: '早八',

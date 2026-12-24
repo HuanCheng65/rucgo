@@ -32,14 +32,15 @@ class EventEditor extends ConsumerStatefulWidget {
   /// 不重复。改成重复时默认放假跳过。
   static const RepeatChoice _once = (rule: null, skipHolidays: true);
 
-  /// 在 [day] 添加一条：今天从下一个整点起，别的日子从 9:00 起，一小时。
-  static Future<void> add(BuildContext context, DateTime day) {
+  /// 在 [day] 添加一条：今天从下一个整点起，别的日子从 9:00 起，一小时。选好了哪一段的用
+  /// [from] 到 [to]。
+  static Future<void> add(BuildContext context, DateTime day, {DateTime? from, DateTime? to}) {
     final now = DateTime.now();
     final hour = dateOf(day) == dateOf(now) ? (now.hour < 23 ? now.hour + 1 : 23) : 9;
-    final start = DateTime(day.year, day.month, day.day, hour);
+    final start = from ?? DateTime(day.year, day.month, day.day, hour);
     return showRucSheet<void>(
       context: context,
-      builder: (_) => EventEditor._(start: start, end: start.add(const Duration(hours: 1))),
+      builder: (_) => EventEditor._(start: start, end: to ?? start.add(const Duration(hours: 1))),
     );
   }
 

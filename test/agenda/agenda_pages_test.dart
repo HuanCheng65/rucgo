@@ -84,6 +84,7 @@ import 'package:rucgo/ui/agenda/todos_page.dart';
 import 'package:rucgo/ui/handin/handin_page.dart';
 import 'package:rucgo/ui/finance/finance_pages.dart';
 import 'package:rucgo/ui/repair/repair_detail_page.dart';
+import 'package:rucgo/ui/timetable/day_row.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 import '../agent/scripted_model.dart';
@@ -500,26 +501,26 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets('日程页按周：课、考试、预约、自己加的都在（${brightness.name}）', (tester) async {
+    testWidgets('日程页：课、考试、预约、自己加的都在（${brightness.name}）', (tester) async {
       await _show(tester, const TimetablePage(), brightness: brightness);
       expect(find.text('网络与通信'), findsWidgets);
       expect(find.text('学术英语写作'), findsWidgets);
       expect(find.text('小组讨论'), findsOneWidget);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+      await tester.pumpAndSettle();
       expect(find.text('立德楼研讨室305'), findsOneWidget);
       await _shot(tester, 'week-${brightness.name}');
     });
 
-    testWidgets('日程页按天（${brightness.name}）', (tester) async {
+    testWidgets('日程页：今天展开着，当天截止的在里面（${brightness.name}）', (tester) async {
       await _show(tester, const TimetablePage(), brightness: brightness, evaluationDays: 0);
-      await tester.tap(find.byTooltip('按天看'));
-      await tester.pumpAndSettle();
       expect(find.text('提交班级信息表'), findsOneWidget);
       expect(find.text('完成 3 门课的评教'), findsOneWidget);
       await _shot(tester, 'day-${brightness.name}');
     });
   }
 
-  testWidgets('迷你应用给课加的标签，按周、按天都看得见；别的日程不包', (tester) async {
+  testWidgets('迷你应用给课加的标签，三栏里、展开以后都看得见；别的日程不包', (tester) async {
     final kernel = Kernel();
     final host = JsHost();
     addTearDown(host.dispose);
@@ -547,12 +548,8 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;
     expect(tester.getRect(block).contains(tester.getRect(badge.first).bottomRight), isTrue);
     expect(find.ancestor(of: find.text('小组讨论'), matching: find.byType(PluginWrap<LessonProps>)), findsNothing);
-    await tester.tap(find.byTooltip('按天看'));
+    await tester.tap(find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 1).day}')).first);
     await tester.pumpAndSettle();
-    for (var d = 1; d <= 5 && badge.evaluate().isEmpty; d++) {
-      await tester.tap(find.text('周${'一二三四五'[d - 1]}').first);
-      await tester.pumpAndSettle();
-    }
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
   });
@@ -563,7 +560,7 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
       await _show(tester, const TimetablePage(), brightness: brightness);
       expect(find.text('网络与通信'), findsWidgets);
       await expectFills(tester, 'week-${brightness.name}');
-      await tester.tap(find.byTooltip('按天看'));
+      await tester.tap(find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 4).day}')).first);
       await tester.pumpAndSettle();
       await expectFills(tester, 'day-${brightness.name}');
       await _show(tester, const TodosPage(), brightness: brightness);
@@ -581,7 +578,7 @@ wrap('agenda.lesson@1', (l, Original) => l.name === '网络与通信'
 wrap('agenda.event@1', (e, Original) => h(Original, { title: '改了标题' }));
 wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.title }));''');
     await _show(tester, const TimetablePage());
-    expect(find.text('立德 0302'), findsWidgets);
+    expect(find.textContaining('立德 0302', findRichText: true), findsWidgets);
     expect(find.text('改了标题'), findsWidgets);
     final name = tester.widget<Text>(find.text('网络与通信').first);
     expect(name.style!.decoration, TextDecoration.lineThrough);
@@ -722,7 +719,7 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
 
     final none = await exec('rucgo page agenda.lesson@1');
     expect(none.exitCode, isNot(0), reason: none.text);
-    expect(none.text, allOf(contains('一处都没有出现'), contains('数据库系统')));
+    expect(none.text, allOf(contains('一处都没有出现'), contains('拿到的数据是')));
 
     expect(await live(devtool.unseen), [contains('agenda.lesson@1：')], reason: '交付前挡下没见过的');
 

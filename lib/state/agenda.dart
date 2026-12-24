@@ -140,30 +140,12 @@ final agendaTermProvider = Provider.autoDispose<AgendaTerm?>((ref) {
   return timetable == null || monday == null ? null : (firstMonday: monday, lastDay: dateOf(timetable.lastSunday(monday)));
 }, name: 'agendaTerm');
 
-/// 一周的日程。
-class AgendaWeek {
-  const AgendaWeek({required this.school, required this.others, required this.sources});
-
-  /// 门户按周给的课、校历与门户上的个人日程。还没取到、取不到是 null，这时用课表推出来的
-  /// （见 [timetableDays]）。
-  final List<AgendaEvent>? school;
-
-  /// 考试、预约、自己添加的与迷你应用列的。
-  final List<AgendaEvent> others;
-  final List<SourceState> sources;
-}
-
-/// [monday] 起那一周的日程。
-final agendaWeekProvider = Provider.autoDispose.family<AgendaWeek, DateTime>((ref, monday) {
-  final sunday = addDays(monday, 6);
+/// [monday] 起那一周门户按周给的课、校历与门户上的个人日程。还没取到、取不到是 null，这时用
+/// 课表推出来的（见 [timetableDays]）。
+final agendaSchoolWeekProvider = Provider.autoDispose.family<List<AgendaEvent>?, DateTime>((ref, monday) {
   final days = ref.watch(scheduleWeekProvider(monday));
-  final others = ref.watch(agendaOthersProvider((from: monday, to: sunday)));
-  return AgendaWeek(
-    school: days.hasValue ? schoolEvents(days.requireValue, courseNames: _names(ref)) : null,
-    others: others.events,
-    sources: [_stateOf(AgendaSource.courses, days), ...others.sources],
-  );
-}, name: 'agendaWeek');
+  return days.hasValue ? schoolEvents(days.requireValue, courseNames: _names(ref)) : null;
+}, name: 'agendaSchoolWeek');
 
 /// 课以外的日程：考试、预约、自己添加的，过一遍迷你应用。同一段日子只能有这一份输入：应用按
 /// 参数记着上一次的结果，两处给的不同就会互相叫对方重算。

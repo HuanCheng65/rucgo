@@ -19,6 +19,7 @@ import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 import 'package:rucgo/systems/undergraduate/jw_timetable.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
+import 'package:rucgo/ui/timetable/course_sheet.dart';
 import 'package:rucgo/ui/timetable/timetable_page.dart';
 
 import 'support/calendar.dart';
@@ -207,12 +208,39 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('并行计算01班'), findsWidgets);
-    expect(find.text('毕业实习01班'), findsOneWidget);
+    expect(find.text('并行计算'), findsWidgets);
 
-    // 点清单里的一门课：详情成块，没排课的照直说。
-    // 滚到屏幕中间：贴着顶边时会被常驻的顶栏挡住。
-    await Scrollable.ensureVisible(tester.element(find.text('毕业实习01班')), alignment: 0.5);
+    // 没排课的课在「我的课程」里，日程上没有它的位置。
+    expect(find.text('毕业实习01班'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        portalRepositoryProvider.overrideWithValue(_Portal()),
+        undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
+        graduateRepositoryProvider.overrideWithValue(_NoGraduate()),
+        preferencesProvider.overrideWithValue(MemoryPrefs()),
+      ],
+      child: MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(Brightness.light),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => SingleChildScrollView(
+            child: CourseListSheet(
+              timetable: _timetable(),
+              onTap: (course) => showRucSheet<void>(
+                context: context,
+                builder: (_) => CourseSheet(timetable: _timetable(), course: course, meeting: null, week: 1),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )));
+    await tester.ensureVisible(find.text('毕业实习01班'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('毕业实习01班'));
     await tester.pumpAndSettle();

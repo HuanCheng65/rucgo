@@ -611,11 +611,11 @@ class RucTypography extends ThemeExtension<RucTypography> {
   /// 小角标，11／500。
   final TextStyle badge;
 
-  /// 课表格子里的课名，12.5／500。一列只有六十几像素，正文那一档放不下两个字以上。
+  /// 课表格子里的课名，12.5／500。日程页一栏约一百像素，正文那一档一行放不下几个字。
   /// 颜色跟着课程色板走，这里只给默认的主色。
   final TextStyle cellTitle;
 
-  /// 课表格子里的教室、表头的日期与校历备注，11／400，次一级的颜色。
+  /// 课表格子里的时刻与教室、星期，11／400，次一级的颜色。
   final TextStyle cellMeta;
 
   /// 「就是为了看这个数」的数字：Manrope、等宽、700。四档依次给：主数字（余额、

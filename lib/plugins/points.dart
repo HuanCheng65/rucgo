@@ -87,12 +87,12 @@ final lessonShape = {
 
 const _lesson = {'ref': 'Lesson'};
 
-/// 日程页的一节课：周视图的一块、按天看的一条都是它。
+/// 日程页的一节课：三栏里的一块、展开当天后的一条都是它。
 const agendaLesson = ItemPoint<LessonProps>(
   'agenda.lesson@1',
   toJson: _lessonJson,
   type: _lesson,
-  describe: '日程页的一节课，周视图、按天看都是它。周视图的一块很小，加的东西要短。',
+  describe: '日程页的一节课，三栏里的一块、展开当天后的一条都是它。三栏里的一块约三分之一屏宽，加的东西要短。',
   edits: ['name', 'room', 'teachers', 'color'],
   corner: true,
 );

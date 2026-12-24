@@ -7,18 +7,16 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/design/theme.dart';
-import 'package:rucgo/design/tokens.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/js_plugin.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/ui.dart';
 import 'package:rucgo/state/plugins.dart' show demoTimetablePluginSource;
-import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/json.dart';
-import 'package:rucgo/systems/portal/schedule.dart';
-import 'package:rucgo/ui/timetable/timetable_page.dart';
+
+import '../support/schedule.dart';
 
 Timetable _timetable() => Timetable.fromJson(
   timetableBody(asJsonObject(File('test/fixtures/timetable.json').readAsStringSync())),
@@ -63,9 +61,6 @@ void main() {
   late Kernel kernel;
   late JsHost host;
   final timetable = _timetable();
-  final tints = const CourseTints.empty().reconcile([
-    for (final course in timetable.courses) course.classCode,
-  ], slotCount: CoursePalette.count);
 
   setUp(() {
     kernel = Kernel();
@@ -93,14 +88,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Widget grid() => TimetableGrid(
-    timetable: timetable,
-    tints: tints,
-    notes: const CalendarNotes.empty(),
-    week: 1,
-    onWeek: (_) {},
-    onTap: (_) {},
-  );
+  final plan = planOf(timetable);
+  Widget grid() => weekOf(plan, 1);
 
   final early = [
     for (final m in [for (var d = 1; d <= 7; d++) ...timetable.on(week: 1, weekday: d)])
@@ -199,7 +188,7 @@ wrap('agenda.lesson@1', (p, Original) => { if (p.name.startsWith('坏')) throw n
     final hit = await rebuild(100);
     final blocks = [for (var d = 1; d <= 7; d++) ...timetable.on(week: 1, weekday: d)].length;
     // ignore: avoid_print
-    print('周网格 $blocks 块课：重建一次 没插件 $none µs；装上后第一次 $first µs；之后（记住的结果） $hit µs');
+    print('一周 $blocks 块课：重建一次 没插件 $none µs；装上后第一次 $first µs；之后（记住的结果） $hit µs');
   });
 
   testWidgets('build 耗时：100 个包装点', (tester) async {
@@ -273,16 +262,7 @@ wrap('agenda.lesson@1', (p, Original) => { if (p.name.startsWith('坏')) throw n
       });
     }
 
-    final day = early.first.weekday;
-    Widget dayView() => TimetableDayView(
-      timetable: timetable,
-      tints: tints,
-      notes: const CalendarNotes.empty(),
-      week: 1,
-      weekday: day,
-      onWeekday: (_) {},
-      onTap: (_) {},
-    );
+    Widget dayView() => weekOf(plan, 1, open: true);
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);

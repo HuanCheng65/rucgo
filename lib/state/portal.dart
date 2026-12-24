@@ -129,7 +129,7 @@ final weekScheduleProvider = FutureProvider<List<ScheduleDay>>((ref) {
   }, snapshot: scheduleCodec(monday), plugs: _plugs).then((days) => _filled(ref, days));
 }, name: Sources.weekSchedule.name);
 
-/// [monday] 起那一周（周一到周日）的日程，给日程页翻周用。本周与「本周课表」磁贴是同一份，
+/// [monday] 起那一周（周一到周日）的日程，日程页滚到哪一周取哪一周。本周与「本周课表」磁贴是同一份，
 /// 别的周取过就留在内存里。
 final scheduleWeekProvider = FutureProvider.autoDispose.family<List<ScheduleDay>, DateTime>((ref, monday) async {
   final now = DateTime.now();

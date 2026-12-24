@@ -148,7 +148,7 @@ class PluginItem<D> {
   Widget topRight({Color? ink, EdgeInsets padding = EdgeInsets.zero, bool small = false}) =>
       _at(ItemPlace.topRight, ink, padding, small);
 
-  /// [ink] 是这一条的字色，应用加的字没写颜色时用它；[small] 是周网格那样小的地方。
+  /// [ink] 是这一条的字色，应用加的字没写颜色时用它；[small] 是日程页三栏里那样小的地方。
   Widget _at(ItemPlace place, Color? ink, EdgeInsets padding, bool small) {
     final all = added[place];
     if (all == null) return const SizedBox.shrink();
