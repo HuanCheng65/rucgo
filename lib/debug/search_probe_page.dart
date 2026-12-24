@@ -4,9 +4,11 @@ import 'package:flutter/services.dart';
 import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
-import '../net/page_render.dart';
 import '../ui/settings/settings_widgets.dart';
-import 'search_probe.dart';
+import '../web/engine.dart';
+import '../web/engines.dart';
+import '../web/open_results.dart';
+import '../web/search.dart';
 
 /// 测试用，不进正式版：在这台手机的不可见 WebView 里打开搜索引擎的结果页，看能不能取到结果、
 /// 要多久、连着搜会不会要求验证。
@@ -31,52 +33,53 @@ class _SearchProbePageState extends State<SearchProbePage> {
     '学术论文 参考文献 格式',
   ];
 
-  static const _desktop =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
-
-  /// 百度电脑版与手机版页面的写法不同，各测一遍。
-  static final _engines =
-      <String, ({String? agent, Uri Function(String) url, ProbePage Function(Uri, String) read})>{
-        '百度电脑版': (agent: _desktop, url: (q) => Uri.https('www.baidu.com', '/s', {'wd': q}), read: readBaidu),
-        '百度手机版': (agent: null, url: (q) => Uri.https('m.baidu.com', '/s', {'word': q}), read: readBaidu),
-        '必应': (agent: _desktop, url: (q) => Uri.https('cn.bing.com', '/search', {'q': q}), read: readBing),
-        '360': (agent: _desktop, url: (q) => Uri.https('www.so.com', '/s', {'q': q}), read: read360),
-      };
-
   final _lines = <String, List<String>>{};
   String? _running;
 
+  static const _together = '合并搜索';
+
+  /// 一家一家地查，看它自己的结果。
+  Future<(String, bool)> _one(WebEngine engine, WebQuery query) async {
+    final opened = await openSearchResults(engine.address(query, DateTime.now()));
+    final page = engine.parse(opened.url, opened.html, DateTime.now());
+    if (page.verify) return ('要求验证，已停止', true);
+    return ('${page.hits.length} 条\n${page.hits.isEmpty ? '停在 ${opened.url.host}${opened.url.path}' : _top(page.hits)}', false);
+  }
+
+  /// 正式用的搜法：几家一起查再合并。
+  Future<(String, bool)> _all(WebSearcher searcher, WebQuery query) async {
+    final got = await searcher.search(query);
+    final failed = [for (final MapEntry(:key, :value) in got.failed.entries) '$key${value.label}'];
+    return ('${got.hits.length} 条${failed.isEmpty ? '' : '，${failed.join('，')}'}\n${_top(got.hits)}', false);
+  }
+
+  static String _top(List<WebHit> hits) => [for (final h in hits.take(3)) '${h.title}（${h.site}）'].join('\n');
+
   Future<void> _run(String name) async {
-    final engine = _engines[name]!;
+    final engine = webEngines.where((e) => e.name == name).firstOrNull;
+    final searcher = WebSearcher(engines: webEngines, open: openSearchResults);
     final lines = _lines[name] = [];
     setState(() => _running = name);
-    for (final query in _queries) {
+    for (final text in _queries) {
       final watch = Stopwatch()..start();
-      var stop = false;
-      String line;
+      var (result, stop) = ('', false);
       try {
-        final page = await renderPage(engine.url(query), userAgent: engine.agent);
-        final got = engine.read(page.url, page.html);
-        final head = '$query\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，${got.hits.length} 条';
-        // 要求验证就停下，不接着试。
-        stop = got.verify;
-        line = got.verify
-            ? '$head，要求验证，已停止'
-            : got.hits.isEmpty
-            ? '$head\n页面：${page.url.host} ${got.title}\n${got.text}'
-            : '$head\n${[for (final h in got.hits.take(3)) '${h.title}（${h.url.host}）'].join('\n')}';
+        (result, stop) = engine == null ? await _all(searcher, WebQuery(text)) : await _one(engine, WebQuery(text));
       } on Object catch (error) {
-        line = '$query\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，失败：$error';
+        result = '失败：$error';
       }
       if (!mounted) return;
-      setState(() => lines.add(line));
+      setState(() => lines.add('$text\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，$result'));
+      // 要求验证就停下，不接着试。
       if (stop) break;
     }
     setState(() => _running = null);
   }
 
+  static final _names = [_together, for (final e in webEngines) e.name];
+
   Future<void> _runAll() async {
-    for (final name in _engines.keys) {
+    for (final name in _names) {
       if (!mounted) return;
       await _run(name);
     }
@@ -97,7 +100,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
           footer: '每项连续搜索 ${_queries.length} 次，搜索词是固定的。测试时不要离开本页。',
           children: [
             SettingsTile(title: '依次测试全部', onTap: _running != null ? null : _runAll),
-            for (final name in _engines.keys)
+            for (final name in _names)
               SettingsTile(
                 title: _running == name ? '$name：正在搜索第 ${_lines[name]!.length + 1} 个' : '测试 $name',
                 subtitle: (_lines[name] ?? const []).isEmpty ? null : _lines[name]!.join('\n\n'),
