@@ -259,7 +259,7 @@ class _MailPageState extends ConsumerState<MailPage> {
           final people = replyAllTargets(latest.summary, accounts ?? const [], replyTarget(latest.summary));
           return people.to.length + people.cc.length > 1;
         })();
-    final task = ref.watch(mailTaskViewsProvider).where((v) => _mails.any((m) => m.key == v.task.mail.key)).toList();
+    final task = ref.watch(mailTaskViewsProvider).where((v) => v.task.mails.any((t) => _mails.any((m) => m.key == t.key))).toList();
     final answers = [for (final v in task) ...v.answers];
     final translations = {for (final m in _mails) m.key: ref.watch(mailTranslationProvider(m.key))};
     // 看着译文时标题也用译文，以最新的一封为准。
