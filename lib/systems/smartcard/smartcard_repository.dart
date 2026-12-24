@@ -173,14 +173,18 @@ class SmartcardRepository {
   Future<PayCode> payCode() async => PayCode.fromJson(
       await _post('/offlineCode/openVirtualcard', (id) => {'openid': id.openid}));
 
-  /// 账号在电费系统里的编号，绑定与查绑定都要。网页从「电费缴纳」首页取。
+  /// 账号在电费系统里的编号，绑定与查绑定都要。网页从「电费缴纳」首页取。同一个人不变，
+  /// 取到一次就记着，换身份时与 [_landing] 一起丢掉。
+  String? _powerAccount;
+
   Future<String> _idserial() async {
+    if (_powerAccount case final known?) return known;
     final body = await _post('/elepay/openElePay', (id) => {'openid': id.openid});
     final id = ((body['data'] as Map?)?['cardPay'] as Map?)?['idserial'];
     if (id is! String || id.isEmpty) {
       throw FormatException('电费首页没有 cardPay.idserial：${describeJsonShape(body)}');
     }
-    return id;
+    return _powerAccount = id;
   }
 
   /// `checkBindRelation` 在**已绑定**时回 `success: false` 和这个码——网页正是
@@ -667,7 +671,10 @@ class SmartcardRepository {
   }
 
   /// 丢掉进入系统时记下的身份。换身份时用：`openid` 是上一个身份的。
-  void forgetLanding() => _landing = null;
+  void forgetLanding() {
+    _landing = null;
+    _powerAccount = null;
+  }
 
   Future<SmartcardLanding> _enter() => _landing ??= () async {
         try {

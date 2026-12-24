@@ -48,10 +48,33 @@ class DormPower {
 
 final dormPowerProvider = FutureProvider<DormPower>((ref) => ref.plugged(dormPowerData, null, ref.source(Sources.dormPower, () async {
   final repo = _repo(ref);
+  final store = ref.read(snapshotStoreProvider);
+  final now = ref.read(sourceClockProvider)();
+  final kept = store == null ? null : await readSnapshot(store, _dormKey, dormCodec);
+  if (kept != null && now.difference(kept.fetchedAt) < _dormAge) {
+    try {
+      return DormPower(kept.value, await repo.electricity(kept.value.building, kept.value.room));
+    } on SmartcardRefused {
+      // 记着的这间查不了：可能已经换了宿舍，往下重新问。
+    }
+  }
   final dorm = await repo.myDorm();
-  if (dorm == null) return const DormPower(null, null);
-  return DormPower(dorm, await repo.electricity(dorm.building, dorm.room));
+  if (dorm == null) {
+    await store?.remove(_dormKey);
+    return const DormPower(null, null);
+  }
+  final power = await repo.electricity(dorm.building, dorm.room);
+  if (store != null) await writeSnapshot(store, _dormKey, dormCodec, dorm, now);
+  return DormPower(dorm, power);
 }, snapshot: _dormPowerSnapshot, plugs: const [dormPowerData])), name: Sources.dormPower.name);
+
+/// 绑定的宿舍记一天，这一天里查电量只要一个请求。换绑多在 App 里做，那时用 [forgetDorm]
+/// 丢掉；在别处换绑的，隔天或在校园卡页下拉时跟上。
+const _dormKey = 'dorm';
+const _dormAge = Duration(days: 1);
+
+/// 丢掉记着的宿舍，下次查电量时重新问学校。
+Future<void> forgetDorm(WidgetRef ref) async => ref.read(snapshotStoreProvider)?.remove(_dormKey);
 
 final _dormPowerSnapshot = SnapshotCodec<DormPower>(
   encode: (p) => dormPowerCodec.encode((p.dorm, p.power)),
