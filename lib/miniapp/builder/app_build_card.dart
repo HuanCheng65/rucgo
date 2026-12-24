@@ -110,7 +110,7 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
                   child: Row(
                     spacing: Gap.m,
                     children: [
-                      MiniAppIcon(id: installed?.id ?? project, icon: job?.iconName ?? installed?.iconName),
+                      MiniAppIcon(id: installed?.id ?? job?.iconId ?? project, icon: job?.iconName ?? installed?.iconName),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -161,7 +161,7 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
                               ),
                             ]
                           : [
-                              Expanded(child: RucButton(label: '预览', onPressed: () => open('preview'))),
+                              Expanded(child: RucButton(label: '预览', muted: true, onPressed: () => open('preview'))),
                               Expanded(
                                 child: RucButton(
                                   label: installed == null ? '添加' : '更新',

@@ -8,6 +8,8 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
@@ -142,6 +144,10 @@ class TaskRunner {
 
   /// 一个接一个地跑：打开 App 时的那遍与后台的那遍、闹钟的那遍可能挨在一起。
   static Future<void> _tail = Future.value();
+
+  /// 每个界面测试的假时钟各管各的：上一个测试留下的队尾在这一个里等不回来。
+  @visibleForTesting
+  static void resetQueue() => _tail = Future.value();
 
   Future<void> _serial(Future<void> Function() job) {
     final result = _tail.then((_) => job());

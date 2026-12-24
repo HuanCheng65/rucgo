@@ -314,6 +314,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
     _ => installed?.name ?? hint ?? '新应用',
   };
 
+  /// 图标底色照它选：定下应用编号以后就用编号，添加前后同一个颜色。
+  String get iconId => installed?.id ?? switch (appJson['id']) {
+    final String id when id.isNotEmpty => id,
+    _ => projectName,
+  };
+
   String? get iconName => appJson['icon'] as String? ?? installed?.iconName;
 
   /// 有交付过、还没装上的改动。

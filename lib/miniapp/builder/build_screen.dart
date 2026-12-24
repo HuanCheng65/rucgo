@@ -1057,7 +1057,7 @@ class _VersionCard extends StatelessWidget {
             child: Row(
               spacing: Gap.m,
               children: [
-                MiniAppIcon(id: job.installed?.id ?? job.projectName, icon: job.iconName, size: 36),
+                MiniAppIcon(id: job.iconId, icon: job.iconName, size: 36),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
