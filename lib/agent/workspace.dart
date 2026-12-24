@@ -42,11 +42,19 @@ File? fileInWorkspace(String path, {required String? work, required String? file
 /// - /skills：做法说明，只读（见 `skills.dart`）。
 /// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
 /// - /tmp：临时文件夹，用完即弃。
+/// - /system/fonts：手机自带的字体，只读，画图时用。路径与安卓上一致。
 ///
 /// 第一次用到时才起（要开一个 isolate、载入外壳脚本），一段对话一个，换对话时 [dispose]。
 class ChatWorkspace {
-  ChatWorkspace({required this.shell, this.workDir, this.filesDir, this.apps, this.skills = builtinSkills, Python? python})
-      : _python = python ?? Python.shared;
+  ChatWorkspace({
+    required this.shell,
+    this.workDir,
+    this.filesDir,
+    this.apps,
+    this.skills = builtinSkills,
+    this.fontsDir = systemFonts,
+    Python? python,
+  }) : _python = python ?? Python.shared;
 
   /// 外壳脚本（assets/miniapp/shell.js）。
   final Future<String> Function() shell;
@@ -54,6 +62,9 @@ class ChatWorkspace {
   /// /work、/files 在磁盘上的位置；为空时放在临时文件夹里。
   final String? workDir;
   final String? filesDir;
+
+  /// 手机的字体在磁盘上的位置，没有这个文件夹时不挂。
+  final String fontsDir;
 
   /// /apps 下挂哪些应用。
   final Future<List<DirMount>> Function()? apps;
@@ -68,6 +79,8 @@ class ChatWorkspace {
 
   /// /work 的上限：一个文件、文件个数、总大小。
   static const limits = DirLimits(maxFileBytes: 5 * 1024 * 1024, maxFiles: 500, maxBytes: 50 * 1024 * 1024);
+
+  static const systemFonts = '/system/fonts';
 
   static const _tmpLimits = DirLimits(maxFiles: 2000, maxBytes: 200 * 1024 * 1024);
 
@@ -115,6 +128,7 @@ class ChatWorkspace {
       DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
       DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
       DirMount('/skills', skillsDir, readOnly: true),
+      if (Directory(fontsDir).existsSync()) DirMount(systemFonts, fontsDir, readOnly: true),
       ...?await apps?.call(),
     ];
     for (final m in mounts) {
