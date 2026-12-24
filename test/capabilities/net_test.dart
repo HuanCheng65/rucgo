@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/capabilities/capability.dart';
 import 'package:rucgo/capabilities/general/net.dart';
+import 'package:rucgo/capabilities/permissions.dart';
 
 /// 假服务端：按「方法 地址」作答，记下每个请求带的 Cookie 头与请求体。
 class _Server implements HttpClientAdapter {
@@ -61,6 +62,26 @@ class _Caller implements CapabilityCaller {
 
   @override
   Future<bool> confirm(Capability capability, String summary) async => false;
+}
+
+/// 迷你应用：每个学校系统要用户允许，[refused] 里的不允许。
+class _App extends _Caller implements PermissionHolder {
+  _App(super.id, super.scopes, {this.refused = const {}});
+
+  final Set<String> refused;
+
+  /// 核对过哪些主机。
+  final asked = <String?>[];
+
+  @override
+  Future<bool> permit(PermissionNeed need) async {
+    asked.add(need.target);
+    if (refused.contains(need.target)) throw CapabilityError(CapabilityError.notPermitted, '未允许', need.key);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -177,6 +198,35 @@ void main() {
     expect(base64Decode(r['base64']! as String), gbk);
   });
 
+  test('跳转到学校系统也要用户允许：不允许的不发请求，允许的只核对一次', () async {
+    final server = _Server((o, _, _) => switch (o.uri.toString()) {
+      'https://me.example.com/go' => _redirect('https://jw.ruc.edu.cn/grades'),
+      'https://me.example.com/cas' => _redirect('https://jw.ruc.edu.cn/cas'),
+      'https://jw.ruc.edu.cn/cas' => _redirect('https://jw.ruc.edu.cn/grades'),
+      'https://card.ruc.edu.cn/a' => _redirect('https://card.ruc.edu.cn/b'),
+      'https://card.ruc.edu.cn/b' => _redirect('https://jw.ruc.edu.cn/grades'),
+      _ => _ok('成绩'),
+    });
+    final net = fetcher(server);
+    const scopes = {'net:me.example.com', 'school:jw.ruc.edu.cn', 'school:card.ruc.edu.cn'};
+
+    // 从自己的服务器、从允许过的另一个系统跳过去，都一样。
+    for (final (from, sent) in [('https://me.example.com/go', 1), ('https://card.ruc.edu.cn/a', 2)]) {
+      server.requests.clear();
+      final app = _App('app:$from', scopes, refused: {'jw.ruc.edu.cn'});
+      expect(await error(net.fetch(app, {'url': from})),
+          isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.notPermitted));
+      expect(app.asked, ['jw.ruc.edu.cn'], reason: '起点由注册表核对过，不再问');
+      expect(server.requests, hasLength(sent));
+      expect(server.requests.where((r) => r.url.contains('jw.ruc.edu.cn')), isEmpty);
+    }
+
+    final app = _App('app:ok', scopes);
+    final r = await net.fetch(app, {'url': 'https://me.example.com/cas'});
+    expect(r['status'], 200);
+    expect(app.asked, ['jw.ruc.edu.cn']);
+  });
+
   test('跟随跳转：POST 遇 302 改 GET；manual 交回真的 3xx；跳到没声明的域名报错', () async {
     final server = _Server((o, _, _) => switch (o.uri.toString()) {
           'https://a.example.com/submit' => _redirect('/done'),
@@ -243,6 +293,29 @@ void main() {
       expect((await shared.loadForRequest(Uri.parse(page))).map((c) => c.value), ['main']);
       // 应用的罐子里没有 CAS 的票。
       expect(await appJars['app:a']!.loadForRequest(Uri.parse('https://cas.ruc.edu.cn/cas/login')), isEmpty);
+    });
+
+    test('登录时的来回跳不再问同一个系统；从统一认证去别的系统要先允许，票据也不去取', () async {
+      const jw = 'https://jw.ruc.edu.cn';
+      final server = _Server((o, cookie, _) => switch (o.uri) {
+        Uri(host: 'cas.ruc.edu.cn', queryParameters: {'service': final String s}) => _redirect('$s?ticket=ST-1'),
+        Uri(host: 'me.example.com') => _redirect('$jw/a'),
+        Uri(host: 'card.ruc.edu.cn') => _redirect('https://cas.ruc.edu.cn/cas/login?service=$jw/cb'),
+        Uri(path: '/cb') => _redirect('$jw/a', cookies: ['SID=1; Path=/']),
+        _ when !cookie.contains('SID=1') => _redirect('https://cas.ruc.edu.cn/cas/login?service=$jw/cb'),
+        _ => _ok('成绩'),
+      });
+      final net = fetcher(server);
+      const scopes = {'net:me.example.com', 'school:jw.ruc.edu.cn', 'school:card.ruc.edu.cn'};
+      final app = _App('app:login', scopes);
+      expect((await net.fetch(app, {'url': 'https://me.example.com/'}))['status'], 200);
+      expect(app.asked, ['jw.ruc.edu.cn']);
+
+      server.requests.clear();
+      final other = _App('app:other', scopes, refused: {'jw.ruc.edu.cn'});
+      expect(await error(net.fetch(other, {'url': 'https://card.ruc.edu.cn/'})),
+          isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.notPermitted));
+      expect([for (final r in server.requests) Uri.parse(r.url).host], ['card.ruc.edu.cn']);
     });
 
     test('POST 被送去登录：领回会话后把原请求重发一次', () async {
