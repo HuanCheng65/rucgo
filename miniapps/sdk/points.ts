@@ -1354,6 +1354,8 @@ export interface Replaceable {
   'remi.tools.hall_submit': true;
   /** Remi 的工具：报名校园活动。 */
   'remi.tools.activity_join': true;
+  /** Remi 的工具：查课程的作业、作业要求和课件。 */
+  'remi.tools.course_work': true;
   /** Remi 的工具：查培养方案的学分进度。 */
   'remi.tools.degree_progress': true;
   /** Remi 的工具：查缴费、奖助学金与津贴发放。 */

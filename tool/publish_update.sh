@@ -192,4 +192,6 @@ for ((i = 0; i < ${#uploads[@]}; i += 2)); do
   put "${uploads[i]}" "${uploads[i + 1]}" application/vnd.android.package-archive \
     'public, max-age=31536000, immutable'
 done
+# 各模型的价格，应用每天取一次。只改了价格时用 tool/publish_prices.sh 单独传。
+put assets/model/prices.json model-prices.json application/json no-cache
 put "$manifest" "$manifest_key" application/json no-cache

@@ -26,6 +26,7 @@ import '../plugins/conversation_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
+import '../plugins/builtin/one_chat/one_chat_plugin.dart';
 import '../plugins/hook_trial.dart' show AskedData;
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
@@ -106,7 +107,9 @@ class OptionalPlugin {
   final bool byDefault;
 }
 
-final optionalPluginsProvider = Provider<List<OptionalPlugin>>((ref) => const []);
+final optionalPluginsProvider = Provider<List<OptionalPlugin>>(
+  (ref) => const [OptionalPlugin(id: OneChatPlugin.pluginId, create: OneChatPlugin.new)],
+);
 
 final _appsOf = Expando<_MiniAppPlugins>();
 

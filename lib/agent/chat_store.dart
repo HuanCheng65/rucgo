@@ -116,6 +116,19 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
       (record: MailRecord(:final draft), outcome: _) => draft.sent ? ChatResult.done : null,
     };
 
+/// 存着的一问一答。[user] 为空的是别处放进来的（[PostedEntry]）。
+typedef Exchange = ({String chat, DateTime at, String? user, String answer});
+
+/// 各段对话里的每一问，没有先后。
+Future<List<Exchange>> exchangesIn(ChatStore store) async => [
+      for (final chat in await store.all())
+        for (final e in await store.log(chat.id))
+          if (e is ChatTurnEntry)
+            (chat: chat.id, at: e.at, user: e.question, answer: hideComponentTags(e.answer))
+          else if (e is PostedEntry)
+            (chat: chat.id, at: e.at, user: null, answer: hideComponentTags(e.text)),
+    ];
+
 abstract interface class ChatStore {
   /// 存着的各段对话，最近的在前。
   Future<List<ChatSummary>> all();
@@ -238,11 +251,24 @@ class FileChatStore implements ChatStore {
     return out;
   }
 
+  /// 算过的各行，按文件的长短与改动时刻认：记录只往后加，没变的不重读。对话攒了一年时整个读一遍要
+  /// 好几百毫秒，而每次打开、另起一段都要列。
+  final _summaries = <String, ({int size, DateTime modified, ChatSummary? summary})>{};
+
   @override
-  Future<List<ChatSummary>> all() => _serial(() async => _sorted([
-        for (final f in await _files())
-          ?summarize(f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), ''), await _read(f)),
-      ]));
+  Future<List<ChatSummary>> all() => _serial(() async {
+        final files = await _files();
+        final ids = <String>{};
+        for (final f in files) {
+          final id = f.uri.pathSegments.last.replaceFirst(RegExp(r'\.jsonl$'), '');
+          ids.add(id);
+          final FileStat(:size, :modified) = await f.stat();
+          if (_summaries[id] case final known? when known.size == size && known.modified == modified) continue;
+          _summaries[id] = (size: size, modified: modified, summary: summarize(id, await _read(f)));
+        }
+        _summaries.removeWhere((id, _) => !ids.contains(id));
+        return _sorted([for (final s in _summaries.values) ?s.summary]);
+      });
 
   @override
   Future<List<TaskLogEntry>> log(String id) => _serial(() async {

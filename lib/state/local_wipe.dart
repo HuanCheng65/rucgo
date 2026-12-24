@@ -22,6 +22,7 @@ import 'mailbox.dart' show mailStoreProvider;
 import 'obe.dart' show forgetObeAccounts;
 import 'obe_book.dart' show obeStoreProvider;
 import 'plugins.dart' show pluginStorageProvider;
+import 'proactive.dart' show forgetProactive;
 import 'snapshots.dart';
 import 'tasks.dart' show taskStoreProvider;
 import 'usage_log.dart';
@@ -81,6 +82,8 @@ final builtinWipes = [
   LocalWipe('account', _person, (c) => c.read(portalRepositoryProvider).forgetAccount()),
   // 上一个人的课、预约、活动的提醒不能在新身份下照响。
   LocalWipe('reminders', _identity, (c) => c.read(reminderSchedulerProvider).forgetIdentity()),
+  // Remi Ally 比对过、提醒过的。
+  LocalWipe('proactive', _identity, (c) => forgetProactive(c.read(preferencesProvider))),
   // 系统日历里不能还留着上一个人的课与考试。开关留着，新身份登录后照常写。
   LocalWipe('calendar', _identity, (c) => c.read(calendarEngineProvider).removeCalendar()),
   // 桌面上不能还摆着上一个人的余额与课程。

@@ -10,7 +10,10 @@ import 'package:dio/dio.dart' show BaseOptions, CancelToken, Dio;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/model_usage.dart';
+import 'model_usage.dart' show usageMeterProvider;
 import '../voice/speech_client.dart';
+import '../voice/wav.dart' show wavSeconds;
 import '../voice/voice_recorder.dart';
 import '../voice/voice_session.dart';
 import 'assistant.dart';
@@ -134,7 +137,18 @@ typedef SpeechTranscriber = Future<String> Function(SpeechConfig config, Uint8Li
 final speechTranscriberProvider = Provider<SpeechTranscriber>(
   (ref) {
     final dio = ref.watch(_speechDioProvider);
-    return (config, wav, cancel) => SpeechClient(config, dio: dio).transcribe(wav, cancel: cancel);
+    final meter = ref.watch(usageMeterProvider);
+    return (config, wav, cancel) async {
+      final text = await SpeechClient(config, dio: dio).transcribe(wav, cancel: cancel);
+      meter(UsageRecord(
+        at: DateTime.now(),
+        use: const ModelUse(ModelUseKind.voice),
+        host: config.endpoint.host,
+        model: config.model.trim(),
+        seconds: wavSeconds(wav),
+      ));
+      return text;
+    };
   },
   name: 'speechTranscriber',
 );

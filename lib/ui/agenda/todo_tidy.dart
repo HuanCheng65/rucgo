@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
 import '../../agenda/quick_due.dart';
+import '../../agent/model_usage.dart';
 import '../../design/motion_kit.dart';
 import '../../intake/recognize.dart';
 import '../../l10n/l10n.dart';
@@ -69,7 +70,7 @@ class TodoTidying extends Notifier<Set<String>> {
         onError: (Object _) => const <String>[]);
     // 写在待办里的就是待办，不改成别的种类。
     final found = await recognize(
-      ref.read(singleModelProvider)(config.llm),
+      ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.add)),
       kinds: [const TodoIntake().spec],
       text: text,
       courses: courses,

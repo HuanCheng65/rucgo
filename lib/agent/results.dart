@@ -42,6 +42,9 @@ enum DataKind {
   /// 学分进度里的课程类别。
   creditRows,
 
+  /// 课程的作业。
+  homework,
+
   /// 全校课程查询查到的开课（教学班）。
   offerings,
   fees,
@@ -95,6 +98,7 @@ sealed class StepTopic {
       'campusImage' => CampusImageTopic(s('title')),
       'card' => CardTopic(month: d('month')),
       'credit' => const CreditProgressTopic(),
+      'courseWork' => CourseWorkTopic(s('course')),
       'courseSearch' => CourseSearchTopic(s('query')),
       'finance' => const FinanceTopic(),
       'crowd' => const CrowdTopic(),
@@ -226,6 +230,16 @@ class CardTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'card', 'month': ?month?.toIso8601String()};
+}
+
+/// 作业与课件。没写 [course] 是各门课的。
+class CourseWorkTopic extends StepTopic {
+  const CourseWorkTopic([this.course]);
+
+  final String? course;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'courseWork', 'course': ?course};
 }
 
 class CreditProgressTopic extends StepTopic {

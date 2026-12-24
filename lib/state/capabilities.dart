@@ -47,7 +47,9 @@ import '../capabilities/general/pages.dart';
 import '../capabilities/general/ai.dart';
 import '../capabilities/general/media.dart';
 import '../capabilities/general/net.dart';
-import '../agent/llm_client.dart' show LlmConfig;
+import '../agent/llm_client.dart' show LlmClient, LlmConfig;
+import '../agent/model_usage.dart' show UsageRecord;
+import 'model_usage.dart' show appModelUsage, usageMeterProvider;
 import '../services.dart' show openPreferences;
 import 'settings.dart' show SettingKeys;
 import 'assistant.dart' show assistantConfigProvider, readAssistantConfig, systemSecretStore;
@@ -70,6 +72,7 @@ final capabilityRegistryProvider = Provider<CapabilityRegistry>(
     campus: CampusData(() async => ref.container),
     model: () async => (await ref.read(assistantConfigProvider.future)).llm,
     cookies: () async => ref.read(sessionStoreProvider).jar,
+    meter: ref.watch(usageMeterProvider),
   ),
   name: 'capabilityRegistry',
 );
@@ -83,6 +86,7 @@ CapabilityRegistry appCapabilities({
   CampusData? campus,
   Future<LlmConfig?> Function()? model,
   Future<CookieJar> Function()? cookies,
+  void Function(UsageRecord record)? meter,
 }) {
   late final CapabilityRegistry registry;
   Future<Directory> root() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities');
@@ -106,6 +110,7 @@ CapabilityRegistry appCapabilities({
       config: model ?? () async => (await readAssistantConfig(await openPreferences(), systemSecretStore)).llm,
       store: AiStore(root),
       images: miniAppMedia.dataUri,
+      model: (config) => LlmClient(config, meter: meter ?? appModelUsage.add),
     )),
     ...netCapabilities(NetFetcher(
       root: root,

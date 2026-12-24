@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import 'chat.dart';
+import 'context_budget.dart' show estimateMessages, estimateTokens;
 import 'intent_check.dart';
+import 'model_usage.dart';
 import 'sse.dart';
 
 /// 让模型想多少。[auto] 不传任何参数，由服务按模型的默认来。
@@ -18,6 +20,7 @@ class LlmConfig {
     required this.model,
     this.thinking = ThinkingEffort.auto,
     this.provider,
+    this.use = const ModelUse(ModelUseKind.other),
   });
 
   /// 形如 `https://api.deepseek.com`、`https://api.openai.com/v1`，末尾带不带斜杠都行。
@@ -29,8 +32,21 @@ class LlmConfig {
   /// 选的服务商（`LlmProvider.id`），决定用哪种接口格式。为空按 OpenAI 的。
   final String? provider;
 
+  /// 做什么用，记进用量（见 `model_usage.dart`）。
+  final ModelUse use;
+
+  LlmConfig forUse(ModelUseKind kind, [String? id]) => LlmConfig(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        model: model,
+        thinking: thinking,
+        provider: provider,
+        use: ModelUse(kind, id),
+      );
+
   /// 同一个服务，换一个模型，思考强度回到自动。
-  LlmConfig withModel(String model) => LlmConfig(baseUrl: baseUrl, apiKey: apiKey, model: model, provider: provider);
+  LlmConfig withModel(String model) =>
+      LlmConfig(baseUrl: baseUrl, apiKey: apiKey, model: model, provider: provider, use: use);
 
   bool get complete => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
 
@@ -196,7 +212,7 @@ class ChatCancelled implements Exception {
 /// **用一个单独的 Dio，不用应用访问学校系统的那个**：那个挂着 Cookie 罐，借用它会
 /// 把学校的会话 Cookie 带到模型服务那边去。
 class LlmClient implements ModelConnection {
-  LlmClient(this.config, {Dio? dio})
+  LlmClient(this.config, {Dio? dio, this.meter})
       : _dio = dio ??
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 15),
@@ -206,6 +222,73 @@ class LlmClient implements ModelConnection {
 
   final LlmConfig config;
   final Dio _dio;
+
+  /// 每次请求结束时记一笔用量。
+  final void Function(UsageRecord record)? meter;
+
+  /// 上一次请求发过去多长：下一次没拿到用量时，前面这么长按命中缓存估。
+  var _lastPrompt = 0;
+
+  /// 跑一次请求，边转交边记账。服务报了用量就用它的；没报（不支持、断了、用户停下）按字数估。
+  Stream<ChatDelta> _metered(List<ChatMessage> messages, Object? tools, Stream<ChatDelta> Function() run) async* {
+    final meter = this.meter;
+    if (meter == null) {
+      yield* run();
+      return;
+    }
+    final began = DateTime.now();
+    final wrote = StringBuffer();
+    var thought = 0;
+    TokenUsage? usage;
+    var answered = false;
+    try {
+      await for (final delta in run()) {
+        answered = true;
+        switch (delta) {
+          case TextDelta(:final text):
+            wrote.write(text);
+          case ReasoningDelta(:final text):
+            thought += text.length;
+            wrote.write(text);
+          case TurnEnd():
+            usage = delta.usage;
+            for (final call in delta.toolCalls) {
+              wrote.write(call.arguments);
+            }
+          case ToolCallsBegun() || StreamRestarted():
+            break;
+        }
+        yield delta;
+      }
+    } finally {
+      // 一个字都没回来的（连不上、被拒）不收钱。
+      if (answered) {
+        final known = usage;
+        final TokenUsage counted;
+        if (known == null) {
+          final prompt = estimateMessages(messages, withReasoning: config.echoesReasoning) +
+              (tools == null ? 0 : estimateTokens(jsonEncode(tools)));
+          counted = TokenUsage(
+            promptTokens: prompt,
+            completionTokens: estimateTokens(wrote.toString()),
+            cachedTokens: _lastPrompt < prompt ? _lastPrompt : prompt,
+            reasoningTokens: thought,
+          );
+        } else {
+          counted = known;
+        }
+        _lastPrompt = counted.promptTokens;
+        meter(UsageRecord.tokens(
+          counted,
+          at: began,
+          use: config.use,
+          host: config._host,
+          model: config.model.trim(),
+          estimated: known == null,
+        ));
+      }
+    }
+  }
 
   Map<String, String> get _headers => {
         'Authorization': 'Bearer ${config.apiKey.trim()}',
@@ -220,7 +303,7 @@ class LlmClient implements ModelConnection {
     Object? toolChoice,
     ResponseFormat? format,
   }) =>
-      _stream({
+      _metered(messages, tools.isEmpty ? null : [for (final t in tools) t.toJson()], () => _stream({
         'model': config.model.trim(),
         'messages': [for (final m in messages) m.toJson(withReasoning: config.echoesReasoning)],
         if (tools.isNotEmpty) 'tools': [for (final t in tools) t.toJson()],
@@ -229,7 +312,7 @@ class LlmClient implements ModelConnection {
         if (config.reportsUsage) 'stream_options': {'include_usage': true},
         if (format != null) 'response_format': format.toJson(),
         ...config.thinkingParams,
-      }, cancelled);
+      }, cancelled));
 
   Stream<ChatDelta> _stream(Map<String, Object?> request, Future<void> cancelled) async* {
     final token = CancelToken();
@@ -259,7 +342,10 @@ class LlmClient implements ModelConnection {
       throw LlmError(errorMessageOf(text), status: status, code: errorCodeOf(text));
     }
     try {
-      yield* parseChatStream(sseData(body.stream));
+      // 不用 yield*：它把错误直接转出去，下面接不住，停下时外面收到的就成了断线。
+      await for (final delta in parseChatStream(sseData(body.stream))) {
+        yield delta;
+      }
     } on DioException catch (error) {
       if (CancelToken.isCancel(error)) throw const ChatCancelled();
       rethrow;
@@ -277,6 +363,7 @@ class LlmClient implements ModelConnection {
         'model': config.model.trim(),
         'messages': [for (final m in messages) m.toJson()],
         'stream': true,
+        if (config.reportsUsage) 'stream_options': {'include_usage': true},
         ...config.checkParams(maxTokens),
       }),
       options: Options(
@@ -293,7 +380,7 @@ class LlmClient implements ModelConnection {
     }
     final text = StringBuffer();
     var ended = false;
-    await for (final delta in parseChatStream(sseData(body.stream))) {
+    await for (final delta in _metered(messages, null, () => parseChatStream(sseData(body.stream)))) {
       switch (delta) {
         case TextDelta(text: final piece):
           text.write(piece);

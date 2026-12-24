@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/model_usage.dart';
 import '../intake/intake.dart';
 import '../intake/recognize.dart';
 import '../mail/mail_account.dart';
@@ -306,7 +307,7 @@ class MailTasksNotifier extends AsyncNotifier<MailTasks> {
             (all) => {for (final c in all.values) c.course}.toList(),
             onError: (Object _) => const <String>[],
           );
-      final model = ref.read(singleModelProvider)(config.llm);
+      final model = ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.mail));
       // 旧的先问：后来的才认得出是在说前面那件。
       final queue = fresh.take(batch).toList().reversed.toList();
       final letters = <String, IntakeLetter>{};

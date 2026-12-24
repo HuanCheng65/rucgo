@@ -56,8 +56,19 @@ class ChatHistorySettingsNotifier extends Notifier<ChatHistorySettings> {
       now: ref.read(assistantClockProvider)(),
       except: ref.read(assistantChatProvider.notifier).conversation,
     );
+    ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
   }
+}
+
+/// 删过对话记录就加一：手里留着以前对话的地方跟着清。
+final chatDeletionsProvider = NotifierProvider<ChatDeletions, int>(ChatDeletions.new, name: 'chatDeletions');
+
+class ChatDeletions extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
 }
 
 /// 对话记录存在哪，在 `AppServices` 里按应用数据目录给。测试里换成内存里的。
@@ -65,6 +76,12 @@ final chatStoreProvider = Provider<ChatStore>(
   (ref) => throw UnimplementedError('chatStoreProvider 要在 AppServices 里给'),
   name: 'chatStore',
 );
+
+/// 存着的每一问，搜索对话用，最近的在前。
+final exchangesProvider = FutureProvider.autoDispose<List<Exchange>>((ref) async {
+  ref.watch(chatDeletionsProvider);
+  return (await exchangesIn(ref.watch(chatStoreProvider)))..sort((a, b) => b.at.compareTo(a.at));
+}, name: 'exchanges');
 
 /// 对话记录列表，最近的在前。打开列表时先删掉超过保存期限的。对话记下一问、改名、
 /// 删除后由改的那一方作废它。

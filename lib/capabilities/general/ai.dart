@@ -17,6 +17,7 @@ import 'dart:io';
 import '../../agent/agent_loop.dart';
 import '../../agent/chat.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/model_usage.dart';
 import '../../agent/results.dart' show StepTopic, UnknownTopic;
 import '../../agent/sse.dart';
 import '../../agent/tool.dart';
@@ -170,7 +171,7 @@ class AiService {
     final pending = <String, Completer<Object?>>{};
     _runs[run] = (caller.id, pending);
     final loop = AgentLoop(
-      model: _model(llm),
+      model: _model(llm.forUse(ModelUseKind.apps, caller.id)),
       tools: _AppTools(tools, run, emit, pending, toolTimeout),
       output: output,
       retryDelay: retryDelay,

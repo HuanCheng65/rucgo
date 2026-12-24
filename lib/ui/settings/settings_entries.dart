@@ -26,6 +26,7 @@ import '../../state/mail.dart';
 import '../../state/mailbox.dart';
 import '../../state/places.dart';
 import '../../state/plugins.dart';
+import '../../state/proactive.dart' show allyOnProvider;
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/shell_tabs.dart';
@@ -36,6 +37,7 @@ import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../update/update_provider.dart';
 import '../../voice/speech_client.dart';
+import '../assistant/ally/ally_page.dart';
 import '../assistant/amap_settings_page.dart';
 import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
@@ -43,6 +45,7 @@ import '../assistant/assistant_voice_page.dart';
 import '../assistant/external_tools_page.dart';
 import '../assistant/remi.dart';
 import '../assistant/remi_mail_page.dart';
+import '../assistant/usage_page.dart';
 import '../mail/mail_account_page.dart';
 import '../mail/mail_labels.dart' show mailAccountName;
 import '../mail/mail_prefs_page.dart';
@@ -205,6 +208,7 @@ final builtinSettings = [
         if (shown.contains(ReminderKind.grades)) l10n.reminderGrades,
         if (shown.contains(ReminderKind.homework)) ...[l10n.reminderHomework, l10n.reminderCourseware],
         l10n.reminderApplications,
+        if (shown.contains(ReminderKind.remi)) l10n.assistantName,
         l10n.reminderTasks,
         for (final a in _mailboxes(watch)) mailAccountName(l10n, a),
       ]);
@@ -363,12 +367,24 @@ final builtinSettings = [
     open: AssistantSettingsPage.open,
     // 这几页要等设置读出来才进得去。
     rows: (l10n, watch) {
-      if (watch(assistantConfigProvider).value == null || watch(voiceConfigProvider).value == null) return const [];
       final remi = [l10n.assistantName];
+      final ally = [
+        if (watch(allyOnProvider))
+          ..._page([...remi, l10n.oneChatTitle], AllyPage.new, [
+            l10n.allyLevel,
+            l10n.allyNotices,
+            l10n.allyInterests,
+            l10n.allyQuiet,
+            l10n.allyOff,
+          ]),
+      ];
+      if (watch(assistantConfigProvider).value == null || watch(voiceConfigProvider).value == null) return ally;
       final mailboxes = _mailboxes(watch);
       final authPages = watch(remiAuthorizationPagesProvider);
       return [
+        ...ally,
         ..._page(remi, AssistantSettingsPage.new, [
+          l10n.oneChatTitle,
           l10n.assistantSettingsThinking,
           l10n.assistantMemoryUse,
           l10n.assistantMemoryListTitle,
@@ -423,6 +439,7 @@ final builtinSettings = [
       if (chat == null || voice == null) return const [];
       return [
         ..._page([l10n.assistantSettingsModel], ModelSettingsPage.new, [
+          l10n.usageTitle,
           l10n.assistantSettingsProvider,
           l10n.assistantSettingsBaseUrl,
           l10n.assistantSettingsApiKey,
@@ -430,6 +447,7 @@ final builtinSettings = [
           l10n.assistantSettingsImageInput,
           l10n.voiceSettingsService,
         ]),
+        ..._page([l10n.assistantSettingsModel, l10n.usageTitle], UsagePage.new, [l10n.usageCap]),
         ..._page([l10n.assistantSettingsModel, l10n.voiceSettingsGroup], () => AssistantVoicePage(initial: voice), [
           for (final v in VoiceService.values) voiceServiceName(l10n, v),
           if (voice.service != VoiceService.same) ...[l10n.assistantSettingsBaseUrl, l10n.assistantSettingsApiKey],

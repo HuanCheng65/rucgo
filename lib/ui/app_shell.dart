@@ -31,6 +31,7 @@ import '../miniapp/permissions.dart' show AppPermissions;
 import '../miniapp/user_apps.dart' show UserApps;
 import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
+import 'assistant/usage_page.dart';
 import '../state/handin.dart' show handinBookProvider;
 import '../state/obe_book.dart' show obeBookProvider;
 import 'courses/obe_pages.dart';
@@ -203,6 +204,7 @@ class _AppShellState extends ConsumerState<AppShell>
     final liveChannel = ref.read(liveChannelProvider);
     _liveTaps = liveChannel.taps.listen((tap) => _openReminder(tap.target, action: tap.action));
     openTabbedMiniApp = _openTabbedApp;
+    openRemiTab = _openAssistant;
     _lifecycle = AppLifecycleListener(
         onResume: () {
           ref.read(sourceLedgerProvider.notifier).revalidate();
@@ -318,6 +320,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _live.stop();
     unawaited(_liveTaps.cancel());
     if (openTabbedMiniApp == _openTabbedApp) openTabbedMiniApp = null;
+    if (openRemiTab == _openAssistant) openRemiTab = null;
     _lifecycle.dispose();
     _voice.removeListener(_onVoice);
     _pillHeld.dispose();
@@ -442,6 +445,8 @@ class _AppShellState extends ConsumerState<AppShell>
         }
       case OpenModelSettings():
         ModelSettingsPage.open(context);
+      case OpenUsage():
+        unawaited(UsagePage.open(context));
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():

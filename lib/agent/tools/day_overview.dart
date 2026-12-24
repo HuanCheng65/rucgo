@@ -26,7 +26,7 @@ class DayOverviewTool extends AgentTool {
 
   @override
   String get description => '''
-查询某天或某几天的安排，包括课程、校历、个人日程、考试、预约和当天截止的待办。
+查询某天或某几天的安排，包括课程、校历、个人日程、考试、预约和当天截止的待办。没有交的作业也在待办中。
 - 查一天传 date，查一段传 from 和 to，最多 14 天；都不传时查今天。范围包含今天时，附带已过期的待办。
 - 查全部考试或全部待办：include 只传 exams 或 todos，不传日期。''';
 

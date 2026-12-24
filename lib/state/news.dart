@@ -65,6 +65,22 @@ class NewsSubscriptions extends Notifier<List<NewsSource>> {
     final next = contains(source)
         ? [for (final s in state) if (s.key != source.key) s]
         : [...state, source];
+    await _save(next);
+  }
+
+  /// 把 [sources] 一起订上或一起退掉，别的不动。
+  Future<void> setAll(Iterable<NewsSource> sources, {required bool on}) {
+    final keys = {for (final s in sources) s.key};
+    return _save([
+      for (final s in state)
+        if (on || !keys.contains(s.key)) s,
+      if (on)
+        for (final s in sources)
+          if (!contains(s)) s,
+    ]);
+  }
+
+  Future<void> _save(List<NewsSource> next) async {
     await ref
         .read(preferencesProvider)
         .setStringList(newsSubscriptionsKey, [for (final s in next) _encode(s)]);

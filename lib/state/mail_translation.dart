@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/llm_client.dart';
 import '../agent/mail_translate.dart';
+import '../agent/model_usage.dart';
 import '../mail/mail_client.dart';
 import '../mail/mail_pieces.dart';
 import 'assistant_config.dart';
@@ -178,11 +179,13 @@ class MailTranslator extends Notifier<MailTranslation> {
       if (!current()) return;
       await translateMail(
         // 低档思考：评测里不开会猜错日期，开高了没有更好。
-        ref.read(chatModelFactoryProvider)(LlmConfig(
+        ref.read(singleModelProvider)(LlmConfig(
           baseUrl: config.baseUrl,
           apiKey: config.apiKey,
           model: config.model,
+          provider: config.provider,
           thinking: ThinkingEffort.low,
+          use: const ModelUse(ModelUseKind.translate),
         )),
         pieces: _parts.pieces,
         target: _target,

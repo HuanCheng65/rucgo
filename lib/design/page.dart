@@ -57,6 +57,7 @@ class RucPage extends StatefulWidget {
     this.bottomBar,
     this.mode,
     this.barChild,
+    this.keepBar = false,
   })  : assert((children != null ? 1 : 0) + (slivers != null ? 1 : 0) + (scroller != null ? 1 : 0) == 1,
             'children、slivers、scroller 只能给一个'),
         assert(scroller == null || !large || scrollerTitleHeight != null, '自己滚的内容要说大标题有多高');
@@ -110,6 +111,9 @@ class RucPage extends StatefulWidget {
 
   /// 占住顶栏里标题的位置，如搜索页的输入框。
   final Widget? barChild;
+
+  /// 顶栏一直在，不跟着滚动让开：一进来就停在最底下的页面，让开了就看不到右侧的动作。
+  final bool keepBar;
 
   @override
   State<RucPage> createState() => _RucPageState();
@@ -214,6 +218,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
       _scrollY = y;
       _syncScroll();
     }
+    if (widget.keepBar) return false;
     // 大标题还看得见时顶栏不让开：返回键与右侧的动作都在这一行上。大标题滚完以后
     // 才开始跟着内容走，回到大标题那一段时顶栏也跟着完全回来。
     final room = widget.large ? y - _largeH : y;
@@ -405,12 +410,16 @@ class RucFixedPage extends StatelessWidget {
     required this.title,
     this.actions = const [],
     this.pinned,
+    this.barChild,
     required this.body,
   });
 
   final String title;
   final List<Widget> actions;
   final Widget? pinned;
+
+  /// 顶栏里换掉标题的东西，如引导的进度。
+  final Widget? barChild;
   final Widget body;
 
   @override
@@ -428,6 +437,7 @@ class RucFixedPage extends StatelessWidget {
                   title: title,
                   titleOpacity: const AlwaysStoppedAnimation(1),
                   actions: actions,
+                  child: barChild,
                 ),
                 ?pinned,
                 // 不滚动的正文没有可以钻到手势条底下的内容，底边照旧让开。

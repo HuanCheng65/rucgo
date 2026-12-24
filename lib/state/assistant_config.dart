@@ -16,6 +16,7 @@ import '../agent/llm_provider.dart';
 import '../agent/tool.dart';
 import '../plugins/agent_services.dart' show agentProviders;
 import 'dependencies.dart';
+import 'model_usage.dart' show usageMeterProvider;
 import 'plugins.dart';
 
 export '../agent/llm_provider.dart' show LlmProvider;
@@ -139,9 +140,10 @@ final llmProvidersProvider = Provider<List<LlmProvider>>((ref) {
 /// 按设置里选的服务商连过去。
 final _connectProvider = Provider<ModelConnection Function(LlmConfig)>((ref) {
   final dio = ref.watch(_llmDioProvider);
+  final meter = ref.watch(usageMeterProvider);
   return (config) {
     final provider = ref.read(llmProvidersProvider).where((p) => p.id == config.provider).firstOrNull;
-    return (provider ?? LlmProvider.custom).connect(config, dio: dio);
+    return (provider ?? LlmProvider.custom).connect(config, dio: dio, meter: meter);
   };
 }, name: 'connectModel');
 

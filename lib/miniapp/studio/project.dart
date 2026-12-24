@@ -35,6 +35,9 @@ class AppProject {
 
   final Directory dir;
 
+  /// 目录名。
+  String get id => dir.path.substring(dir.path.lastIndexOf('/') + 1);
+
   Directory get _draft => Directory('${dir.path}/draft');
   Directory _version(int n) => Directory('${dir.path}/versions/$n');
   File get _index => File('${dir.path}/versions.json');

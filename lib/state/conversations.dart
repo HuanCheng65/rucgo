@@ -14,10 +14,12 @@ import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
 import '../plugins/kernel.dart';
+import 'ally_chats.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
-import 'chat_log.dart' show MessagePosted;
+import 'chat_log.dart' show MessagePosted, lastMoved;
 import 'plugins.dart';
+import 'proactive.dart' show allyOnProvider;
 
 /// 要往一段对话里接新的一条时，那段现在的样子。
 class SplitInput {
@@ -71,13 +73,21 @@ class KeepConversationPlugin extends Plugin {
 String conversationName(DateTime at) =>
     '${at.year}${two(at.month)}${two(at.day)}-${two(at.hour)}${two(at.minute)}${two(at.second)}';
 
-final conversationsProvider = Provider<Conversations>(Conversations.new, name: 'conversations');
+final conversationsProvider = Provider<Conversations>((ref) {
+  final conversations = Conversations(ref);
+  ref.onDispose(conversations._arrivals.close);
+  return conversations;
+}, name: 'conversations');
 
 class Conversations {
   Conversations(this._ref);
 
   final Ref _ref;
   Future<void> _tail = Future.value();
+  final _arrivals = StreamController<String>.broadcast();
+
+  /// 往没打开的一段里放进了一条，给出那段的编号：开着的页面据此显示出来。
+  Stream<String> get arrivals => _arrivals.stream;
 
   ChatStore get _store => _ref.read(chatStoreProvider);
 
@@ -124,7 +134,7 @@ class Conversations {
     if (to != null && to != chat.conversation && !all.any((c) => c.id == to)) throw StateError('没有编号为 $to 的对话');
 
     final now = _ref.read(assistantClockProvider)();
-    final latest = to ?? chat.conversation ?? all.firstOrNull?.id;
+    final latest = to ?? chat.conversation ?? _open(all).firstOrNull?.id;
     var target = latest;
     if (to == null && latest != null && await _split(latest, now)) target = null;
 
@@ -145,11 +155,25 @@ class Conversations {
     }
     await _store.append(target!, PostedEntry(now, source: source, key: key, text: text));
     _ref.invalidate(chatListProvider);
+    if (!_arrivals.isClosed) _arrivals.add(target);
     return target;
   }
 
+  /// 后台的 isolate 往里放过东西，这边不知道：把最近那段报出来，开着的页面补上。
+  Future<void> sync() async {
+    final latest = _open(await _store.all()).firstOrNull;
+    if (latest == null || latest.posted.isEmpty || _arrivals.isClosed) return;
+    if (latest.id != _ref.read(assistantChatProvider.notifier).conversation) _arrivals.add(latest.id);
+  }
+
+  /// 能往里接的：启用着 Remi Ally 时只有它自己的那些。
+  List<ChatSummary> _open(List<ChatSummary> all) =>
+      _ref.read(allyOnProvider) ? _ref.read(allyChatsProvider.notifier).of(all) : all;
+
   Future<bool> _split(String id, DateTime now) async {
     final open = _ref.read(assistantChatProvider.notifier).conversation == id;
+    // 正在回答的那段不断开，答完再接上。
+    if (open && _ref.read(assistantChatProvider).busy) return false;
     final log = open ? const <TaskLogEntry>[] : await _store.log(id);
     final events = open ? _ref.read(assistantChatProvider.notifier).events : null;
     final history = open ? _ref.read(assistantChatProvider).history : chatHistory(log);
@@ -159,7 +183,7 @@ class Conversations {
       conversationSplit,
       SplitInput(
         now: now,
-        last: events?.lastOrNull?.at ?? log.lastOrNull?.at ?? now,
+        last: (open ? lastMoved(events!) : log.where((e) => e is! PluginEntry).lastOrNull?.at) ?? now,
         history: history,
         posting: true,
       ),

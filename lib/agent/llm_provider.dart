@@ -6,9 +6,10 @@ import 'package:dio/dio.dart' show Dio;
 
 import '../l10n/l10n.dart';
 import 'llm_client.dart';
+import 'model_usage.dart' show UsageRecord;
 
 /// 按设置造一个客户端。接口格式不是 OpenAI Chat Completions 的服务商给自己的。
-typedef ModelConnect = ModelConnection Function(LlmConfig config, {Dio? dio});
+typedef ModelConnect = ModelConnection Function(LlmConfig config, {Dio? dio, void Function(UsageRecord record)? meter});
 
 class LlmProvider {
   const LlmProvider(

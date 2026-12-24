@@ -82,7 +82,7 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 
 1. 核对标签与版本名一致、更新说明文件在、R2 的机密齐全。
 2. 等 `ci.yml` 为同一提交的运行结束，必须成功；取它打的三个包，逐个核对签名证书是正式那张。
-3. 用 `tool/publish_update.sh` 把三个包传到 R2 的 `rucgo-releases` 桶（逐个核对包里的版本名、提交号与版本号），最后传说明文件：正式版是 `latest.json`，带预发布段的是 `beta.json`。传完已装的应用检查更新就能看到新版。
+3. 用 `tool/publish_update.sh` 把三个包传到 R2 的 `rucgo-releases` 桶（逐个核对包里的版本名、提交号与版本号），最后传说明文件：正式版是 `latest.json`，带预发布段的是 `beta.json`。传完已装的应用检查更新就能看到新版。模型价格表 `assets/model/prices.json` 也一起传；服务商调价时改这个文件（加一条带 `from` 的价格，并改 `updated`），用 `tool/publish_prices.sh` 单独传，不用发版。
 4. 核对 `https://dl.rucgo.rion.moe/` 下的这份说明文件已是新版本，再建一个同名的 GitHub Release 存档（附三个包与说明文件），版本名带预发布段的标成预发布。
 
 `ci.yml` 没为这个提交运行（提交没推到 main，或只改了 `docs/`、`*.md`），或运行失败、被同分支后来的推送取消时，发版直接失败：在 Actions 里对这个提交重跑或手动运行 `ci`，成功后删掉标签重推。所以发版提交推上去以后，等它的 `ci` 跑完再往 main 推别的。

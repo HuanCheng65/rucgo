@@ -52,13 +52,46 @@ class StreamRestarted extends ChatDelta {
 
 /// 一次请求的用量（`usage`）。
 class TokenUsage {
-  const TokenUsage({required this.promptTokens, required this.completionTokens});
+  const TokenUsage({
+    required this.promptTokens,
+    required this.completionTokens,
+    this.cachedTokens = 0,
+    this.reasoningTokens = 0,
+  });
+
+  /// 读一份 `usage`。缓存命中各家写法不同：DeepSeek 是 `prompt_cache_hit_tokens`，OpenAI、百炼是
+  /// `prompt_tokens_details.cached_tokens`；都算在 `prompt_tokens` 里面。没报就当没命中。
+  static TokenUsage? read(Object? json) {
+    if (json case {'prompt_tokens': final int prompt, 'completion_tokens': final int completion}) {
+      final cached = switch (json) {
+        {'prompt_cache_hit_tokens': final int hit} => hit,
+        {'prompt_tokens_details': {'cached_tokens': final int hit}} => hit,
+        _ => 0,
+      };
+      return TokenUsage(
+        promptTokens: prompt,
+        completionTokens: completion,
+        cachedTokens: cached.clamp(0, prompt),
+        reasoningTokens: switch (json) {
+          {'completion_tokens_details': {'reasoning_tokens': final int n}} => n,
+          _ => 0,
+        },
+      );
+    }
+    return null;
+  }
 
   /// 发过去的全部内容（系统提示、工具定义、历史）。
   final int promptTokens;
 
+  /// [promptTokens] 里命中缓存的。
+  final int cachedTokens;
+
   /// 这一次回复，含推理过程。
   final int completionTokens;
+
+  /// [completionTokens] 里推理过程的。
+  final int reasoningTokens;
 
   /// 发过去的加上这一次回复：下一次请求里，到这条回复为止的前缀大约这么长。
   int get total => promptTokens + completionTokens;
@@ -149,9 +182,7 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
     if (json['error'] case final Object error) throw LlmError(_errorText(error), code: _errorCode(error));
     // 用量在最后单独一块，那一块的 choices 是空的，要先读。没要也照样读：DeepSeek
     // 不论要不要都在最后一块给。
-    if (json['usage'] case {'prompt_tokens': final int prompt, 'completion_tokens': final int completion}) {
-      usage = TokenUsage(promptTokens: prompt, completionTokens: completion);
-    }
+    usage = TokenUsage.read(json['usage']) ?? usage;
     final choices = json['choices'];
     if (choices is! List || choices.isEmpty) continue;
     final choice = choices.first;

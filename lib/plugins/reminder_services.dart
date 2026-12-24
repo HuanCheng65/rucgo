@@ -16,6 +16,9 @@ import 'kernel.dart';
 /// 一类提醒的插件，编号是这个加上 [ReminderKind] 的名字。
 const reminderPluginPrefix = 'reminders.';
 
+/// 不交给迷你应用的：用户自己定的用量上限到了，不能被改掉；Remi 主动说的话里有从邮件、日程、记忆里看来的内容。
+const privateReminders = {ReminderKind.remi, ReminderKind.usage};
+
 String _kindId(ReminderKind kind) => kind.name;
 
 /// App 现在发哪几类。
@@ -40,7 +43,7 @@ const reminderItemShape = {
   'body': 'string',
 };
 
-final _kindNames = [for (final k in ReminderKind.values) k.name];
+final _kindNames = [for (final k in ReminderKind.values) if (!privateReminders.contains(k)) k.name];
 
 final reminderServiceTypes = [
   ServiceType(
@@ -81,7 +84,7 @@ final reminderListJs = JsCodec<ReminderBatch, List<Reminder>>(
 final reminderServiceCodecs = <String, JsHookCodec>{reminderList.name: reminderListJs};
 
 List<Plugin> reminderPlugins() => [
-  ...itemPlugins(reminderPluginPrefix, reminderKinds, ReminderKind.values, open: (_) => true),
+  ...itemPlugins(reminderPluginPrefix, reminderKinds, ReminderKind.values, open: (k) => !privateReminders.contains(k)),
   _ReminderListPlugin(),
 ];
 
@@ -107,5 +110,5 @@ class KernelReminders implements ReminderPlugins {
 
   @override
   Future<List<Reminder>> revise(ReminderKind kind, List<Reminder> items) async =>
-      items.isEmpty ? items : _kernel.call(reminderList, (kind: kind, items: items));
+      items.isEmpty || privateReminders.contains(kind) ? items : _kernel.call(reminderList, (kind: kind, items: items));
 }
