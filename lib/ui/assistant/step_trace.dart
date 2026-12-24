@@ -13,6 +13,7 @@ import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../python/python.dart';
 import 'assistant_labels.dart';
 import 'citation_views.dart';
 import 'remi.dart';
@@ -509,6 +510,17 @@ class _StepBody extends StatelessWidget {
                 WidgetSpan(alignment: PlaceholderAlignment.middle, child: CiteMark(number: readNumber)),
             ]),
             style: t.rowMeta.copyWith(color: step.failed ? c.warning : c.textPrimary),
+          ),
+        // Python 第一次用到时要下载，等得久，写出到哪了。
+        if (live && step.topic is FileTopic)
+          ValueListenableBuilder(
+            valueListenable: Python.shared.downloading,
+            builder: (_, at, _) => at == null
+                ? const SizedBox.shrink()
+                : Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(l10n.assistantPythonDownloading((at * 100).floor()), style: metaStyle),
+                  ),
           ),
         // 授权关拦下了这一步：警示色写原因。放行的不写。
         if (step.run?.auth case final AuthNote note)

@@ -91,7 +91,11 @@ class Workspace {
   final _waiting = <int, Completer<Map<String, Object?>>>{};
   String? _broken;
 
-  /// 一条命令最多跑多久（含试画、跑测试）。超了整个环境作废，要重开。
+  /// 正在跑的 python 有几个。
+  int _pythons = 0;
+
+  /// 一条命令最多跑多久（含试画、跑测试）。超了整个环境作废，要重开。python 有自己的时限，它在跑时
+  /// 不算在这里面。
   static const execTimeout = Duration(seconds: 90);
 
   /// [shell] 是 assets/miniapp/shell.js 的内容。[profile] 是 studio 或 remi；[apps] 只有 studio 用
@@ -196,11 +200,16 @@ class Workspace {
     final id = _next++;
     final c = _waiting[id] = Completer<Map<String, Object?>>();
     _worker!.send(message(id));
-    return c.future.timeout(timeout, onTimeout: () {
+    var used = Duration.zero;
+    const step = Duration(seconds: 1);
+    final clock = Timer.periodic(step, (_) {
+      if (_pythons > 0 || (used += step) < timeout || c.isCompleted) return;
+      final why = '超过 ${timeout.inSeconds} 秒没有结束';
       _waiting.remove(id);
-      _fail('超过 ${timeout.inSeconds} 秒没有结束');
-      throw TimeoutException('超过 ${timeout.inSeconds} 秒没有结束');
+      _fail(why);
+      c.completeError(TimeoutException(why));
     });
+    return c.future.whenComplete(clock.cancel);
   }
 
   void _fail(String why) {
@@ -214,10 +223,14 @@ class Workspace {
 
   Future<void> _host(int id, Map<String, Object?> call) async {
     Map<String, Object?> reply;
+    final python = call['op'] == 'python';
+    if (python) _pythons++;
     try {
       reply = await (_onHost?.call(call) ?? Future.value({'ok': false, 'text': '这里没有宿主'}));
     } catch (e) {
-      reply = {'ok': false, 'text': '$e'};
+      reply = {'ok': false, 'text': '$e', 'stdout': '', 'stderr': '$e\n', 'exitCode': 1};
+    } finally {
+      if (python) _pythons--;
     }
     _worker?.send(('reply', id, jsonEncode(reply)));
   }

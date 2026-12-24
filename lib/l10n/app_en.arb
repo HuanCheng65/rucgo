@@ -99,6 +99,8 @@
   "filterOrgSearchHint": "Search departments",
 
   "attachmentSection": "{count} attachments",
+  "assistantPythonDownloading": "Downloading Python {percent}%",
+  "@assistantPythonDownloading": {"placeholders": {"percent": {"type": "int"}}},
   "attachmentCannotOpen": "No app can open \"{name}\"",
   "attachmentFailed": "Could not open the attachment: {error}",
 
