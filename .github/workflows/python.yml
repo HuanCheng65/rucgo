@@ -1,0 +1,108 @@
+# Remi 的 python 命令要下载的东西：Python 本身，以及 PyPI 上没有安卓版的库。
+# 改了 packages/remi_python/bundle/ 时重做，传到 R2。日常构建和发版都不经过这里。
+#
+# Python 以内容的 SHA-256 命名，传上去就不再改。日志里会写出新的名字，把它填进
+# lib/python/python.dart 之后 App 才会用新的。
+name: Python
+
+on:
+  push:
+    paths:
+      - packages/remi_python/bundle/**
+      - .github/workflows/python.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: python-${{ github.ref }}
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          # 与手机上的同一个次版本，字节码才通用。
+          python-version: '3.13'
+      - name: 做 Python
+        run: python packages/remi_python/bundle/build.py out
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 传到 R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm install --global wrangler@4
+          for file in out/*.zip; do
+            wrangler r2 object put "rucgo-releases/python/$(basename "$file")" --remote --file "$file" \
+              --content-type application/zip --cache-control 'public, max-age=31536000, immutable'
+          done
+
+  wheels:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # numpy 自己发布安卓版，其余依赖不用编译。
+        package: [pandas==3.1.2, matplotlib==3.11.2, contourpy, kiwisolver]
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 编译安卓版
+        env:
+          PACKAGE: ${{ matrix.package }}
+          CIBW_BUILD: cp313-*
+          CIBW_ARCHS: arm64_v8a
+          # 托管机上没有 arm64 的安卓可以跑。
+          CIBW_TEST_SKIP: '*'
+          CIBW_ENVIRONMENT: ANDROID_API_LEVEL=24
+          CIBW_BUILD_VERBOSITY: 1
+        run: |
+          pip install cibuildwheel==4.4.0
+          pip download --no-deps --no-binary=:all: --dest sdist "$PACKAGE"
+          cibuildwheel --platform android --output-dir wheels sdist/*.tar.gz
+          ls -l wheels
+          echo "NAME=${PACKAGE%%=*}" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ env.NAME }}
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: wheels
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: wheel-*
+          path: wheels
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 传到 R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm install --global wrangler@4
+          python3 packages/remi_python/bundle/index.py wheels pypi
+          for file in pypi/*/*.whl; do
+            wrangler r2 object put "rucgo-releases/$file" --remote --file "$file" \
+              --content-type application/octet-stream --cache-control 'public, max-age=31536000, immutable'
+          done
+          # 目录页最后传：列出来的都已经在了。
+          wrangler r2 object put rucgo-releases/pypi/index.html --remote --file pypi/index.html \
+            --content-type 'text/html; charset=utf-8' --cache-control no-cache
