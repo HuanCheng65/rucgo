@@ -83,6 +83,8 @@ Future<T> school<T>(Future<T> Function() run) async {
     throw CapabilityError(CapabilityError.notSignedIn, '$e');
   } on AccessDenied catch (e) {
     throw CapabilityError(CapabilityError.notAvailable, e.reason);
+  } on OffCampusBlocked catch (e) {
+    throw CapabilityError(CapabilityError.network, '$e');
   } on SystemClosed catch (e) {
     throw CapabilityError(CapabilityError.schoolError, e.message);
   } on ReserveRejected catch (e) {

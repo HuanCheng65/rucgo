@@ -380,6 +380,29 @@ void main() {
       expect(r['url'], startsWith(sso));
     });
 
+    test('没被拦过的系统不带网关凭证；http 被拦时换 https 再发', () async {
+      const gate = 'https://webvpn.ruc.edu.cn/login/index?redirect_authurl=x';
+      await shared.saveFromResponse(Uri.parse('https://webvpn.ruc.edu.cn/'), [
+        Cookie('HuauAuthName', 'v1')..domain = '.ruc.edu.cn'..path = '/',
+        Cookie('HuauAuthNameLogin', 'v2')..domain = '.ruc.edu.cn'..path = '/',
+      ]);
+      final seen = <String>[];
+      final net = fetcher(_Server((o, cookie, _) {
+        seen.add('${o.uri} ${cookie.contains('HuauAuth')}');
+        if (o.uri.host == 'open.ruc.edu.cn') return _ok('open');
+        return cookie.contains('HuauAuthNameLogin=v2') ? _ok('data') : _redirect(gate);
+      }));
+      final app = _Caller('app:a', {'school:open.ruc.edu.cn', 'school:shut.ruc.edu.cn'});
+      expect((await net.fetch(app, {'url': 'https://open.ruc.edu.cn/'}))['text'], 'open');
+      expect((await net.fetch(app, {'url': 'http://shut.ruc.edu.cn/'}))['text'], 'data');
+      expect(seen, [
+        'https://open.ruc.edu.cn/ false',
+        'http://shut.ruc.edu.cn/ false',
+        'https://shut.ruc.edu.cn/ false',
+        'https://shut.ruc.edu.cn/ true',
+      ]);
+    });
+
     test('校外被 WebVPN 拦下：用 App 的登录过网关再重发；匿名声明的不代登录', () async {
       await shared.saveFromResponse(Uri.parse('https://cas.ruc.edu.cn/cas/'), [Cookie('CASTGC', 'TGT-1')..path = '/cas']);
       const gate = 'https://webvpn.ruc.edu.cn/login/index?redirect_authurl=x';

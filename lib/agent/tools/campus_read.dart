@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import '../../net/credential_scope.dart' show preferHttps;
 import '../../net/http_client.dart';
 import '../../systems/portal/notice.dart';
 import '../campus/directory.dart';
@@ -136,7 +137,7 @@ class CampusReadTool extends AgentTool {
           '${url.host == 'mp.weixin.qq.com' ? '公众号文章在 App 里请求会被拦到验证页。' : ''}请告诉用户自己打开这个链接。');
     }
     final known = context.campus.allowed(url) ||
-        directory.entries.any((e) => e.urls.any((u) => CampusSession.key(u) == CampusSession.key(url)));
+        directory.entries.any((e) => e.urls.any((u) => CampusSession.key(u) == CampusSession.key(preferHttps(url))));
     if (!known) {
       throw const ToolUnavailable('这个网址没有在对话里出现过，不能读。只能读搜索结果、读过的页面里的链接、用户发来的链接和目录里的网址；'
           '请先用 campus_search 搜，或读目录里对应单位的页面，再用编号读。');

@@ -26,7 +26,7 @@
       "id": "grs",
       "name": "研究生院",
       "system": "vsb",
-      "base": "http://grs.ruc.edu.cn/",
+      "base": "https://grs.ruc.edu.cn/",
       "template": {
         "item": "ul.m-txtlist > li",
         "title": "h4",
@@ -66,7 +66,7 @@
       "id": "zz",
       "name": "学生资助管理中心",
       "system": "gpowersoft",
-      "base": "http://zz.ruc.edu.cn/",
+      "base": "https://zz.ruc.edu.cn/",
       "template": {
         "item": "ul.moreListCont > li",
         "title": ".moreListText",
@@ -237,7 +237,7 @@
       "id": "ae",
       "name": "应用经济学院",
       "system": "gpowersoft",
-      "base": "http://ae.ruc.edu.cn/",
+      "base": "https://ae.ruc.edu.cn/",
       "template": {
         "item": "div.sub_notice > ul > li",
         "title": "a",
@@ -297,7 +297,7 @@
       "id": "marx",
       "name": "马克思主义学院",
       "system": "gpowersoft",
-      "base": "http://marx.ruc.edu.cn/",
+      "base": "https://marx.ruc.edu.cn/",
       "template": {
         "item": "div.fzjsdetails > div.jsdetailsred",
         "title": "a",
@@ -337,7 +337,7 @@
       "id": "dis",
       "name": "纪检监察学院",
       "system": "gpowersoft",
-      "base": "http://dis.ruc.edu.cn/",
+      "base": "https://dis.ruc.edu.cn/",
       "template": {
         "item": "ul.sub_list > li",
         "title": "a",
@@ -377,7 +377,7 @@
       "id": "art",
       "name": "艺术学院",
       "system": "vsb",
-      "base": "http://art.ruc.edu.cn/",
+      "base": "https://art.ruc.edu.cn/",
       "template": {
         "item": "div.list > ul > li",
         "title": "a",
@@ -458,7 +458,7 @@
       "id": "jcr",
       "name": "新闻学院",
       "system": "gpowersoft",
-      "base": "http://jcr.ruc.edu.cn/",
+      "base": "https://jcr.ruc.edu.cn/",
       "template": {
         "item": "div.news_list_box > div.news_item",
         "title": "h3",

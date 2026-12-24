@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import '../studio/devtool.dart' show DevReply;
 import '../studio/sandbox.dart' show Replayed;
 import 'cdp.dart';
+import 'mask_credentials.dart';
 import 'web_host.dart';
 import 'web_page.dart';
 
@@ -144,7 +145,10 @@ class WebDevtool extends ChangeNotifier {
     for (var p = _panel; p != null; p = _panel) {
       await p.future;
     }
-    final reply = await _run(op, args);
+    final raw = await _run(op, args);
+    // 交给模型的话只从这里出去：页面、请求、脚本结果里的登录凭证都在这里遮掉。
+    final requests = _page?.requests ?? const <WebRequest>[];
+    final reply = (ok: raw.ok, text: maskCredentials(raw.text, known: credentialValues(requests.map((r) => r.requestHeaders))));
     if (!_touched) {
       await _look();
       return reply;
@@ -597,7 +601,12 @@ class WebDevtool extends ChangeNotifier {
       return;
     }
     for (final MapEntry(:key, :value) in headers.entries) {
-      b.writeln('  $key: ${key.toLowerCase() == cookie ? '（不显示）' : _cut(value, 300)}');
+      final shown = key.toLowerCase() == cookie
+          ? hiddenCredential
+          : isCredentialHeader(key)
+              ? maskHeader(value)
+              : _cut(value, 300);
+      b.writeln('  $key: $shown');
     }
   }
 

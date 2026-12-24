@@ -27,7 +27,8 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../../auth/session_store.dart' show LatestValueJar;
 import '../../auth/topology.dart';
-import '../../net/http_client.dart';
+import '../../net/credential_scope.dart';
+import '../../net/http_client.dart' hide OffCampusBlocked;
 import '../../net/request_log.dart';
 import '../../net/webvpn.dart';
 import '../capability.dart';
@@ -97,11 +98,6 @@ class NetDeclarations {
 
   static final _hostPattern = RegExp(r'^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$');
 }
-
-/// 认证方与网关：登录链条会途经它们，它们的 Cookie 用 App 那一份。
-const identityHosts = {'cas.ruc.edu.cn', 'v.ruc.edu.cn', WebVpn.host};
-
-bool isIdentityHost(String host) => identityHosts.contains(host.toLowerCase());
 
 /// 应用自己发起的统一认证登录 `https://cas.ruc.edu.cn/cas/login?service=…`：交回要跳回的地址。
 /// 只认这一个地址、只带 service 一个参数；别的（登出、改密码、带别的参数的）为空。
@@ -206,6 +202,9 @@ class NetFetcher {
   /// 同一个应用、同一站点同一时刻只走一条登录链，理由见 RucHttp._follow。
   final _chains = <String, Future<void>>{};
 
+  /// 被 WebVPN 拦下过的主机：只有它们的请求带网关的凭证，见 [sendableCookies]。
+  final _gated = <String>{};
+
   /// 网关登录，并发的请求共用一次。
   Future<void>? _gatewaySignIn;
 
@@ -265,6 +264,8 @@ class NetFetcher {
       throw CapabilityError(CapabilityError.needsVerification, '统一身份认证要先做二次验证：$e');
     } on SessionExpired catch (e) {
       throw CapabilityError(CapabilityError.notSignedIn, '$e');
+    } on OffCampusBlocked catch (e) {
+      throw CapabilityError(CapabilityError.network, '$e');
     } on DioException catch (e) {
       throw CapabilityError(CapabilityError.network, connectFailure(e));
     } on SocketException catch (e) {
@@ -298,7 +299,19 @@ class NetFetcher {
     final chainKey = '$caller ${original.url.origin}';
     try {
       while (true) {
-        final response = await _send(client, declared, request, referer, identity);
+        Response<ResponseBody> response;
+        try {
+          response = await _send(client, declared, request, referer, identity);
+        } on OffCampusBlocked {
+          // 凭证不走明文：换成 https 再发，https 也连不上就是只能在校园网里访问。
+          final plain = request.url;
+          request = request.at(toHttps(plain));
+          try {
+            response = await _send(client, declared, request, referer, identity);
+          } on DioException {
+            throw OffCampusBlocked(plain);
+          }
+        }
         final status = response.statusCode ?? 0;
         final location = response.headers.value('location');
         if (status < 300 || status >= 400 || location == null) {
@@ -407,7 +420,16 @@ class NetFetcher {
       throw CapabilityError(CapabilityError.denied,
           '${request.url.host} 在校外要先登录 WebVPN 才能访问；以你的身份访问要在 app.json 里声明 school:${request.url.host}');
     }
+    if (request.url.scheme != 'https') throw OffCampusBlocked(request.url);
     final session = await _school();
+    if (_gated.add(request.url.host.toLowerCase())) {
+      final names = {for (final c in await session.jar.loadForRequest(WebVpn.signIn)) c.name};
+      if (names.containsAll(WebVpn.cookieNames)) {
+        final again = await once();
+        if (!_stoppedByGateway(again)) return again;
+        await _drain(again);
+      }
+    }
     await (_gatewaySignIn ??= RucHttp(jar: session.jar, userAgent: session.userAgent, adapter: _adapter)
         .signInGateway()
         .whenComplete(() => _gatewaySignIn = null));
@@ -481,7 +503,7 @@ class NetFetcher {
     if (existing != null && existing.key == declared.key) return existing;
     final own = await (_appJarOverride?.call(caller) ?? _openAppJar(caller));
     final userAgent = await _userAgent() ?? _fallbackUserAgent;
-    final jar = _LayeredJar(own, declared, () async => (await _school()).jar);
+    final jar = _LayeredJar(own, declared, () async => (await _school()).jar, _gated);
     final dio = Dio(BaseOptions(
       followRedirects: false,
       validateStatus: (_) => true,
@@ -518,6 +540,8 @@ class _Request {
   final Map<String, String> headers;
   final Uint8List? body;
 
+  _Request at(Uri url) => _Request(url, method, headers, body);
+
   /// 跳到 [next]：303 与 POST 的 301/302 改成 GET、丢掉请求体；跨站去掉 Authorization。
   _Request redirected(Uri next, {required bool toGet, required bool crossOrigin}) {
     final h = Map.of(headers);
@@ -535,11 +559,12 @@ class _Request {
 /// 应用的 Cookie 罐，叠在 App 的上面：认证方的 Cookie 读写 App 那一份，WebVPN 网关的凭据
 /// （作用于整个 ruc.edu.cn）在以身份访问的学校系统上也用 App 那一份，其余都是应用自己的。
 class _LayeredJar implements CookieJar {
-  _LayeredJar(this._own, this._declared, this._shared);
+  _LayeredJar(this._own, this._declared, this._shared, this._gated);
 
   final CookieJar _own;
   final NetDeclarations _declared;
   final Future<CookieJar> Function() _shared;
+  final Set<String> _gated;
 
   @override
   bool get ignoreExpires => false;
@@ -547,7 +572,9 @@ class _LayeredJar implements CookieJar {
   bool _gatewayCredentials(Uri uri) => _declared.school(uri.host);
 
   @override
-  Future<List<Cookie>> loadForRequest(Uri uri) async {
+  Future<List<Cookie>> loadForRequest(Uri uri) async => sendableCookies(uri, await _load(uri), _gated);
+
+  Future<List<Cookie>> _load(Uri uri) async {
     if (isIdentityHost(uri.host)) return (await _shared()).loadForRequest(uri);
     final own = await _own.loadForRequest(uri);
     if (!_gatewayCredentials(uri)) return own;

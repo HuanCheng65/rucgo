@@ -6,8 +6,11 @@ import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
 import '../auth/topology.dart';
+import 'credential_scope.dart';
 import 'request_log.dart';
 import 'webvpn.dart';
+
+export 'credential_scope.dart' show OffCampusBlocked;
 
 /// 系统明确不让当前身份用，并且说了原因（或者把人送到了它的错误页）。
 ///
@@ -177,7 +180,7 @@ class RucHttp {
         ) {
     _dio.interceptors
       ..add(RequestLogInterceptor(requestLog))
-      ..add(CookieManager(jar));
+      ..add(CookieManager(ScopedCookieJar(jar, _gated)));
     if (adapter != null) _dio.httpClientAdapter = adapter;
   }
 
@@ -187,6 +190,9 @@ class RucHttp {
 
   final CookieJar jar;
   final Dio _dio;
+
+  /// 被 WebVPN 拦下过的主机：只有它们的请求带网关的凭证，见 [ScopedCookieJar]。
+  final _gated = <String>{};
 
   /// 关闭底层连接池（后台 Isolate 退出时调用）。
   void close({bool force = false}) => _dio.close(force: force);
@@ -437,17 +443,17 @@ class RucHttp {
   /// 话，用户点开的会是一个后缀为 .docx 的 HTML 登录页。
   Future<void> download(Uri url, String savePath,
       {ProgressCallback? onProgress}) async {
-    var current = url;
+    var current = preferHttps(url);
     Response<dynamic>? response;
     for (var hop = 0; hop < _maxHops; hop++) {
-      final hopUrl = current;
-      final res = await _throughGateway(
-          () => _dio.downloadUri(hopUrl, savePath, onReceiveProgress: onProgress));
+      final (landed, res) = await _securely(
+          current, (u) => _dio.downloadUri(u, savePath, onReceiveProgress: onProgress));
+      current = landed;
       final status = res.statusCode!;
       if (status >= 300 && status < 400) {
         final location = res.headers.value('location');
         if (location != null) {
-          current = _keepHttps(current, current.resolve(location));
+          current = preferHttps(_keepHttps(current, current.resolve(location)));
           continue;
         }
       }
@@ -511,7 +517,7 @@ class RucHttp {
     }
 
     stopIfClosed(url);
-    var current = url;
+    var current = preferHttps(url);
     // 首个请求的来源页取目标站点自身的根地址；其后每一跳都以上一跳的地址为来源，
     // 与浏览器的行为一致。
     var referer = '${url.origin}/';
@@ -523,16 +529,17 @@ class RucHttp {
     Completer<void>? chain;
     try {
       for (var hop = 0; hop < _maxHops; hop++) {
-        final hopUrl = current;
         final hopReferer = referer;
-        Future<Response<dynamic>> send() => _dio.getUri<dynamic>(
-              hopUrl,
+        Future<Response<dynamic>> send(Uri at) => _dio.getUri<dynamic>(
+              at,
               // 只补 Referer 与调用方给的凭据头。**不要在这里加 X-Requested-With**：
               // 实测同一个未登录请求，不带该头返回 302 跳认证方，带上则返回 401 且不
               // 跳转。整个换票流程依赖跟随那个 302，统一附加会直接废掉登录链路。
               options: Options(headers: {'Referer': hopReferer, ...headers}, responseType: responseType),
             );
-        final response = gated ? await _throughGateway(send) : await send();
+        final (landed, response) =
+            gated ? await _securely(current, send) : (current, await send(current));
+        current = landed;
         final status = response.statusCode!;
         hops?.add('$status  $current');
 
@@ -556,7 +563,7 @@ class RucHttp {
           throw StateError('$current 返回 $status，但响应里没有 Location 头');
         }
         referer = current.toString();
-        current = _keepHttps(current, current.resolve(location));
+        current = preferHttps(_keepHttps(current, current.resolve(location)));
         stopIfClosed(current);
       }
 
@@ -583,12 +590,22 @@ class RucHttp {
   ///
   /// [send] 每次现造请求：多部分表单的请求体发过一次就不能再发。
   ///
-  /// 只重发一次。登录成功了却还被拦，说明凭据没有生效（Cookie 没存进罐子，或者网关
+  /// 网关的凭证平时不带（见 [ScopedCookieJar]），所以校外第一次访问被拦的站点总会走到
+  /// 这里：罐子里有凭证就先带上重发，不行再登录网关。之后这台主机的请求直接带。
+  ///
+  /// 登录后只重发一次。登录成功了却还被拦，说明凭据没有生效（Cookie 没存进罐子，或者网关
   /// 换了凭据的形式），直接抛出，不反复登录。
   Future<Response<T>> _throughGateway<T>(
       Future<Response<T>> Function() send) async {
     final response = await send();
     if (!_stoppedByGateway(response)) return response;
+
+    final at = response.requestOptions.uri;
+    if (at.scheme != 'https') throw OffCampusBlocked(at);
+    if (_gated.add(at.host.toLowerCase()) && await _hasGatewayCredentials()) {
+      final again = await send();
+      if (!_stoppedByGateway(again)) return again;
+    }
 
     await (_gatewaySignIn ??=
         _signInGateway().whenComplete(() => _gatewaySignIn = null));
@@ -598,6 +615,28 @@ class RucHttp {
       throw StateError('已登录 WebVPN，${retried.requestOptions.uri} 仍被网关拦到登录页');
     }
     return retried;
+  }
+
+  Future<bool> _hasGatewayCredentials() async {
+    final names = {for (final c in await jar.loadForRequest(WebVpn.signIn)) c.name};
+    return names.containsAll(WebVpn.cookieNames);
+  }
+
+  /// 读 [url]，返回实际读的地址与响应。http 的地址被 WebVPN 拦下时换成 https 再读：凭证不走
+  /// 明文。https 也连不上就抛 [OffCampusBlocked]。
+  Future<(Uri, Response<T>)> _securely<T>(
+      Uri url, Future<Response<T>> Function(Uri at) send) async {
+    try {
+      return (url, await _throughGateway(() => send(url)));
+    } on OffCampusBlocked {
+      final secure = toHttps(url);
+      try {
+        return (secure, await _throughGateway(() => send(secure)));
+      } on DioException catch (e) {
+        if (e.response != null) rethrow;
+        throw OffCampusBlocked(url);
+      }
+    }
   }
 
   /// 用 Cookie 罐里的 CAS 会话登录 WebVPN 网关。迷你应用的 fetch 被网关拦下时用。

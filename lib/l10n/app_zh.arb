@@ -206,6 +206,7 @@
   "@stateTimedOut": {
     "description": "页面等联网结果超过总时限时用（TimeoutException）"
   },
+  "stateCampusOnly": "校外无法访问，请连接校园网后重试",
   "stateSystemClosed": "学校系统暂停办理，请稍后重试",
   "@stateSystemClosed": {
     "description": "学校系统用跳转说现在不办理、却没给原话时用（SystemClosed 的 message 为空）；给了原话就照原话显示"
