@@ -10,11 +10,12 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 /// Cookie，校外经 WebVPN 的网关凭据也在其中。
 ///
 /// 页面加载完以后每半秒看一次正文的字数，有字且连着两次不变就算画完；脚本一直在
-/// 改（轮播、计时）的页面最多再等 [settle]。不加载图片。
+/// 改（轮播、计时）的页面最多再等 [settle]。不加载图片。[userAgent] 不给时用 WebView 自己的。
 Future<({Uri url, String html})> renderPage(
   Uri url, {
   Duration timeout = const Duration(seconds: 20),
   Duration settle = const Duration(seconds: 8),
+  String? userAgent,
 }) async {
   final loaded = Completer<void>();
   final headless = HeadlessInAppWebView(
@@ -23,6 +24,7 @@ Future<({Uri url, String html})> renderPage(
       javaScriptEnabled: true,
       blockNetworkImage: true,
       mediaPlaybackRequiresUserGesture: true,
+      userAgent: userAgent,
     ),
     onLoadStop: (_, _) {
       if (!loaded.isCompleted) loaded.complete();

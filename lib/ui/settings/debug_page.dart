@@ -12,6 +12,7 @@ import '../../background/refresh_log.dart';
 import '../../debug/frame_bench.dart';
 import '../../debug/frame_recorder.dart';
 import '../../debug/render_switches.dart';
+import '../../debug/search_probe_page.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -104,6 +105,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: '迷你应用渲染测试',
                 onTap: () => push(const MiniAppSpikePage()),
+              ),
+              SettingsTile(
+                title: '网页搜索测试',
+                onTap: () => push(const SearchProbePage()),
               ),
               SettingsTile(
                 title: l10n.debugFrames,
