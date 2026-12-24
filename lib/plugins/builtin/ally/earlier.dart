@@ -51,7 +51,10 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             at: e.at,
             chat: id,
             text: [
-              '用户 ${hm(e.at)}：${_line(e.question, _questionChars)}',
+              '用户 ${hm(e.at)}：${_line([
+                if (e.question.isNotEmpty) e.question,
+                if (e.files.isNotEmpty) '（发来${e.files.map((f) => f.name).join('、')}）',
+              ].join(), _questionChars)}',
               if (_line(hideComponentTags(e.answer), _answerChars) case final answer when answer.isNotEmpty) '你：$answer',
             ].join('\n'),
             question: (conversation: id, question: at),

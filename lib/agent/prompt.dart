@@ -419,7 +419,8 @@ OpeningBlock contextBlock({
 ///
 /// [opening] 是对话开头写一次的资料（`<context>`、`<memory>`），之后的消息不再带；资料有
 /// 变化时用 [updates] 说明（见 `opening.dart`）。[blocks] 是插件给每一问加的段（见
-/// `plugins/agent_services.dart`）。没有内容的段不出现。
+/// `plugins/agent_services.dart`）。[attachments] 是用户随它发来的文件（见 `attachments.dart`）。没有内容的
+/// 段不出现。
 ///
 /// 这条消息随历史保存、原样再发，不再改写：下一问时它是前缀的一部分。
 String userMessage({
@@ -430,6 +431,7 @@ String userMessage({
   List<String> updates = const [],
   List<String> blocks = const [],
   List<String> events = const [],
+  String? attachments,
 }) =>
     [
       for (final b in opening) b.block,
@@ -437,5 +439,6 @@ String userMessage({
       if (updates.isNotEmpty) '<updates>\n${updates.map((u) => '- $u').join('\n')}\n</updates>',
       ...blocks,
       if (events.isNotEmpty) '<app_events>\n${events.map((e) => '- $e').join('\n')}\n</app_events>',
-      '<user_message>\n$text\n</user_message>',
+      if (text.isNotEmpty) '<user_message>\n$text\n</user_message>',
+      ?attachments,
     ].join('\n');

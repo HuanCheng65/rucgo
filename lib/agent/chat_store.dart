@@ -72,7 +72,11 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
   final shown = [for (final e in posted) if (e.text.isNotEmpty) e];
   if (turns.isEmpty && shown.isEmpty) return null;
   final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ??
-      turns.firstOrNull?.question ??
+      switch (turns.firstOrNull) {
+        // 第一问只发了文件：用文件名。
+        ChatTurnEntry(question: '', files: [final f, ...]) => f.name,
+        final first => first?.question,
+      } ??
       shown.first.text.trim().split('\n').first;
   final cards = latestCards(log);
   final last = [for (final t in turns) ...cards[t.at]!].lastOrNull;
