@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/foundation.dart';
 
 import '../documents/office.dart';
@@ -217,9 +218,9 @@ Future<({String block, List<ToolImage> images})> describeFiles(Sent sent, {requi
       text = body.length <= limit ? body : '（全文 ${body.length} 字，以下是开头）\n${body.substring(0, _headChars)}';
     }
     room = room > text.length ? room - text.length : 0;
-    final count = switch (f.kind) {
-      SentKind.pdf || SentKind.slides => ' pages="${f.count}"',
-      SentKind.sheet => ' sheets="${f.count}"',
+    final count = switch ((f.kind, f.count)) {
+      (SentKind.pdf || SentKind.slides, final n?) => ' pages="$n"',
+      (SentKind.sheet, final n?) => ' sheets="$n"',
       _ => '',
     };
     entries.add('<file $attributes$count>\n${text.trim()}\n</file>');
@@ -247,8 +248,28 @@ Future<List<ToolImage>> _pieces(String path, Uint8List bytes) async {
   ];
 }
 
-/// Office 文件是哪一种、几页（几个工作表）、写成文字是什么样。
+/// Office 文件是哪一种、几页（几个工作表）、写成文字是什么样。压缩包打不开的抛出；打得开、内容读不出来的照样
+/// 收下，由模型用 python 打开。
 ({SentKind kind, int? count, String Function() text}) _office(Uint8List bytes) {
+  try {
+    return _parseOffice(bytes);
+  } on Object {
+    final zip = ZipDecoder().decodeBytes(bytes);
+    for (final (path, kind) in const [
+      ('word/document.xml', SentKind.word),
+      ('ppt/presentation.xml', SentKind.slides),
+      ('xl/workbook.xml', SentKind.sheet),
+    ]) {
+      // 解压一次：内容坏了的也算打不开。
+      if (zip.findFile(path)?.content.isNotEmpty ?? false) {
+        return (kind: kind, count: null, text: () => '没能提取出文字，用 python 打开这个文件。');
+      }
+    }
+    rethrow;
+  }
+}
+
+({SentKind kind, int? count, String Function() text}) _parseOffice(Uint8List bytes) {
   final names = latin1.decode(Uint8List.sublistView(bytes, bytes.length > 65536 ? bytes.length - 65536 : 0));
   if (names.contains('word/document.xml')) {
     final doc = readDocx(bytes);
