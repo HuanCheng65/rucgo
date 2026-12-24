@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'session_cipher.dart';
 import 'topology.dart';
 
 /// 从 WebView 本地存储里读到的凭据，留一份在原生这边。
@@ -11,7 +12,7 @@ import 'topology.dart';
 /// 再走一遍。凭据本身能用十二小时，与它配对的 `SESSION` Cookie 早已落盘在 Cookie
 /// 罐里，把凭据也落盘，绝大多数请求就根本不必碰 WebView。后台取数也因此用得上。
 ///
-/// 与 Cookie 罐同一个目录、同一种保护：都在应用私有目录里，凭据的分量与 Cookie 相当。
+/// 与 Cookie 罐同一个目录、同一种保护：在应用私有目录里加密存放，凭据的分量与 Cookie 相当。
 abstract interface class TokenVault {
   Future<String?> read(SystemId system);
   Future<void> write(SystemId system, String token);
@@ -36,15 +37,20 @@ class MemoryTokenVault implements TokenVault {
   Future<void> clear() async => _tokens.clear();
 }
 
-/// 存成一个 JSON 文件。读不懂就当没有：大不了再去 WebView 里读一次。
+/// 存成一个加密的 JSON 文件，见 [SessionCipher]。读不懂就当没有：大不了再去 WebView 里
+/// 读一次。
 class FileTokenVault implements TokenVault {
-  FileTokenVault(this._file);
+  FileTokenVault(File file, {this._cipher = SessionCipher.shared})
+      : _file = SealedFile(file);
 
-  final File _file;
+  final SealedFile _file;
+  final Future<SessionCipher?> Function() _cipher;
 
-  /// 串行读写与唯一临时文件名：并发 write/remove 不会互相覆盖或撞车。
+  /// 取不到密钥时只记在这里，不落盘。
+  Map<String, String> _memory = {};
+
+  /// 串行读写：并发 write/remove 不会互相覆盖。
   Future<void> _tail = Future<void>.value();
-  static var _seq = 0;
 
   Future<T> _serial<T>(Future<T> Function() job) {
     final next = _tail.then((_) => job());
@@ -53,8 +59,10 @@ class FileTokenVault implements TokenVault {
   }
 
   Future<Map<String, String>> _load() async {
+    final cipher = await _cipher();
+    if (cipher == null) return {..._memory};
     try {
-      final decoded = jsonDecode(await _file.readAsString());
+      final decoded = jsonDecode(_file.read(cipher) ?? '{}');
       if (decoded is! Map) return {};
       return {
         for (final entry in decoded.entries)
@@ -66,19 +74,13 @@ class FileTokenVault implements TokenVault {
   }
 
   Future<void> _save(Map<String, String> tokens) async {
-    if (tokens.isEmpty) {
-      if (await _file.exists()) await _file.delete();
-      return;
-    }
-    await _file.parent.create(recursive: true);
-    // 先写唯一临时文件再改名：写到一半被收走，留下的也是一份完整的旧文件。
-    final temp = File('${_file.path}.$pid.${++_seq}.tmp');
-    try {
-      await temp.writeAsString(jsonEncode(tokens), flush: true);
-      await temp.rename(_file.path);
-    } catch (_) {
-      if (await temp.exists()) await temp.delete();
-      rethrow;
+    _memory = {};
+    if (tokens.isEmpty) return _file.delete();
+    final cipher = await _cipher();
+    if (cipher == null) {
+      _memory = tokens;
+    } else {
+      _file.write(cipher, jsonEncode(tokens));
     }
   }
 
@@ -100,7 +102,7 @@ class FileTokenVault implements TokenVault {
       });
 
   @override
-  Future<void> clear() => _serial(() => _save(const {}));
+  Future<void> clear() => _serial(() => _save({}));
 }
 
 /// JWT 是否已经过期（或再过 [margin] 就过期）。
