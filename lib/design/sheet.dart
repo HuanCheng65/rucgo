@@ -197,6 +197,7 @@ class RucSheetFrame extends StatelessWidget {
     super.key,
     this.title,
     this.titleSuffix,
+    this.back,
     this.trailing,
     this.header,
     this.children,
@@ -211,6 +212,9 @@ class RucSheetFrame extends StatelessWidget {
   /// 接在标题后面、与它基线对齐的一段（新版本的版本号）。
   final InlineSpan? titleSuffix;
 
+  /// 面板里分两层（更新内容的一项）时，标题左边的返回键。[shown] 变时滑出、收起。
+  final ({bool shown, VoidCallback onTap})? back;
+
   final ({String label, VoidCallback? onTap})? trailing;
   final Widget? header;
   final List<Widget>? children;
@@ -222,6 +226,7 @@ class RucSheetFrame extends StatelessWidget {
     final t = context.type;
     final c = context.colors;
     final title = this.title;
+    final back = this.back;
     final trailing = this.trailing;
     final header = this.header;
     final action = this.action;
@@ -233,9 +238,10 @@ class RucSheetFrame extends StatelessWidget {
         if (title != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
-                Gap.xl, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
+                back == null ? Gap.xl : 0, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
             child: Row(
               children: [
+                if (back != null) _SheetBack(shown: back.shown, onTap: back.onTap),
                 Expanded(
                   child: Text.rich(
                     TextSpan(text: title, children: [?titleSuffix]),
@@ -278,6 +284,46 @@ class RucSheetFrame extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 标题左边的返回键。收着时只占标题本来的左边距。
+class _SheetBack extends StatelessWidget {
+  const _SheetBack({required this.shown, required this.onTap});
+
+  final bool shown;
+  final VoidCallback onTap;
+
+  static const _width = 48.0;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+        duration: Motion.of(context, Motion.enter),
+        curve: Motion.enterCurve,
+        width: shown ? _width : Gap.xl,
+        height: 44,
+        clipBehavior: Clip.hardEdge,
+        decoration: const BoxDecoration(),
+        child: OverflowBox(
+          alignment: Alignment.centerRight,
+          minWidth: _width,
+          maxWidth: _width,
+          child: IgnorePointer(
+            ignoring: !shown,
+            child: ExcludeSemantics(
+              excluding: !shown,
+              child: AnimatedOpacity(
+                opacity: shown ? 1 : 0,
+                duration: Motion.of(context, shown ? Motion.enter : Motion.exit),
+                child: IconButton(
+                  onPressed: onTap,
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: Icon(Icons.arrow_back_rounded, size: 22, color: context.colors.textPrimary),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 /// 面板里成块的一组选项：浅灰底，行间一条发丝线。[label] 是这一组的名字，写在块上面。

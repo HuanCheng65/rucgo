@@ -16,6 +16,7 @@ import '../../update/update_state.dart';
 import '../format.dart';
 import '../settings/storage_page.dart' show formatBytes;
 import 'release_notes_view.dart';
+import 'whats_new_view.dart';
 
 /// 正开着的那张面板。进前台的静默检查与关于页的手动检查可能前后脚，只弹一张。
 _UpdateSheetState? _shown;
@@ -109,6 +110,15 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// 图文说明停在磁贴还是点开的一项。
+  final _whatsNew = WhatsNewController();
+
+  @override
+  void dispose() {
+    _whatsNew.dispose();
+    super.dispose();
+  }
+
   /// 刚复制过下载链接。提示条会落在面板底下看不见，就在按钮上原地说一句。
   bool _copied = false;
 
@@ -143,12 +153,16 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
     final canLater = state is UpdateAvailable && !forced;
     final notifier = ref.read(updateProvider.notifier);
 
-    return RucSheetFrame(
+    final whatsNew = info.whatsNew;
+    final size = formatBytes((info.apkFor(_abis) ?? info.apkFor(const ['arm64-v8a'])!).apk.size);
+
+    Widget frame({required bool opened}) => RucSheetFrame(
       title: l10n.updateNewVersion,
       titleSuffix: TextSpan(children: [
         const WidgetSpan(child: SizedBox(width: Gap.s)),
         TextSpan(text: info.versionName, style: t.figureS),
       ]),
+      back: whatsNew == null ? null : (shown: opened, onTap: _whatsNew.close),
       trailing: canLater ? (label: l10n.updateLater, onTap: _later) : null,
       action: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -197,6 +211,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
               _ => RucButton(
                   key: const ValueKey('download'),
                   label: l10n.updateDownloadInstall,
+                  detail: whatsNew == null ? null : size,
                   primary: true,
                   busy: state is UpdateChecking,
                   onPressed: notifier.download,
@@ -232,12 +247,19 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
           ),
         ],
       ),
-      children: [
+      body: whatsNew == null
+          ? null
+          : WhatsNewView(
+              content: whatsNew,
+              image: (path) => NetworkImage('$updateBaseUrl/$path'),
+              controller: _whatsNew,
+            ),
+      children: whatsNew != null ? null : [
         ReleaseNotesView(sections: info.sections, notes: info.notes),
         RucSheetGroup(children: [
           RucSheetFact(
             label: l10n.updateSize,
-            value: formatBytes((info.apkFor(_abis) ?? info.apkFor(const ['arm64-v8a'])!).apk.size),
+            value: size,
           ),
           RucSheetFact(
             label: l10n.updatePublished,
@@ -245,6 +267,19 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
           ),
         ]),
       ],
+    );
+
+    if (whatsNew == null) return frame(opened: false);
+    // 点开一项以后，返回先回到磁贴。
+    return ValueListenableBuilder(
+      valueListenable: _whatsNew,
+      builder: (context, page, _) => PopScope(
+        canPop: page == null,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _whatsNew.close();
+        },
+        child: frame(opened: page != null),
+      ),
     );
   }
 }

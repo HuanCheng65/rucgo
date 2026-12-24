@@ -8,7 +8,9 @@
 #
 # notes.txt 一行一条更新说明（中文），空行忽略，是给旧版应用看的逐行简版。同目录下
 # 同名的 .md（docs/release-notes/0.1.0-beta.3.md）是分组的完整版，有就一并写进
-# 说明文件的 sections，写法见 lib/update/release_notes.dart。--min-supported 给出最低仍可用的
+# 说明文件的 sections，写法见 lib/update/release_notes.dart。图文版在 assets/whats_new/，
+# 版本与要发的一致时，图传到桶里的 whats-new/<版本名>/，内容写进说明文件的 whatsNew，
+# 写法见 lib/update/whats_new.dart。--min-supported 给出最低仍可用的
 # 版本名，低于它的版本会被强制提示更新。--dry-run 只生成说明文件、打印上传命令，
 # 不上传。
 #
@@ -93,6 +95,25 @@ if [[ -f "$sections_file" ]]; then
   echo "分组的更新说明：$sections_file"
 fi
 
+# 图文版：图换成桶里的路径。旧的那份还没换掉时不带它，面板显示文字版。
+whats_new_dir=assets/whats_new
+whats_new_file=$whats_new_dir/whats_new.json
+whats_new_json=null
+whats_new_images=()
+if [[ -f "$whats_new_file" && $(jq -r .version "$whats_new_file") == "$version" ]]; then
+  while IFS= read -r image; do
+    [[ "$image" =~ ^[A-Za-z0-9._-]+\.webp$ ]] || die "$whats_new_file 里的图「$image」不是同文件夹里的 webp。"
+    [[ -f "$whats_new_dir/$image" ]] || die "没有 $whats_new_dir/$image，$whats_new_file 用到了它。"
+    whats_new_images+=("$image")
+  done < <(jq -r '[.features[] | (.light, .dark) | (.tile, .hero)] | unique[]' "$whats_new_file")
+  (( ${#whats_new_images[@]} > 0 )) || die "$whats_new_file 里一张图也没有。"
+  whats_new_json=$(jq --arg dir "whats-new/$version/" \
+    'del(.version) | .features[] |= ((.light, .dark) |= (.tile |= $dir + . | .hero |= $dir + .))' "$whats_new_file")
+  echo "图文版的更新说明：$whats_new_file，${#whats_new_images[@]} 张图"
+else
+  echo "没有 $version 的图文版更新说明，更新面板显示文字版。"
+fi
+
 aapt2=
 for dir in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Library/Android/sdk" "$HOME/android-sdk"; do
   [[ -n "$dir" && -d "$dir/build-tools" ]] || continue
@@ -161,11 +182,13 @@ jq -n \
   --arg minSupported "$min_supported" \
   --argjson notes "$notes_json" \
   --argjson sections "$sections_json" \
+  --argjson whatsNew "$whats_new_json" \
   --argjson apk "$apks_json" \
   '{versionName: $versionName, versionCode: $versionCode, publishedAt: $publishedAt}
    + (if $minSupported == "" then {} else {minSupported: $minSupported} end)
    + {notes: $notes}
    + (if ($sections | length) == 0 then {} else {sections: $sections} end)
+   + (if $whatsNew == null then {} else {whatsNew: $whatsNew} end)
    + {apk: $apk}' >"$manifest"
 echo "已生成 $manifest："
 cat "$manifest"
@@ -187,11 +210,16 @@ put() {
   fi
 }
 
-# 先传安装包，最后传说明文件：它指向的包必须已经在桶里。
+# 先传安装包和图，最后传说明文件：它指向的东西必须已经在桶里。
 for ((i = 0; i < ${#uploads[@]}; i += 2)); do
   put "${uploads[i]}" "${uploads[i + 1]}" application/vnd.android.package-archive \
     'public, max-age=31536000, immutable'
 done
+if [[ "$whats_new_json" != null ]]; then
+  for image in "${whats_new_images[@]}"; do
+    put "$whats_new_dir/$image" "whats-new/$version/$image" image/webp 'public, max-age=31536000, immutable'
+  done
+fi
 # 各模型的价格，应用每天取一次。只改了价格时用 tool/publish_prices.sh 单独传。
 put assets/model/prices.json model-prices.json application/json no-cache
 put "$manifest" "$manifest_key" application/json no-cache

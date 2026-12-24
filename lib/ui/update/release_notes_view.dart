@@ -34,7 +34,7 @@ class ReleaseNotesView extends StatelessWidget {
                       for (final (i, item) in section.items.indexed)
                         Padding(
                           padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
-                          child: _Item(item),
+                          child: ReleaseNoteItemView(item),
                         ),
                     ],
                   ),
@@ -77,8 +77,9 @@ class ReleaseNotesView extends StatelessWidget {
   }
 }
 
-class _Item extends StatelessWidget {
-  const _Item(this.item);
+/// 一条说明：短标题，下面一行灰字。没有短标题的只有一句。
+class ReleaseNoteItemView extends StatelessWidget {
+  const ReleaseNoteItemView(this.item, {super.key});
 
   final ReleaseNoteItem item;
 
