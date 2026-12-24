@@ -54,7 +54,10 @@ def main(stdlib, runtime, site, certificates, output):
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             for path in sorted(root.rglob("*")):
                 if path.is_file():
-                    archive.write(path, path.relative_to(root))
+                    # 时间写死：内容没变时做出来的文件也一样，不用重新上传和下载。
+                    entry = zipfile.ZipInfo(path.relative_to(root).as_posix())
+                    entry.compress_type = zipfile.ZIP_DEFLATED
+                    archive.writestr(entry, path.read_bytes(), compresslevel=9)
             print(f"{len(archive.namelist())} 个文件，{pathlib.Path(output).stat().st_size / 1e6:.1f} MB")
 
 
