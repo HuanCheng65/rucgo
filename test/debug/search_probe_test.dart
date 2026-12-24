@@ -25,6 +25,16 @@ void main() {
     expect([for (final h in page.hits) (h.title, h.url.host)], [('四、六级考试', 'chaxun.neea.edu.cn')]);
   });
 
+  test('必应与 360：取原网址，去掉推荐', () {
+    final bing = readBing(Uri.parse('https://www.bing.com/search?q=x'), '''
+<ol><li class="b_algo"><h2><a href="https://cet.neea.edu.cn/">四、六级考试</a></h2><p>报名</p></li></ol>''');
+    expect([for (final h in bing.hits) (h.title, h.url.host)], [('四、六级考试', 'cet.neea.edu.cn')]);
+    final so = read360(Uri.parse('https://www.so.com/s?q=x'), '''
+<ul><li class="res-list"><h3><a href="https://www.so.com/link?m=1" data-mdurl="https://cet.neea.edu.cn/a.htm">考试</a></h3></li>
+<li class="res-list"><h3><a href="https://image.so.com/i">360图片</a></h3></li></ul>''');
+    expect([for (final h in so.hits) '${h.url}'], ['https://cet.neea.edu.cn/a.htm']);
+  });
+
   test('认得出要求验证的页面', () {
     final page = readBaidu(Uri.parse('https://wappass.baidu.com/static/captcha/'), '<title>百度安全验证</title>');
     expect(page.verify, isTrue);
@@ -33,7 +43,7 @@ void main() {
 
   testWidgets('测试页能打开', (tester) async {
     await tester.pumpWidget(MaterialApp(theme: rucTheme(Brightness.light), home: const SearchProbePage()));
-    expect(find.text('测试电脑版页面'), findsOneWidget);
-    expect(find.text('测试手机版页面'), findsOneWidget);
+    expect(find.text('测试 百度电脑版'), findsOneWidget);
+    expect(find.text('测试 360'), findsOneWidget);
   });
 }
