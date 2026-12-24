@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../agent/quoted.dart';
 import '../../../design/page.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
@@ -105,14 +106,15 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
     });
   }
 
-  /// 把 [text] 连同选好的照片和文件发给这一页的对话。
-  void ask(String text) {
+  /// 把 [text] 连同选好的照片和文件发给这一页的对话。[quoted] 是它回复的那一条。
+  void ask(String text, {QuotedMessage? quoted}) {
     final l10n = L10n.of(context);
     final files = input.files.take();
     if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
     ref.read(chat.notifier).send(
           text,
           files: files,
+          quoted: quoted,
           features: {
             for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },

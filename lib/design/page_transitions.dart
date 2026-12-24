@@ -306,13 +306,43 @@ class _PredictiveBackState extends State<_PredictiveBack>
 /// 一级，是随时叫得出来的一层。底下那页怎么动由这一页给（[delegatedTransition]），
 /// 它自己的横推让位换掉。盖在这一页上面的二级页（设置）照常横推，这一页照常往左
 /// 让、压暗，交给主题里的转场。减少动态效果时直接切换。
-class RucRevealRoute<T> extends PageRoute<T> {
-  RucRevealRoute({required this.builder, required this.origin, super.settings});
+class RucRevealRoute<T> extends _GrowingRoute<T> {
+  RucRevealRoute({required super.builder, required super.origin, super.settings});
+
+  @override
+  Widget grow(BuildContext context, Animation<double> animation, Widget child) =>
+      _CircleReveal(animation: animation, center: origin.center, from: origin.shortestSide / 2, child: child);
+}
+
+/// 从一张卡片展开成整页，返回时收回那张卡：卡片的边长到屏幕的边，里面的内容淡入、同时升到自己的位置。
+class RucExpandRoute<T> extends _GrowingRoute<T> {
+  RucExpandRoute({required super.builder, required super.origin, this.radius = 0, super.settings});
+
+  /// [context] 那一块现在的位置。
+  static Rect originOf(BuildContext context) {
+    final box = context.findRenderObject()! as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  /// 卡片的圆角。
+  final double radius;
+
+  @override
+  Widget grow(BuildContext context, Animation<double> animation, Widget child) =>
+      _CardExpand(animation: animation, origin: origin, radius: radius, child: child);
+}
+
+/// 从页面上的一处长成整页的路由，返回时收回去。减少动态效果时直接切换。
+abstract class _GrowingRoute<T> extends PageRoute<T> {
+  _GrowingRoute({required this.builder, required this.origin, super.settings});
 
   final WidgetBuilder builder;
 
-  /// 圆钮在屏幕上的位置。返回时收回这里，所以取的是按下那一刻、它停在底栏里的位置。
+  /// 从屏幕上哪一处长出来。返回时收回这里，所以取的是按下那一刻的位置。
   final Rect origin;
+
+  /// 还没长满时怎么画。
+  Widget grow(BuildContext context, Animation<double> animation, Widget child);
 
   @override
   Color? get barrierColor => null;
@@ -342,7 +372,7 @@ class RucRevealRoute<T> extends PageRoute<T> {
   ) {
     final revealed = Motion.reduced(context) || !DebugRender.revealClip.value
         ? child
-        : _CircleReveal(animation: animation, center: origin.center, from: origin.shortestSide / 2, child: child);
+        : grow(context, animation, child);
     // 只借主题转场里「被盖住时」的那一半：进来的那一半已经是展开，给它一个停在终点的动画。
     return Theme.of(context)
         .pageTransitionsTheme
@@ -456,4 +486,57 @@ class _CircleClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(_CircleClipper old) => old.t != t || old.center != center || old.from != from;
+}
+
+/// 从 [origin] 那张卡片裁切着长到整页。
+class _CardExpand extends StatelessWidget {
+  const _CardExpand({required this.animation, required this.origin, required this.radius, required this.child});
+
+  final Animation<double> animation;
+  final Rect origin;
+  final double radius;
+  final Widget child;
+
+  /// 展开到这里时内容已经全显出来，底下那张卡不再透出。
+  static const _shown = Interval(0, 0.3);
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final t = _paced(animation);
+          // 层级不变，只换各层的值，同 [_CircleReveal]。
+          final done = animation.isCompleted;
+          return ClipPath(
+            clipper: done ? null : _CardClipper(origin: origin, radius: radius, t: t),
+            clipBehavior: done ? Clip.none : Clip.antiAlias,
+            child: Opacity(
+              opacity: done ? 1 : _shown.transform(animation.value),
+              child: ColoredBox(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: Transform.translate(
+                  offset: Offset(0, done ? 0 : origin.top * 0.5 * (1 - t)),
+                  child: child,
+                ),
+              ),
+            ),
+          );
+        },
+        child: child,
+      );
+}
+
+class _CardClipper extends CustomClipper<Path> {
+  const _CardClipper({required this.origin, required this.radius, required this.t});
+
+  final Rect origin;
+  final double radius;
+  final double t;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(RRect.fromRectAndRadius(Rect.lerp(origin, Offset.zero & size, t)!, Radius.circular(radius * (1 - t))));
+
+  @override
+  bool shouldReclip(_CardClipper old) => old.t != t || old.origin != origin || old.radius != radius;
 }

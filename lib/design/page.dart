@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -226,7 +227,12 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     final y = n.metrics.fromTop;
     if (y != _scrollY) {
       _scrollY = y;
-      _syncScroll();
+      // 内容变了高度时，这个通知在排版途中发来，那时不能重建。
+      if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+        SchedulerBinding.instance.addPostFrameCallback((_) => mounted ? _syncScroll() : null);
+      } else {
+        _syncScroll();
+      }
     }
     if (widget.keepBar) return false;
     // 大标题还看得见时顶栏不让开：返回键与右侧的动作都在这一行上。大标题滚完以后

@@ -68,6 +68,11 @@ List<AnswerBlock> parseAnswer(String text, {bool streaming = false}) {
   return out;
 }
 
+/// 去掉标记与来源标注以后的文字，照原来分行：复制、引用时用。
+String answerText(String text) => [
+      for (final b in parseAnswer(text)) [?b.marker, b.text.replaceAll(AnswerRun.citeText, '')].join(' '),
+    ].join('\n');
+
 /// 去掉代码与标题的记号，留下字。没被要求只用三种 Markdown 的模型（写应用的）常带着它们。
 String withoutCodeMarks(String text) => text.replaceAll(RegExp(r'^[ \t]*(#+[ \t]*|```.*$)|`', multiLine: true), '');
 

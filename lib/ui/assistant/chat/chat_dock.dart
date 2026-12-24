@@ -13,9 +13,101 @@ import 'chat_motion.dart';
 /// 玻璃小件的高度。
 const chipHeight = 36.0;
 
-/// 「回到最新」：36 的玻璃圆钮，向下的箭头。
+/// 输入条上方左边那一枚与右边「回到最新」的高度。
+const dockHeight = 44.0;
+
+/// 输入条上方靠左的一枚玻璃胶囊：前面一个图标，一句话，点了去看。
+class ChatDockItem extends StatelessWidget {
+  const ChatDockItem({super.key, required this.leading, required this.label, required this.onTap});
+
+  final Widget leading;
+  final String label;
+
+  /// 收到的是这一枚自己的 context，从它的位置展开时用。
+  final void Function(BuildContext context) onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: RucPressScale(
+          child: GestureDetector(
+            onTap: () => onTap(context),
+            child: GlassContainer(
+              useOwnLayer: true,
+              settings: floatingGlassSettings(context),
+              quality: GlassQuality.standard,
+              height: dockHeight,
+              shape: const LiquidRoundedSuperellipse(borderRadius: dockHeight / 2),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: Gap.m, end: Gap.l),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: Gap.s,
+                  children: [
+                    leading,
+                    Flexible(
+                      child: RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          label,
+                          key: ValueKey(label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.type.label.copyWith(color: context.colors.textPrimary),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// 输入条里的「正在回复哪一条」。
+class QuotedBar extends StatelessWidget {
+  const QuotedBar({super.key, required this.label, required this.onCancel});
+
+  final String label;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: c.border, width: 0.5))),
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: Gap.l + 2, end: Gap.xs + 2),
+        child: Row(
+          children: [
+            Icon(Icons.reply_rounded, size: 16, color: c.textSecondary),
+            const SizedBox(width: Gap.s),
+            Expanded(
+              child: Text(label, style: context.type.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            IconButton(
+              tooltip: L10n.of(context).messageQuoteCancel,
+              constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
+              onPressed: onCancel,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 「回到最新」：玻璃圆钮，向下的箭头。
 class BackToLatest extends StatelessWidget {
-  const BackToLatest({super.key, required this.onTap});
+  const BackToLatest({super.key, required this.onTap, this.size = chipHeight});
+
+  final double size;
 
   final VoidCallback onTap;
 
@@ -24,6 +116,7 @@ class BackToLatest extends StatelessWidget {
     final c = context.colors;
     final label = L10n.of(context).assistantBackToLatest;
     return Center(
+      widthFactor: 1,
       child: Semantics(
         button: true,
         label: label,
@@ -33,8 +126,8 @@ class BackToLatest extends StatelessWidget {
           useOwnLayer: true,
           settings: floatingGlassSettings(context),
           quality: GlassQuality.standard,
-          width: chipHeight,
-          height: chipHeight,
+          width: size,
+          height: size,
           interactionScale: 1,
           stretch: 0,
           label: label,

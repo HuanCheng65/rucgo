@@ -22,8 +22,49 @@ import 'attachments.dart';
 /// 图片显示的最高高度，再长的只露上面一截，点开看全图。
 const _maxHeight = 420.0;
 
+/// 一起交来的几份：图片一张一张显示，其余的排进同一张卡。
+class MadeFiles extends StatelessWidget {
+  const MadeFiles(this.files, {super.key});
+
+  final List<File> files;
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = [for (final f in files) if (_kindOf(f) == SentKind.image) f];
+    final others = [for (final f in files) if (_kindOf(f) != SentKind.image) f];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Gap.xs,
+      children: [
+        for (final f in photos) MadeFile(f, key: ValueKey(f.path)),
+        if (others.length == 1)
+          MadeFile(others.single, key: ValueKey(others.single.path))
+        else if (others.isNotEmpty)
+          DecoratedBox(
+            decoration: ShapeDecoration(color: context.colors.surface, shape: rucShape(Radii.card)),
+            child: Column(children: [for (final f in others) MadeFile._row(f, key: ValueKey(f.path))]),
+          ),
+      ],
+    );
+  }
+}
+
+SentKind _kindOf(File file) => switch (file.path.toLowerCase().split('.').last) {
+    'png' || 'jpg' || 'jpeg' || 'gif' || 'webp' || 'bmp' => SentKind.image,
+    'pdf' => SentKind.pdf,
+    'docx' || 'doc' => SentKind.word,
+    'pptx' || 'ppt' => SentKind.slides,
+    'xlsx' || 'xls' || 'csv' => SentKind.sheet,
+    _ => SentKind.text,
+  };
+
 class MadeFile extends StatefulWidget {
-  const MadeFile(this.file, {super.key});
+  const MadeFile(this.file, {super.key}) : _bare = false;
+
+  /// [MadeFiles] 那张卡里的一行：底由卡片画。
+  const MadeFile._row(this.file, {super.key}) : _bare = true;
+
+  final bool _bare;
 
   final File file;
 
@@ -35,14 +76,7 @@ class _MadeFileState extends State<MadeFile> {
   File get _file => widget.file;
   String get _name => _file.uri.pathSegments.last;
 
-  late final SentKind _kind = switch (_name.toLowerCase().split('.').last) {
-    'png' || 'jpg' || 'jpeg' || 'gif' || 'webp' || 'bmp' => SentKind.image,
-    'pdf' => SentKind.pdf,
-    'docx' || 'doc' => SentKind.word,
-    'pptx' || 'ppt' => SentKind.slides,
-    'xlsx' || 'xls' || 'csv' => SentKind.sheet,
-    _ => SentKind.text,
-  };
+  late final SentKind _kind = _kindOf(_file);
 
   late final _image = _kind == SentKind.image ? _load() : null;
 
@@ -151,7 +185,7 @@ class _MadeFileState extends State<MadeFile> {
     );
     return Container(
       padding: const EdgeInsets.only(right: Gap.xs),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
+      decoration: ShapeDecoration(color: widget._bare ? Colors.transparent : c.surface, shape: rucShape(Radii.card)),
       child: Row(
         children: [
           Expanded(

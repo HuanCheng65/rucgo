@@ -12,18 +12,34 @@ import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/child_now.dart';
 import 'child_looks.dart';
 import 'remi.dart';
 
-/// 每件事最后在第几条里说到，按 [ChildPart.subject]：只留一张的卡片跟着那一条（[ChildLook.latestOnly]）。
+/// 每件事、它交来的每个文件最后在第几条里出现，按 [ChildPart.subject] 与 [fileSubject]：只留一张的跟着那一条。
 Map<String, int> lastTold(List<ChatTurn> turns) => {
       for (final (i, turn) in turns.indexed)
         if (turn is ReplyTurn) ...{
-          for (final part in turn.children) part.subject: i,
-          if (turn.trace.isNotEmpty)
-            for (final card in turn.cards)
-              if (card is ChildCard) card.part.subject: i,
+          for (final part in turn.children) ...{
+            part.subject: i,
+            for (final path in part.files) fileSubject(part, path): i,
+          },
+          for (final part in startedIn(turn)) part.subject: i,
         },
+    };
+
+/// 改过的文件路径不变，凭它认是不是同一份。
+String fileSubject(ChildPart part, String path) => '${part.subject}$path';
+
+/// 这一问里交办的几件。
+List<ChildPart> startedIn(ReplyTurn turn) =>
+    turn.trace.isEmpty ? const [] : [for (final card in turn.cards) if (card is ChildCard) card.part];
+
+/// 说到过的各件事，一件一条，早说到的在前。
+Map<String, ChildPart> toldChildren(Iterable<ChatTurn> turns) => {
+      for (final turn in turns)
+        if (turn is ReplyTurn)
+          for (final part in [...startedIn(turn), ...turn.children]) part.subject: part,
     };
 
 /// 「制作「电费提醒」11:32 ›」：点了看原话与过程。几件一起说时只写几件，不能点。
@@ -84,13 +100,9 @@ class ChildAsk extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final part = parts.lastWhere((p) => p.outcome == ChildOutcome.asking);
-    final asking = childLookOf(ref, part.kind)?.asking?.call(ref, part.id);
-    if (asking == null) return RucExpand(open: shown && answerable, builder: builder);
+    final now = switch (childLookOf(ref, part.kind)?.now) { final now? => ref.watch(now(part.id)), null => null };
     // 它自己知道还停不停在这个问题上：中间聊过别的也还能点。
-    return ListenableBuilder(
-      listenable: asking.changes,
-      builder: (context, _) => RucExpand(open: shown && asking.open(), builder: builder),
-    );
+    return RucExpand(open: shown && (now == null ? answerable : now.stage == ChildStage.asking), builder: builder);
   }
 }
 

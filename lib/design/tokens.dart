@@ -96,6 +96,7 @@ class RucColors extends ThemeExtension<RucColors> {
     required this.background,
     required this.surface,
     required this.surfaceMuted,
+    required this.bubble,
     required this.border,
     required this.scrim,
     required this.textPrimary,
@@ -127,6 +128,9 @@ class RucColors extends ThemeExtension<RucColors> {
 
   /// 表面之上再压一层的底色，用于角标、占位块。
   final Color surfaceMuted;
+
+  /// 对话里用户那一方的气泡。比 [surfaceMuted] 再深一档，与 Remi 的 [surface] 一眼分得开。
+  final Color bubble;
 
   /// 发丝级分隔线。
   final Color border;
@@ -194,6 +198,7 @@ class RucColors extends ThemeExtension<RucColors> {
     // 比页面底色再深一档：落在白底上柔和区分，直接落在页面底色上（如状态图标底圆）
     // 也不会与底色融为一体。
     surfaceMuted: Color(0xFFE5E2DC),
+    bubble: Color(0xFFDAD5CB),
     border: Color(0xFFE2DED9),
     // 正文色压 36%：压得住白底浮层与白底页面之间的那一档，又不至于黑成一片。
     scrim: Color(0x5C161413),
@@ -233,6 +238,7 @@ class RucColors extends ThemeExtension<RucColors> {
     background: Color(0xFF141312),
     surface: Color(0xFF1F1D1C),
     surfaceMuted: Color(0xFF2A2726),
+    bubble: Color(0xFF413B36),
     border: Color(0xFF34302E),
     // 深底上压暗要重得多，浮层的表面色与页面底色本来就只差一点。
     scrim: Color(0x8F000000),
@@ -277,6 +283,7 @@ class RucColors extends ThemeExtension<RucColors> {
       background: colors.background,
       surface: colors.surface,
       surfaceMuted: ground ? Color.alphaBlend(textPrimary.withValues(alpha: 0.09), colors.background) : surfaceMuted,
+      bubble: ground ? Color.alphaBlend(textPrimary.withValues(alpha: 0.16), colors.background) : bubble,
       border: ground ? Color.alphaBlend(textPrimary.withValues(alpha: 0.11), colors.surface) : border,
       scrim: scrim,
       textPrimary: textPrimary,
@@ -318,6 +325,7 @@ class RucColors extends ThemeExtension<RucColors> {
         background: background,
         surface: textPrimary,
         surfaceMuted: Color.alphaBlend(surface.withValues(alpha: 0.14), textPrimary),
+        bubble: Color.alphaBlend(surface.withValues(alpha: 0.2), textPrimary),
         border: Color.alphaBlend(surface.withValues(alpha: 0.2), textPrimary),
         scrim: scrim,
         textPrimary: surface,
@@ -346,6 +354,7 @@ class RucColors extends ThemeExtension<RucColors> {
         background: background,
         surface: surface,
         surfaceMuted: surfaceMuted,
+        bubble: bubble,
         border: surfaceMuted,
         scrim: scrim,
         textPrimary: textPrimary,

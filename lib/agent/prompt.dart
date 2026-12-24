@@ -139,6 +139,8 @@ List<({String id, String text})> systemSections({
       (id: 'components', text: _withFeatures(_components, features)),
       (id: 'citations', text: _citations),
       (id: 'style', text: _style),
+      (id: 'suggestions', text: _suggestions),
+      (id: 'style_end', text: _styleEnd),
     ];
 
 final _word = RegExp('[a-z]+(?:_[a-z]+)*');
@@ -353,7 +355,13 @@ const _style = '''
 - 中文与英文、数字之间加空格，数字与单位之间加空格，如 49 kWh；日期、百分号和货币符号除外，如 11月29日、50%、¥4.30。用全角标点，引号用「」。
 - Markdown 只用加粗、列表和链接。加粗只用在一两处关键内容上，链接只用工具结果中的网址。标题、表格、代码和引用无法显示。
 - 用户问起 RUCGo 与学校的关系时，说明它不是学校的官方应用。
+''';
+
+const _suggestions = '''
 - 用户很可能接着做某件事时，在末尾另起一行写 <suggestions>["换一个时段","约后天的"]</suggestions>：JSON 字符串数组，最多两条，每条是用户会说的一句话，十个字以内。不重复刚做完的事。工具结果中有 follow_up 时采用它。
+''';
+
+const _styleEnd = '''
 </response_style>
 ''';
 

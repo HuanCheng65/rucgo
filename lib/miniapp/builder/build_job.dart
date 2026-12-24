@@ -440,7 +440,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
     if (!_tellsNow || stopped) return;
     final ask = asked;
     // 停下前最后发的那条就是结论；没发的，照它停下时写的话说。
-    final said = line.last() ?? items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
+    final said = line.last()?.text ?? items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
     final (outcome, text) = switch (error) {
       final failure? => (ChildOutcome.failed, failure),
       null when ask != null => (ChildOutcome.asking, ask.question),
@@ -472,7 +472,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
     final line = _line = AgentLine(
       since: roundAt,
       bookkeeping: const {BuildTools.todoName},
-      onUpdate: (text, nth) => unawaited(_tell(ChildOutcome.update, text, key: '${roundAt.toIso8601String()}#$nth')),
+      onUpdate: (message, nth) => unawaited(_tell(ChildOutcome.update, message.text, key: '${roundAt.toIso8601String()}#$nth')),
     );
     // 把到这里为止的存下，这时起主对话那边不用再送。
     Future<void> store() async {

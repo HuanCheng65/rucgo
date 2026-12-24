@@ -1,15 +1,22 @@
 /// 单独在办的事（`agent/agents.dart`）在主对话里的样子：每一种登记一份，对话页不认识具体是哪一种。
 library;
 
+import 'dart:io' show File;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/agents.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/kernel.dart';
+import '../../state/child_now.dart';
 import '../../state/plugins.dart' show pluginKernelProvider;
+import 'assistant_labels.dart' show stepDone;
+import 'remi.dart';
 
 @immutable
 class ChildLook {
@@ -20,7 +27,10 @@ class ChildLook {
     required this.card,
     this.latestOnly = false,
     this.link,
-    this.asking,
+    this.now,
+    this.progress = false,
+    this.resume,
+    this.fileAt,
   });
 
   /// 同 [AgentKind.id]。
@@ -41,8 +51,17 @@ class ChildLook {
   /// 不与主对话互发消息时，Remi 的回答里只放这一张，点了去它自己的页面。边由放它的地方留。
   final Widget Function(ChildPart part)? link;
 
-  /// 还停不停在问用户的那个问题上，会变时通知。为空的只看用户后来说没说过话。
-  final ({Listenable changes, bool Function() open})? Function(WidgetRef ref, String id)? asking;
+  /// 现在怎么样了，按 [ChildPart.id]。为空的不跟着看。
+  final ProviderListenable<ChildNow?> Function(String id)? now;
+
+  /// 交办时要不要另放一张办到哪了的卡（[ChildProgress]）。[card] 自己就画着进度的不用。
+  final bool progress;
+
+  /// 停下了、没有办成的，接着办。
+  final void Function(WidgetRef ref, ChildPart part)? resume;
+
+  /// 它交给用户的文件（[ChildPart.files]）在哪。
+  final File? Function(WidgetRef ref, String id, String path)? fileAt;
 }
 
 String _kind(ChildLook look) => look.kind;
@@ -150,6 +169,101 @@ class ChildProgressCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 办到哪了的一行字：在办时是正在做的那一步，停下以后是怎么停的。
+String childStatus(L10n l10n, ChildNow now) => switch (now.stage) {
+  ChildStage.working => switch (now.step) {
+    final step? => stepDone(l10n, step),
+    null => l10n.jobWorking,
+  },
+  ChildStage.asking => l10n.jobAsking,
+  ChildStage.done => l10n.jobDone,
+  ChildStage.stopped => l10n.jobStopped,
+  ChildStage.failed => l10n.jobFailed,
+};
+
+/// 交办的那件事办到哪了：在办时一张卡，停下以后原处收成一行。点了去它自己的页面。
+class ChildProgress extends ConsumerWidget {
+  const ChildProgress(this.part, {super.key});
+
+  final ChildPart part;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = childLookOf(ref, part.kind);
+    if (look == null) return const SizedBox.shrink();
+    final now = switch (look.now) { final now? => ref.watch(now(part.id)), null => null };
+    final working = now?.stage == ChildStage.working;
+    return AnimatedSize(
+      duration: Motion.of(context, Motion.enter),
+      curve: Motion.enterCurve,
+      alignment: Alignment.topCenter,
+      child: RucSwitcher(
+        alignment: Alignment.topLeft,
+        child: Builder(
+          key: ValueKey(working),
+          builder: (context) {
+            void open() => look.open(context, ref, part);
+            return working
+                ? RucPressScale(
+                    child: ChildProgressCard(
+                      icon: const Remi(size: 36, mood: RemiMood.working),
+                      name: part.name,
+                      status: childStatus(L10n.of(context), now!),
+                      working: true,
+                      onTap: open,
+                      trailing: Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textTertiary),
+                    ),
+                  )
+                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), onTap: open);
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ChildLine extends StatelessWidget {
+  const _ChildLine({required this.name, required this.status, required this.onTap});
+
+  final String name;
+  final String status;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final style = context.type.rowMeta.copyWith(fontSize: 14, height: 22 / 14);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: Semantics(
+        button: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            // 能点的东西点击区不小于 44 高。
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(name, style: style.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                  const SizedBox(width: Gap.s - 2),
+                  Text(status, style: style.copyWith(color: c.textTertiary)),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

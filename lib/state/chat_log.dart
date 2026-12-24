@@ -15,6 +15,7 @@ import '../agent/agents.dart';
 import '../agent/citations.dart';
 import '../agent/followups.dart';
 import '../agent/intent_check.dart' show CheckRecord;
+import '../agent/quoted.dart';
 import '../agent/results.dart';
 import '../agent/tasks/task.dart' show UserWords;
 import '../agent/tasks/task_log.dart';
@@ -32,11 +33,12 @@ sealed class ChatEvent {
 
 /// 用户问了一句，新的一问开始。[asked] 不为空时，这句话是回答 Remi 的那个提问。
 class QuestionSent extends ChatEvent {
-  const QuestionSent(super.at, this.question, {this.asked, this.sent});
+  const QuestionSent(super.at, this.question, {this.asked, this.sent, this.quoted});
 
   /// 只发了文件时是空串。
   final String question;
   final Sent? sent;
+  final QuotedMessage? quoted;
   final String? asked;
 }
 
@@ -240,10 +242,11 @@ class PluginRecorded extends ChatEvent {
 
 /// 重开旧对话：以前答完的一问。
 class TurnRestored extends ChatEvent {
-  const TurnRestored(super.at, this.question, this.reply, {this.asked, this.sent});
+  const TurnRestored(super.at, this.question, this.reply, {this.asked, this.sent, this.quoted});
 
   final String question;
   final Sent? sent;
+  final QuotedMessage? quoted;
   final ReplyTurn reply;
   final String? asked;
 }
@@ -267,9 +270,9 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
   var turn = 0;
   for (final e in log) {
     switch (e) {
-      case ChatTurnEntry(:final at, :final question, :final asked, files: final sent):
+      case ChatTurnEntry(:final at, :final question, :final asked, :final quoted, files: final sent):
         events.add(TurnRestored(at, question, replies[turn++],
-            asked: asked, sent: files == null || sent.isEmpty ? null : Sent(files, sent)));
+            asked: asked, quoted: quoted, sent: files == null || sent.isEmpty ? null : Sent(files, sent)));
       case TaskMessagesEntry(:final at, :final messages):
         events.add(MessagesCommitted(at, messages));
       case TaskCompactedEntry(:final at, :final messages):
@@ -451,8 +454,8 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
     }
 
     switch (event) {
-      case QuestionSent(:final at, :final question, :final sent):
-        return [...state, UserTurn(question, sent: sent), ReplyTurn(started: at)];
+      case QuestionSent(:final at, :final question, :final sent, :final quoted):
+        return [...state, UserTurn(question, sent: sent, quoted: quoted), ReplyTurn(started: at)];
       case WokenUp(:final at):
         return [...state, ReplyTurn(started: at)];
       case QuestionPosted(:final answers?):
@@ -490,8 +493,8 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         final i = turnOfAction(state, action);
         if (i < 0 || state[i] is! ReplyTurn) return state;
         return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
-      case TurnRestored(:final question, :final reply, :final sent):
-        return [...state, UserTurn(question, sent: sent), reply];
+      case TurnRestored(:final question, :final reply, :final sent, :final quoted):
+        return [...state, UserTurn(question, sent: sent, quoted: quoted), reply];
       case MessagePosted(:final at, :final source, :final text, :final children, :final options):
         if (text.isEmpty) return state;
         return [

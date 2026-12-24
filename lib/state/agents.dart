@@ -4,6 +4,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,8 @@ const _keptFor = Duration(days: 90);
 
 /// Remi 与同一个 Agent 连着互发几条、用户都没有说话时，要先告诉用户。
 const _unattended = 5;
+
+const _noFiles = '这种 Agent 不能接收文件，把需要的内容写进文字';
 
 final agentsProvider = Provider<Agents>((ref) {
   final agents = Agents(ref);
@@ -68,6 +71,12 @@ class Agents implements AgentSpawner {
   Future<AgentRecord?> latest(String type, String subject) async =>
       (await all()).where((a) => a.type == type && a.subject == subject).lastOrNull;
 
+  /// 把 [files] 交给 [record] 那一件，返回写进消息的路径。收不了文件的抛 `ToolArgumentError`。
+  Future<List<String>> accept(AgentRecord record, List<File> files) async => switch (_type(record.type)?.accept) {
+        final accept? => await accept(record.subject, files),
+        null => throw const ToolArgumentError(_noFiles),
+      };
+
   /// 给一个新的 Agent 编号，定下它的上级。
   Future<AgentRecord> start(AgentRequest request) => _kernel.call(agentStart, request);
 
@@ -77,12 +86,15 @@ class Agents implements AgentSpawner {
     required String description,
     required String prompt,
     List<UserWords> words = const [],
+    List<File> files = const [],
   }) async {
     final found = _type(type);
     if (found == null || found.use == null) {
       throw ToolArgumentError('没有叫 $type 的 Agent');
     }
-    final request = AgentRequest(type: type, name: description, subject: '', prompt: prompt, words: words);
+    if (files.isNotEmpty && found.accept == null) throw const ToolArgumentError(_noFiles);
+    final request =
+        AgentRequest(type: type, name: description, subject: '', prompt: prompt, words: words, files: files);
     final ready = request.copyWith(subject: await found.prepare!(request));
     final record = await start(ready);
     found.run!(record, ready);
@@ -171,9 +183,11 @@ class _MainOutbox implements AgentOutbox {
   final _alone = <String, int>{};
 
   @override
-  Future<String> send(String to, String message, {UserWords? words}) async {
+  Future<String> send(String to, String message, {UserWords? words, List<HandedFile> files = const []}) async {
     final record = await _agents.find(to) ?? (throw ToolArgumentError('没有编号为 $to 的 Agent'));
-    final agent = await _agents._type(record.type)?.find(record.subject) ??
+    final type = _agents._type(record.type);
+    if (files.isNotEmpty && type?.accept == null) throw const ToolArgumentError(_noFiles);
+    final agent = await type?.find(record.subject) ??
         (throw ToolArgumentError('「${record.name}」已经删除'));
     if (words != null) {
       _alone.clear();
@@ -181,11 +195,13 @@ class _MainOutbox implements AgentOutbox {
       throw const ToolUnavailable('已经和它来回了好几次，用户都不知道。先把情况告诉用户');
     }
     final running = agent.since != null;
+    final given = files.isEmpty ? const <String>[] : await type!.accept!(record.subject, [for (final f in files) f.file]);
     unawaited(_agents.send(AgentMessage(
       from: AgentAddress.main,
       to: to,
       at: _agents._now(),
       text: message,
+      files: given,
       words: words == null
           ? null
           : UserWords(text: words.text, at: words.at, question: words.question ?? _asked(record)),

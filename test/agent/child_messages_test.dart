@@ -23,7 +23,7 @@ void main() {
 
     setUp(() {
       told = [];
-      run = AgentLine(since: _at, bookkeeping: const {'task_note'}, onUpdate: (text, nth) => told.add((text, nth)));
+      run = AgentLine(since: _at, bookkeeping: const {'task_note'}, onUpdate: (message, nth) => told.add((message.text, nth)));
     });
 
     test('途中发的在接着办时送出；最后一条是结论，留给停下时', () {
@@ -38,7 +38,7 @@ void main() {
         ..send('main', '已约下 410')
         ..onStep('task_note');
       expect(told, hasLength(1));
-      expect(run.last(), '已约下 410');
+      expect(run.last()?.text, '已约下 410');
       expect(run.last(), isNull);
       expect(run.updates, 1);
     });
@@ -80,7 +80,7 @@ void main() {
 
     test('send_message：只能发给 main，to 与 message 都要写；用户正看着时用不上', () async {
       expect(await sendWith(run, ToolArgs({'message': '已约下', 'to': 'main'})), '已发给 main。');
-      expect(run.last(), '已约下');
+      expect(run.last()?.text, '已约下');
       expect(() => sendWith(run, ToolArgs({'message': '你好', 'to': 'b001'})), throwsA(isA<ToolArgumentError>()));
       expect(() => sendWith(run, ToolArgs({'message': '你好'})), throwsA(isA<ToolArgumentError>()));
       expect(() => sendWith(run, ToolArgs({'message': '', 'to': 'main'})), throwsA(isA<ToolArgumentError>()));

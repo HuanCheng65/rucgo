@@ -14,6 +14,7 @@ import '../attachments.dart';
 import '../chat.dart';
 import '../agents.dart';
 import '../mail_draft.dart';
+import '../quoted.dart';
 import '../tools/format.dart';
 import 'task.dart' show UserWords;
 
@@ -54,6 +55,13 @@ sealed class TaskLogEntry {
           },
           heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
+          answer: json['answer'] as String? ?? '',
+          files: (json['files'] as List? ?? const []).cast<String>(),
+          given: (json['given'] as List? ?? const []).cast<String>(),
+          end: switch (json['end']) {
+            final String name => TaskRunEnd.values.byName(name),
+            _ => TaskRunEnd.done,
+          },
         ),
       'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String, files: _files(json['files'])),
       'card' => TaskCardEntry(
@@ -68,6 +76,7 @@ sealed class TaskLogEntry {
           question: json['question'] as String,
           asked: json['asked'] as String?,
           files: _files(json['files']),
+          quoted: QuotedMessage.fromJson(json['quoted']),
           answer: json['answer'] as String,
           headline: json['headline'] as String?,
           steps: (json['steps'] as List).cast<String>(),
@@ -156,6 +165,9 @@ class TaskDoneEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'done', 'intent': intent};
 }
 
+/// 后台那一次怎么结束的：办完了、停下来等用户、用户叫停、没有办成。
+enum TaskRunEnd { done, asking, stopped, failed }
+
 /// 后台唤醒的一次在界面上的样子：过程行的标题与几步、写给用户的一段话、几张卡。
 /// 什么都没说、也没有卡的一次不记。
 @immutable
@@ -171,6 +183,10 @@ class TaskRunEntry extends TaskLogEntry {
     this.said,
     this.heard = const [],
     this.options = const [],
+    this.answer = '',
+    this.files = const [],
+    this.given = const [],
+    this.end = TaskRunEnd.done,
   });
 
   /// 第几次唤醒。
@@ -199,6 +215,17 @@ class TaskRunEntry extends TaskLogEntry {
   /// 停在提问上时的选项。
   final List<String> options;
 
+  /// 发给主对话的 [text] 以外，另写的完整结果。没有的为空串。
+  final String answer;
+
+  /// 随 [text] 交给用户的文件，工作区里的路径。
+  final List<String> files;
+
+  /// 这一次收到的文件，工作区里的路径。
+  final List<String> given;
+
+  final TaskRunEnd end;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'run',
@@ -211,6 +238,10 @@ class TaskRunEntry extends TaskLogEntry {
         'said': ?said?.toJson(),
         if (heard.isNotEmpty) 'heard': [for (final w in heard) w.toJson()],
         if (options.isNotEmpty) 'options': options,
+        if (answer.isNotEmpty) 'answer': answer,
+        if (files.isNotEmpty) 'files': files,
+        if (given.isNotEmpty) 'given': given,
+        if (end != TaskRunEnd.done) 'end': end.name,
       };
 }
 
@@ -264,6 +295,7 @@ class ChatTurnEntry extends TaskLogEntry {
     required this.status,
     this.asked,
     this.files = const [],
+    this.quoted,
     this.headline,
     this.ask,
     this.groups,
@@ -275,6 +307,9 @@ class ChatTurnEntry extends TaskLogEntry {
 
   /// 随这一问发来的文件，放在这段对话的 /files 下。
   final List<SentFile> files;
+
+  /// 用户回复的是哪一条。
+  final QuotedMessage? quoted;
 
   /// 这句话回答的是 Remi 的哪个提问（ask_user）；新起的一问为空。
   final String? asked;
@@ -304,6 +339,7 @@ class ChatTurnEntry extends TaskLogEntry {
         status: status,
         asked: asked,
         files: files,
+        quoted: quoted,
         headline: headline,
         ask: ask,
         groups: groups,
@@ -324,6 +360,7 @@ class ChatTurnEntry extends TaskLogEntry {
         'question': question,
         'asked': ?asked,
         if (files.isNotEmpty) 'files': [for (final f in files) f.toJson()],
+        'quoted': ?quoted?.toJson(),
         'answer': answer,
         'headline': ?headline,
         'steps': steps,

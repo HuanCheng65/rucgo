@@ -215,24 +215,92 @@ const generalKind = 'general';
 /// 办这个任务的是哪一种 Agent。两种都是 Remi 单独办事，自动任务多 task_note、task_done。
 String agentTypeOf(AgentTask task) => task.spawned ? generalKind : taskKind;
 
-typedef RunningTask = ({AgentTask task, AgentLine line});
+/// 正在后台办的一件：办到哪一步，用户又说了什么。
+class RunningTask extends ChangeNotifier {
+  RunningTask(this.task, this.line, {AgentMessage? message})
+      : words = [?message?.words],
+        files = [...?message?.files];
+
+  final AgentTask task;
+  final AgentLine line;
+
+  /// 引起这一次的、途中又说的用户原话，与随它们来的文件。
+  final List<UserWords> words;
+  final List<String> files;
+
+  /// 这一次的过程与正在写的回答；还没开始为空。
+  ReplyTurn? get reply => _reply;
+  ReplyTurn? _reply;
+
+  final _stopping = Completer<void>();
+
+  /// 用户叫停：正在做的那一步做完就停下，结果不再告诉主对话。
+  void stop() {
+    if (!_stopping.isCompleted) _stopping.complete();
+  }
+
+  static const _textInterval = Duration(milliseconds: 32);
+  Timer? _due;
+
+  /// 回答的字来得密，隔一会儿才报一次。
+  void _show(ReplyTurn Function() reply, {required bool soon}) {
+    if (soon) {
+      _due?.cancel();
+      _due = null;
+      _reply = reply();
+      notifyListeners();
+    } else {
+      _due ??= Timer(_textInterval, () => _show(reply, soon: true));
+    }
+  }
+
+  void _heard(AgentMessage message) {
+    if (message.words case final said?) words.add(said);
+    files.addAll(message.files);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _due?.cancel();
+    super.dispose();
+  }
+}
 
 /// 正在后台办的几件，按任务编号。办起来、停下时通知。
 class RunningTasks extends ChangeNotifier {
   final _all = <String, RunningTask>{};
 
   Iterable<RunningTask> get all => _all.values;
-  AgentLine? line(String id) => _all[id]?.line;
+  RunningTask? find(String id) => _all[id];
 
-  void _add(AgentTask task, AgentLine line) {
-    _all[task.id] = (task: task, line: line);
+  /// 停下了、还没记完的，与记完的是怎么结束的。
+  final _settling = <String>{};
+  final _ends = <String, TaskRunEnd>{};
+
+  /// 正在办，或刚停下、还没记完。
+  bool busy(String id) => _all.containsKey(id) || _settling.contains(id);
+
+  /// 这次打开 App 以后办完过的，最后那次怎么结束的。
+  TaskRunEnd? ended(String id) => _ends[id];
+
+  void _settled(String id, TaskRunEnd end) {
+    _settling.remove(id);
+    _ends[id] = end;
     notifyListeners();
   }
 
-  void _remove(AgentTask task, AgentLine line) {
-    if (!identical(_all[task.id]?.line, line)) return;
-    _all.remove(task.id);
+  void _add(RunningTask running) {
+    _all[running.task.id] = running;
     notifyListeners();
+  }
+
+  void _remove(RunningTask running, {required bool settling}) {
+    final id = running.task.id;
+    if (identical(_all[id], running)) _all.remove(id);
+    if (settling) _settling.add(id);
+    notifyListeners();
+    running.dispose();
   }
 }
 
@@ -250,11 +318,13 @@ Future<MessageReceipt?> _report(ProviderContainer c, AgentTask task, TaskRunEntr
   key: '${task.id}@${entry.at.toIso8601String()}',
   run: entry.at,
   options: entry.options,
+  files: entry.files,
 );
 
 /// 途中发来的一条：上级告诉用户的，也发通知。
-Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, String text, {required String key, required bool waited}) async {
-  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key);
+Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, ToldMessage message, {required String key, required bool waited}) async {
+  final text = message.text;
+  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: message.files);
   if (heard != null && heard.said == null) return;
   await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? text, inChat: heard != null, waited: waited));
 }
@@ -267,6 +337,7 @@ Future<MessageReceipt?> _toParent(
   required String key,
   DateTime? run,
   List<String> options = const [],
+  List<String> files = const [],
 }) async {
   try {
     final agent = await _agentOf(c, task);
@@ -278,7 +349,7 @@ Future<MessageReceipt?> _toParent(
         at: c.read(assistantClockProvider)(),
         text: text,
         key: key,
-        part: ChildPart(kind: agent.type, id: task.id, name: task.name, outcome: outcome, agent: agent.id, run: run),
+        part: ChildPart(kind: agent.type, id: task.id, name: task.name, outcome: outcome, agent: agent.id, run: run, files: files),
         options: options,
       ),
     );
@@ -304,6 +375,7 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n, 
     ),
     agentOf: (task) => _agentOf(container, task),
     telling: telling,
+    onSettled: container.read(runningTasksProvider)._settled,
     report: (task, entry, outcome) => _report(container, task, entry, outcome),
     notify: outlet.notify,
     budget: PrefsTaskBudget(prefs),
@@ -409,42 +481,44 @@ Future<TaskRunResult> _runAgent(
 }) async {
   final all = c.read(runningTasksProvider);
   final since = c.read(assistantClockProvider)();
+  final waited = message != null;
   final line = AgentLine(
     since: since,
     bookkeeping: const {'task_note', 'task_done'},
-    onUpdate: (text, nth) => telling.add(
+    onUpdate: (message, nth) => telling.add(
       _update(
         c,
         outlet,
         task,
-        text,
+        message,
         key: '${task.id}@${since.toIso8601String()}#$nth',
-        waited: message != null,
+        waited: waited,
       )..ignore(),
     ),
   );
-  all._add(task, line);
+  final running = RunningTask(task, line, message: message);
+  all._add(running);
   var ok = false;
   try {
-    final result = await _run(c, task, block, l10n, line, message: message, pressed: pressed, onSeen: onSeen);
+    final result = await _run(c, running, block, l10n, message: message, pressed: pressed, onSeen: onSeen);
     ok = true;
     return result;
   } finally {
-    all._remove(task, line);
+    all._remove(running, settling: waited);
     line.close(ok: ok);
   }
 }
 
 Future<TaskRunResult> _run(
   ProviderContainer c,
-  AgentTask task,
+  RunningTask running,
   String block,
-  L10n l10n,
-  AgentLine line, {
+  L10n l10n, {
   AgentMessage? message,
   PressedStep? pressed,
   void Function()? onSeen,
 }) async {
+  final RunningTask(:task, :line) = running;
   final settings = await c.read(assistantConfigProvider.future);
   final llm = settings.llm.forUse(ModelUseKind.task, task.id);
   if (!llm.complete) throw StateError('助手的模型服务没有设置完整');
@@ -556,6 +630,7 @@ Future<TaskRunResult> _run(
   List<AgentMessage> incoming() {
     final messages = line.take();
     for (final m in messages) {
+      running._heard(m);
       if (m.words case final said?) {
         heard.add(said);
         words.add(said);
@@ -570,7 +645,7 @@ Future<TaskRunResult> _run(
       model: c.read(chatModelFactoryProvider)(llm),
       system: prompt.system,
       tools: box,
-      cancelled: Completer<void>().future,
+      cancelled: running._stopping.future,
       window: () async => presetWindow(llm.model) ?? defaultContextWindow,
       withReasoning: llm.echoesReasoning,
       images: images,
@@ -585,6 +660,7 @@ Future<TaskRunResult> _run(
         line.onStep(call.name);
       }
       thread.apply(event, retryable: box.retryable);
+      running._show(() => thread.turns.last as ReplyTurn, soon: event is! AgentText && event is! AgentReasoning);
       if (event case AgentAsked(:final callId) when !linked) {
         // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
         thread.add(MessagesCommitted(clock(), [
@@ -622,7 +698,10 @@ Future<TaskRunResult> _run(
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
     options: ask?.options,
-    message: linked && ask != null ? ask.question : conclusion,
+    message: linked && ask != null ? ask.question : conclusion?.text,
+    files: conclusion?.files ?? const [],
+    given: running.files,
+    stopped: reply.status == ReplyStatus.stopped,
     updates: line.updates,
     heard: heard,
   );
