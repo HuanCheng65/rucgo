@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Telephony
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.google.mlkit.nl.languageid.LanguageIdentification
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -30,6 +31,9 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
     private lateinit var context: Context
     private lateinit var channel: MethodChannel
 
+    // 方法通道 rucgo/language：认一段文字是什么语言（lib/state/mail_translation.dart）。
+    private lateinit var language: MethodChannel
+
     // 方法通道 rucgo/live：进行中通知（LiveNotes.kt）。只在有界面的那个引擎上接：后台引擎
     // （WorkManager、通知按钮）不管写应用和 Remi。
     private var live: MethodChannel? = null
@@ -46,13 +50,28 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
         boundMessenger = binding.binaryMessenger
         channel = MethodChannel(binding.binaryMessenger, "rucgo/sms")
         channel.setMethodCallHandler(this)
+        language = MethodChannel(binding.binaryMessenger, "rucgo/language")
+        language.setMethodCallHandler(::onLanguageCall)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        language.setMethodCallHandler(null)
         if (live != null) LiveNotes.onAction = null
         live?.setMethodCallHandler(null)
         live = null
+    }
+
+    private fun onLanguageCall(call: MethodCall, result: MethodChannel.Result) {
+        val text = call.argument<String>("text")
+        if (call.method != "identify" || text == null) return result.notImplemented()
+        try {
+            LanguageIdentification.getClient().identifyLanguage(text)
+                .addOnSuccessListener { result.success(it) }
+                .addOnFailureListener { result.error("failed", it.message, null) }
+        } catch (e: Exception) {
+            result.error("failed", e.message, null)
+        }
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {

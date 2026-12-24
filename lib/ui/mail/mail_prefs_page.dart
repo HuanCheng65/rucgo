@@ -17,7 +17,7 @@ import '../settings/reminders_page.dart';
 import '../settings/settings_widgets.dart';
 import 'mail_labels.dart';
 import 'mail_settings.dart';
-import 'mail_task_cards.dart' show setMailTasks;
+import 'mail_task_cards.dart' show setMailTasks, setMailTranslate;
 
 /// 设置 › 邮箱，也从邮箱页右上角的菜单进来：接进来的邮箱、默认发件邮箱、签名、列表。
 ///
@@ -120,6 +120,17 @@ class _MailPrefsPageState extends ConsumerState<MailPrefsPage> {
                   title: l10n.mailShowWaiting,
                   value: prefs.waiting,
                   onChanged: (on) => change((p) => p.copyWith(waiting: on)),
+                ),
+              ],
+            ),
+            SettingsGroup(
+              label: l10n.mailTranslate,
+              footer: l10n.mailTranslateAutoNote,
+              children: [
+                SettingsSwitchTile(
+                  title: l10n.mailTranslateAuto,
+                  value: prefs.translate,
+                  onChanged: (on) => unawaited(setMailTranslate(context, ref, on)),
                 ),
               ],
             ),

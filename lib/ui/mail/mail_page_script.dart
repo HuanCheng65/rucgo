@@ -1,6 +1,6 @@
 /// 看信那一页的脚本，见 mail_web.dart。
 ///
-/// Dart 只调 `update({slots, tasks, open})`；页面点了什么用 `act` 交回去，信里的链接用 `link`，
+/// Dart 只调 `update({slots, tasks, open, title, translate})`；页面点了什么用 `act` 交回去，信里的链接用 `link`，
 /// 标题的高度用 `title`。展开收起的动画、信的缩放都在这里。
 const mailPageScript = r'''
 const call = (...args) => window.flutter_inappwebview?.callHandler?.(...args);
@@ -51,6 +51,9 @@ function mount(root) {
     doc.open();
     doc.write(html);
     doc.close();
+    const style = doc.createElement('style');
+    style.textContent = TRANSLATE_STYLE;
+    doc.head.append(style);
     doc.addEventListener('click', (event) => {
       event.preventDefault();
       const link = event.target.closest?.('a[href]');
@@ -96,9 +99,13 @@ const fitAll = (root) => root.querySelectorAll('.mail').forEach(fit);
 // Dart 交来的变化
 // ---------------------------------------------------------------------------
 
-function update({ slots, tasks, open }) {
+function update({ slots, tasks, open, title, translate }) {
   for (const [id, html] of Object.entries(slots)) {
     const el = byId(id);
+    if (id.startsWith('bar')) {
+      bar(el, html);
+      continue;
+    }
     if (!id.startsWith('body')) {
       const detailed = id.startsWith('head') && !el.querySelector('.details')?.hidden;
       el.innerHTML = html;
@@ -108,6 +115,7 @@ function update({ slots, tasks, open }) {
     const from = el.offsetHeight;
     el.innerHTML = html;
     mount(el);
+    translated(id.slice(4));
     if (el.offsetHeight) resize(el, from, el.offsetHeight, [0, 1]);
   }
   for (const [index, on] of Object.entries(open)) {
@@ -117,6 +125,90 @@ function update({ slots, tasks, open }) {
     if (!on) detail(card, false);
   }
   if (tasks) updateTasks(tasks);
+  if (title !== undefined) rename(title);
+  for (const [index, change] of Object.entries(translate ?? {})) translateTo(index, change);
+}
+
+// 「翻译」与「译文／对照／原文」。同一个控件只换选中的那一段，不重新出现。
+function bar(el, html) {
+  const next = document.createElement('div');
+  next.innerHTML = html;
+  const old = el.querySelector('.seg');
+  const seg = next.querySelector('.seg');
+  const from = el.offsetHeight;
+  if (old && seg) {
+    [...old.children].forEach((b, i) => b.setAttribute('aria-pressed', seg.children[i].getAttribute('aria-pressed')));
+    el.querySelector('.stuck')?.remove();
+    const stuck = next.querySelector('.stuck');
+    if (stuck) el.append(stuck);
+  } else {
+    el.replaceChildren(...next.childNodes);
+  }
+  // 出现、收起时推开下面的正文。换成另一个控件时高度不变，它自己淡入。
+  if (el.offsetParent && el.offsetHeight !== from) resize(el, from, el.offsetHeight, [from ? 1 : 0, 1]);
+}
+
+function rename(text) {
+  if (title.textContent === text) return;
+  title.textContent = text;
+  if (DURATION) title.firstChild && title.animate([{ opacity: 0 }, { opacity: title.style.opacity || 1 }], { duration: DURATION, easing: EASE });
+}
+
+// ---------------------------------------------------------------------------
+// 翻译：带 data-t 的是一段，原来的内容留着，随时换得回去
+// ---------------------------------------------------------------------------
+
+const TRANSLATIONS = {};
+const originals = new WeakMap();
+const showing = new WeakMap();
+
+// 正文与版式里的各段，按出现的次序。
+function pieces(index) {
+  const body = byId('body' + index);
+  const inner = body.querySelector('.mail iframe')?.contentDocument;
+  return [...(inner ?? body).querySelectorAll('[data-t]')];
+}
+
+function translateTo(index, { view, running, parts, clear }) {
+  const old = TRANSLATIONS[index];
+  const now = TRANSLATIONS[index] = { view, running, parts: { ...(clear ? {} : old?.parts), ...parts } };
+  const body = byId('body' + index);
+  const from = body.offsetHeight;
+  // 换一种看法时整块一起变；译文陆续来时只有新的那段淡入。
+  const whole = old && old.view !== view;
+  translated(index, !whole && old?.running ? parts : null);
+  if (whole && from) resize(body, from, body.offsetHeight, [0.3, 1]);
+}
+
+function translated(index, fresh) {
+  const now = TRANSLATIONS[index];
+  if (!now) return;
+  const shown = now.view !== 'original';
+  let waiting = now.running && shown;
+  for (const el of pieces(index)) {
+    if (!originals.has(el)) originals.set(el, el.innerHTML);
+    const source = originals.get(el);
+    const id = el.dataset.t;
+    const part = shown ? now.parts[id] : undefined;
+    let html = part ?? source;
+    if (part !== undefined && now.view === 'both') {
+      const same = document.createElement('div');
+      same.innerHTML = source;
+      const words = same.textContent.trim();
+      same.innerHTML = part;
+      // 本来就是这种语言的一段，不用写两遍。
+      if (same.textContent.trim() !== words) html += '<span class="t-source">' + source + '</span>';
+    }
+    if ((showing.get(el) ?? source) !== html) el.innerHTML = html;
+    showing.set(el, html);
+    el.classList.toggle('t-both', html !== part && part !== undefined);
+    const todo = now.running && shown && part === undefined;
+    el.classList.toggle('t-wait', todo);
+    el.classList.toggle('t-now', todo && waiting);
+    if (todo) waiting = false;
+    if (DURATION && fresh && id in fresh) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: DURATION, easing: EASE });
+  }
+  byId('body' + index).querySelectorAll('.mail').forEach(fit);
 }
 
 function updateTasks(tasks) {
@@ -205,6 +297,7 @@ function start() {
 
 addEventListener('resize', () => fitAll(document));
 mount(document);
+for (const [index, change] of Object.entries(START)) translateTo(index, change);
 if (window.flutter_inappwebview?.callHandler) start();
 else addEventListener('flutterInAppWebViewPlatformReady', start, { once: true });
 ''';

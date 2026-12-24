@@ -5,10 +5,12 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:open_filex/open_filex.dart';
 
+import '../../agent/sse.dart' show LlmError;
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -16,9 +18,12 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
 import '../../mail/mail_client.dart';
+import '../../mail/mail_pieces.dart';
 import '../../mail/mail_text.dart';
+import '../../net/http_client.dart' show isOffline;
 import '../../state/mail.dart';
 import '../../state/mail_tasks.dart';
+import '../../state/mail_translation.dart';
 import '../../systems/public_downloads.dart';
 import '../browser/browser.dart';
 import '../browser/web_scroller.dart';
@@ -33,10 +38,22 @@ import 'mail_tile.dart';
 
 /// 往来里的一封，读到哪一步了。
 class MailEntry {
-  const MailEntry({required this.mail, this.message, this.error, this.open = false, this.quotes = const []});
+  const MailEntry({
+    required this.mail,
+    this.message,
+    this.parts,
+    this.translation = const MailTranslation(),
+    this.error,
+    this.open = false,
+    this.quotes = const [],
+  });
 
   final MailSummary mail;
   final MailMessage? message;
+
+  /// 与 [message] 一起给。
+  final MailParts? parts;
+  final MailTranslation translation;
   final Object? error;
   final bool open;
 
@@ -61,6 +78,8 @@ class MailWeb extends ConsumerStatefulWidget {
     required this.titleHeight,
     required this.onToggle,
     required this.onRetry,
+    required this.onTranslate,
+    required this.onView,
   });
 
   final String subject;
@@ -77,6 +96,8 @@ class MailWeb extends ConsumerStatefulWidget {
   final ValueNotifier<double> titleHeight;
   final ValueChanged<MailSummary> onToggle;
   final ValueChanged<MailSummary> onRetry;
+  final ValueChanged<MailSummary> onTranslate;
+  final void Function(MailSummary mail, MailView view) onView;
 
   @override
   ConsumerState<MailWeb> createState() => _MailWebState();
@@ -98,6 +119,8 @@ class _MailWebState extends ConsumerState<MailWeb> {
   late Map<String, String> _slots;
   late Map<String, String> _tasks;
   late List<bool> _open;
+  late String _subject;
+  late List<MailTranslation> _translations;
 
   _FileState _file(int mail, int index) => _files[(mail, index)] ??= _FileState();
 
@@ -116,9 +139,19 @@ class _MailWebState extends ConsumerState<MailWeb> {
         widget.onToggle(entry.mail);
       case 'retry' when entry != null:
         widget.onRetry(entry.mail);
-      case 'full' when entry?.message?.html != null:
+      case 'translate' when entry != null:
+        widget.onTranslate(entry.mail);
+      case 'view' when entry != null && at.length == 2:
+        final view = MailView.values[at.last];
+        if (view != entry.translation.view) unawaited(HapticFeedback.selectionClick());
+        widget.onView(entry.mail, view);
+      case 'full' when entry?.parts?.html != null:
+        final MailEntry(:parts!, :translation) = entry!;
         unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => MailHtmlPage(page: cleanHtml(entry!.message!.html!), subject: widget.subject),
+          builder: (_) => MailHtmlPage(
+            page: translation.shown ? parts.translated(translation.done) : parts.html!,
+            subject: widget.subject,
+          ),
         )));
       case 'file' || 'save' when entry?.message != null && at.length == 2:
         if (entry!.message!.attachments.elementAtOrNull(at.last) case final a?) {
@@ -199,6 +232,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
   Map<String, String> _buildSlots(L10n l10n) => {
         for (final (i, e) in widget.entries.indexed) ...{
           'head$i': _head(l10n, i, e),
+          'bar$i': _bar(l10n, i, e),
           'body$i': _body(l10n, i, e),
           'files$i': _attachments(l10n, i, e),
         },
@@ -247,27 +281,68 @@ class _MailWebState extends ConsumerState<MailWeb> {
       }
       return '<div class="wait"><i class="spin"></i></div>';
     }
-    // 要标出引用的那一段时用文字的，原来的版式里标不了。
-    if (message.html case final html? when e.quotes.isEmpty && isStyledHtml(html)) {
-      return '<div class="mail" data-html="${_t(_cleaned[message] ??= cleanHtml(html))}"></div>'
+    final parts = e.parts!;
+    if (parts.html case final html?) {
+      return '<div class="mail" data-html="${_t(html)}"></div>'
           '<div class="full" hidden>${_pill(l10n.mailFullView, 'full', '$i')}</div>';
     }
-    final (:text, :quoted) = e.quotes.isEmpty ? splitQuoted(message.text) : (text: message.text, quoted: '');
-    return '<div class="text">${_paragraphs(text, e.quotes)}</div>'
-        '${quoted.isEmpty ? '' : '<button class="link quiet" data-do="quoted" data-hide="${_t(l10n.mailQuotedHide)}">${_t(l10n.mailQuoted)}</button>'
-            '<div class="fold" hidden><div class="text quiet">${_paragraphs(quoted, const [])}</div></div>'}';
+    return '<div class="text">${_paragraphs(parts.text, e.quotes)}</div>'
+        '${parts.quoted.isEmpty ? '' : '<button class="link quiet" data-do="quoted" data-hide="${_t(l10n.mailQuotedHide)}">${_t(l10n.mailQuoted)}</button>'
+            '<div class="fold" hidden><div class="text quiet">${_paragraphs(parts.quoted, const [])}</div></div>'}';
   }
 
-  /// 收拾过的正文。每次重建都要写一遍，大的信收拾起来不便宜。
-  final _cleaned = Expando<String>();
-
-  String _paragraphs(String text, List<String> quotes) {
-    final all = [for (final p in text.split('\n')) if (p.trim().isNotEmpty) p.trimRight()];
-    final cited = citedParagraphs(all, quotes);
+  String _paragraphs(List<MailLines> text, List<String> quotes) {
+    final cited = citedParagraphs([for (final p in text) ...p.lines], quotes);
+    var at = 0;
     return [
-      for (final (i, p) in all.indexed)
-        if (cited.contains(i)) '<p><mark>${linkedText(p)}</mark></p>' else '<p>${linkedText(p)}</p>',
+      for (final p in text)
+        '<div${p.piece == null ? '' : ' data-t="${p.piece}"'}>${[
+          for (final line in p.lines)
+            if (cited.contains(at++)) '<p><mark>${_linked(line)}</mark></p>' else '<p>${_linked(line)}</p>',
+        ].join('\n')}</div>',
     ].join();
+  }
+
+  /// 正文上方：外文信给「翻译」，译过的给「译文／对照／原文」，断了的说原因。
+  String _bar(L10n l10n, int i, MailEntry e) {
+    final MailTranslation(:foreign, :started, :view, :error) = e.translation;
+    if (!started) {
+      if (!foreign) return '';
+      return '<div class="bar"><button class="pill translate" data-do="translate" data-at="$i">$_translateIcon${_t(l10n.mailTranslate)}</button></div>';
+    }
+    final options = [
+      for (final (v, label) in [
+        (MailView.translated, l10n.mailTranslated),
+        (MailView.both, l10n.mailTranslatedBoth),
+        (MailView.original, l10n.mailTranslatedOriginal),
+      ])
+        '<button data-do="view" data-at="$i/${v.index}" aria-pressed="${v == view}">${_t(label)}</button>',
+    ];
+    final stuck = switch (error) {
+      null => '',
+      final e => '<div class="stuck"><span>${_t(switch (e) {
+          LlmError(:final message) => l10n.assistantFailedService(message),
+          _ when isOffline(e) => l10n.mailTranslateOffline,
+          _ => l10n.mailTranslateStopped,
+        })}</span>${_pill(l10n.mailTranslateContinue, 'translate', '$i')}</div>',
+    };
+    return '<div class="bar"><div class="seg" role="group" aria-label="${_t(l10n.mailTranslateView)}">${options.join()}</div></div>$stuck';
+  }
+
+  /// 交给网页的译文。[old] 给了就只写新来的那几段。
+  Map<String, Object?> _translation(MailEntry e, [MailTranslation? old]) {
+    final MailTranslation(:view, :running, :done) = e.translation;
+    final pieces = e.parts!.pieces;
+    final clear = old != null && old.done.keys.any((k) => !done.containsKey(k));
+    return {
+      'view': view.name,
+      'running': running,
+      'clear': clear,
+      'parts': {
+        for (final MapEntry(:key, :value) in done.entries)
+          if (key < pieces.length && (clear || old?.done[key] != value)) '$key': pieces[key].render(value, loose: true),
+      },
+    };
   }
 
   String _attachments(L10n l10n, int i, MailEntry e) => [
@@ -296,17 +371,25 @@ class _MailWebState extends ConsumerState<MailWeb> {
     final slots = _buildSlots(l10n);
     final tasks = _buildTasks(l10n);
     final open = [for (final e in widget.entries) e.open];
+    final translations = [for (final e in widget.entries) e.translation];
     if (_built) {
       final change = {
         'slots': {for (final MapEntry(:key, :value) in slots.entries) if (_slots[key] != value) key: value},
         if (!mapEquals(tasks, _tasks)) 'tasks': [for (final MapEntry(:key, :value) in tasks.entries) [key, value]],
         'open': {for (final (i, o) in open.indexed) if (_open[i] != o) '$i': o},
+        if (_subject != widget.subject) 'title': widget.subject,
+        'translate': {
+          for (final (i, e) in widget.entries.indexed)
+            if (e.translation.started && e.translation != _translations[i]) '$i': _translation(e, _translations[i]),
+        },
       };
       if (change.values.any((v) => v is Map ? v.isNotEmpty : true)) _web.run('update(${jsonEncode(change)})');
     }
     _slots = slots;
     _tasks = tasks;
     _open = open;
+    _subject = widget.subject;
+    _translations = translations;
     return WebScroller(
       controller: _web,
       document: (insets) {
@@ -348,23 +431,43 @@ class _MailWebState extends ConsumerState<MailWeb> {
       for (final (i, open) in _open.indexed)
         [
           '<section class="card${open ? ' open' : ''}" id="card$i"><div id="head$i">${_slots['head$i']}</div>',
-          '<div class="fold" ${open ? '' : 'hidden'}><div class="content"><div id="body$i">${_slots['body$i']}</div>',
+          '<div class="fold" ${open ? '' : 'hidden'}><div id="bar$i">${_slots['bar$i']}</div><div class="content"><div id="body$i">${_slots['body$i']}</div>',
           '<div class="files" id="files$i">${_slots['files$i']}</div></div></div></section>',
         ].join(),
     ];
     final tasks = [
       for (final MapEntry(:key, :value) in _tasks.entries) '<div data-task="${_t(key)}">$value</div>',
     ];
+    final start = {
+      for (final (i, e) in widget.entries.indexed) if (e.translation.started) '$i': _translation(e),
+    };
     return '<!doctype html><html style="$insets"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="referrer" content="no-referrer">'
         // 只有这里带着 nonce 的那一段脚本能运行，信里带的一律不行。
         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src https: http: data:; '
         'style-src \'unsafe-inline\'; script-src \'nonce-$nonce\'; form-action \'none\'">'
-        '<style>${_style(context)}</style></head><body>'
+        '<style>${_style(context)}${_translateStyle(context)}</style></head><body>'
         '<h1>${_t(widget.subject)}</h1><div id="tasks">${tasks.join()}</div>${cards.join()}'
-        '<script nonce="$nonce">const DURATION = ${Motion.of(context, Motion.enter).inMilliseconds};$mailPageScript</script>'
+        '<script nonce="$nonce">const DURATION = ${Motion.of(context, Motion.enter).inMilliseconds};'
+        'const TRANSLATE_STYLE = ${_script(_translateStyle(context))};const START = ${_script(start)};$mailPageScript</script>'
         '</body></html>';
+  }
+
+  /// 译文与还没译的段，正文与有版式的信都用。信里底色不一，只调透明度，不定颜色。
+  static String _translateStyle(BuildContext context) {
+    final moving = Motion.of(context, Motion.shimmer) > Duration.zero;
+    return '''
+.t-wait { opacity: 0.45; }
+.t-now {
+  opacity: 1; -webkit-mask: linear-gradient(100deg, rgba(0,0,0,0.45) 40%, #000 50%, rgba(0,0,0,0.45) 60%) 100% 0 / 250% 100%;
+  ${moving ? 'animation: t-sweep ${Motion.shimmer.inMilliseconds}ms linear infinite;' : ''}
+}
+@keyframes t-sweep { to { -webkit-mask-position: 0 0; } }
+.t-source { display: block; margin-top: 2px; font-size: 0.87em; line-height: 1.55; opacity: 0.65; }
+.t-source p { display: inline; }
+.t-both { margin-bottom: ${Gap.l}px !important; }
+''';
   }
 
   String _style(BuildContext context) {
@@ -443,6 +546,24 @@ dl {
 dt, dd { margin: 0; ${cssText(t.rowMeta)} }
 dd { white-space: pre-line; color: ${cssColor(c.textPrimary)}; }
 
+.bar { display: flex; padding: ${px(Gap.xs)} ${px(Gap.l)} ${px(Gap.s)}; }
+.bar > * { animation: grown ${Motion.of(context, Motion.enter).inMilliseconds}ms cubic-bezier(0.2, 0, 0, 1); }
+@keyframes grown { from { opacity: 0; transform: scale(0.96); } }
+.translate { display: flex; align-items: center; gap: 6px; padding-left: ${px(Gap.m)}; }
+.translate svg { width: 18px; height: 18px; fill: ${cssColor(c.textPrimary)}; }
+.seg { display: flex; padding: 3px; border-radius: 21px; background: ${cssColor(c.surfaceMuted)}; }
+.seg button {
+  height: 36px; padding: 0 ${px(Gap.l)}; border-radius: 18px; ${cssText(t.button)}
+  transition: background ${Motion.press.inMilliseconds}ms, color ${Motion.press.inMilliseconds}ms; user-select: none;
+}
+.seg [aria-pressed=true] { background: ${cssColor(c.textPrimary)}; color: ${cssColor(c.surface)}; }
+.stuck {
+  display: flex; align-items: center; gap: ${px(Gap.m)}; margin: 0 ${px(Gap.l)} ${px(Gap.s)};
+  padding: ${px(Gap.m)} ${px(Gap.m)} ${px(Gap.m)} ${px(Gap.l)}; border-radius: ${px(Radii.control)}; background: ${cssColor(c.surfaceMuted)};
+}
+.stuck > span { flex: 1; min-width: 0; ${cssText(t.body)} }
+.stuck .pill { background: ${cssColor(c.surface)}; }
+
 .content { padding: ${px(Gap.xs)} ${px(Gap.l)} ${px(Gap.l)}; }
 .wait { display: grid; place-items: center; height: 120px; }
 .failed { padding: ${px(Gap.l)} 0; text-align: center; ${cssText(t.body)} }
@@ -450,7 +571,7 @@ dd { white-space: pre-line; color: ${cssColor(c.textPrimary)}; }
 .text { ${cssText(t.body, color: c.textPrimary, height: 1.7)} }
 .text.quiet { color: ${cssColor(c.textSecondary)}; }
 .text p { margin: 0; white-space: pre-wrap; }
-.text p + p { margin-top: ${px(Gap.s)}; }
+.text p + p, .text div + div { margin-top: ${px(Gap.s)}; }
 .text a { color: inherit; }
 .text mark {
   color: inherit; background: ${cssColor(c.textPrimary.withValues(alpha: 0.1))}; border-radius: ${px(Radii.mark)};
@@ -478,13 +599,16 @@ dd { white-space: pre-line; color: ${cssColor(c.textPrimary)}; }
   }
 }
 
+/// 写进页面脚本里的数据。
+String _script(Object value) => jsonEncode(value).replaceAll('<', r'\u003c');
+
 String _t(String value) => const HtmlEscape().convert(value);
 
 String _pill(String label, String action, String at, {bool busy = false}) =>
     '<button class="pill${busy ? ' busy' : ''}" data-do="$action" data-at="${_t(at)}"><span>${_t(label)}</span>'
     '${busy ? '<i class="spin"></i>' : ''}</button>';
 
-/// Icons.expand_more_rounded、check_rounded、insert_drive_file_outlined。
+/// Icons.expand_more_rounded、check_rounded、insert_drive_file_outlined、translate_rounded。
 const _more =
     '<svg viewBox="0 0 24 24"><path d="M15.88 9.29 12 13.17 8.12 9.29a1 1 0 0 0-1.41 1.41l4.59 4.59a1 1 0 0 0 1.41 0l4.59-4.59a1 1 0 0 0-1.42-1.41z"/></svg>';
 const _check =
@@ -492,20 +616,17 @@ const _check =
 const _paper =
     '<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16c0 1.1.89 2 1.99 2H18a2 2 0 0 0 2-2V8zM6 20V4h7v5h5v11z"/></svg>';
 
-final _url = RegExp(r'https?://[A-Za-z0-9\-._~:/?#\[\]@!$&()*+,;=%]+');
+const _translateIcon =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12.65 15.67-2.17-2.15.03-.03A17.5 17.5 0 0 0 14.07 7H16a1 1 0 0 0 0-2.01h-6V4a1 1 0 0 0-2 0v1H2a1 1 0 0 0 0 1.99h10.17A15.7 15.7 0 0 1 9 11.35a15.6 15.6 0 0 1-1.86-2.55 1 1 0 0 0-1.75.96c.63 1.13 1.4 2.21 2.3 3.21l-4.39 4.34a1 1 0 0 0 1.41 1.41L9 14.43l2.51 2.51zM17.5 10a1.5 1.5 0 0 0-1.4.97L12.5 20.6a1 1 0 1 0 1.87.7l.87-2.3h4.52l.86 2.3a1 1 0 1 0 1.88-.7l-3.6-9.63a1.5 1.5 0 0 0-1.4-.97M16 17l1.5-4 1.5 4z"/></svg>';
 
 /// 一段文字写成 HTML，里面的网址可以点。
-@visibleForTesting
-String linkedText(String text) {
+String _linked(String text) {
   final out = StringBuffer();
   var at = 0;
-  for (final m in _url.allMatches(text)) {
-    // 句末的标点不算网址的一部分。
-    final link = m[0]!.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
-    final uri = Uri.tryParse(link);
-    if (uri == null || uri.host.isEmpty) continue;
-    out.write('${_t(text.substring(at, m.start))}<a href="${_t(link)}">${_t(link)}</a>');
-    at = m.start + link.length;
+  for (final (:start, :end) in mailUrls(text)) {
+    final link = _t(text.substring(start, end));
+    out.write('${_t(text.substring(at, start))}<a href="$link">$link</a>');
+    at = end;
   }
   out.write(_t(text.substring(at)));
   return out.toString();

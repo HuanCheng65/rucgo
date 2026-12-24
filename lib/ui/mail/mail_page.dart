@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/mail_draft.dart';
+import '../../agent/mail_translate.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
@@ -13,10 +14,14 @@ import '../../l10n/l10n.dart';
 import '../../intake/intake.dart' show IntakeOrigin;
 import '../../mail/mail_account.dart';
 import '../../mail/mail_client.dart';
+import '../../mail/mail_pieces.dart';
 import '../../mail/mailbox.dart';
+import '../../state/assistant_config.dart';
 import '../../state/assistant_prefill.dart';
 import '../../state/mail.dart';
+import '../../state/mail_translation.dart';
 import '../../state/mailbox.dart';
+import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../assistant/remi.dart';
 import '../format.dart';
 import '../intake/intake_actions.dart';
@@ -101,6 +106,9 @@ class _MailPageState extends ConsumerState<MailPage> {
   /// 读到的与没读成的。
   final _messages = <String, MailMessage>{};
   final _errors = <String, Object>{};
+
+  /// 切成段的正文。
+  final _parts = <String, MailParts>{};
   late final _open = <String>{_mails.last.key, widget.mail.key};
   final _titleHeight = ValueNotifier<double>(0);
 
@@ -138,7 +146,17 @@ class _MailPageState extends ConsumerState<MailPage> {
       await ref.read(mailAccountsProvider.future);
       final message = await ref.read(mailDeskProvider).open(mail);
       if (!mounted) return;
-      setState(() => _messages[mail.key] = message);
+      final parts = mailParts(message, whole: _quotes(mail).isNotEmpty);
+      setState(() {
+        _messages[mail.key] = message;
+        _parts[mail.key] = parts;
+      });
+      unawaited(ref.read(mailTranslationProvider(mail.key).notifier).open(
+            message,
+            parts,
+            Localizations.localeOf(context).languageCode == 'en' ? MailLanguage.en : MailLanguage.zh,
+            auto: ref.read(mailPrefsProvider).translate && _allowed(mail),
+          ));
       if (_state(mail).seen) return;
       await ref.read(mailboxProvider.notifier).mark([mail], seen: true).onError<MailFailure>((_, _) {
         // 没标上已读不碍着看信，下次打开再标。
@@ -156,6 +174,21 @@ class _MailPageState extends ConsumerState<MailPage> {
       }
     }
     return mail;
+  }
+
+  List<String> _quotes(MailSummary mail) => mail.key == widget.mail.key ? widget.quotes : const [];
+
+  /// 能不能不问就发给模型：用户不让 Remi 查看的邮箱与发件人不行。
+  bool _allowed(MailSummary mail) =>
+      ref.read(mailAccountsProvider).value?.any((a) => a.id == mail.account && a.remi && !a.blocks(mail.from)) ?? false;
+
+  Future<void> _translate(MailSummary mail, {bool again = false}) async {
+    final config = await ref.read(assistantConfigProvider.future);
+    if (!mounted) return;
+    if (!config.llm.complete) return ModelSettingsPage.open(context);
+    // 从菜单点的，信可能收着。
+    setState(() => _open.add(mail.key));
+    await ref.read(mailTranslationProvider(mail.key).notifier).translate(again: again);
   }
 
   void _toggle(MailSummary mail) {
@@ -228,6 +261,15 @@ class _MailPageState extends ConsumerState<MailPage> {
         })();
     final task = ref.watch(mailTaskViewsProvider).where((v) => _mails.any((m) => m.key == v.task.mail.key)).toList();
     final answers = [for (final v in task) ...v.answers];
+    final translations = {for (final m in _mails) m.key: ref.watch(mailTranslationProvider(m.key))};
+    // 看着译文时标题也用译文，以最新的一封为准。
+    final subject = [
+          for (final m in _mails.reversed)
+            if (translations[m.key] case MailTranslation(shown: true, done: {0: final text})) _parts[m.key]?.pieces.first.words(text),
+        ].nonNulls.firstOrNull ??
+        (mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject);
+    // 菜单里的翻译对着最新的那封。
+    final reading = _mails.reversed.where((m) => _parts.containsKey(m.key)).firstOrNull;
     const bar = MailBar.height + Gap.l;
     final chips = latest != null && answers.isNotEmpty ? 44 + Gap.s : 0.0;
 
@@ -309,7 +351,7 @@ class _MailPageState extends ConsumerState<MailPage> {
             child: MediaQuery(
               data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + bar + chips + _addedHeight + Gap.l)),
               child: RucPage(
-                title: mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject,
+                title: subject,
                 longTitle: true,
                 actions: [
                   if (!gone) ...[
@@ -357,6 +399,12 @@ class _MailPageState extends ConsumerState<MailPage> {
                             ),
                         ],
                       [
+                        if (reading != null)
+                          RucMenuItem(
+                            icon: Icons.translate_rounded,
+                            label: translations[reading.key]!.started ? l10n.mailTranslateAgain : l10n.mailTranslate,
+                            onTap: () => unawaited(_translate(reading, again: translations[reading.key]!.started)),
+                          ),
                         RucMenuItem(icon: Icons.chat_bubble_outline_rounded, label: l10n.mailAskRemi, onTap: _ask),
                         if (latest != null)
                           RucMenuItem(
@@ -391,15 +439,17 @@ class _MailPageState extends ConsumerState<MailPage> {
                 // 换主题要换掉整个网页：颜色写在里面。
                 scroller: MailWeb(
                   key: ValueKey(Theme.of(context).brightness),
-                  subject: mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject,
+                  subject: subject,
                   entries: [
                     for (final m in _mails)
                       MailEntry(
                         mail: m,
                         message: _messages[m.key],
+                        parts: _parts[m.key],
+                        translation: translations[m.key]!,
                         error: _errors[m.key],
                         open: _open.contains(m.key),
-                        quotes: m.key == mail.key ? widget.quotes : const [],
+                        quotes: _quotes(m),
                       ),
                   ],
                   tasks: task,
@@ -408,6 +458,8 @@ class _MailPageState extends ConsumerState<MailPage> {
                   titleHeight: _titleHeight,
                   onToggle: _toggle,
                   onRetry: _load,
+                  onTranslate: _translate,
+                  onView: (m, view) => ref.read(mailTranslationProvider(m.key).notifier).show(view),
                 ),
               ),
             ),
