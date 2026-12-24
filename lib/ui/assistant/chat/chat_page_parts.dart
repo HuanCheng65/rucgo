@@ -97,11 +97,14 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
     });
   }
 
-  /// 把 [text] 发给这一页的对话。
+  /// 把 [text] 连同选好的照片和文件发给这一页的对话。
   void ask(String text) {
     final l10n = L10n.of(context);
+    final files = input.files.take();
+    if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
     ref.read(chat.notifier).send(
           text,
+          files: files,
           features: {
             for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },

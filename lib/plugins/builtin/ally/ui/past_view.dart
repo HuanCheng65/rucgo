@@ -53,7 +53,7 @@ class PastView extends ConsumerWidget {
           RepaintBoundary(
             key: ValueKey('${chat.id}/$i'),
             child: spotlit(places[i], placeKey, found, switch (turn) {
-              UserTurn(:final text) => UserBubble(text),
+              UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
               final ReplyTurn reply => ChatReply(
                   reply: reply,
                   earlier: seen,

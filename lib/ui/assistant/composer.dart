@@ -67,6 +67,8 @@ class AssistantComposer extends StatelessWidget {
     this.sendLabel,
     this.extras = const [],
     this.flat = false,
+    this.leading,
+    this.attached = false,
   });
 
   /// 发送键叫什么，默认「发送」。
@@ -77,6 +79,12 @@ class AssistantComposer extends StatelessWidget {
 
   /// 下面没有内容滚过时用实底，不用玻璃。
   final bool flat;
+
+  /// 输入框左边的一颗钮（加照片和文件）。说话时收起。
+  final Widget? leading;
+
+  /// [top] 里放着要跟着发的东西：没有字也能发。
+  final bool attached;
 
   /// 输入框上面、同一块玻璃里的一条，如写信页里选中的那一句。
   final Widget? top;
@@ -99,11 +107,13 @@ class AssistantComposer extends StatelessWidget {
     final t = context.type;
     final style = t.rowTitle;
     final scaler = MediaQuery.textScalerOf(context);
+    // 左边有钮时，字紧跟着它。
+    final start = leading == null ? _start : _end + _button;
     return LayoutBuilder(
       builder: (context, constraints) => ListenableBuilder(
         listenable: Listenable.merge([controller, voice]),
         builder: (context, _) {
-          final empty = controller.text.trim().isEmpty;
+          final empty = controller.text.trim().isEmpty && !attached;
           // 这一处在说话或识别：底栏长按的那一段松手以后也交到这里。
           final speaking = voice.active && voice.origin == VoiceOrigin.composer;
           final recognizing = speaking && voice.phase == VoicePhase.recognizing;
@@ -121,7 +131,7 @@ class AssistantComposer extends StatelessWidget {
             text: TextSpan(text: controller.text.isEmpty ? ' ' : controller.text, style: style),
             textDirection: Directionality.of(context),
             textScaler: scaler,
-          )..layout(maxWidth: constraints.maxWidth - _start - Gap.s - _button - _end);
+          )..layout(maxWidth: constraints.maxWidth - start - Gap.s - _button - _end);
           final lines = painter.computeLineMetrics();
           final lineHeight = lines.first.height;
           final multi = (lines.length > 1 && !speaking) || top != null;
@@ -153,7 +163,16 @@ class AssistantComposer extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ?top,
+                  // 选好的照片和文件加上、拿掉时，输入条跟着长高、变矮。
+                  if (leading == null)
+                    ?top
+                  else
+                    AnimatedSize(
+                      duration: Motion.of(context, Motion.enter),
+                      curve: Motion.enterCurve,
+                      alignment: Alignment.topCenter,
+                      child: top ?? const SizedBox(width: double.infinity),
+                    ),
                   ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: composerMinHeight),
                     child: Stack(
@@ -168,7 +187,7 @@ class AssistantComposer extends StatelessWidget {
                                 child: _Fade(
                                   shown: !speaking,
                                   child: Padding(
-                                    padding: EdgeInsets.fromLTRB(_start, vertical, 0, vertical),
+                                    padding: EdgeInsets.fromLTRB(start, vertical, 0, vertical),
                                     child: TextField(
                                       controller: controller,
                                       focusNode: focus,
@@ -226,6 +245,8 @@ class AssistantComposer extends StatelessWidget {
                             ),
                           ],
                         ),
+                        if (leading case final leading?)
+                          Positioned(left: _end, bottom: _end, child: _Shown(shown: !speaking, child: leading)),
                         Positioned.fill(
                           right: _button + _end + Gap.s,
                           child: IgnorePointer(
