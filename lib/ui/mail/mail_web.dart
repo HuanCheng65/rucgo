@@ -167,7 +167,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
     final message = widget.entries.where((e) => e.mail.key == view.task.mail.key).firstOrNull?.message;
     try {
       final done = await runMailTask(context, view, message: message);
-      if (done && mounted) await ref.read(mailTasksProvider.notifier).change(id, (t) => t.copyWith(done: true));
+      if (done && mounted) await settleMailTask(ref.read(mailTasksProvider.notifier), id);
     } finally {
       _busyTasks.remove(id);
       if (mounted) setState(() {});
@@ -219,13 +219,14 @@ class _MailWebState extends ConsumerState<MailWeb> {
   String _task(L10n l10n, MailTaskView view) {
     final conflict = view.start == null ? null : ref.watch(mailTaskConflictProvider(view.start!));
     final place = view.event ? view.task.found.values.text('place') : null;
+    final before = view.before?.call(l10n);
     final sub = [
-      ?view.when?.call(l10n),
-      if (conflict != null) l10n.mailConflict(conflict) else ?place,
+      if (view.when?.call(l10n) case final time?) '${before == null ? '' : '<s>${_t(before)}</s> '}${_t(time)}',
+      if (conflict != null) _t(l10n.mailConflict(conflict)) else if (place != null) _t(place),
     ].join('，');
     final strong = view.urgent || conflict != null ? ' strong' : '';
     return '<div class="task"><div class="grow"><div class="button">${_t(view.task.found.title)}</div>'
-        '${sub.isEmpty ? '' : '<div class="meta$strong">${_t(sub)}</div>'}</div>'
+        '${sub.isEmpty ? '' : '<div class="meta$strong">$sub</div>'}</div>'
         '${_pill(view.action(l10n), 'task', view.task.id, busy: _busyTasks.contains(view.task.id))}</div>';
   }
 

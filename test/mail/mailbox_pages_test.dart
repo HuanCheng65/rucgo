@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/model_usage.dart';
@@ -19,6 +20,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/mail/mailbox.dart';
 import 'package:rucgo/state/agenda_book.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -30,6 +32,8 @@ import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/ui/mail/mail_people_field.dart';
+import 'package:rucgo/ui/mail/mail_task_cards.dart';
+import 'package:rucgo/ui/mail/mail_task_kinds.dart';
 import 'package:rucgo/ui/mail/mail_tile.dart';
 import 'package:rucgo/ui/mail/mail_prefs_page.dart';
 import 'package:rucgo/ui/mail/mailbox_page.dart';
@@ -199,23 +203,31 @@ class _Config extends AssistantConfigNotifier {
       );
 }
 
-/// 按信里的内容回答：不管先问哪一封都对得上。
+/// 按每封信里的内容回答。[answers] 是信里有这段话时答什么，每项不用写 id 与 mail。
 class _Reader implements ChatModel {
-  int asked = 0;
+  _Reader([Map<String, String>? answers]) : answers = answers ?? _usual;
+
+  static const _usual = {
+    '期末论文':
+        '"kind":"handin","title":"提交期末论文","quote":"期末论文请于 12月31日 22:00 前发到 homework@example.edu.cn","due":"2026-12-31 22:00","to":[{"address":"homework@example.edu.cn"}],"files":[{"name":"论文","formats":["PDF"]}]',
+    '面试': '"kind":"reply","title":"确认 12月28日 的面试","due":"2026-12-22","answers":["可以参加","想改时间"]',
+    '车票': '"kind":"event","title":"前往南京","start":"2027-01-16 08:35","end":null',
+  };
+
+  final Map<String, String> answers;
+  final asked = <String>[];
 
   @override
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
       {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
-    asked++;
     final said = messages.last.content.toString();
-    final items = said.contains('期末论文')
-        ? '{"kind":"handin","title":"提交期末论文","quote":"期末论文请于 12月31日 22:00 前发到 homework@example.edu.cn","due":"2026-12-31 22:00","to":[{"address":"homework@example.edu.cn"}],"files":[{"name":"论文","formats":["PDF"]}]}'
-        : said.contains('面试')
-            ? '{"kind":"reply","title":"确认 12月28日 的面试","due":"2026-12-22","answers":["可以参加","想改时间"]}'
-            : said.contains('车票')
-                ? '{"kind":"event","title":"前往南京","start":"2027-01-16 08:35","end":null}'
-                : '';
-    yield TextDelta('{"items":[$items]}');
+    asked.add(said);
+    final items = [
+      for (final (i, mail) in said.split('<mail ').skip(1).indexed)
+        for (final MapEntry(:key, :value) in answers.entries)
+          if (mail.contains(key)) '{"id":"n${i + 1}","mail":${i + 1},$value}',
+    ];
+    yield TextDelta('{"items":[${items.join(',')}]}');
     yield done;
   }
 }
@@ -355,13 +367,15 @@ void main() {
       final container = await _show(tester, model: model, brightness: brightness);
       expect(find.text('全部邮箱，2 封未读'), findsOneWidget);
       expect(find.text('在收件箱顶部列出待处理的邮件'), findsOneWidget);
-      expect(model.asked, 0, reason: '同意之前不发给模型');
+      expect(model.asked, isEmpty, reason: '同意之前不发给模型');
       await _shot(tester, 'box-ask$dark');
       await tester.tap(find.text('开启'));
       await _settle(tester, 1500);
       expect(find.text('确认 12月28日 的面试'), findsOneWidget);
       expect(find.text('提交期末论文'), findsOneWidget);
-      expect(model.asked, 6, reason: '订阅不问');
+      expect(model.asked, hasLength(1), reason: '几封一起问');
+      expect('<mail '.allMatches(model.asked.single), hasLength(6), reason: '订阅不问');
+      expect(model.asked.single, isNot(contains('张宇写道')), reason: '引用的那封就在邮箱里');
       expect(container.read(mailTasksProvider).value!.tasks, hasLength(3));
       await _shot(tester, 'box-inbox$dark');
 
@@ -378,6 +392,106 @@ void main() {
       await tester.tap(find.text('撤销'));
       await _settle(tester);
       expect(find.text('提交期末论文'), findsOneWidget);
+      await _end(tester);
+    });
+  }
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    final dark = brightness == Brightness.dark ? '-dark' : '';
+    testWidgets('待处理：同一件事合成一张，能分开；加过待办的，改了截止才再出现$dark', (tester) async {
+      const office = MailPerson('forum@example.edu.cn', '青年论坛会务组');
+      final mails = [
+        _mail(21, 'ruc', office, '报告人信息表', DateTime(2026, 12, 20, 9), '请于 1月8日 前提交报告人信息表。'),
+        _mail(22, 'ruc', office, '提醒：演讲者信息', DateTime(2026, 12, 22, 8), '还没有填写演讲者信息的，请尽快填写。'),
+        _mail(10, 'ruc', _zhao, '期末论文提交要求', DateTime(2026, 12, 22, 7), '期末论文请于 12月31日 22:00 前提交。'),
+      ];
+      final client = _client(mails);
+      final model = _Reader({
+        ..._Reader._usual,
+        '报告人信息表。': '"same":null,"kind":"todo","title":"提交青年论坛报告人信息表","quote":"请于 1月8日 前提交报告人信息表。","due":"2027-01-08"',
+        '演讲者信息的': '"same":"n1","kind":"todo","title":"填写论坛演讲者信息","due":null,"next_class":false',
+        '提前到': '"same":"m1","kind":"todo","title":"提交报告人信息表","quote":"截止提前到 1月5日 18:00。","due":"2027-01-05 18:00"',
+        '再次提醒': '"same":"m1","kind":"todo","title":"提交报告人信息表"',
+      });
+      final container = await _show(tester, client: client, model: model, brightness: brightness, prefs: const MailPrefs(todo: true));
+      List<MailTask> tasks() => container.read(mailTasksProvider).value!.tasks;
+      Future<void> arrive(int uid, String text) async {
+        client.arrived.add(_mail(uid, 'ruc', office, '通知 $uid', DateTime(2026, 12, 22, 9, uid - 20), text));
+        await container.read(mailboxProvider.notifier).refresh(MailPlace.inbox);
+        await container.read(mailTasksProvider.notifier).scan(
+              container.read(mailViewProvider(MailPlace.inbox)).received,
+              mailTaskSpecs,
+              known: () => mailKnown(container),
+            );
+      }
+
+      expect(find.text('提交青年论坛报告人信息表'), findsOneWidget);
+      expect(find.text('填写论坛演讲者信息'), findsNothing);
+      expect(find.text('2 封'), findsOneWidget);
+      expect(find.text('1月8日截止'), findsOneWidget);
+      await tester.drag(find.text('提交期末论文'), const Offset(-262, 0));
+      await _settle(tester);
+      await _shot(tester, 'task-merged$dark');
+
+      await tester.longPress(find.text('提交青年论坛报告人信息表'));
+      await _settle(tester);
+      await _shot(tester, 'task-menu$dark');
+      await tester.tap(find.text('查看 2 封邮件'));
+      await _settle(tester);
+      expect(find.text('提醒：演讲者信息'), findsWidgets);
+      await _shot(tester, 'task-mails$dark');
+      await tester.tapAt(const Offset(200, 60));
+      await _settle(tester);
+
+      await tester.longPress(find.text('提交青年论坛报告人信息表'));
+      await _settle(tester);
+      await tester.tap(find.text('分成两件'));
+      for (var i = 0; i < 14; i++) {
+        await _shot(tester, 'film-split$dark-${'$i'.padLeft(2, '0')}');
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await _settle(tester);
+      expect(find.text('2 封'), findsNothing);
+      expect(tasks().map((t) => (t.found.title, t.found.values.text('due'))), [
+        ('提交青年论坛报告人信息表', '2027-01-08'),
+        ('填写论坛演讲者信息', '2027-01-08'),
+        ('提交期末论文', '2026-12-31 22:00'),
+      ]);
+
+      // 加进待办：来提醒的不再出现，改了截止的再出现一次。
+      await tester.runAsync(() async {});
+      final view = container.read(mailTaskViewsProvider).firstWhere((v) => v.task.found.title == '提交青年论坛报告人信息表');
+      unawaited(runMailTask(tester.element(find.byType(MailTaskStrip)), view)
+          .then((_) => settleMailTask(container.read(mailTasksProvider.notifier), view.task.id)));
+      await _settle(tester);
+      expect(find.text('提交青年论坛报告人信息表'), findsNothing);
+      unawaited(arrive(23, '再次提醒：请填写。'));
+      await _settle(tester);
+      expect(find.text('提交青年论坛报告人信息表'), findsNothing);
+      expect(model.asked.last, contains('m1｜todo｜提交青年论坛报告人信息表｜截止 2027-01-08｜来自 青年论坛会务组'));
+      expect('<mail '.allMatches(model.asked.last), hasLength(1), reason: '问过的不再问');
+      expect(model.asked.last, isNot(contains('personal:')), reason: '已经在待处理里的不说两遍');
+
+      unawaited(arrive(24, '截止提前到 1月5日 18:00。'));
+      for (var i = 0; i < 30; i++) {
+        await _shot(tester, 'film-back$dark-${'$i'.padLeft(2, '0')}');
+        await tester.pump(const Duration(milliseconds: 40));
+      }
+      await _settle(tester);
+      expect(find.text('提交青年论坛报告人信息表'), findsOneWidget);
+      expect(find.text('1月8日'), findsOneWidget);
+      expect(find.text('1月5日 18:00截止'), findsOneWidget);
+      await _shot(tester, 'task-changed$dark');
+      TodoDue? due() => container.read(agendaBookProvider).value!.todos.values.single.due;
+      expect(due()!.day, DateTime(2027, 1, 8), reason: '用户按了才改');
+      await tester.tap(find.text('更新待办'));
+      await _settle(tester);
+      expect(due()!.at, DateTime(2027, 1, 5, 18));
+      expect(find.text('提交青年论坛报告人信息表'), findsNothing);
+      await tester.tap(find.text('撤销'));
+      await _settle(tester);
+      expect(due()!.day, DateTime(2027, 1, 8));
+      expect(find.text('更新待办'), findsOneWidget);
       await _end(tester);
     });
   }

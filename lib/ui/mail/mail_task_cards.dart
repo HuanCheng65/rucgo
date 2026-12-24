@@ -9,11 +9,14 @@ import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
+import '../../design/sheet.dart';
 import '../../l10n/l10n.dart';
+import '../../mail/mail_client.dart';
 import '../../state/assistant_config.dart';
 import '../../state/mail_tasks.dart';
 import '../../state/mailbox.dart';
 import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
+import '../format.dart';
 import 'mail_page.dart';
 import 'mail_task_kinds.dart';
 import 'mail_tile.dart';
@@ -23,15 +26,25 @@ const _height = 148.0;
 const _gap = 10.0;
 
 /// 收件箱顶上的「待处理」：横着滑的几张卡片，一张一件事。没有事时什么也不占。
-class MailTaskStrip extends ConsumerWidget {
+class MailTaskStrip extends ConsumerStatefulWidget {
   const MailTaskStrip({super.key, required this.onRetry});
 
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MailTaskStrip> createState() => _MailTaskStripState();
+}
+
+class _MailTaskStripState extends ConsumerState<MailTaskStrip> {
+  /// 上一次有哪几张。后来多出的展开着进来；整条刚出现时跟着整条一起出来。
+  Set<String> _shown = const {};
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final views = ref.watch(mailTaskViewsProvider);
+    final before = _shown;
+    _shown = {for (final v in views) v.task.id};
     final on = ref.watch(mailPrefsProvider.select((p) => p.todo)) ?? false;
     final failed = on && ref.watch(mailTasksProvider.select((t) => t.value?.error)) != null;
     final open = views.isNotEmpty || failed;
@@ -63,7 +76,10 @@ class MailTaskStrip extends ConsumerWidget {
                   clipBehavior: Clip.none,
                   physics: const _Snap(parent: BouncingScrollPhysics()),
                   padding: const EdgeInsets.only(left: pageInset, right: pageInset - _gap),
-                  children: [for (final v in views) _Card(key: ValueKey(v.task.id), view: v)],
+                  children: [
+                    for (final v in views)
+                      _Card(key: ValueKey(v.task.id), view: v, entering: before.isNotEmpty && !before.contains(v.task.id)),
+                  ],
                 ),
               ),
             if (failed)
@@ -72,7 +88,7 @@ class MailTaskStrip extends ConsumerWidget {
                 child: Row(
                   children: [
                     Expanded(child: Text(l10n.mailTasksFailed, style: context.type.body)),
-                    RucTextButton(label: l10n.mailRetry, onPressed: onRetry),
+                    RucTextButton(label: l10n.mailRetry, onPressed: widget.onRetry),
                   ],
                 ),
               ),
@@ -113,18 +129,28 @@ class _Snap extends ScrollPhysics {
 }
 
 class _Card extends ConsumerStatefulWidget {
-  const _Card({super.key, required this.view});
+  const _Card({super.key, required this.view, required this.entering});
 
   final MailTaskView view;
+
+  /// 是后来加进来的一张。
+  final bool entering;
 
   @override
   ConsumerState<_Card> createState() => _CardState();
 }
 
 class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixin {
-  late final _out = AnimationController(vsync: this, duration: Motion.enter);
+  late final _out = AnimationController(vsync: this, duration: Motion.enter, value: widget.entering ? 1 : 0);
   late final _widthFactor = ReverseAnimation(CurvedAnimation(parent: _out, curve: Motion.enterCurve));
   bool _busy = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_out.isCompleted || !widget.entering) return;
+    Motion.reduced(context) ? _out.value = 0 : _out.reverse();
+  }
 
   @override
   void dispose() {
@@ -138,7 +164,7 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
     final done = await runMailTask(context, widget.view);
     if (!mounted) return;
     setState(() => _busy = false);
-    if (done) await _leave(() => ref.read(mailTasksProvider.notifier).change(widget.view.task.id, (t) => t.copyWith(done: true)));
+    if (done) await _leave(() => settleMailTask(ref.read(mailTasksProvider.notifier), widget.view.task.id));
   }
 
   /// 收窄、淡出，后面的跟上来。
@@ -147,15 +173,57 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
     await then();
   }
 
+  /// 几封里挑一封打开。
+  Future<void> _pickMail() async {
+    final MailTask(:mails, :found) = widget.view.task;
+    final mail = await showRucSheet<MailSummary>(
+      context: context,
+      builder: (sheet) => RucSheetFrame(
+        title: found.title,
+        children: [
+          RucSheetGroup(
+            children: [
+              for (final m in mails.reversed)
+                RucSheetOption(
+                  label: m.subject,
+                  meta: '${m.from.label}，${formatMoment(L10n.of(sheet), m.date)}',
+                  chevron: true,
+                  onTap: () => Navigator.of(sheet).pop(m),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (mail != null && mounted) await MailPage.open(context, mail);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final MailTaskView(:task, :urgent) = widget.view;
+    final when = widget.view.when?.call(l10n) ?? '';
+    final before = widget.view.before?.call(l10n);
+    final time = t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     final card = RucLongPressMenu(
       semanticLabel: task.found.title,
       groups: () => [
+        if (task.mentions.length > 1)
+          [
+            if (task.mails.length > 1)
+              RucMenuItem(
+                icon: Icons.mail_outline_rounded,
+                label: l10n.mailTaskMails(task.mails.length),
+                onTap: () => unawaited(_pickMail()),
+              ),
+            RucMenuItem(
+              icon: Icons.call_split_rounded,
+              label: l10n.mailTaskSplit(task.mentions.length),
+              onTap: () => unawaited(ref.read(mailTasksProvider.notifier).split(task.id)),
+            ),
+          ],
         [
           RucMenuItem(
             icon: Icons.visibility_off_outlined,
@@ -185,6 +253,11 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
                       Expanded(
                         child: Text(task.mail.from.label, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
                       ),
+                      if (task.mails.length > 1) ...[
+                        const SizedBox(width: Gap.s),
+                        Text(l10n.mailCount(task.mails.length), style: t.rowMeta),
+                        const SizedBox(width: Gap.xs),
+                      ],
                     ],
                   ),
                   const SizedBox(height: Gap.s),
@@ -199,14 +272,28 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
                   Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          widget.view.when?.call(l10n) ?? '',
-                          style: t.rowMeta.copyWith(
-                            color: urgent ? c.brand : null,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                        child: Semantics(
+                          label: before == null ? null : l10n.mailTaskMoved(before, when),
+                          excludeSemantics: before != null,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (before != null)
+                                Text(
+                                  before,
+                                  style: time.copyWith(color: c.textTertiary, decoration: TextDecoration.lineThrough),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              Text(
+                                when,
+                                style: time.copyWith(color: urgent ? c.brand : null),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: Gap.s),

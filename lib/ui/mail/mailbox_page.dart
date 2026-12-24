@@ -95,7 +95,12 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
 
   void _scan() {
     if (!mounted) return;
-    unawaited(ref.read(mailTasksProvider.notifier).scan(ref.read(mailViewProvider(MailPlace.inbox)).received, mailTaskSpecs));
+    final container = ProviderScope.containerOf(context, listen: false);
+    unawaited(container.read(mailTasksProvider.notifier).scan(
+          ref.read(mailViewProvider(MailPlace.inbox)).received,
+          mailTaskSpecs,
+          known: () => mailKnown(container),
+        ));
   }
 
   void _go(MailPlace place) {
