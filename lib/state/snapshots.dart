@@ -173,7 +173,7 @@ typedef DormPowerParts = (MyDorm?, Electricity?);
 final dormPowerCodec = SnapshotCodec<DormPowerParts>(
   encode: (p) => {
     'dorm': switch (p.$1) {
-      final d? => {'building': d.building.name, 'group': d.building.group, 'floor': d.floor, 'room': d.room.id},
+      final d? => _dorm(d),
       null => null,
     },
     'power': switch (p.$2) {
@@ -183,22 +183,29 @@ final dormPowerCodec = SnapshotCodec<DormPowerParts>(
   },
   decode: (json) {
     final m = _map(json);
-    final dorm = m['dorm'] == null ? null : _map(m['dorm']);
     final power = m['power'] == null ? null : _map(m['power']);
     return (
-      dorm == null
-          ? null
-          : MyDorm(
-              building: DormBuilding(name: dorm['building'] as String, group: dorm['group'] as String),
-              floor: dorm['floor'] as String,
-              room: DormRoom(id: dorm['room'] as String),
-            ),
+      m['dorm'] == null ? null : _dormOf(m['dorm']),
       power == null
           ? null
           : Electricity(kwh: (power['kwh'] as num).toDouble(), pricePerKwh: (power['price'] as num).toDouble()),
     );
   },
 );
+
+Map<String, Object?> _dorm(MyDorm d) =>
+    {'building': d.building.name, 'group': d.building.group, 'floor': d.floor, 'room': d.room.id};
+
+MyDorm _dormOf(Object? json) {
+  final m = _map(json);
+  return MyDorm(
+    building: DormBuilding(name: m['building'] as String, group: m['group'] as String),
+    floor: m['floor'] as String,
+    room: DormRoom(id: m['room'] as String),
+  );
+}
+
+final dormCodec = SnapshotCodec<MyDorm>(encode: _dorm, decode: _dormOf);
 
 Map<String, Object?> _term(Term t) => {'code': t.code, 'name': t.name};
 Term _termOf(Object? json) => Term(code: _map(json)['code'] as String, name: _map(json)['name'] as String);

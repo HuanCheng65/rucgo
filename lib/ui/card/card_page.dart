@@ -78,14 +78,18 @@ class _CardPageState extends ConsumerState<CardPage> {
         ),
       );
 
-  Future<void> _refresh() => Future.wait([
-        ref.refresh(cardAccountProvider.future),
-        ref.refresh(dormPowerProvider.future),
-        ref.refresh(monthTradesProvider((thisMonth(), TradeKind.all)).future),
-        ref.refresh(monthlyBillProvider(billMonthKey(thisMonth())).future),
-      ]).then((_) {}, onError: (Object _) {
-        // 失败由各块自己显示出来；下拉的转圈只需要知道结束了。
-      });
+  Future<void> _refresh() async {
+    await forgetDorm(ref);
+    if (!mounted) return;
+    await Future.wait([
+      ref.refresh(cardAccountProvider.future),
+      ref.refresh(dormPowerProvider.future),
+      ref.refresh(monthTradesProvider((thisMonth(), TradeKind.all)).future),
+      ref.refresh(monthlyBillProvider(billMonthKey(thisMonth())).future),
+    ]).then((_) {}, onError: (Object _) {
+      // 失败由各块自己显示出来；下拉的转圈只需要知道结束了。
+    });
+  }
 
   Future<void> _copyError(Object error) async {
     final l10n = L10n.of(context);
