@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/mail_draft.dart';
@@ -5,6 +7,7 @@ import 'package:rucgo/agent/mail_writer.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/agent/tools/mail.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
@@ -84,6 +87,36 @@ void main() {
     });
     Future<Map<String, Object?>> run(AgentTool tool, Map<String, Object?> args) async =>
         (await tool.run(ToolArgs(args), context)).data! as Map<String, Object?>;
+
+    test('附件填用户发来的文件；改正文时留着，再给就换掉，用户自己加的不动', () async {
+      final tmp = Directory.systemTemp.createTempSync('sent');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      File('${tmp.path}/报告.docx').writeAsStringSync('报告');
+      File('${tmp.path}/报告-2.docx').writeAsStringSync('改过的报告');
+      final desk = deskOf(client, [rucMail]);
+      context = ToolContext(
+        data: FakeData(),
+        refs: RefTable(),
+        now: mailNow,
+        mail: desk,
+        drafts: MailDrafts(desk),
+        workspace: ChatWorkspace(shell: () async => '', filesDir: tmp.path),
+      );
+      final tool = mailTools.singleWhere((t) => t.name == 'mail_draft');
+      final made = await run(tool, {
+        'to': ['li@example.edu.cn'],
+        'subject': '实验报告',
+        'body': '报告见附件。',
+        'attachments': ['/files/报告.docx'],
+      });
+      expect(made['attachments'], ['报告.docx']);
+      expect(made['attachment'], isNull);
+      final id = made['draft'];
+      context.refs.peek<MailDraft>('$id')!.files.add(const OutgoingFile(path: '/x/表.xlsx', name: '表.xlsx', size: 1));
+      expect((await run(tool, {'draft': id, 'body': '李老师，报告见附件。'}))['attachments'], ['报告.docx', '表.xlsx']);
+      expect((await run(tool, {'draft': id, 'attachments': ['/files/报告-2.docx']}))['attachments'], ['表.xlsx', '报告-2.docx']);
+      await expectLater(run(tool, {'draft': id, 'attachments': ['/files/../a']}), throwsA(isA<ToolArgumentError>()));
+    });
 
     test('没有能发送的工具', () {
       expect([for (final t in mailTools) t.name], ['mail_search', 'mail_read', 'mail_draft']);

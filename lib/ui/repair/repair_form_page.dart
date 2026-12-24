@@ -1,16 +1,13 @@
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
-import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -24,6 +21,7 @@ import '../card/electricity_page.dart' show dormLabel;
 import '../failure.dart';
 import 'repair_common.dart';
 import 'repair_detail_page.dart';
+import 'repair_photos.dart';
 
 /// 填一张报修表。栏目、选项、必填与提示都照学校的表单定义现画，见 [RepairForm]。
 ///
@@ -290,7 +288,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
               ),
             RepairFieldType.text => _textInput(context, form, field),
             RepairFieldType.longText => _longInput(context, form, field),
-            RepairFieldType.files => _photos(context, field),
+            RepairFieldType.files => _photos(field),
             RepairFieldType.identity || RepairFieldType.contact || RepairFieldType.dateTime =>
               throw StateError('${field.type} 不画成卡片'),
           },
@@ -405,120 +403,23 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     );
   }
 
-  Widget _photos(BuildContext context, RepairField field) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
+  Widget _photos(RepairField field) {
     final photos = _values.photosOf(field);
-    final pending = _uploading[field.name] ?? 0;
-    const size = 72.0;
-    Widget tile({required Widget child}) => SizedBox.square(
-          dimension: size,
-          child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(Radii.control),
-            child: ColoredBox(color: c.surfaceMuted, child: child),
-          ),
-        );
-    return Wrap(
-      spacing: Gap.s,
-      runSpacing: Gap.s,
-      children: [
-        for (final photo in photos)
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              tile(child: Image.file(File(photo.path), fit: BoxFit.cover, width: size, height: size, cacheWidth: 216)),
-              Positioned(
-                top: -Gap.s,
-                right: -Gap.s,
-                child: Semantics(
-                  button: true,
-                  label: l10n.repairRemovePhoto,
-                  child: RucPressScale(
-                    scale: 0.88,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => setState(() => _values.photos[field.name] = [...photos]..remove(photo)),
-                      child: SizedBox.square(
-                        dimension: 44,
-                        child: Center(
-                          child: Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(color: c.scrim, shape: BoxShape.circle),
-                            child: Icon(Icons.close_rounded, size: 14, color: c.surface),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        for (var i = 0; i < pending; i++)
-          tile(child: const Center(child: RucSpinner(size: 20))),
-        Semantics(
-          button: true,
-          label: l10n.repairAddPhoto,
-          child: RucPressScale(
-            child: GestureDetector(
-              onTap: () => _addPhoto(field),
-              child: tile(child: Icon(Icons.photo_camera_outlined, size: 24, color: c.textSecondary)),
-            ),
-          ),
-        ),
-      ],
+    return RepairPhotoGrid(
+      photos: [for (final p in photos) p.path],
+      uploading: _uploading[field.name] ?? 0,
+      onRemove: (i) => setState(() => _values.photos[field.name] = [...photos]..removeAt(i)),
+      onAdd: () => _addPhoto(field),
     );
   }
 
   Future<void> _addPhoto(RepairField field) async {
     final l10n = L10n.of(context);
-    final source = await showRucSheet<ImageSource>(
-      context: context,
-      builder: (sheet) => RucSheetFrame(
-        title: l10n.repairAddPhoto,
-        children: [
-          RucSheetGroup(children: [
-            RucSheetOption(
-              label: l10n.repairFromGallery,
-              icon: Icons.photo_library_outlined,
-              onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
-            ),
-            RucSheetOption(
-              label: l10n.repairTakePhoto,
-              icon: Icons.photo_camera_outlined,
-              onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
-            ),
-          ]),
-        ],
-      ),
-    );
-    if (source == null || !mounted) return;
-    // 手机照片动辄十几兆，压到长边 2048、JPEG 85 再传。
-    final picked = await ImagePicker().pickImage(source: source, maxWidth: 2048, maxHeight: 2048, imageQuality: 85);
+    final picked = await pickRepairPhoto(context, field);
     if (picked == null || !mounted) return;
 
-    final name = picked.name;
-    final dot = name.lastIndexOf('.');
-    final ext = dot < 0 ? '' : name.substring(dot).toLowerCase();
-    final images = [for (final e in field.accept) if (const ['.jpg', '.jpeg', '.png', '.gif'].contains(e)) e];
-    if (!field.accept.contains(ext)) {
-      await showRucNotice(context,
-          title: l10n.repairUploadFailed,
-          body: l10n.repairPhotoType(images.map((e) => e.substring(1).toUpperCase()).join(l10n.listSeparator)),
-          close: l10n.actionClose);
-      return;
-    }
-    final max = field.maxBytes;
-    if (max != null && await picked.length() > max) {
-      if (!mounted) return;
-      await showRucNotice(context,
-          title: l10n.repairUploadFailed, body: l10n.repairPhotoTooLarge('${max >> 20} MB'), close: l10n.actionClose);
-      return;
-    }
-
     setState(() => _uploading.update(field.name, (n) => n + 1, ifAbsent: () => 1));
-    final result = await AsyncValue.guard(() => ref.read(repairRepositoryProvider).upload(picked.path, name));
+    final result = await AsyncValue.guard(() => ref.read(repairRepositoryProvider).upload(picked.path, picked.name));
     if (!mounted) return;
     setState(() => _uploading.update(field.name, (n) => n - 1));
     switch (result) {

@@ -26,12 +26,14 @@ import '../../state/campus_actions.dart';
 import '../../systems/hall/form.dart';
 import '../../systems/booking/booking.dart' show UseType;
 import '../../systems/hall/hall.dart';
+import '../../systems/repair/repair.dart' show RepairField;
 import '../async_view.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../browser/browser.dart' show openInApp;
 import '../failure.dart';
 import '../format.dart';
 import '../hall/hall_date_field.dart';
+import '../repair/repair_photos.dart';
 import 'result_cards.dart';
 
 part 'hall_fill_sheets.dart';
@@ -824,6 +826,8 @@ class RepairFillView extends ConsumerWidget {
                 ),
               for (final f in filling.fillable)
                 RucFieldRow(label: f.label, value: filling.textOf(f) ?? '', placeholder: l10n.assistantNotFilled, wrap: true),
+              for (final f in filling.photoFields)
+                if (!submitted || filling.photosOf(f).isNotEmpty) _RepairPhotos(filling: filling, field: f, locked: submitted || filling.busy),
               RucExpand(
                 open: missing.isNotEmpty && !submitted,
                 builder: (context) => Padding(
@@ -867,6 +871,46 @@ class RepairFillView extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 报修单上的一栏照片：Remi 填的用户发来的照片，用户也能在这里添加、移除。
+class _RepairPhotos extends StatelessWidget {
+  const _RepairPhotos({required this.filling, required this.field, required this.locked});
+
+  final RepairFilling filling;
+  final RepairField field;
+
+  /// 在提交或已提交。
+  final bool locked;
+
+  @override
+  Widget build(BuildContext context) {
+    final photos = filling.photosOf(field);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.xl, Gap.s),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(field.label, style: context.type.rowTitle),
+          const SizedBox(width: Gap.l),
+          Expanded(
+            child: RepairPhotoGrid(
+              alignment: WrapAlignment.end,
+              photos: [for (final p in photos) p.path],
+              onRemove: locked ? null : (i) => filling.removePhoto(field, photos[i]),
+              onAdd: locked
+                  ? null
+                  : () async {
+                      if (await pickRepairPhoto(context, field) case final picked?) {
+                        filling.addPhoto(field, RepairPick(path: picked.path, name: picked.name));
+                      }
+                    },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

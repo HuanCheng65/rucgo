@@ -121,16 +121,19 @@ class HallFillAttachment {
   FileLimits get limits => field.files!;
 }
 
-/// 用户在卡片上选的一个文件。按「提交申请」时才上传；传过的记下结果，提交没成
+/// 附件栏里的一个文件：用户在卡片上选的，或助手填的用户在对话里发来的。按「提交申请」时才上传；传过的记下结果，提交没成
 /// 再按一次时不重传。
 class HallPickedFile {
-  HallPickedFile({required this.path, required this.name, required this.size});
+  HallPickedFile({required this.path, required this.name, required this.size, this.sent});
 
   final String path;
   final String name;
 
   /// 字节数；读不出为 null，交给服务端判断。
   final int? size;
+
+  /// 助手填的：用户在对话里发来的那个文件的路径（/files/…）。用户在卡片上选的为空。
+  final String? sent;
 
   /// 上传后附件栏里存的 `{name, url, id}`。
   Map<String, Object>? uploaded;
@@ -451,7 +454,7 @@ class HallFilling extends CardAction {
 
   Object? valueOf(HallFillField f) => _draft.valueOf(f.form, f.field.key);
 
-  /// 附件栏：卡片上画成文件位（见 [attachments]），不在 [missing] 里、也不由助手填。
+  /// 附件栏：卡片上画成文件位（见 [attachments]），不在 [missing] 里，助手经 [setSent] 填。
   static bool isAttachment(HallFillField f) => f.field.kind == FieldKind.files;
 
   /// 此刻显示着、用户能选文件的文件位，按表上的先后：附件栏，加上各重复表每一行
@@ -492,6 +495,32 @@ class HallFilling extends CardAction {
 
   /// [slot] 里已选的文件。
   List<HallPickedFile> filesOf(HallFillAttachment slot) => List.unmodifiable(_picks[slot.id] ?? const []);
+
+  /// 按编号或名字找一个文件位；没有、或名字对得上不止一个时为空。
+  HallFillAttachment? attachmentNamed(String name) {
+    final all = attachments;
+    return all.where((a) => a.id == name).firstOrNull ??
+        switch (all.where((a) => attachmentLabel(a) == name || a.label == name).toList()) {
+          [final only] => only,
+          _ => null,
+        };
+  }
+
+  /// [slot] 换成用户在对话里发来的这几个文件；用户在卡片上选的留着。不合限制时抛
+  /// [AttachmentRefusal]，什么也不改。
+  void setSent(HallFillAttachment slot, List<HallPickedFile> files) {
+    final before = filesOf(slot);
+    _picks[slot.id] = [for (final f in before) if (f.sent == null) f];
+    try {
+      for (final f in files) {
+        pick(slot, f);
+      }
+    } on AttachmentRefusal {
+      _picks[slot.id] = [...before];
+      rethrow;
+    }
+    notifyListeners();
+  }
 
   /// 记下用户为 [slot] 选的一个文件，不发任何请求：上传在按「提交申请」时。
   /// 个数、格式、大小不合限制时抛 [AttachmentRefusal]（读不出大小的交给服务端）。
@@ -645,7 +674,7 @@ class HallFilling extends CardAction {
     if (!f.editable) {
       throw ToolArgumentError(switch (f) {
         _ when _draft.readonly(f.form, f.field.key) => '「${f.label}」由系统填写，不能改。',
-        _ when isAttachment(f) => '「${f.label}」是附件，由用户在卡片上选文件，按「提交申请」时上传。助手不用填，也不要向用户要文件内容。',
+        _ when isAttachment(f) => '「${f.label}」是附件，要填用户发来的文件路径（/files/…）。',
         _ => '「${f.label}」要用户在 App 里选择或上传，助手填不了。',
       });
     }
@@ -911,7 +940,7 @@ class HallFilling extends CardAction {
         if (key == '行') continue;
         final c = column('$key'.trim());
         if (c.kind == FieldKind.files) {
-          throw ToolArgumentError('「${t.label}」的「${c.label}」是附件，由用户在卡片上为每一行选文件，助手不用填。');
+          throw ToolArgumentError('「${t.label}」的「${c.label}」是附件，填好各行以后，在 fields 中按 attachments 里的 id 填写。');
         }
         if (!t.writable(c)) throw ToolArgumentError('「${t.label}」的「${c.label}」由系统填写，不能改。');
         final cell = HallFillField(id: t.id, form: t.form, field: c, editable: true, required: c.access == FieldAccess.required);

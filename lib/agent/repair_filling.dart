@@ -1,9 +1,11 @@
 /// 助手代填的报修单：表单中心 easyform3 上的三张报修表（见 `systems/repair`），并进办事
 /// 流程：hall_search 找得到，hall_fill 填，hall_submit 交，hall_status 查进度。
 ///
-/// 报修表与办事大厅的表是两套：栏目少、没有规则引擎，值按提交键存字符串。照片栏助手
-/// 填不了：选填的留空，必填的整张交给报修页。
+/// 报修表与办事大厅的表是两套：栏目少、没有规则引擎，值按提交键存字符串。照片栏填用户
+/// 在对话里发来的照片，用户也可以在卡片上添加；都在提交时才上传。
 library;
+
+import 'dart:io';
 
 import '../systems/repair/repair.dart';
 import 'actions.dart';
@@ -23,6 +25,18 @@ class RepairMatterRef {
 
 enum RepairFillState { filling, submitting, submitted }
 
+/// 照片栏里的一张。[sent] 是用户在对话里发来的那个文件的路径，在卡片上选的为空。
+class RepairPick {
+  RepairPick({required this.path, required this.name, this.sent});
+
+  final String path;
+  final String name;
+  final String? sent;
+
+  /// 传过以后学校存下的文件名；提交没成再按一次时不重传。
+  String? stored;
+}
+
 /// 一张正在填的报修单。
 class RepairFilling extends CardAction {
   RepairFilling._(this.form, this.identity, this._data)
@@ -31,12 +45,8 @@ class RepairFilling extends CardAction {
             if ((identity.contacts[f.name] ?? '').isNotEmpty) f.name: identity.contacts[f.name]!,
         });
 
-  /// 起一张：联系方式照个人信息预填。有必填的照片栏就办不了，交给报修页。
+  /// 起一张：联系方式照个人信息预填。
   static Future<RepairFilling> start(RepairForm form, AssistantData data) async {
-    final photos = [for (final f in form.fields) if (f.type == RepairFieldType.files && f.required) f.label];
-    if (photos.isNotEmpty) {
-      throw ToolUnavailable('这张报修表要上传照片（${photos.join('、')}），助手代填不了。请用户在 App 的报修页里填写。');
-    }
     return RepairFilling._(form, await data.repairIdentity(), data);
   }
 
@@ -62,7 +72,46 @@ class RepairFilling extends CardAction {
           if (f.type != RepairFieldType.identity && f.type != RepairFieldType.files) f,
       ];
 
-  List<RepairField> get missing => missingFields(form, values);
+  /// 照片栏。
+  List<RepairField> get photoFields => [
+        for (final f in form.fields)
+          if (f.type == RepairFieldType.files) f,
+      ];
+
+  final _photos = <String, List<RepairPick>>{};
+
+  List<RepairPick> photosOf(RepairField field) => List.unmodifiable(_photos[field.name] ?? const []);
+
+  /// [field] 换成用户发来的这几张；用户在卡片上添加的留着。格式不对、太大的抛
+  /// [ToolArgumentError]，什么也不改。
+  void setSent(RepairField field, List<RepairPick> photos) {
+    for (final p in photos) {
+      final dot = p.name.lastIndexOf('.');
+      if (field.accept.isNotEmpty && !field.accept.contains(dot < 0 ? '' : p.name.substring(dot).toLowerCase())) {
+        throw ToolArgumentError('「${field.label}」只收 ${field.accept.join('、')}，「${p.name}」不是');
+      }
+      if (field.maxBytes case final int max when File(p.path).lengthSync() > max) {
+        throw ToolArgumentError('「${field.label}」单个不超过 ${max >> 20} MB，「${p.name}」超过了');
+      }
+    }
+    _photos[field.name] = [...photos, for (final p in photosOf(field)) if (p.sent == null) p];
+    notifyListeners();
+  }
+
+  void addPhoto(RepairField field, RepairPick photo) {
+    (_photos[field.name] ??= []).add(photo);
+    notifyListeners();
+  }
+
+  void removePhoto(RepairField field, RepairPick photo) {
+    _photos[field.name]?.remove(photo);
+    notifyListeners();
+  }
+
+  List<RepairField> get missing => [
+        for (final f in missingFields(form, values))
+          if (f.type != RepairFieldType.files || photosOf(f).isEmpty) f,
+      ];
 
   RepairField fieldNamed(String name) =>
       fillable.where((f) => f.label == name || f.name == name).firstOrNull ??
@@ -104,6 +153,12 @@ class RepairFilling extends CardAction {
     state = RepairFillState.submitting;
     notifyListeners();
     try {
+      for (final f in photoFields) {
+        for (final p in photosOf(f)) {
+          p.stored ??= await _data.repairUpload(p.path, p.name);
+        }
+        values.photos[f.name] = [for (final p in photosOf(f)) RepairPhoto(path: p.path, stored: p.stored!)];
+      }
       final route = await _data.repairRoute(form.kind);
       await _data.submitRepair(form.kind, startBody(form: form, values: values, identity: identity, route: route));
     } on Object {

@@ -13,6 +13,7 @@ import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
 import 'format.dart';
+import 'sent_files.dart';
 
 /// 接了邮箱时多给的工具，排在工具列表最后：没接的用户，前面的缓存前缀不变。
 const mailTools = <AgentTool>[MailSearchTool(), MailReadTool(), MailDraftTool()];
@@ -215,7 +216,7 @@ class MailDraftTool extends _MailTool {
 - 新邮件：传 to、subject、body。地址只能来自用户的话、读过的邮件或学校网页，没有时询问用户。
 - 修改草稿：传 draft 和完整的 body，只改用户要求的部分。用户继续提出修改时使用，不要新建草稿。
 正文用纯文本，每段一行，段落之间不空行。语气礼貌简洁，不用感叹号。没有依据的理由、时间和承诺不要写。结尾另起一行署用户的姓名（结果中的 me）。
-提到附件时，提醒用户在卡片的「编辑」中添加。回答中不要重复正文。''';
+要带附件时填用户发来的文件路径。没有合适的文件时，提醒用户在卡片的「编辑」中添加。回答中不要重复正文。''';
 
   @override
   Map<String, Object?> get parameters => {
@@ -235,6 +236,11 @@ class MailDraftTool extends _MailTool {
           },
           'subject': {'type': 'string', 'description': '主题。回复时不用传'},
           'body': {'type': 'string', 'description': '整篇正文，一行一段'},
+          'attachments': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': '附件，写用户发来的文件路径。修改草稿时不传就不变，传空数组就去掉',
+          },
           'mailbox': {'type': 'string', 'description': '用户有几个邮箱、又指明了从哪个发时，写它的地址'},
         },
       };
@@ -253,6 +259,14 @@ class MailDraftTool extends _MailTool {
     final to = _people(args, 'to');
     final cc = _people(args, 'cc');
     final subject = args.string('subject');
+    final files = switch (args.raw['attachments']) {
+      null => null,
+      final value => [
+          for (final path in filePaths(value, 'attachments'))
+            if (sentFile(context, path) case final file)
+              OutgoingFile(path: file.path, name: file.uri.pathSegments.last, size: file.lengthSync()),
+        ],
+    };
 
     if (args.string('draft') case final String id) {
       final draft = context.refs.peek<MailDraft>(id) ?? (throw ToolArgumentError(_unknownDraft(context, id)));
@@ -272,12 +286,20 @@ class MailDraftTool extends _MailTool {
           ..._content(id, draft),
         });
       }
-      if (body == null && to == null && cc == null && subject == null) {
-        throw const ToolArgumentError('没有给要改的内容：body、to、cc、subject 至少给一个');
+      if (body == null && to == null && cc == null && subject == null && files == null) {
+        throw const ToolArgumentError('没有给要改的内容：body、to、cc、subject、attachments 至少给一个');
       }
       if (to != null || cc != null) draft.setPeople(to: to, cc: cc);
       if (subject != null) draft.setSubject(subject);
       if (body != null) draft.revise(body);
+      if (files != null) {
+        // 只换助手加的，用户自己添加的留着。
+        final folder = '${context.workspace?.filesPath}/';
+        for (final f in [...draft.files]) {
+          if (f.path.startsWith(folder)) draft.detach(f);
+        }
+        files.forEach(draft.attach);
+      }
       return _output(context, desk, id, draft);
     }
 
@@ -295,6 +317,7 @@ class MailDraftTool extends _MailTool {
           (throw const ToolUnavailable('用户没有添加邮箱'));
       draft = drafts.create(account: account.id, to: to, cc: cc ?? const [], subject: subject, body: body);
     }
+    files?.forEach(draft.attach);
     return _output(context, desk, context.refs.put('dr', draft.id, draft), draft);
   }
 
