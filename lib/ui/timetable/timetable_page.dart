@@ -7,6 +7,7 @@ import 'dart:developer' show log;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
@@ -1017,7 +1018,9 @@ class _WeekPager extends StatefulWidget {
   final double Function(int week) stripWidth;
 
   final void Function(int week) onWeek;
-  final Widget Function(int week) pageBuilder;
+
+  /// 一周分两截：表头与格子。两截各自对齐，见 [_WeekSlide]。
+  final ({Widget head, Widget body}) Function(int week) pageBuilder;
 
   @override
   State<_WeekPager> createState() => _WeekPagerState();
@@ -1044,10 +1047,12 @@ class _WeekPagerState extends State<_WeekPager>
   /// [_WeekPager.pageBuilder]，两周的几十个课程块连同文字从头建一遍，表就跟不上
   /// 手指。外面的数据一变（换周、换学期、校历到了）就整个丢掉重建，见
   /// [didUpdateWidget]。
-  final _pages = <int, Widget>{};
+  final _pages = <int, ({Widget head, Widget body})>{};
 
-  Widget _pageOf(int week) => _pages.putIfAbsent(
-      week, () => RepaintBoundary(child: widget.pageBuilder(week)));
+  ({Widget head, Widget body}) _pageOf(int week) => _pages.putIfAbsent(week, () {
+        final page = widget.pageBuilder(week);
+        return (head: RepaintBoundary(child: page.head), body: RepaintBoundary(child: page.body));
+      });
 
   /// 当前这一周横向拖到哪了，0 是周一贴着左边。
   double _offset = 0;
@@ -1080,7 +1085,11 @@ class _WeekPagerState extends State<_WeekPager>
   void didUpdateWidget(_WeekPager old) {
     super.didUpdateWidget(old);
     _pages.clear();
-    if (old.week == widget.week || _landing) return;
+    if (old.week == widget.week) return;
+    // 手指翻过去的那一周已经停在眼前，不能再从旁边滑进来一遍。
+    final landed = widget.week == _landed;
+    _landed = null;
+    if (landed) return;
     // 周次是从外面换的（点了箭头、或者「回到本周」）：新的一周从它所在的那一侧推
     // 进来，原来那一周往另一侧让出去。跳几周也只滑一页的距离，交代方向就够了。
     _settle.stop();
@@ -1098,8 +1107,9 @@ class _WeekPagerState extends State<_WeekPager>
     _settle.animateWith(SpringSimulation(Motion.spring, _page, 0, 0));
   }
 
-  /// 正在把自己翻到的那一周报出去，这次换周不是从外面来的。
-  bool _landing = false;
+  /// 手指刚翻到、已经报出去的那一周。上层要到下一次重建才把它传回来，
+  /// [didUpdateWidget] 靠它认出这次换周不是从外面来的。
+  int? _landed;
 
   @override
   void dispose() {
@@ -1120,14 +1130,14 @@ class _WeekPagerState extends State<_WeekPager>
     // 归零会把刚拉进来的又推回去。
     if (landed == null) return;
     _offset = 0;
-    _landing = true;
+    _landed = landed;
     widget.onWeek(landed);
-    _landing = false;
   }
 
   /// 回弹还没走完又拖了一下：停在半路，从那里接着拖。先前这一下会被吞掉，连着翻
   /// 两周时第二下没有反应。
   void _onStart(DragStartDetails details) {
+    _landed = null;
     if (_settle.isAnimating) _settle.stop();
     // 从外面换周的那一下还没滑完就被按住：就当已经到了，从新的那一周接着拖。
     if (_leaving != null) {
@@ -1190,22 +1200,15 @@ class _WeekPagerState extends State<_WeekPager>
       onHorizontalDragUpdate: _onUpdate,
       onHorizontalDragEnd: _onEnd,
       child: ClipRect(
-        child: Stack(
-          // 两页底对齐。表头会因为校历备注一周高一周矮，顶对齐的话拖动过程中格子
-          // 那一片会跟着上下错开，而左边钉着的节次列是按底边对上的。
-          alignment: Alignment.bottomLeft,
-          children: [
-            Transform.translate(
-              offset: Offset(_page * width, 0),
-              child: _viewport(widget.week, _offset),
-            ),
-            if (incoming != null)
-              Transform.translate(
-                // 下一周从右边进来，上一周从左边进来。
-                offset: Offset(_page * width + (_page < 0 ? width : -width), 0),
-                child: _viewport(incoming, 0),
-              ),
-          ],
+        child: _WeekSlide(
+          progress: _page.abs(),
+          dx: _page * width,
+          // 下一周从右边进来，上一周从左边进来。
+          incomingDx: _page * width + (_page < 0 ? width : -width),
+          head: _viewport(_pageOf(widget.week).head, _offset),
+          body: _viewport(_pageOf(widget.week).body, _offset),
+          incomingHead: incoming == null ? null : _viewport(_pageOf(incoming).head, 0),
+          incomingBody: incoming == null ? null : _viewport(_pageOf(incoming).body, 0),
         ),
       ),
     );
@@ -1216,17 +1219,133 @@ class _WeekPagerState extends State<_WeekPager>
   /// 借 [SingleChildScrollView] 只为了它那层会裁剪的视口——手势自己管，所以不让它
   /// 滚。直接摆一条比约束还宽的内容会撞上溢出报错，而 `OverflowBox` 要求高度是定
   /// 死的，这张表的高度恰恰是算出来的。
-  Widget _viewport(int week, double dx) => SizedBox(
+  Widget _viewport(Widget strip, double dx) => SizedBox(
         width: widget.viewport,
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           physics: const NeverScrollableScrollPhysics(),
           child: Transform.translate(
             offset: Offset(-dx, 0),
-            child: _pageOf(week),
+            child: strip,
           ),
         ),
       );
+}
+
+enum _WeekPart { head, body, incomingHead, incomingBody }
+
+/// 翻周时的两页：各自的表头顶对齐，格子排在表头下面。
+///
+/// 表头因为校历备注与截止的待办一周高一周矮。格子的上边沿随翻页进度从这一周的高度
+/// 走到那一周的高度，落定时正好到位，不会在开始拖或松手落定时跳一截。每一帧两页的
+/// 约束都不变，只挪位置，不重排里面的内容。
+class _WeekSlide extends SlottedMultiChildRenderObjectWidget<_WeekPart, RenderBox> {
+  const _WeekSlide({
+    required this.progress,
+    required this.dx,
+    required this.incomingDx,
+    required this.head,
+    required this.body,
+    this.incomingHead,
+    this.incomingBody,
+  });
+
+  /// 翻过去多少，0 到 1。
+  final double progress;
+
+  /// 两页各自的横向位置。
+  final double dx;
+  final double incomingDx;
+
+  final Widget head;
+  final Widget body;
+  final Widget? incomingHead;
+  final Widget? incomingBody;
+
+  @override
+  Iterable<_WeekPart> get slots => _WeekPart.values;
+
+  @override
+  Widget? childForSlot(_WeekPart slot) => switch (slot) {
+        _WeekPart.head => head,
+        _WeekPart.body => body,
+        _WeekPart.incomingHead => incomingHead,
+        _WeekPart.incomingBody => incomingBody,
+      };
+
+  @override
+  _RenderWeekSlide createRenderObject(BuildContext context) =>
+      _RenderWeekSlide()..place(progress, dx, incomingDx);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderWeekSlide renderObject) =>
+      renderObject.place(progress, dx, incomingDx);
+}
+
+class _RenderWeekSlide extends RenderBox
+    with SlottedContainerRenderObjectMixin<_WeekPart, RenderBox> {
+  double _progress = 0;
+  double _dx = 0;
+  double _incomingDx = 0;
+
+  void place(double progress, double dx, double incomingDx) {
+    if (progress == _progress && dx == _dx && incomingDx == _incomingDx) return;
+    _progress = progress;
+    _dx = dx;
+    _incomingDx = incomingDx;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final loose = BoxConstraints(maxWidth: constraints.maxWidth);
+    Size measure(_WeekPart part) {
+      final child = childForSlot(part);
+      if (child == null) return Size.zero;
+      child.layout(loose, parentUsesSize: true);
+      return child.size;
+    }
+
+    void put(_WeekPart part, double x, double y) {
+      if (childForSlot(part) case final child?) (child.parentData! as BoxParentData).offset = Offset(x, y);
+    }
+
+    final head = measure(_WeekPart.head).height;
+    final body = measure(_WeekPart.body).height;
+    var top = head;
+    var height = body;
+    if (childForSlot(_WeekPart.incomingHead) != null) {
+      final incoming = measure(_WeekPart.incomingHead).height;
+      final incomingBody = measure(_WeekPart.incomingBody).height;
+      top += (incoming - head) * _progress;
+      if (incomingBody > height) height = incomingBody;
+    }
+    put(_WeekPart.head, _dx, 0);
+    put(_WeekPart.body, _dx, top);
+    put(_WeekPart.incomingHead, _incomingDx, 0);
+    put(_WeekPart.incomingBody, _incomingDx, top);
+    size = constraints.constrain(Size(constraints.maxWidth, top + height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final child in children) {
+      context.paintChild(child, offset + (child.parentData! as BoxParentData).offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (final child in children) {
+      final hit = result.addWithPaintOffset(
+        offset: (child.parentData! as BoxParentData).offset,
+        position: position,
+        hitTest: (result, at) => child.hitTest(result, position: at),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
 }
 
 /// 「星期 × 节次」表。
@@ -1332,29 +1451,31 @@ class TimetableGrid extends StatelessWidget {
   }
 
   /// 某一周的那一整条：表头加格子。比一屏宽时右边那截要拖进来。
-  Widget _page(
+  ({Widget head, Widget body}) _page(
       BuildContext context, int week, List<Period> rows, double columnWidth) {
     final weekdays = _weekdays(week);
+    final width = columnWidth * weekdays.length;
 
-    return SizedBox(
-      width: columnWidth * weekdays.length,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header(context, week, weekdays, columnWidth),
-          const SizedBox(height: Gap.s),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final weekday in weekdays)
-                SizedBox(
-                  width: columnWidth,
-                  child: _column(context, week, weekday, rows),
-                ),
-            ],
-          ),
-        ],
+    return (
+      head: SizedBox(
+        width: width,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: Gap.s),
+          child: _header(context, week, weekdays, columnWidth),
+        ),
+      ),
+      body: SizedBox(
+        width: width,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final weekday in weekdays)
+              SizedBox(
+                width: columnWidth,
+                child: _column(context, week, weekday, rows),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -1583,15 +1704,14 @@ class TimetableGrid extends StatelessWidget {
 
   /// 表上要画哪几节。
   ///
-  /// 只画真的排到课的那一段：方案有十四节，而这学期最早第 1 节、最晚第 13 节，
-  /// 把十四行全画出来只是多两行空格。
+  /// 从第 1 节画到这学期最晚有课的那一节，再往后的空行不画。**上面总从第 1 节起**：
+  /// 按最早有课的那节起画的话，一翻到早上有考试的那周，整张表就往下错几行。
   ///
   /// 这一周有落在外面的日程（晚上的预约、自己添加的），就多画几节把它包进来。
   List<Period> _rowRange(List<Period> periods) {
-    var from = timetable.meetings.first.fromPeriod;
+    final from = periods.first.index;
     var to = timetable.meetings.first.toPeriod;
     for (final meeting in timetable.meetings) {
-      if (meeting.fromPeriod < from) from = meeting.fromPeriod;
       if (meeting.toPeriod > to) to = meeting.toPeriod;
     }
     if (planned case final planned?) {
@@ -1600,9 +1720,8 @@ class TimetableGrid extends StatelessWidget {
         if (day == null) continue;
         for (final e in planned.eventsOn(day)) {
           if (e.allDay) continue;
-          final (start, end) = _clip(e, day);
+          final (_, end) = _clip(e, day);
           for (final p in periods) {
-            if (p.index < from && p.to > start) from = p.index;
             if (p.index > to && p.from < end) to = p.index;
           }
         }

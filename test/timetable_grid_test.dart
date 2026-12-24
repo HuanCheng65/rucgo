@@ -75,6 +75,32 @@ Future<void> _pump(WidgetTester tester, int week,
   await tester.pumpAndSettle();
 }
 
+/// 能真的翻周的表：上面一行写着第几周，点它往后翻一周。
+Future<void> _pumpPager(WidgetTester tester, int week) async {
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+
+  final timetable = _timetable();
+  await tester.pumpWidget(_host(StatefulBuilder(
+    builder: (context, setState) => Column(children: [
+      TextButton(onPressed: () => setState(() => week++), child: Text('第$week周')),
+      TimetableGrid(
+        timetable: timetable,
+        tints: const CourseTints.empty().reconcile(
+          [for (final course in timetable.courses) course.classCode],
+          slotCount: CoursePalette.count,
+        ),
+        notes: _notes(),
+        week: week,
+        onWeek: (to) => setState(() => week = to),
+        onTap: (_) {},
+      ),
+    ]),
+  )));
+  await tester.pumpAndSettle();
+}
+
 /// 与课表同一学期的真实校历，见 [calendar_notes_test.dart]。
 CalendarNotes _notes() => CalendarNotes.from(parseSchedule(
     asJsonList(File('test/fixtures/calendar.json').readAsStringSync())));
@@ -244,6 +270,55 @@ void main() {
     await tester.drag(find.text('周四'), const Offset(300, 0));
     await tester.pumpAndSettle();
     expect(asked, [7, 5]);
+  });
+
+  testWidgets('翻过去只滑一遍，格子的上边沿不跳', (tester) async {
+    // 内测录屏（2026-12-24）：手指翻过去、表已经停稳，周次一换又从旁边滑进来一遍；
+    // 两周的校历备注高低不同，落定时整张表还上下错一截。
+    await _pumpPager(tester, 3);
+    final heads = <double>[];
+    final tops = <double>[];
+    void look() {
+      // 第 4 周的星期一是 28 日。没露出来时不记。
+      final monday = find.text('9/28');
+      if (monday.evaluate().isNotEmpty) heads.add(tester.getCenter(monday).dx);
+      tops.add(tester.getTopLeft(find.byKey(const ValueKey('timetable-gutter'))).dy);
+    }
+
+    look();
+    final before = tops.last;
+    final finger = await tester.startGesture(tester.getCenter(find.text('周四')));
+    for (var i = 0; i < 13; i++) {
+      await finger.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+      look();
+    }
+    await finger.up();
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      look();
+    }
+
+    expect(find.text('第4周'), findsOneWidget);
+    expect(heads.length, greaterThan(20));
+    for (var i = 1; i < heads.length; i++) {
+      expect(heads[i], lessThanOrEqualTo(heads[i - 1] + 1), reason: '第 $i 帧往回跳了');
+    }
+    expect((tops.last - before).abs(), greaterThan(4), reason: '两周的表头要不一样高，才测得出跳没跳');
+    for (var i = 1; i < tops.length; i++) {
+      expect((tops[i] - tops[i - 1]).abs(), lessThan(4), reason: '第 $i 帧上下跳了');
+    }
+  });
+
+  testWidgets('点箭头换周照样滑过去', (tester) async {
+    await _pumpPager(tester, 3);
+    await tester.tap(find.text('第3周'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('9/21'), findsOneWidget, reason: '原来那一周还没走完');
+    expect(find.text('9/28'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('9/21'), findsNothing);
   });
 
   testWidgets('甩一下也只翻一页', (tester) async {
