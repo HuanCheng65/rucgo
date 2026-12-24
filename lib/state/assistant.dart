@@ -473,13 +473,18 @@ class AssistantChat extends Notifier<ChatState> {
   /// 这段对话的工作区，第一问时建（用到文件工具时才真正起来），换对话时关掉。
   ChatWorkspace? _workspace;
 
-  /// 工作区的 /work：任务对话用任务的（与后台共用），记进对话记录的放在记录旁边，不记的
-  /// 放在内存里。
+  /// 工作区的 /work 与 /files：任务对话用任务的（与后台共用），记进对话记录的放在记录旁边，不记的
+  /// 放在临时文件夹里，换对话时删掉。
   ChatWorkspace _workspaceNow() => _workspace ??= ChatWorkspace(
         shell: loadShell,
         workDir: switch ((task, _conversation)) {
           (final String id, _) => ref.read(taskStoreProvider).workDir(id),
           (null, final String id) when _saving => ref.read(chatStoreProvider).workDir(id),
+          _ => null,
+        },
+        filesDir: switch ((task, _conversation)) {
+          (final String id, _) => ref.read(taskStoreProvider).filesDir(id),
+          (null, final String id) when _saving => ref.read(chatStoreProvider).filesDir(id),
           _ => null,
         },
         apps: UserApps.sourceMounts,

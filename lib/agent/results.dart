@@ -728,18 +728,23 @@ enum LocationUse {
 
 /// 工具读到、要附给模型看的一张图。
 class ToolImage {
-  const ToolImage({required this.id, required this.source, required this.jpeg, this.piece});
+  const ToolImage({required this.id, required String this.source, required this.jpeg, this.piece});
 
-  /// 图的编号（img_ 开头）。
+  /// 工作区里一个文件的图：图片本身，或 PDF 的一页。
+  const ToolImage.file({required String path, required this.jpeg, this.piece})
+      : id = path,
+        source = null;
+
+  /// 图的编号（img_ 开头）；工作区里的是文件路径。
   final String id;
 
-  /// 图从哪来：所在网页的标题。
-  final String source;
+  /// 图从哪来：所在网页的标题。工作区里的为空。
+  final String? source;
 
   /// 缩过、转成 JPEG 的图。
   final Uint8List jpeg;
 
-  /// 长图切成几段时，这是第几段（如「第 1/3 段」）；整张为空。
+  /// 长图切成几段时，这是第几段（如「第 1/3 段」）；PDF 是第几页；整张为空。
   final String? piece;
 }
 

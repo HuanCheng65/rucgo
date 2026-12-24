@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_run.dart';
+import 'package:rucgo/agent/campus/images.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/code_mode.dart';
@@ -39,6 +40,16 @@ class Big extends AgentTool {
       ToolOutput(data: {'items': [for (var i = 0; i < 3000; i++) 'item-$i-xxxxxxxxxx']});
 }
 
+class _Images implements ImageSupport {
+  const _Images(this.sends);
+
+  @override
+  final bool sends;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 Future<String> _shell() async => File('assets/miniapp/shell.js').readAsStringSync();
 Future<String> _runtime() async => File('assets/miniapp/runtime.js').readAsStringSync();
 
@@ -47,9 +58,9 @@ void main() {
   setUp(() => tmp = Directory.systemTemp.createTempSync('remi-work'));
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  ToolBox box(ChatWorkspace? ws) => ToolBox(
+  ToolBox box(ChatWorkspace? ws, {bool sees = false}) => ToolBox(
         [const Big(), ...workspaceTools],
-        context: ToolContext(data: FakeData(), refs: RefTable(), now: testNow, workspace: ws),
+        context: ToolContext(data: FakeData(), refs: RefTable(), now: testNow, workspace: ws, images: _Images(sees)),
         codeRuntime: _runtime,
       );
 
@@ -93,6 +104,46 @@ void main() {
     expect(run.failure, isNull);
     expect(File('${tmp.path}/w/c.docx').readAsBytesSync(), bytes);
     expect(File('${tmp.path}/w/d.docx').readAsBytesSync(), [...bytes, ...bytes]);
+  });
+
+  test('/files：文本、表格的编码、PDF 按页、图片、Office 各有说法', () async {
+    final dir = Directory('${tmp.path}/f')..createSync();
+    Uint8List sample(String name) => File('test/fixtures/documents/$name').readAsBytesSync();
+    File('${dir.path}/讲义 1.pdf').writeAsBytesSync(sample('mixed.pdf'));
+    File('${dir.path}/报告.docx').writeAsBytesSync(sample('report.docx'));
+    File('${dir.path}/海报.png').writeAsBytesSync(numberImage(42));
+    // 「姓名,学号」，GBK。
+    File('${dir.path}/名单.csv').writeAsBytesSync([0xD0, 0xD5, 0xC3, 0xFB, 0x2C, 0xD1, 0xA7, 0xBA, 0xC5]);
+    final ws = ChatWorkspace(shell: _shell, workDir: '${tmp.path}/w', filesDir: dir.path);
+    addTearDown(ws.dispose);
+    final sees = box(ws, sees: true), blind = box(ws);
+
+    expect(text(await call(sees, 'read', {'path': '/files/名单.csv'})), '姓名,学号');
+
+    final all = await call(sees, 'read', {'path': '/files/讲义 1.pdf'});
+    expect(text(all), allOf(contains('[第 1 页]'), contains('[第 4 页]'), endsWith('[共 4 页]')));
+    expect([for (final i in all.output!.images) i.piece], ['第 2 页', '第 3 页']);
+    final one = await call(sees, 'read', {'path': '/files/讲义 1.pdf', 'pages': '4-9'});
+    expect(text(one), allOf(isNot(contains('[第 1 页]')), contains('[第 4 页]')));
+    expect((await call(sees, 'read', {'path': '/files/讲义 1.pdf', 'pages': '9'})).failure, contains('共 4 页'));
+    final noImages = await call(blind, 'read', {'path': '/files/讲义 1.pdf'});
+    expect(noImages.output!.images, isEmpty);
+    expect(text(noImages), contains('当前模型不支持图片理解'));
+
+    expect((await call(sees, 'read', {'path': '/files/海报.png'})).output!.images.single.source, isNull);
+    expect((await call(blind, 'read', {'path': '/files/海报.png'})).failure, contains('不支持图片理解'));
+    expect((await call(sees, 'read', {'path': '/files/报告.docx'})).failure, contains('python'));
+    expect((await call(sees, 'write', {'path': '/files/a.txt', 'content': 'x'})).failure, contains('/files 是只读的'));
+  });
+
+  test('不记进对话记录的：/work、/files 在临时文件夹里，换对话时删掉', () async {
+    int left() => Directory.systemTemp.listSync().where((e) => e.path.contains('/remi-chat-')).length;
+    final before = left();
+    final ws = ChatWorkspace(shell: _shell);
+    expect(text(await call(box(ws), 'bash', {'command': 'ls /files; echo 1 > a.txt; cp a.txt /tmp/b; cat /tmp/b'})), '1\n');
+    expect(left(), before + 1);
+    ws.dispose();
+    expect(left(), before);
   });
 
   test('/skills 能读不能写，说清楚', () async {
@@ -150,8 +201,10 @@ void main() {
     final chats = FileChatStore(Directory('${tmp.path}/chats'));
     await chats.putFile('c1', 'a.png', Uint8List(1));
     Directory('${chats.workDir('c1')}/results').createSync(recursive: true);
+    Directory(chats.filesDir('c1')).createSync(recursive: true);
     await chats.delete('c1');
     expect(Directory(chats.workDir('c1')).existsSync(), isFalse);
+    expect(Directory(chats.filesDir('c1')).existsSync(), isFalse);
     expect(MemoryChatStore().workDir('c1'), isNull);
 
     final tasks = FileTaskStore(Directory('${tmp.path}/tasks'));

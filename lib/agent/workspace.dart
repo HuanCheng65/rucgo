@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 
@@ -14,21 +15,23 @@ Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 /// 太长的工具结果也存在这里（见 `ToolBox.run`）。
 ///
 /// 挂载：
-/// - /work：可读写，只属于这段对话。对话存着时是磁盘上的文件夹（[workDir]），跟着对话
-///   保存、删对话时一起删；不存时在内存里，换对话就没了。
+/// - /work：可读写，只属于这段对话。对话存着时在 [workDir]，跟着对话保存、删对话时一起删；
+///   不存时在临时文件夹里，换对话时删掉。
+/// - /files：用户在这段对话里发来的文件，只读。放在 [filesDir]，存与删同 /work。
 /// - /skills：做法说明，只读（见 `skills.dart`）。
 /// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
-/// - /tmp：内存里，用完即弃。
+/// - /tmp：临时文件夹，用完即弃。
 ///
 /// 第一次用到时才起（要开一个 isolate、载入外壳脚本），一段对话一个，换对话时 [dispose]。
 class ChatWorkspace {
-  ChatWorkspace({required this.shell, this.workDir, this.apps, this.skills = builtinSkills});
+  ChatWorkspace({required this.shell, this.workDir, this.filesDir, this.apps, this.skills = builtinSkills});
 
   /// 外壳脚本（assets/miniapp/shell.js）。
   final Future<String> Function() shell;
 
-  /// /work 在磁盘上的位置；为空时放在内存里。
+  /// /work、/files 在磁盘上的位置；为空时放在临时文件夹里。
   final String? workDir;
+  final String? filesDir;
 
   /// /apps 下挂哪些应用。
   final Future<List<DirMount>> Function()? apps;
@@ -38,6 +41,16 @@ class ChatWorkspace {
 
   /// /work 的上限：一个文件、文件个数、总大小。
   static const limits = DirLimits(maxFileBytes: 5 * 1024 * 1024, maxFiles: 500, maxBytes: 50 * 1024 * 1024);
+
+  static const _tmpLimits = DirLimits(maxFiles: 2000, maxBytes: 200 * 1024 * 1024);
+
+  late final Directory _tmp = Directory.systemTemp.createTempSync('remi-chat-');
+  bool _tmpMade = false;
+
+  String _tmpDir(String name) {
+    _tmpMade = true;
+    return (Directory('${_tmp.path}/$name')..createSync()).path;
+  }
 
   Future<FileTools>? _files;
   Workspace? _ws;
@@ -61,16 +74,16 @@ class ChatWorkspace {
       cwd: '/work',
       debugName: 'chat-workspace',
       mounts: [
-        switch (workDir) {
-          final String dir => DirMount('/work', dir, limits: limits),
-          null => MemoryMount('/work', const {}),
-        },
+        DirMount('/work', workDir ?? _tmpDir('work'), limits: limits),
+        DirMount('/files', filesDir ?? _tmpDir('files'), readOnly: true),
+        DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
         MemoryMount('/skills', skillFiles(skills), readOnly: true),
         ...?await apps?.call(),
       ],
     );
     if (_disposed) {
       ws.dispose();
+      _dropTmp();
       throw StateError('工作区已经关了');
     }
     _ws = ws;
@@ -96,5 +109,11 @@ class ChatWorkspace {
     _ws?.dispose();
     _ws = null;
     _files = null;
+    _dropTmp();
+  }
+
+  void _dropTmp() {
+    if (_tmpMade) _tmp.deleteSync(recursive: true);
+    _tmpMade = false;
   }
 }

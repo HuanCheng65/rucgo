@@ -22,6 +22,9 @@ abstract interface class TaskStore {
   /// 这个任务的工作区 /work 放在哪（后台每一遍与任务对话共用）。不存在磁盘上的为空。
   String? workDir(String id);
 
+  /// 用户在任务对话里发来的文件（工作区的 /files）放在哪，删任务时一起删。不存在磁盘上的为空。
+  String? filesDir(String id);
+
   Future<void> clear();
 
   /// 这段任务对话的记录，按先后。
@@ -41,6 +44,9 @@ class MemoryTaskStore implements TaskStore {
 
   @override
   String? workDir(String id) => null;
+
+  @override
+  String? filesDir(String id) => null;
 
   @override
   Future<void> put(AgentTask task) async => _tasks[task.id] = task;
@@ -85,6 +91,9 @@ class FileTaskStore implements TaskStore {
   String workDir(String id) => '${directory.path}/$id.work';
 
   @override
+  String filesDir(String id) => '${directory.path}/$id.files/sent';
+
+  @override
   Future<List<AgentTask>> all() => _serial(() async {
         if (!await directory.exists()) return const [];
         final tasks = [
@@ -116,8 +125,9 @@ class FileTaskStore implements TaskStore {
         for (final f in [_task(id), _log(id)]) {
           if (await f.exists()) await f.delete();
         }
-        final work = Directory(workDir(id));
-        if (await work.exists()) await work.delete(recursive: true);
+        for (final dir in [Directory(workDir(id)), Directory(filesDir(id)).parent]) {
+          if (await dir.exists()) await dir.delete(recursive: true);
+        }
       });
 
   @override
@@ -161,6 +171,9 @@ class NoticeCancellingTaskStore implements TaskStore {
 
   @override
   String? workDir(String id) => inner.workDir(id);
+
+  @override
+  String? filesDir(String id) => inner.filesDir(id);
 
   @override
   Future<void> put(AgentTask task) async {
