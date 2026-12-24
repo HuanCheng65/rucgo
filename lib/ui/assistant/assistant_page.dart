@@ -14,7 +14,7 @@ import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../agent/tools/format.dart' show hm;
 import '../../agent/agent_loop.dart' show AgentLimit;
-import '../../agent/children.dart';
+import '../../agent/agents.dart';
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
 import '../../agent/results.dart';
@@ -818,7 +818,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
                     revealIntro: welcome?.stage == WelcomeStage.looking,
-                    isLatest: told == null ? null : (address) => told[address] == i,
+                    isLatest: told == null ? null : (subject) => told[subject] == i,
                     answerable: i >= chat.turns.lastIndexWhere((t) => t is UserTurn),
                   ),
               }),
@@ -1257,7 +1257,7 @@ class _PastView extends ConsumerWidget {
                   onRetry: null,
                   onAnswer: (_) {},
                   onOther: () {},
-                  isLatest: only != null ? null : (address) => told[address] == at && !live.contains(address),
+                  isLatest: only != null ? null : (subject) => told[subject] == at && !live.contains(subject),
                 ),
               _ => const SizedBox.shrink(),
             }),
@@ -1579,7 +1579,7 @@ class _Reply extends StatelessWidget {
 
   /// 一段式对话里，单独在办的事只留一张卡的，跟着最后说到它的那一条：这一条是不是。别的对话为空，每一条
   /// 都照旧显示。
-  final bool Function(String address)? isLatest;
+  final bool Function(String subject)? isLatest;
 
   /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
   final bool answerable;
@@ -1731,7 +1731,7 @@ class _Reply extends StatelessWidget {
         if (!running)
           for (final (i, card) in cards
               .where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)))
-              .where((c) => c is! ChildCard || (isLatest?.call(c.part.address) ?? true))
+              .where((c) => c is! ChildCard || (isLatest?.call(c.part.subject) ?? true))
               .indexed)
             _Appear(
               key: ValueKey('card$i'),

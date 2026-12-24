@@ -5,7 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/children.dart';
+import '../../agent/agents.dart';
 import '../../agent/results.dart' show ChildCard;
 import '../../agent/tools/format.dart' show hm;
 import '../../design/motion_kit.dart';
@@ -15,14 +15,14 @@ import '../../state/assistant.dart';
 import 'child_looks.dart';
 import 'remi.dart';
 
-/// 每件事最后在第几条里说到，按 [ChildPart.address]：只留一张的卡片跟着那一条（[ChildLook.latestOnly]）。
+/// 每件事最后在第几条里说到，按 [ChildPart.subject]：只留一张的卡片跟着那一条（[ChildLook.latestOnly]）。
 Map<String, int> lastTold(List<ChatTurn> turns) => {
       for (final (i, turn) in turns.indexed)
         if (turn is ReplyTurn) ...{
-          for (final part in turn.children) part.address: i,
+          for (final part in turn.children) part.subject: i,
           if (turn.trace.isNotEmpty)
             for (final card in turn.cards)
-              if (card is ChildCard) card.part.address: i,
+              if (card is ChildCard) card.part.subject: i,
         },
     };
 
@@ -101,15 +101,15 @@ class ChildCards extends ConsumerWidget {
   final List<ChildPart> parts;
 
   /// 编号为这个的事，最后说到它的是不是这一条。
-  final bool Function(String address) isLatest;
+  final bool Function(String subject) isLatest;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final part in parts)
-            if (childLookOf(ref, part.kind) case final look? when !look.latestOnly || isLatest(part.address))
-              KeyedSubtree(key: ValueKey(part.address), child: look.card(part)),
+            if (childLookOf(ref, part.kind) case final look? when !look.latestOnly || isLatest(part.subject))
+              KeyedSubtree(key: ValueKey(part.subject), child: look.card(part)),
         ],
       );
 }

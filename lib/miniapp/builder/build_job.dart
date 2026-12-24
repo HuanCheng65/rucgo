@@ -14,8 +14,8 @@ import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
 import '../../agent/model_usage.dart';
-import '../../agent/child_run.dart';
-import '../../agent/children.dart';
+import '../../agent/agent_line.dart';
+import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../agent/tasks/task_log.dart';
 import '../../agent/tool.dart' show ToolArgumentError, ToolUnavailable;
@@ -29,6 +29,7 @@ import '../../plugins/kernel.dart' show Kernel;
 import '../../state/page_trial.dart' show pageTrialContainer;
 import '../../plugins/kernel.dart' show Blocked;
 import '../../state/agent_thread.dart';
+import '../../state/agents.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
@@ -185,10 +186,10 @@ class WebConfirm {
   }
 }
 
-/// 做应用在 [agentKinds] 里的编号。
+/// 做应用在 [agentTypes] 里的编号。
 const buildKind = 'build';
 
-class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
+class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
   BuildJob._(this._jobs, this.projectName, this.project, {this.hint}) {
     // 浏览器开关、换页：对话里的网页卡片跟着变。
     web
@@ -344,7 +345,7 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
     final b = await _jobs.openBuilder(project, installed?.id ?? 'draft', _thread);
     b.session
       ..todos = todos
-      ..linked = _jobs.linked();
+      ..reports = _reports;
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this)
       ..hookInput = _jobs.hookInput
       ..pages = _jobs.pages;
@@ -358,41 +359,51 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
     return b;
   }();
 
-  /// 由主对话交办的：停下时告诉主对话。
-  bool _reports = false;
+  /// 正在做、或最近做过它的 Agent。直接在制作页开始的没有。
+  AgentRecord? _agent;
+
+  /// 有上级：停下时告诉上级。
+  bool get _reports => _agent?.reports ?? false;
+
+  /// 换成 [agent] 来做：它从头开始，不带以前的过程。制作页上以前说过的还在。
+  void begin(AgentRecord agent) {
+    _agent = agent;
+    if (_thread.history.isNotEmpty) _thread.add(HistoryReplaced(DateTime.now(), const []));
+    todos = const [];
+    asked = null;
+    _builder?.session
+      ?..todos = todos
+      ..reports = _reports;
+  }
 
   /// 有几处正打开着制作页：用户在看，停下时不用再到主对话里说。
   int watchers = 0;
 
-  /// 停下来、或途中发消息时，要不要告诉主对话。
-  bool get _toMainNow => _reports && watchers == 0;
+  /// 停下来、或途中发消息时，要不要告诉上级。
+  bool get _tellsNow => _reports && watchers == 0;
 
   /// 正在做的这一轮，停着为空。
-  ChildRun? _run;
+  AgentLine? _line;
 
   /// 正在写的那段话。
   BuildReply? _reply;
 
   @override
-  String get id => projectName;
+  String get subject => projectName;
 
   @override
-  DateTime? get since => _run?.since;
-
-  @override
-  String? get step => _run?.step;
+  DateTime? get since => _line?.since;
 
   @override
   String? get question => running ? null : asked?.question;
 
   @override
-  Future<void> deliver(MainMessage message, {required void Function() onSeen}) async {
-    _reports = true;
+  Future<void> deliver(AgentMessage message, {required void Function() onSeen}) async {
     // 正在做的当场看到；没赶上这一轮的，停稳了接着说。
-    for (var run = _run; run != null; run = _run) {
-      if (await run.offer(message, onSeen: onSeen)) return;
+    for (var line = _line; line != null; line = _line) {
+      if (await line.offer(message, onSeen: onSeen)) return;
     }
-    await send(message.words?.text ?? message.text, words: [?message.words], message: message.block, onStored: onSeen);
+    await send(message.words?.text ?? message.text, words: [?message.words], message: message.block(), onStored: onSeen);
   }
 
   void _added(ChatEvent event) {
@@ -404,11 +415,15 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
     }
   }
 
-  Future<void> _toMain(ChildOutcome outcome, String text, {required String key, List<String> options = const []}) async {
+  Future<void> _tell(ChildOutcome outcome, String text, {required String key, List<String> options = const []}) async {
     try {
-      await _jobs.report?.call(
-        ChildReport(
-          part: ChildPart(kind: buildKind, id: projectName, name: name, outcome: outcome),
+      final agent = _agent;
+      if (agent == null || !agent.reports) return;
+      await _jobs.send?.call(
+        AgentMessage(
+          from: agent.id,
+          to: agent.parent,
+          part: ChildPart(kind: buildKind, id: projectName, name: name, outcome: outcome, agent: agent.id),
           key: '$projectName@$key',
           text: text,
           at: DateTime.now(),
@@ -420,12 +435,12 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
     }
   }
 
-  /// 停下来了：告诉主对话。用户自己停的、正看着制作页的不说。
-  Future<void> _report(ChildRun run, {required int? before, required bool stopped}) async {
-    if (!_toMainNow || stopped) return;
+  /// 停下来了：告诉上级。用户自己停的、正看着制作页的不说。
+  Future<void> _report(AgentLine line, {required int? before, required bool stopped}) async {
+    if (!_tellsNow || stopped) return;
     final ask = asked;
     // 停下前最后发的那条就是结论；没发的，照它停下时写的话说。
-    final said = run.last()?.text ?? items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
+    final said = line.last() ?? items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
     final (outcome, text) = switch (error) {
       final failure? => (ChildOutcome.failed, failure),
       null when ask != null => (ChildOutcome.asking, ask.question),
@@ -436,12 +451,12 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
       null => (ChildOutcome.asking, said),
     };
     if (text.isEmpty) return;
-    await _toMain(outcome, text, key: run.since.toIso8601String(), options: ask?.options ?? const []);
+    await _tell(outcome, text, key: line.since.toIso8601String(), options: ask?.options ?? const []);
   }
 
   /// 用户说一句话（或回答问题）。跑到模型停下为止。
   ///
-  /// 从主对话来的，[words] 是其中用户的原话，[message] 是连同补充发给模型的样子，[onStored] 在它存进记录
+  /// 上级发来的，[words] 是其中用户的原话，[message] 是连同补充发给模型的样子，[onStored] 在它存进记录
   /// 以后调。
   Future<void> send(
     String text, {
@@ -454,16 +469,16 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
     if ((text.isEmpty && pictures.isEmpty) || running) return;
     if (text.isEmpty) text = '看图。';
     final roundAt = DateTime.now();
-    final run = _run = ChildRun(
+    final line = _line = AgentLine(
       since: roundAt,
       bookkeeping: const {BuildTools.todoName},
-      onUpdate: (text, nth) => unawaited(_toMain(ChildOutcome.update, text, key: '${roundAt.toIso8601String()}#$nth')),
+      onUpdate: (text, nth) => unawaited(_tell(ChildOutcome.update, text, key: '${roundAt.toIso8601String()}#$nth')),
     );
     // 把到这里为止的存下，这时起主对话那边不用再送。
     Future<void> store() async {
       if (!await _record(roundAt)) return;
       onStored?.call();
-      run.stored();
+      line.stored();
     }
 
     _savedItems = items.length;
@@ -488,8 +503,8 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
         opening,
         cancelled: stop.future,
         pictures: pictures,
-        run: run,
-        toMain: () => _toMainNow ? run : null,
+        line: line,
+        outbox: () => _tellsNow ? line : null,
       )) {
         switch (e) {
           case BuildText(:final text):
@@ -546,12 +561,12 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
       notifyListeners();
       _writer.flush(roundAt);
       await store();
-      _run = null;
+      _line = null;
     }
     // 停下时还没看到的，由送来的那一处接着说（见 [deliver]），这时不算停下；用户叫停的不再办。
-    final more = run.waiting && !stoppedHere;
-    run.close(ok: true, dropped: stoppedHere);
-    more ? run.flush() : await _report(run, before: before, stopped: stoppedHere);
+    final more = line.waiting && !stoppedHere;
+    line.close(ok: true, dropped: stoppedHere);
+    more ? line.flush() : await _report(line, before: before, stopped: stoppedHere);
   }
 
   /// 界面上的项存到第几个了。
@@ -635,6 +650,7 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
 
   /// 打开时：已有的项目先显示装上的那一版（或草稿）。
   Future<void> _load() async {
+    _agent = await _jobs.agentOf?.call(projectName);
     final log = await project.chat();
     for (final e in log) {
       switch (e) {
@@ -828,16 +844,13 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput, this.pages, this.report, bool Function()? linked})
-      : linked = linked ?? _alone;
+  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput, this.pages, this.send, this.agentOf});
 
-  static bool _alone() => false;
+  /// 给上级发消息。为空不发（测试）。
+  final Future<MessageReceipt?> Function(AgentMessage message)? send;
 
-  /// 能不能在制作途中给主对话发消息。
-  final bool Function() linked;
-
-  /// 主对话交办的，要告诉主对话的由它送去。为空不说（测试）。
-  final Future<ChildHeard?> Function(ChildReport report)? report;
+  /// 最近做 [project] 的 Agent。
+  final Future<AgentRecord?> Function(String project)? agentOf;
 
   /// 在后台试画 App 页面用的那份状态，见 state/page_trial.dart。
   final ProviderContainer Function(Kernel kernel)? pages;
@@ -898,7 +911,7 @@ class JobsStarter implements AppBuildStarter {
 
   @override
   Future<String> start({required String request, required String name, List<UserWords> words = const []}) async {
-    final job = await jobs.create(hint: name).._reports = true;
+    final job = await jobs.create(hint: name);
     unawaited(job.send(request, words: words));
     return job.projectName;
   }
@@ -914,13 +927,8 @@ class JobsStarter implements AppBuildStarter {
     final job = await jobs.open(project);
     // 正在做的那段不打断：要求发不进去，让用户在制作页里接着说。
     if (job.running) {
-      throw ToolUnavailable(
-        jobs.linked()
-            ? '「${installed!.name}」正在制作中，用 send_message 把要求发给 build:$project'
-            : '「${installed!.name}」正在制作中，请用户打开制作页接着说',
-      );
+      throw ToolUnavailable('「${installed!.name}」正在制作中，请用户打开制作页接着说');
     }
-    job._reports = true;
     unawaited(job.send(request, words: words));
     return (project: project, name: installed!.name);
   }
@@ -947,7 +955,7 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
-  }, hookInput: (service) => realHookInput(ref.container, service), pages: (kernel) => pageTrialContainer(ref.container, kernel), report: (report) => ref.read(pluginKernelProvider).call(childReport, report), linked: () => ref.read(pluginKernelProvider).get(childLinked, null), authorization: (record) async {
+  }, hookInput: (service) => realHookInput(ref.container, service), pages: (kernel) => pageTrialContainer(ref.container, kernel), send: (message) => ref.read(agentsProvider).send(message), agentOf: (project) => ref.read(agentsProvider).latest(buildKind, project), authorization: (record) async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm.forUse(ModelUseKind.build);
     return AuthSession(
       store: ProviderAuthStore(ref),

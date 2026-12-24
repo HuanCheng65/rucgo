@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/actions.dart' show TaskConfirm;
-import '../../agent/children.dart';
+import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../background/refresh.dart' show tellTaskFromChat;
 import '../../design/tokens.dart';
@@ -17,13 +17,49 @@ import '../../state/tasks.dart';
 import 'action_cards.dart' show ConfirmScope;
 import 'child_looks.dart';
 import 'child_open.dart';
+import 'remi.dart';
 import 'result_cards.dart';
 
 const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: _TaskCards.new);
 
+/// 主对话启动、单独办一件事的：先放一张办到哪了的卡，办出的卡片接在下面。
+const generalLook = ChildLook(kind: generalKind, header: _generalHeader, open: _open, card: _GeneralCard.new);
+
 String _header(L10n l10n, String name, String time) => l10n.childTask(name, time);
 
+String _generalHeader(L10n l10n, String name, String time) => '$name $time'.trim();
+
 void _open(BuildContext context, WidgetRef ref, ChildPart part) => ChildOpen.of(context)?.call(part.id);
+
+class _GeneralCard extends ConsumerWidget {
+  const _GeneralCard(this.part);
+
+  final ChildPart part;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // 办完以后由 Remi 说结果：只有启动时那一条放进度，后面的放办出的卡片。
+    if (part.run != null) return _TaskCards(part);
+    if (part.outcome != ChildOutcome.update) return const SizedBox.shrink();
+    final running = ref.watch(runningTasksProvider);
+    return ListenableBuilder(
+      listenable: running,
+      builder: (context, _) {
+        final working = running.line(part.id) != null;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+          child: ChildProgressCard(
+            icon: Remi(size: 36, mood: working ? RemiMood.thinking : RemiMood.done),
+            name: part.name,
+            status: working ? '正在办理' : '已结束',
+            working: working,
+            onTap: () => _open(context, ref, part),
+          ),
+        );
+      },
+    );
+  }
+}
 
 /// 任务那一次放出的卡片，从任务自己的对话里取。
 class _TaskCards extends ConsumerStatefulWidget {
@@ -61,7 +97,7 @@ class _TaskCardsState extends ConsumerState<_TaskCards> {
       tellTaskFromChat(
         ProviderScope.containerOf(context, listen: false),
         widget.part.id,
-        MainMessage(at: now, words: UserWords(text: '办理：${confirm.intent}', at: now)),
+        AgentMessage(from: AgentAddress.main, to: widget.part.agent ?? '', at: now, words: UserWords(text: '办理：${confirm.intent}', at: now)),
         pressed: (tool: confirm.tool, intent: confirm.intent),
       ),
     );

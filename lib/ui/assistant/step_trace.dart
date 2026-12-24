@@ -435,6 +435,7 @@ class _Entry extends StatelessWidget {
         WeatherTopic() => Icons.wb_cloudy_outlined,
         PlaceSaveTopic() => Icons.bookmark_add_outlined,
         BuildAppTopic() => Icons.grid_view_rounded,
+        SpawnTopic() => Icons.play_circle_outline_rounded,
         PassOnTopic() || TellMainTopic() => Icons.reply_rounded,
         FileTopic(action: FileAction.bash) => Icons.terminal_rounded,
         FileTopic() => Icons.description_outlined,

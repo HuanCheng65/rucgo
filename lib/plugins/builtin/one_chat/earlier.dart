@@ -62,7 +62,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             chat: id,
             text: [
               '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}',
-              if (children.isNotEmpty) '说的是 ${children.map((c) => '${_line(c.name, _answerChars)}（${c.address}）').join('、')}',
+              if (children.isNotEmpty) '说的是 ${children.map((c) => '${_line(c.name, _answerChars)}${c.agent == null ? '' : '（${c.agent}）'}').join('、')}',
             ].join('\n'),
             question: null,
           ));

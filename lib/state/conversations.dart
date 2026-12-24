@@ -10,7 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../agent/agent_session.dart' show AgentSession;
 import '../agent/chat.dart' show ChatMessage;
 import '../agent/chat_store.dart';
-import '../agent/children.dart';
+import '../agent/agents.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
@@ -79,9 +79,7 @@ class KeepConversationPlugin extends Plugin {
     ..provideSync(conversationSplit, (_) => false)
     ..provideSync(conversationOwn, (all) => all)
     ..provideSync(conversationContinuous, (_) => false)
-    ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[])
-    ..provideSync(childLinked, (_) => false)
-    ..provide(childReport, (_) => null);
+    ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[]);
 }
 
 /// 对话的编号：开始的时刻。

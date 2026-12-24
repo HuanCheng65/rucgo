@@ -301,6 +301,7 @@ class AgentTask {
     required this.created,
     required this.wakes,
     this.instruction = const [],
+    this.spawned = false,
     this.reminder,
     this.acts = TaskActs.notify,
     this.until,
@@ -328,6 +329,7 @@ class AgentTask {
   })
       : wakes = const [],
         instruction = const [],
+        spawned = false,
         reminder = null,
         acts = TaskActs.notify,
         until = null,
@@ -353,6 +355,9 @@ class AgentTask {
   /// 用户的原话，逐字：建任务那段对话里用户说的相关几句。后台 Remi 照它办，核对模型
   /// 拿它当用户的话。
   final List<UserWords> instruction;
+
+  /// 主对话启动的 Agent 办的一件事，不是用户建的自动任务：没有唤醒时机，不在「自动任务」页列出。
+  final bool spawned;
 
   /// 只发提醒的：通知里写的那句话。不调模型。
   final String? reminder;
@@ -428,6 +433,7 @@ class AgentTask {
         created: created,
         wakes: wakes ?? this.wakes,
         instruction: instruction,
+        spawned: spawned,
         reminder: reminder,
         acts: acts,
         until: until,
@@ -451,6 +457,7 @@ class AgentTask {
         'created': created.toIso8601String(),
         'wakes': [for (final w in wakes) w.toJson()],
         if (instruction.isNotEmpty) 'instruction': [for (final w in instruction) w.toJson()],
+        if (spawned) 'spawned': true,
         'reminder': ?reminder,
         'acts': acts.name,
         if (until case final u?) 'until': u.toIso8601String(),
@@ -489,6 +496,7 @@ class AgentTask {
       created: DateTime.parse(json['created'] as String),
       wakes: [for (final w in json['wakes'] as List) TaskWake.fromJson(w as Map<String, dynamic>)],
       instruction: [for (final w in json['instruction'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
+      spawned: json['spawned'] as bool? ?? false,
       reminder: json['reminder'] as String?,
       acts: TaskActs.values.byName(json['acts'] as String),
       until: json['until'] == null ? null : DateTime.parse(json['until'] as String),

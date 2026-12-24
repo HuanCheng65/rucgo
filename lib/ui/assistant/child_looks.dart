@@ -1,10 +1,10 @@
-/// 单独在办的事（`agent/children.dart`）在主对话里的样子：每一种登记一份，对话页不认识具体是哪一种。
+/// 单独在办的事（`agent/agents.dart`）在主对话里的样子：每一种登记一份，对话页不认识具体是哪一种。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/children.dart';
+import '../../agent/agents.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';

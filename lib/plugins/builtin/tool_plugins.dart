@@ -116,8 +116,8 @@ List<Plugin> toolPlugins() {
     ...made(chatOnlyTools, ToolOrder.conversation, const {ProfilesPlugin.chat}),
     ...made(taskOnlyTools, ToolOrder.conversation, const {ProfilesPlugin.task}),
     WorkspaceToolsPlugin(),
-    // 接了邮箱才有。只进主对话，后台不读邮件。
-    ...made(mailTools, ToolOrder.mail, const {ProfilesPlugin.chat}, mail: true),
+    // 接了邮箱才有。自动任务不读邮件。
+    ...made(mailTools, ToolOrder.mail, const {ProfilesPlugin.chat, ProfilesPlugin.general}, mail: true),
     for (final (i, t) in deferredTools.indexed) ToolPlugin(t.name, (_) => t, order: i, into: agentDeferredTools),
     for (final (i, s) in builtinSkills.indexed) SkillPlugin(s, order: i),
   ];

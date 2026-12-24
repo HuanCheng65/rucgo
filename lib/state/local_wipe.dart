@@ -10,6 +10,7 @@ import '../plugins/builtin/item_plugin.dart';
 import '../plugins/kernel.dart';
 import '../widgets/widget_snapshot.dart';
 import 'agenda_book.dart' show agendaStoreProvider;
+import 'agents.dart' show agentMailProvider, agentRecordsProvider;
 import 'assistant_config.dart' show secretStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
 import 'chat_history.dart' show chatStoreProvider;
@@ -109,6 +110,11 @@ final builtinWipes = [
   }),
   // 自动任务会以这个学号替人预约、报名，不能在另一个学号下接着办。
   LocalWipe('tasks', _identity, (c) => c.read(taskStoreProvider).clear()),
+  // 单独办事的 Agent 与没送到的消息，同上。
+  LocalWipe('agents', _identity, (c) async {
+    await c.read(agentRecordsProvider).clear();
+    await c.read(agentMailProvider).clear();
+  }),
   // 交上去的申请表里是这个学号的信息与同行的人。
   LocalWipe('applications', _identity, (c) => c.read(hallHistoryProvider).clear()),
   // 打开过什么、常去哪个食堂。

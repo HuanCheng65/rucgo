@@ -110,6 +110,7 @@ sealed class StepTopic {
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
+      'spawn' => SpawnTopic(s('what')!),
       'passOn' => const PassOnTopic(),
       'tellMain' => const TellMainTopic(),
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
@@ -359,6 +360,16 @@ class BuildAppTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name, if (edit) 'edit': true};
+}
+
+/// 启动一个 Agent 单独办 [what]。
+class SpawnTopic extends StepTopic {
+  const SpawnTopic(this.what);
+
+  final String what;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'spawn', 'what': what};
 }
 
 /// 把用户的话转给单独在办的一件事（自动任务、做应用）。

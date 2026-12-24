@@ -1,0 +1,181 @@
+/// 单独办事的 Agent 办一次的途中怎么收发消息：上级发来的排在这里等它下一步取走，它发出的先扣着，
+/// 知道是途中的还是最后的结论再送。
+library;
+
+import 'dart:async';
+
+import '../plugins/agent_services.dart';
+import '../plugins/kernel.dart';
+import 'agent_run.dart';
+import 'agents.dart';
+import 'tasks/task.dart' show UserWords;
+import 'tool.dart';
+import 'tools/send_message.dart';
+
+class AgentLine implements AgentOutbox {
+  AgentLine({required this.since, required this.onUpdate, this.bookkeeping = const {}});
+
+  final DateTime since;
+
+  /// 途中发的一条，[nth] 从 1 数。
+  final void Function(String text, int nth) onUpdate;
+
+  /// 只记自己的事、不算接着办的工具：发完消息再调它们，那条消息仍是最后的结论。
+  final Set<String> bookkeeping;
+
+  /// 途中已经送出的几条。
+  int get updates => _updates;
+  var _updates = 0;
+
+  final _inbox = <_Incoming>[];
+  final _taken = <_Incoming>[];
+  final _held = <String>[];
+  var _closed = false;
+  var _reminded = false;
+
+  /// 上级送来一条，[onSeen] 见 [RunningAgent.deliver]。返回办到了没有：没看到就停下了、看到以后没有办完
+  /// 的为假，要另外再办一次。
+  Future<bool> offer(AgentMessage message, {required void Function() onSeen}) {
+    if (_closed) return Future.value(false);
+    final incoming = _Incoming(message, onSeen);
+    _inbox.add(incoming);
+    return incoming.handled.future;
+  }
+
+  /// 取走还没看的。存进记录以后调 [stored]。
+  List<AgentMessage> take() {
+    final messages = [for (final m in _inbox) m.message];
+    _taken.addAll(_inbox);
+    _inbox.clear();
+    return messages;
+  }
+
+  /// 取走的都存进记录了。
+  void stored() {
+    for (final m in _taken) {
+      m.seen();
+    }
+  }
+
+  @override
+  Future<String> send(String to, String message, {UserWords? words}) async {
+    if (to != AgentAddress.main) throw const ToolArgumentError('目前只能发给 main');
+    _held.add(message);
+    return '已发给 main。';
+  }
+
+  /// 开始调一个工具：前面发的都是途中的，送出去。
+  void onStep(String tool) {
+    if (tool == sendMessageName || bookkeeping.contains(tool)) return;
+    flush();
+  }
+
+  void _flush(int n) {
+    for (final m in _held.take(n)) {
+      onUpdate(m, ++_updates);
+    }
+    _held.removeRange(0, n);
+  }
+
+  /// 停下时最后发的那一条；更早的照途中的送。
+  String? last() {
+    if (_held.isEmpty) return null;
+    _flush(_held.length - 1);
+    return _held.removeLast();
+  }
+
+  /// 还要接着办：扣着的都照途中的送。
+  void flush() => _flush(_held.length);
+
+  /// 还有没看到的。
+  bool get waiting => _inbox.isNotEmpty;
+
+  /// 写了 [text] 就要停下，却没有发出去：提醒一次。
+  bool remind(String text) {
+    if (_reminded || _held.isNotEmpty || text.trim().isEmpty) return false;
+    return _reminded = true;
+  }
+
+  /// 这一次停下了。[ok] 是看到的都办了；[dropped] 是用户叫停的，还没看到的也不用再办。
+  void close({required bool ok, bool dropped = false}) {
+    _closed = true;
+    for (final m in _taken) {
+      m.handled.complete(ok);
+    }
+    for (final m in _inbox) {
+      if (dropped) m.seen();
+      m.handled.complete(dropped);
+    }
+    _taken.clear();
+    _inbox.clear();
+  }
+}
+
+class _Incoming {
+  _Incoming(this.message, this._onSeen);
+
+  final AgentMessage message;
+  final void Function() _onSeen;
+  final handled = Completer<bool>();
+  var _seen = false;
+
+  void seen() {
+    if (_seen) return;
+    _seen = true;
+    _onSeen();
+  }
+}
+
+const _unsent = '（应用提示，不是用户说的）你刚才写的内容，用户看不到。需要告诉用户的，用 send_message 发给 main；不需要的，直接停下，不用再写。';
+
+/// 所有有上级的 Agent 共用的一段系统提示。
+const agentSection = PromptSection('agent', '''
+<agent>
+你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话看不到你写的文字，只能收到你用 send_message 发给 main 的消息。
+- 办完或没有办成时，把结果发给 main，然后停下。写一两句，说清结论、时间、地点和数字；没有办成的说明原因。
+- 办理途中，只在要换做法或用户需要早点知道时发，发完继续办理。
+- 需要用户决定时用 ask_user。
+- 没有需要告诉用户的内容时，直接结束。
+</agent>
+
+''');
+
+/// 只有当面回答用户时才用得上的几段，有上级的不带。
+const _spoken = {'components', 'citations', 'style'};
+
+/// 有上级的 Agent 都装它：说明处境的那段提示、发消息的工具。前台后台装的一样，系统提示才一字不差；
+/// [line] 只有后台正在办的那份有。
+class AgentReportsPlugin extends Plugin {
+  AgentReportsPlugin([this.line]);
+
+  final AgentLine? line;
+
+  @override
+  String get id => 'remi.agent.reports';
+
+  @override
+  Trust get trust => Trust.builtin;
+
+  @override
+  void setup(PluginScope scope) {
+    scope
+      ..contribute(agentTools, (_) => const [SendMessageTool()], order: ToolOrder.conversation)
+      ..after(
+        agentPromptSession,
+        (parts, _) => PromptParts(
+          system: [for (final s in parts.system) if (!_spoken.contains(s.id)) s],
+          tools: parts.tools,
+          turn: parts.turn,
+        ).insertAfter('role', agentSection),
+      );
+    final line = this.line;
+    if (line == null) return;
+    scope.intercept(agentNext, (check, next) async {
+      final decision = await next(check);
+      return switch ((check, decision)) {
+        (Answered(:final text), Proceed()) when line.remind(text) => const KeepGoing(_unsent),
+        _ => decision,
+      };
+    });
+  }
+}

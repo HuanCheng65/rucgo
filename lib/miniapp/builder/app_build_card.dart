@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/children.dart';
+import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
@@ -137,7 +137,7 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
                 primary: true,
                 onPressed: () {
                   final now = DateTime.now();
-                  unawaited(job.deliver(MainMessage(at: now, words: UserWords(text: '继续', at: now)), onSeen: () {}));
+                  unawaited(job.deliver(AgentMessage(from: AgentAddress.main, to: '', at: now, words: UserWords(text: '继续', at: now)), onSeen: () {}));
                 },
               )
             else if (widget.inChat && phase == BuildPhase.ready) ...[

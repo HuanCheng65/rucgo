@@ -10,7 +10,7 @@ library;
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/chat.dart';
-import '../agent/children.dart';
+import '../agent/agents.dart';
 import '../agent/citations.dart';
 import '../agent/followups.dart';
 import '../agent/intent_check.dart' show CheckRecord;
@@ -60,7 +60,7 @@ class QuestionPosted extends ChatEvent {
 class MessageHeard extends ChatEvent {
   const MessageHeard(super.at, this.message);
 
-  final MainMessage message;
+  final AgentMessage message;
 }
 
 /// 发给模型的几条消息定下来了，接在历史后面。
@@ -204,7 +204,7 @@ class MessagePosted extends ChatEvent {
           '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text',
           if (options.isNotEmpty) '给出的选项：${options.join('、')}',
           for (final c in children)
-            '说的是「${c.name}」（${c.address}）${switch (c.outcome) {
+            '说的是「${c.name}」${c.agent == null ? '' : '（${c.agent}）'}${switch (c.outcome) {
               ChildOutcome.done => '',
               ChildOutcome.update => '，还在办',
               ChildOutcome.asking => '，在等用户回答或确认',
@@ -362,7 +362,7 @@ class _WordsView implements ChatView<List<UserWords>> {
         QuestionSent(:final at, :final question, :final asked) ||
         TurnRestored(:final at, :final question, :final asked) =>
           [...state, UserWords(text: question, at: at, question: asked)],
-        MessageHeard(message: MainMessage(:final words?)) => [...state, words],
+        MessageHeard(message: AgentMessage(:final words?)) => [...state, words],
         _ => state,
       };
 }

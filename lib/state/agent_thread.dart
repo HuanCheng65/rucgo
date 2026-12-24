@@ -9,7 +9,7 @@ import '../agent/agent_run.dart';
 import '../agent/agent_session.dart';
 import '../agent/authorization.dart' show AuthSession;
 import '../agent/chat.dart';
-import '../agent/children.dart' show MainMessage;
+import '../agent/agents.dart' show AgentMessage;
 import '../agent/llm_client.dart' show ChatModel;
 import '../agent/tool.dart' show ImageSupport, ToolHost;
 import '../plugins/kernel.dart';
@@ -90,7 +90,7 @@ class AgentThread {
     Future<int> Function()? window,
     bool withReasoning = true,
     ImageSupport? images,
-    List<MainMessage> Function()? incoming,
+    List<AgentMessage> Function()? incoming,
   }) {
     _recorder.prompt(system, tools.specs);
     return _session.run(
@@ -110,7 +110,7 @@ class AgentThread {
               for (final message in incoming())
                 () {
                   add(MessageHeard(now(), message));
-                  return message.block;
+                  return message.block();
                 }(),
             ],
     );

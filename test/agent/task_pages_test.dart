@@ -177,7 +177,7 @@ void main() {
     expect(classTriggerText(zh, const ClassTrigger(after: true, minutes: 5, course: '数据结构')), '「数据结构」下课后 5 分钟');
   });
 
-  test('后台两次唤醒：消息只在末尾追加，系统提示、工具与之前的消息一字不变；问用户的问题当场收尾', () async {
+  test('后台两次唤醒：每次从头开始，系统提示与工具一字不变；问用户的问题当场收尾', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
     final model = ScriptedModel([
@@ -200,8 +200,8 @@ void main() {
 
     final [a, b] = model.requests;
     String json(List<ChatMessage> ms) => jsonEncode([for (final m in ms) m.toJson(withReasoning: true)]);
-    expect(json(b.take(a.length).toList()), json(a));
-    expect(b[a.length].role, ChatRole.assistant);
+    expect(json([b.first]), json([a.first]));
+    expect(b, hasLength(2));
     expect(b.last.content, startsWith('<task_run time="2026-12-03（周四）20:00" run="2">'));
     expect(model.toolCounts[0], model.toolCounts[1]);
 
@@ -272,7 +272,7 @@ void main() {
         ]),
       ];
 
-  test('任务对话里的提问没人回答：后台唤醒时那次调用先收尾，与这次的消息一起记', () async {
+  test('任务对话里的提问没人回答：下次唤醒从头开始，那次调用不留下', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
     for (final e in asked()) {
@@ -287,11 +287,10 @@ void main() {
     await _runInBackground(c);
     final sent = model.requests.single;
     expect([for (final m in sent) m.role],
-        [ChatRole.system, ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user]);
-    expect(sent[3].toolCallId, 'a1');
+        [ChatRole.system, ChatRole.user]);
     final history = taskHistory(await store.log(_task().id));
     expect([for (final m in history) m.role],
-        [ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user, ChatRole.assistant]);
+        [ChatRole.user, ChatRole.assistant]);
   });
 
   testWidgets('回答 Remi 的提问后出错：回答已记下，下一句话接在它后面', (tester) async {

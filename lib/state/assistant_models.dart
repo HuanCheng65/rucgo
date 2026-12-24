@@ -4,7 +4,7 @@ library;
 import '../agent/actions.dart' show CardActionKind;
 import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/chat.dart';
-import '../agent/children.dart';
+import '../agent/agents.dart';
 import '../agent/results.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';

@@ -7,7 +7,7 @@ library;
 
 import 'actions.dart';
 import 'authorization.dart' show PendingConfirm;
-import 'children.dart';
+import 'agents.dart';
 import 'hall_filling.dart';
 import 'mail_draft.dart';
 import 'repair_filling.dart';
@@ -57,7 +57,7 @@ sealed class DisplayCard extends AssistantCard {
           ),
         'balance' => BalanceCard(balance: j['balance'] as int?, dorm: j['dorm'] as String?, kwh: (j['kwh'] as num?)?.toDouble()),
         'locationOff' => const LocationOffCard(),
-        'child' => ChildCard(kind: j['kind'] as String, id: j['id'] as String, name: j['name'] as String),
+        'child' => ChildCard(kind: j['kind'] as String, id: j['id'] as String, name: j['name'] as String, agent: j['agent'] as String?),
         // 以前只有做应用。
         'appBuild' => ChildCard(kind: 'build', id: j['project'] as String, name: j['name'] as String? ?? ''),
         _ => null,
@@ -212,24 +212,27 @@ class LocationOffCard extends DisplayCard {
   Map<String, Object?> toJson() => {'type': 'locationOff'};
 }
 
-/// 主对话交办的一件单独在办的事（见 `children.dart`）：名字、办到哪了。进度看的是那件事本身，记录里只存
+/// 主对话交办的一件单独在办的事（见 `agents.dart`）：名字、办到哪了。进度看的是那件事本身，记录里只存
 /// 是哪一件与名字。
 class ChildCard extends DisplayCard {
-  const ChildCard({required this.kind, required this.id, required this.name});
+  const ChildCard({required this.kind, required this.id, required this.name, this.agent});
 
   /// 同 `ChildPart.kind`。
   final String kind;
   final String id;
   final String name;
 
+  /// 同 `ChildPart.agent`。
+  final String? agent;
+
   @override
   bool get standalone => true;
 
   /// 刚交办时的样子。
-  ChildPart get part => ChildPart(kind: kind, id: id, name: name, outcome: ChildOutcome.update);
+  ChildPart get part => ChildPart(kind: kind, id: id, name: name, agent: agent, outcome: ChildOutcome.update);
 
   @override
-  Map<String, Object?> toJson() => {'type': 'child', 'kind': kind, 'id': id, 'name': name};
+  Map<String, Object?> toJson() => {'type': 'child', 'kind': kind, 'id': id, 'name': name, 'agent': ?agent};
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

@@ -23,7 +23,7 @@ import 'campus/session.dart';
 import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
-import 'children.dart' show ToMain;
+import 'agents.dart' show AgentOutbox;
 import 'code_mode.dart';
 import 'hall_filling.dart';
 import 'loop_plugins.dart' show loopKernel;
@@ -38,6 +38,7 @@ import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
 import 'tools/ask_user.dart';
 import 'tools/build_app.dart' show AppBuildStarter;
+import 'tools/spawn_agent.dart' show AgentSpawner;
 import 'tools/mini_app_tools.dart' show MiniAppSource;
 import 'workspace.dart';
 
@@ -144,7 +145,8 @@ class ToolContext {
     this.places,
     this.locator,
     this.builds,
-    this.toMain,
+    this.outbox,
+    this.spawner,
     this.workspace,
     this.mail,
     this.drafts,
@@ -213,8 +215,11 @@ class ToolContext {
   /// 开始做应用（build_app）。只有前台的主对话有。
   final AppBuildStarter? builds;
 
-  /// 单独办事的对话给主对话发消息的口子。用户正看着这段对话时为空：直接说就行。
-  final ToMain? toMain;
+  /// 给别的 Agent 或主对话发消息的口子（send_message）。用户正看着 Agent 的对话时为空：直接说就行。
+  final AgentOutbox? outbox;
+
+  /// 启动 Agent 的口子（spawn_agent）。只有主对话有。
+  final AgentSpawner? spawner;
 
   final AmapClient Function(String key) _amapClient;
 

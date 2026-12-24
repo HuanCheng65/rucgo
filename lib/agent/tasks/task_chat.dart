@@ -159,6 +159,17 @@ CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
   return record;
 }
 
+/// 建任务以后，用户又对它说过的话，按先后。每次唤醒是一个新的 Agent，看不到以前的对话，由
+/// `<task_run>` 带上。
+List<UserWords> laterWords(List<TaskLogEntry> log) => [
+      for (final e in log)
+        ...switch (e) {
+          TaskAskEntry(:final question, :final at) => [UserWords(text: question, at: at)],
+          TaskRunEntry(:final said, :final heard) => [?said, ...heard],
+          _ => const <UserWords>[],
+        },
+    ];
+
 /// 用户说过的一句记进核对记录。
 void recordUserWords(CheckRecord record, UserWords words) => switch (words.question) {
       final question? => record.answered(question: question, answer: words.text, at: words.at),

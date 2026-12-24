@@ -30,6 +30,7 @@ import '../plugins/builtin/memory_plugin.dart' show memoryInputSection, memoryUs
 import 'tools/place_save.dart';
 import 'tools/build_app.dart';
 import 'tools/space_book.dart';
+import 'tools/spawn_agent.dart' show spawnAgentName;
 import 'tools/space_search.dart';
 import 'tools/tasks.dart';
 import 'tools/visitor_book.dart';
@@ -89,11 +90,14 @@ const deferredTools = <AgentTool>[
   EvaluationSubmitTool(),
 ];
 
-/// 系统提示里点名的工具。
-final _promptTools = {
+/// 对话里原有的工具。
+final _ownTools = {
   ...commonToolMakers.keys,
   for (final t in [...chatOnlyTools, ...deferredTools]) t.name,
 };
+
+/// 系统提示里点名的工具。
+final _promptTools = {..._ownTools, spawnAgentName};
 
 /// 系统提示，逐字节固定：开着记忆与关着记忆各一份，每份一个字都不变。
 ///
@@ -119,7 +123,7 @@ const _featureSlot = '{features}';
 /// 系统提示按段拆开（不含记忆那两段），插件按段的名字插入自己的段（见
 /// `plugins/agent_services.dart`）。拼起来与关着记忆的 [systemPrompt] 逐字节相同。
 ///
-/// [tools] 是这段对话里有的工具（名字），只讲没有的那几件的行不写；为空时全写。[skills] 是索引里列的。
+/// [tools] 是这段对话里有的工具（名字），只讲没有的那几件的行不写；为空时按原有的那些写。[skills] 是索引里列的。
 List<({String id, String text})> systemSections({
   Map<String, String> features = const {},
   Set<String>? tools,
@@ -128,7 +132,7 @@ List<({String id, String text})> systemSections({
       (id: 'role', text: _role),
       (id: 'input_head', text: _inputHead),
       (id: 'input_tail', text: _inputTail),
-      (id: 'tools', text: tools == null ? _tools : _onlyAbout(tools)),
+      (id: 'tools', text: _onlyAbout(tools ?? _ownTools)),
       (id: 'actions', text: _actions),
       (id: 'workspace', text: _workspace),
       (id: 'skills', text: _skills(skills)),
@@ -199,6 +203,7 @@ const _tools = '''
 - 学校的通知、规章、办事指南和部门信息：campus_search，正文用 campus_read。
 - 地点、附近的店铺：place_search。路线和用时：route_plan。天气：weather。
 - 需要反复使用的小工具，如记账、按自己的规则计算；或者要改 App 的页面，如在课表上加标记：build_app。用户要求制作时直接调用。只问一次的问题直接回答。
+- 制作或修改小应用：spawn_agent，type 填 build。用户要求时直接调用，不要先搜索或提问；能不能做到由它判断。只问一次的问题直接回答。
 
 以下工具没有列出参数。需要时先用 find_tools 按工具名查询参数，再在 run_code 中用 tools.名字(参数) 调用；同一段对话中查过的不用再查。没有查过之前，不要说办不了。
 - space_book 预约空间；hall_fill 填写申请表和报修单；hall_submit 提交申请；activity_join 报名活动。前一步的结果会附上它们的参数，不用另查。

@@ -1,9 +1,9 @@
-/// 两边没送到的消息都先存在这里（[ChildMail]），送到了删掉；App 中途被关掉的，下次接着送。
+/// 还没送到的消息先存在这里，送到了删掉；App 中途被关掉的，下次接着送。
 library;
 
 import 'dart:async';
 
-import '../../../state/child_mail.dart';
+import 'json_records.dart';
 
 /// 存了这么久还在的，才当作没人在送：前台与后台可能同时开着，另一边也许正送着。
 const _abandoned = Duration(minutes: 3);
@@ -11,10 +11,10 @@ const _abandoned = Duration(minutes: 3);
 /// 隔了这么久还没送到的不再送。
 const _stale = Duration(days: 3);
 
-class Mailbox {
-  Mailbox(this._mail, this._now);
+class Outgoing {
+  Outgoing(this._mail, this._now);
 
-  final ChildMail _mail;
+  final JsonRecords _mail;
   final DateTime Function() _now;
   static var _count = 0;
 
@@ -44,7 +44,7 @@ class Mailbox {
   Future<void> resume(void Function(String id, Map<String, dynamic> letter) send) async {
     final now = _now();
     var young = false;
-    for (final (:id, :letter) in await _mail.all()) {
+    for (final (:id, record: letter) in await _mail.all()) {
       if (_mine.contains(id)) continue;
       final age = now.difference(DateTime.parse(letter['kept'] as String));
       if (age < _abandoned && !age.isNegative) {

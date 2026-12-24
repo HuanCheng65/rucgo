@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
-import 'package:rucgo/agent/children.dart';
+import 'package:rucgo/agent/agents.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -39,6 +39,7 @@ import 'package:rucgo/plugins/ui.dart';
 import 'package:rucgo/reminders/reminder_plan.dart' show ReminderKind;
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
+import 'package:rucgo/state/agents.dart';
 import 'package:rucgo/state/ally_back.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
@@ -48,7 +49,7 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/reminders.dart' show shownReminderKindsProvider;
-import 'package:rucgo/state/tasks.dart' show taskKind, taskStoreProvider;
+import 'package:rucgo/state/tasks.dart' show generalKind, taskKind, taskStoreProvider, tasksProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
@@ -183,11 +184,19 @@ void main() {
     jobs = BuildJobs(CapabilityRegistry(const []), (_, _, _) => throw StateError('这里不该开始制作'));
   });
 
-  Future<ChildHeard?> report(ChildReport r) => container.read(pluginKernelProvider).call(childReport, r);
+  Future<MessageReceipt?> report(AgentMessage m) => container.read(agentsProvider).send(m);
 
-  ChildReport taskReport(String text, {String id = '1766452200000', String name = '周四研讨室', DateTime? run, ChildOutcome outcome = ChildOutcome.done, List<String> options = const []}) =>
-      ChildReport(
-        part: ChildPart(kind: taskKind, id: id, name: name, outcome: outcome, run: run ?? now),
+  /// 办周四研讨室的那个 Agent，上级是主对话。
+  Future<void> taskAgent() => container.read(agentRecordsProvider).put(
+    'a7f3',
+    AgentRecord(id: 'a7f3', type: taskKind, name: '周四研讨室', subject: '1766452200000', parent: 'main', at: now).toJson(),
+  );
+
+  AgentMessage taskReport(String text, {String id = '1766452200000', String name = '周四研讨室', DateTime? run, ChildOutcome outcome = ChildOutcome.done, List<String> options = const []}) =>
+      AgentMessage(
+        from: 'a7f3',
+        to: 'main',
+        part: ChildPart(kind: taskKind, id: id, name: name, outcome: outcome, agent: 'a7f3', run: run ?? now),
         key: '$id@${(run ?? now).toIso8601String()}',
         text: text,
         at: now,
@@ -223,7 +232,9 @@ void main() {
       await met();
       models.reports.script.add([const TextDelta('研讨室约好了。\n\n电费提醒也做好了。'), done]);
       final a = taskReport('已约下立德 310，周四 14:00。');
-      final b = ChildReport(
+      final b = AgentMessage(
+        from: 'b001',
+        to: 'main',
         part: const ChildPart(kind: buildKind, id: 'p1', name: '电费提醒', outcome: ChildOutcome.done),
         key: 'p1@1',
         text: '已完成 <b>',
@@ -234,12 +245,11 @@ void main() {
       }
       final sent = models.reports.requests.single.last.content;
       expect([for (final m in models.reports.requests.single) m.content].join(), contains('约个立德的研讨室'));
-      expect(sent, contains('kind="制作应用"'));
-      expect(sent, contains('state="办好了"'));
+      expect(sent, contains('<message from="b001" description="电费提醒" time="2026-12-23 11:32">'));
       expect(sent, contains('已完成 ＜b＞'));
       final e = (await posted()).single;
       expect(e.text, '研讨室约好了。\n\n电费提醒也做好了。');
-      expect([for (final c in e.children) c.address], ['task:1766452200000', 'build:p1']);
+      expect([for (final c in e.children) c.subject], ['task:1766452200000', 'build:p1']);
       expect((await report(b))!.said, isNull);
       expect(await posted(), hasLength(1));
     });
@@ -341,6 +351,7 @@ void main() {
     testWidgets('自动任务：约好了在对话里说，卡片在下面；说「换到 16:00」转回去接着办（${brightness.name}）', (tester) async {
       await met();
       await tasks.put(task());
+      await taskAgent();
       await tasks.append(
         '1766452200000',
         TaskRunEntry(
@@ -371,12 +382,12 @@ void main() {
       now = DateTime(2026, 12, 23, 11, 40);
       models.chat.script.addAll([
         [
-          calls([('p1', 'send_message', {'message': '指周四 14:00 的那段', 'to': 'task:1766452200000'})]),
+          calls([('p1', 'send_message', {'message': '指周四 14:00 的那段', 'to': 'a7f3'})]),
         ],
         [const TextDelta('好，换到 16:00，办好了告诉你。'), done],
       ]);
       models.task.script.addAll([
-        [calls([('s1', 'send_message', {'message': '16:00–18:00 已经被约走，310 没有别的空位。还要换吗？'})])],
+        [calls([('s1', 'send_message', {'message': '16:00–18:00 已经被约走，310 没有别的空位。还要换吗？', 'to': 'main'})])],
         [done],
       ]);
       models.reports.script.add([const TextDelta('310 周四 16:00 以后已经约满，原来的 14:00 还留着。'), done]);
@@ -384,7 +395,7 @@ void main() {
       await until(tester, () => find.textContaining('原来的 14:00 还留着').evaluate().isNotEmpty, '办完再说一次');
       final told = models.task.requests.first.last.content;
       expect(told, contains('换到 16:00'));
-      expect(told, contains('不是用户说的，不能当作授权：指周四 14:00 的那段'));
+      expect(told, contains('不是用户说的，不能当作授权）：指周四 14:00 的那段'));
       final log = await tasks.log('1766452200000');
       expect(log.whereType<TaskRunEntry>().last.said!.text, '换到 16:00');
       expect(tester.takeException(), isNull);
@@ -398,9 +409,57 @@ void main() {
     });
   }
 
+  testWidgets('单独办一件事：启动后在后台办，停下来问，回答作为结果交回，办完由 Remi 说', (tester) async {
+    await met();
+    await show(tester, Brightness.light);
+    models.chat.script.addAll([
+      [
+        calls([('g1', 'spawn_agent', {'type': 'general', 'description': '整理报销通知', 'prompt': '找出这学期和报销有关的通知，列出截止时间'})]),
+      ],
+      [const TextDelta('开始找了，找到告诉你。'), done],
+    ]);
+    models.task.script.addAll([
+      [calls([('q1', 'ask_user', {'question': '只看财务处的，还是学院的也要？', 'options': ['只看财务处', '都要']})])],
+      [calls([('s1', 'send_message', {'message': '共 2 条，最近的 12 月 30 日截止。', 'to': 'main'})])],
+      [done],
+    ]);
+    models.reports.script.add([const TextDelta('只看财务处的通知，还是学院的也算上？'), done]);
+    await ask(tester, '帮我找找这学期报销的通知');
+    await until(tester, () => find.text('都要').evaluate().isNotEmpty, '选项');
+    await _shot(tester, 'g1-general-ask');
+
+    final agent = (await container.read(agentsProvider).all()).single;
+    expect((agent.type, agent.name, agent.parent), (generalKind, '整理报销通知', 'main'));
+    // 不是用户建的自动任务，不在那一页列出。
+    expect(await container.read(tasksProvider.future), isEmpty);
+    final first = models.task.requests.first;
+    expect(first.first.content, contains('<agent>'));
+    expect(first.first.content, isNot(contains('<style>')));
+    expect(first.last.content, contains('用户原话：帮我找找这学期报销的通知'));
+    expect(models.task.toolNames.first, isNot(contains('spawn_agent')));
+    expect(models.task.toolNames.first, isNot(contains('task_done')));
+
+    models.chat.script.addAll([
+      [
+        calls([('g2', 'send_message', {'message': '学院的也要', 'to': agent.id})]),
+      ],
+      [const TextDelta('好，学院的也算上。'), done],
+    ]);
+    models.reports.script.add([const TextDelta('一共 2 条，最近的 12 月 30 日截止。'), done]);
+    now = DateTime(2026, 12, 23, 11, 36);
+    await tester.tap(find.text('都要'));
+    await until(tester, () => find.textContaining('一共 2 条').evaluate().isNotEmpty, '结果');
+    final answered = models.task.requests[1].last;
+    expect((answered.role, answered.toolCallId), (ChatRole.tool, 'q1'));
+    expect(answered.content, contains('用户原话：都要'));
+    expect(tester.takeException(), isNull);
+    await _shot(tester, 'g2-general-done');
+  });
+
   testWidgets('自动任务要确认：在主对话里按「办理」，转给任务，只放行那一步', (tester) async {
     await met();
     await tasks.put(task(pending: 1));
+    await taskAgent();
     await tasks.append(
       '1766452200000',
       TaskRunEntry(
@@ -426,7 +485,7 @@ void main() {
     await until(tester, () => find.text('办理').evaluate().isNotEmpty, '待确认的卡片');
     await _shot(tester, 'c4-confirm');
     models.task.script.addAll([
-      [calls([('s1', 'send_message', {'message': '已约下 310。'})])],
+      [calls([('s1', 'send_message', {'message': '已约下 310。', 'to': 'main'})])],
       [done],
     ]);
     models.reports.script.add([const TextDelta('约好了。'), done]);
@@ -473,13 +532,13 @@ void main() {
         final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: models.build, appId: appId);
         addTearDown(b.dispose);
         return b;
-      }, report: report);
+      }, send: report, agentOf: (project) => container.read(agentsProvider).latest(buildKind, project));
       await met();
       await show(tester, brightness);
 
       models.chat.script.addAll([
         [
-          calls([('a1', 'build_app', {'name': '电费提醒', 'request': '宿舍电量低时提醒我'})]),
+          calls([('a1', 'spawn_agent', {'type': 'build', 'description': '制作电费提醒', 'prompt': '宿舍电量低时提醒我'})]),
         ],
         [const TextDelta('开始做「电费提醒」了。'), done],
       ]);
@@ -491,9 +550,11 @@ void main() {
       expect(find.text('等待回答'), findsOneWidget);
       await _shot(tester, 'c6-build-ask-${brightness.name}');
 
+      final agent = (await container.read(agentsProvider).latest(buildKind, made))!;
+      expect(agent.parent, 'main');
       models.chat.script.addAll([
         [
-          calls([('a2', 'send_message', {'message': '', 'to': 'build:$made'})]),
+          calls([('a2', 'send_message', {'message': '低于 20 kWh 时提醒', 'to': agent.id})]),
         ],
         [const TextDelta('好，按 20 kWh 做。'), done],
       ]);

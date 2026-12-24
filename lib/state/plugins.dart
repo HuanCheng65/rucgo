@@ -44,6 +44,7 @@ import '../ui/today/now_sources.dart' show nowPlugins;
 import '../plugins/now_services.dart' show nowServiceCodecs;
 import '../plugins/theme_services.dart';
 import '../ui/settings/settings_entries.dart' show settingsPlugins;
+import 'agents.dart';
 import 'chat_history.dart';
 import 'conversations.dart';
 import 'local_wipe.dart' show wipePlugins;
@@ -59,6 +60,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
     unawaited(kernel.install(p));
   }
   unawaited(kernel.install(KeepConversationPlugin()));
+  unawaited(kernel.install(AgentsPlugin(ref)));
   unawaited(kernel.install(ConversationsPlugin(() => ref.read(chatStoreProvider))));
   unawaited(kernel.install(ref.read(memoryPluginProvider)));
   for (final p in [...entryPlugins(), ...reminderPlugins(), ...calendarPlugins(), ...agendaSourcePlugins(), ...refreshPlugins(), ...wipePlugins(), ...settingsPlugins(), ...nowPlugins(), AppColorsPlugin()]) {
@@ -67,7 +69,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));
   unawaited(kernel.install(SchoolActionsPlugin()));
   unawaited(kernel.install(BuiltinAgendaPlugin(asked: ref.read(askedDataProvider))));
-  // 主对话能交办的几种 Agent。加一种就在这里多装一个。
+  // 有哪几种 Agent。加一种就在这里多装一个。
   for (final p in [TaskAgentPlugin(ref), BuildAgentPlugin(ref)]) {
     unawaited(kernel.install(p));
   }
@@ -101,6 +103,10 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   // 换身份时能力、存储都换一套：开着的应用不能带过去。
   ref.onDispose(MiniAppHosts.stopAll);
   apps.sync();
+  // 上次没送到的消息，等内核建好再送。
+  scheduleMicrotask(() {
+    if (ref.mounted) unawaited(ref.read(agentsProvider).resume());
+  });
   return kernel;
 });
 

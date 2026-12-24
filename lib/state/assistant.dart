@@ -48,7 +48,8 @@ import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../plugins/agent_services.dart';
-import '../plugins/kernel.dart' show CallTrace, Kernel;
+import '../agent/agents.dart' show AgentRecord;
+import '../plugins/kernel.dart' show CallTrace, Kernel, Plugin;
 import '../systems/portal/identity.dart' show StudyLevel;
 import 'assistant_config.dart';
 import 'assistant_data_provider.dart';
@@ -61,6 +62,7 @@ import 'conversations.dart';
 import 'agent_thread.dart';
 import 'hall_history.dart';
 import 'location.dart';
+import 'agents.dart';
 import 'mail.dart';
 import 'mcp.dart';
 import 'places.dart';
@@ -157,7 +159,7 @@ class AssistantChat extends Notifier<ChatState> {
     final found = await store.get(id) ?? (throw StateError('没有编号为 $id 的自动任务'));
     // 旧格式任务的记录读不懂（也不再接着用）：只显示任务卡。
     final log = found.state == TaskState.invalid ? const <TaskLogEntry>[] : await store.log(id);
-    _taskLog = (task: found, log: log);
+    _taskLog = (task: found, log: log, agent: await ref.read(agentsProvider).latest(agentTypeOf(found), id));
     final context = ToolContext(
       data: ref.read(assistantDataProvider)(_mainCampus),
       refs: _refs,
@@ -328,7 +330,7 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   /// 打开任务对话时读到的任务与记录：第一问时由它重建核对记录（见 [taskAuthSession]）。
-  ({AgentTask task, List<TaskLogEntry> log})? _taskLog;
+  ({AgentTask task, List<TaskLogEntry> log, AgentRecord? agent})? _taskLog;
 
   /// 用户在待确认卡上按了「办理」的那一步：下一问建好授权关后交给它（见
   /// [AuthSession.confirmOnce]）。别的话发出去时作废。
@@ -564,12 +566,14 @@ class AssistantChat extends Notifier<ChatState> {
   final _promptCache = PromptCache();
 
   /// 这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。任务对话与后台那份
-  /// 一样，只有 App 自带的（见 [taskPlugins]）。
-  Kernel _open(Kernel app) => _thread.open(
-        app,
-        task == null ? ProfilesPlugin.chat : ProfilesPlugin.task,
-        plugins: () => [if (task != null) ...taskPlugins(app), _compaction()],
-      );
+  /// 一样，只有 App 自带的（见 [taskConversation]）。
+  Kernel _open(Kernel app) {
+    final conversation = switch (_taskLog) {
+      (:final task, log: _, :final agent) => taskConversation(task, agent),
+      null => (profile: ProfilesPlugin.chat, plugins: const <Plugin>[]),
+    };
+    return _thread.open(app, conversation.profile, plugins: () => [...conversation.plugins, _compaction()]);
+  }
 
   /// 已经写给模型的开头资料，换对话时换新的；重新打开的旧对话从头写一份。
   ToldOpening _told = ToldOpening();
@@ -612,15 +616,6 @@ class AssistantChat extends Notifier<ChatState> {
         final List<McpServer> servers => [for (final s in servers) if (s.enabled) s.name],
         null => null,
       };
-
-  /// 接了邮箱没有。安全存储读不出来时当没有接：别的都照常能问。
-  Future<bool> _hasMail() async {
-    try {
-      return (await ref.read(mailAccountsProvider.future)).any((a) => a.remi);
-    } on Object {
-      return false;
-    }
-  }
 
   Stream<AgentEvent> _ask(
     String question,
@@ -731,8 +726,12 @@ class AssistantChat extends Notifier<ChatState> {
     final events = _log.of(pendingNotesView);
     final directory = await ref.read(siteDirectoryProvider.future);
     // 系统提示、工具、这一问要加的段，由插件内核组。
-    // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带：后台不读邮件。
-    final mail = task == null && await _hasMail() ? ref.read(mailDeskProvider) : null;
+    // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带。
+    final mail = await remiMail(
+      accounts: () => ref.read(mailAccountsProvider.future),
+      desk: () => ref.read(mailDeskProvider),
+      task: _taskLog?.task,
+    );
     final about = contextBlock(
       level: level,
       organization: organization,
@@ -744,7 +743,7 @@ class AssistantChat extends Notifier<ChatState> {
     final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null, about: about);
     final prompt = await _promptCache.session(
       kernel,
-      task == null ? input : taskPromptInput(directory, now),
+      task == null ? input : taskPromptInput(directory, now, mail: mail != null),
       // 插件说自己的设置变了（开关「使用记忆」）当场见效，不等下一段对话。
       basis: kernel.announced(agentTools) + kernel.announced(agentPromptSession) + kernel.announced(agentSkills),
     );
@@ -824,6 +823,8 @@ class AssistantChat extends Notifier<ChatState> {
         locator: newLocator(ref, data, now),
         amapClient: ref.read(amapClientFactoryProvider),
         builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
+        outbox: task == null ? ref.read(agentsProvider).main : null,
+        spawner: task == null ? ref.read(agentsProvider) : null,
         workspace: _workspaceNow()..skills = prompt.skills,
       ),
     );
