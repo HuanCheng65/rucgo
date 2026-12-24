@@ -772,8 +772,8 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
     <div class="hfade" id="hfade"></div>
     <div class="ht gut" id="ht"><div class="wrap">
       <div class="slot" id="slot"><svg><use href="#mk"/></svg></div>
-      <h1 id="slogan" aria-label="你好，人大。"></h1>
-      <p id="hsub">课程、校园卡、邮件与办事集于一处，还有一位熟悉学校的助手，留意你没顾上的事。</p>
+      <h1 id="slogan" aria-label="在人大的每一天"></h1>
+      <p id="hsub">上课、自习、办事，都在 RUCGo</p>
       <div class="acts" id="hacts"><a class="btn w" href="#download"><span class="ms">download</span>下载 Android 版</a><a class="btn g" href="#today">了解更多</a></div>
     </div></div>
     <div class="tt" id="tt">
@@ -1110,7 +1110,7 @@ function setState(app,mi){
 }
 
 /* ---------- hero opening ---------- */
-const slogan=$('#slogan');slogan.innerHTML=[...'你好，人大。'].map(c=>`<span aria-hidden="true">${c}</span>`).join('');
+const slogan=$('#slogan');slogan.innerHTML=[...'在人大的每一天'].map(c=>`<span aria-hidden="true">${c}</span>`).join('');
 const pin=$('#pin'),plane=$('#plane'),persp=$('#persp'),du=$('#du'),dov=$('#do'),ht=$('#ht'),tt=$('#tt'),sky=$('#sky'),hfade=$('#hfade'),mark=$('#mark'),nav=$('#nav'),story=$('#top');
 const tl=$$('.tile');const Z=[170,190,150,140,180,130],D=[0,20,40,40,30,50];
 let t0=performance.now(),opening=!reduced&&scrollY<40,L={};
