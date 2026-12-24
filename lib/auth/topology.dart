@@ -139,6 +139,7 @@ enum SystemId {
   finance,
   visitor,
   easyform,
+  hospital,
 }
 
 class RemoteSystem {
@@ -748,6 +749,23 @@ final easyformSystem = RemoteSystem(
   ],
 );
 
+/// 校医院的「医疗服务」：挂号、门诊与收费记录、体检报告。
+///
+/// 一套微信公众号式的 PHP 网页，公网可达。没带身份的请求 302 到门户的 OAuth 入口
+/// （`m.ruc.edu.cn/uc/api/oauth/index`，与 [smartcardEntry] 同一条），再到 CAS，回来时带一次性
+/// `code`，落地页的每个链接里都带着 `openid`；之后各页只认参数里的 `openid`，见
+/// `HospitalRepository`。探针就是带身份的那一页（个人中心）。
+final hospitalSystem = RemoteSystem(
+  id: SystemId.hospital,
+  provider: casProvider,
+  probe: Uri.parse('https://xyywx.ruc.edu.cn/site/index7.php'),
+  isUnauthenticated: casLoginPage,
+  cookiePaths: [
+    Uri.parse('https://xyywx.ruc.edu.cn/'),
+    Uri.parse('https://m.ruc.edu.cn/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -768,6 +786,7 @@ final systems = [
   financeSystem,
   visitorSystem,
   easyformSystem,
+  hospitalSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -802,5 +821,6 @@ extension SystemLabel on RemoteSystem {
         SystemId.finance => l10n.systemFinance,
         SystemId.visitor => l10n.systemVisitor,
         SystemId.easyform => l10n.systemEasyform,
+        SystemId.hospital => l10n.systemHospital,
       };
 }

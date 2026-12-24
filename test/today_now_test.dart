@@ -15,9 +15,11 @@ import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/grade_watch.dart';
 import 'package:rucgo/state/hall.dart';
+import 'package:rucgo/state/hospital.dart';
 import 'package:rucgo/state/repair.dart';
 import 'package:rucgo/state/visitor.dart';
 import 'package:rucgo/systems/hall/hall.dart';
+import 'package:rucgo/systems/hospital/hospital.dart';
 import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/systems/visitor/visitor.dart';
 import 'package:rucgo/systems/watch.dart';
@@ -145,6 +147,7 @@ Future<void> _show(
   List<HallApplication> applications = const [],
   List<VisitorBooking> visitors = const [],
   List<RepairTicket> repairs = const [],
+  List<HospitalBooking> hospital = const [],
   Map<String, Object> prefs = const {},
   Set<String> inHand = const {'cardAccount'},
   DateTime Function()? clock,
@@ -171,6 +174,7 @@ Future<void> _show(
       myReservationsProvider.overrideWith((ref) => ref.source(Sources.reservations, () async => reservations)),
       hallApplicationsProvider.overrideWith((ref) => ref.source(Sources.hallApplications, () async => applications)),
       visitorBookingsProvider.overrideWith((ref) => ref.source(Sources.visitorBookings, () async => visitors)),
+      hospitalBookingsProvider.overrideWith((ref) => ref.source(Sources.hospitalBookings, () async => hospital)),
       repairTicketsProvider.overrideWith((ref) => ref.source(Sources.repairTickets, () async => repairs)),
       examsProvider.overrideWith((ref) => ref.source(Sources.exams,
           () async => [(const ExamBatch(id: 'q', term: '2026-2027-1', name: '期末考试', note: null), exams)])),
@@ -303,7 +307,7 @@ void main() {
     await tester.tap(find.text('此刻设置'));
     await tester.pumpAndSettle();
     expect(find.text('显示在日期下方，列出即将开始或临近截止的事项。首页已有对应磁贴的，不重复显示。'), findsOneWidget);
-    expect(find.text('7 类'), findsOneWidget);
+    expect(find.text('8 类'), findsOneWidget);
   });
 
   testWidgets('没放课表：一小时内的下一节出现，十分钟内反色；两件时紧急的在前，每张露出下一张一截',
@@ -442,6 +446,42 @@ void main() {
     expect(find.text('王思远'), findsOneWidget);
     expect(find.text('访客 · 已生效 · 明天 14:00'), findsOneWidget);
     expect(find.text('赵六'), findsNothing);
+  });
+
+  HospitalBooking hospitalOn(int day, int hour, String department, {bool active = true}) => HospitalBooking(
+      department: department,
+      kind: '普通门诊',
+      start: DateTime(2026, 12, day, hour, 20),
+      active: active,
+      cardNumber: '',
+      serial: '',
+      cancelKey: null,
+    );
+
+  testWidgets('挂过号：今天还没到的、明天的各一张卡，写几点前取号；过了的、取消的、后天的不说', (tester) async {
+    await _show(tester,
+        hospital: [
+          hospitalOn(2, 9, '内科'),
+          hospitalOn(2, 15, '外科'),
+          hospitalOn(2, 16, '妇科', active: false),
+          hospitalOn(3, 9, '口腔科'),
+          hospitalOn(4, 9, '眼科'),
+        ],
+        inHand: const {},
+        prefs: {HospitalKeys.used: true});
+    expect(find.text('挂号 · 16:30 前取号'), findsOneWidget);
+    expect(find.text('外科 · 15:20'), findsOneWidget);
+    expect(find.text('挂号 · 明天 11:00 前取号'), findsOneWidget);
+    expect(find.text('口腔科 · 09:20'), findsOneWidget);
+    for (final gone in ['内科', '妇科', '眼科']) {
+      expect(find.textContaining(gone), findsNothing);
+    }
+  });
+
+  testWidgets('没挂过号：不去取', (tester) async {
+    await _show(tester, hospital: [hospitalOn(2, 15, '外科')], inHand: const {});
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayNow)));
+    expect(container.read(hospitalBookingsProvider.exists), isFalse);
   });
 
   testWidgets('没用过访客预约：不去取', (tester) async {

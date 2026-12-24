@@ -30,9 +30,8 @@ DocumentKind documentKind(String contentType, String name) {
 
 Future<void>? _pdfium;
 
-/// 每页的文字，一行一个 [TextLine]，页与页之间有「第 N 页」。扫描件（取出的字平均每页
-/// 不到 20 个）返回 null。
-Future<List<TextLine>?> pdfLines(Uint8List bytes) async {
+/// PDF 引擎，用之前等它准备好。
+Future<void> pdfReady() async {
   try {
     await (_pdfium ??= pdfrxInitialize(tmpPath: Directory.systemTemp.path));
   } on Object {
@@ -40,6 +39,12 @@ Future<List<TextLine>?> pdfLines(Uint8List bytes) async {
     _pdfium = null;
     rethrow;
   }
+}
+
+/// 每页的文字，一行一个 [TextLine]，页与页之间有「第 N 页」。扫描件（取出的字平均每页
+/// 不到 20 个）返回 null。
+Future<List<TextLine>?> pdfLines(Uint8List bytes) async {
+  await pdfReady();
   final doc = await PdfDocument.openData(bytes);
   try {
     final lines = <TextLine>[];

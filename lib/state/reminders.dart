@@ -58,7 +58,7 @@ final shownReminderKindsProvider = Provider<List<ReminderKind>>((ref) {
         ReminderKind.grades => graduate,
         ReminderKind.homework || ReminderKind.courseware => obe,
         ReminderKind.remi => kinds.contains(kind),
-        ReminderKind.usage => false,
+        ReminderKind.usage || ReminderKind.hospital => false,
         _ => true,
       })
         kind,

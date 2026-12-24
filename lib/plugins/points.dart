@@ -134,6 +134,7 @@ abstract final class AppPages {
   static const hall = PlainPage('page.hall@1', describe: '办事大厅页。');
   static const applications = PlainPage('page.applications@1', describe: '我的申请页。');
   static const visitor = PlainPage('page.visitor@1', describe: '访客预约页。');
+  static const hospital = PlainPage('page.hospital@1', describe: '校医院页：挂号与就诊记录。');
   static const fees = PlainPage('page.fees@1', describe: '缴费页。');
   static const income = PlainPage('page.income@1', describe: '收入发放页。');
   static const reserveHall = PagePoint<int>(
@@ -178,7 +179,7 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, hospital, fees, income,
     reserveHall, reserveRoom, hallApply, handin, homework, remi,
   ];
 }

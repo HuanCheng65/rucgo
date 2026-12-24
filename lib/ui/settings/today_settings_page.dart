@@ -285,6 +285,7 @@ String nowKindName(L10n l10n, NowKind kind) => switch (kind) {
       NowKind.money => l10n.todayNowKindMoney,
       NowKind.visitors => l10n.todayNowKindVisitors,
       NowKind.repairs => l10n.todayNowKindRepairs,
+      NowKind.hospital => l10n.todayNowKindHospital,
     };
 
 /// 一类建议在设置与长按菜单里叫什么。校园码、用水码与卡上、功能里的叫法相同。

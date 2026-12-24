@@ -12,6 +12,7 @@ import '../../state/booking.dart';
 import '../../state/evaluation.dart';
 import '../../state/grade_watch.dart';
 import '../../state/hall.dart';
+import '../../state/hospital.dart';
 import '../../state/identity.dart';
 import '../../state/location.dart';
 import '../../state/places.dart';
@@ -23,11 +24,13 @@ import '../../state/term_calendar.dart';
 import '../../state/today_settings.dart';
 import '../../state/today_tiles.dart';
 import '../../state/visitor.dart';
+import '../../systems/hospital/hospital.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/undergraduate/exams.dart';
 import '../../systems/visitor/visitor.dart';
 import '../booking/room_timeline.dart';
 import '../card/card_format.dart';
+import '../hospital/hospital_page.dart';
 import '../repair/repair_common.dart';
 import '../repair/repair_detail_page.dart';
 import '../../systems/repair/repair.dart';
@@ -40,6 +43,7 @@ import 'upcoming_reservations.dart';
 import '../entries.dart';
 import '../../plugins/builtin/item_plugin.dart';
 import '../../plugins/kernel.dart';
+import '../../plugins/points.dart';
 import '../../state/plugins.dart';
 
 /// 此刻里的一件事。
@@ -276,6 +280,7 @@ final builtinNowSources = [
   const NowSource(NowKind.money, _money),
   const NowSource(NowKind.visitors, _visitors),
   const NowSource(NowKind.repairs, _repairs),
+  const NowSource(NowKind.hospital, _hospital),
 ];
 
 /// 下一节课。课表磁贴自己会说。
@@ -489,6 +494,36 @@ List<NowItem> _visitors(NowScope s) {
     }
   }
   return items;
+}
+
+/// 校医院今天、明天的号，只对挂过号的人去取。过了就诊时间和取号的截止时间就不再说。
+List<NowItem> _hospital(NowScope s) {
+  final NowScope(:ref, :l10n) = s;
+  if (!ref.watch(hospitalUsedProvider)) return const [];
+  return [
+    for (final b in ref.watch(hospitalBookingsProvider).value ?? const <HospitalBooking>[])
+      if (b.active &&
+          (b.day == s.today || b.day == s.tomorrow) &&
+          (b.start.isAfter(s.now) || b.pickUpBy.isAfter(s.now)))
+        NowItem(
+          key: 'hospital:${b.start.toIso8601String()}',
+          kind: NowKind.hospital,
+          icon: Icons.local_hospital_rounded,
+          label: l10n.nowHospital,
+          after: b.day == s.tomorrow
+              ? l10n.nowTomorrow(l10n.hospitalPickUpBy(s.clock(b.pickUpBy)))
+              : b.pickUpBy.isAfter(s.now)
+                  ? l10n.hospitalPickUpBy(s.clock(b.pickUpBy))
+                  : null,
+          title: '${b.department} · ${s.clock(b.start)}',
+          urgent: b.day == s.today && b.start.difference(s.now) <= const Duration(minutes: 30),
+          at: b.start,
+          open: (context, _) => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => AppPages.hospital(HospitalPage(booking: b))),
+          ),
+          refresh: TileRefresh([hospitalBookingsProvider]),
+        ),
+  ];
 }
 
 /// 报修：还在处理的，和上次在报修页看过以来有了结果的。只对在 App 里提交过报修的人

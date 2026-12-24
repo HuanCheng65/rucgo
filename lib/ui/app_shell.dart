@@ -475,6 +475,8 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenTopUp():
         _nav.openCard();
         unawaited(TopUpSheet.open(context));
+      case OpenHospital():
+        feature('hospital');
       case OpenPayElectricity():
         push(AppPages.power(const ElectricityPage()));
         unawaited(_payElectricity());

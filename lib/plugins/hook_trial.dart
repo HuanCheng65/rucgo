@@ -398,6 +398,8 @@ Map<String, (Object, Object?)> actionSamples() {
       null,
     ),
     visitorCancel.name: ({'campus': '中关村校区', 'date': ymd(day), 'visitor': '访客'}, null),
+    hospitalBook.name: ({'department': '内科', 'start': local(day.add(const Duration(hours: 9)))}, null),
+    hospitalCancel.name: ({'department': '内科', 'start': local(day.add(const Duration(hours: 9)))}, null),
     cardLossReport.name: (const <String, Object?>{}, null),
     cardLossCancel.name: (const <String, Object?>{}, null),
     evaluationSave.name: (const {'batch': '期末评教', 'course': '机器学习', 'teacher': '王老师'}, null),

@@ -303,4 +303,5 @@ String reminderChannelName(L10n l10n, ReminderKind kind) => switch (kind) {
       ReminderKind.courseware => l10n.reminderCourseware,
       ReminderKind.remi => l10n.assistantName,
       ReminderKind.usage => l10n.usageTitle,
+      ReminderKind.hospital => l10n.reminderChannelHospital,
     };

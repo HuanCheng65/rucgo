@@ -157,6 +157,7 @@ const _now = {
   NowKind.money: '余额与电量不足',
   NowKind.visitors: '访客',
   NowKind.repairs: '报修进度',
+  NowKind.hospital: '校医院的挂号',
 };
 
 /// 应用能整个代替的全部。

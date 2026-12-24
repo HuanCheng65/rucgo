@@ -1,0 +1,446 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
+
+import '../../design/components.dart';
+import '../../design/dialogs.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/sheet.dart';
+import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
+import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
+import '../../state/dependencies.dart';
+import '../../state/hospital.dart';
+import '../../state/reminders.dart';
+import '../../systems/hospital/hospital.dart';
+import '../async_view.dart';
+import '../failure.dart';
+import '../format.dart';
+import 'booking_sheet.dart';
+import 'hospital_page.dart';
+
+/// 一个科室：先选哪天上午或下午，再选具体时间，然后挂号。没有号时可以定放号提醒。
+class DepartmentSheet extends ConsumerStatefulWidget {
+  const DepartmentSheet({super.key, required this.department});
+
+  final HospitalDepartment department;
+
+  /// 挂上了返回 true。
+  static Future<bool?> open(BuildContext context, HospitalDepartment department) => showRucSheet<bool>(
+        context: context,
+        builder: (_) => DepartmentSheet(department: department),
+      );
+
+  @override
+  ConsumerState<DepartmentSheet> createState() => _DepartmentSheetState();
+}
+
+class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
+  int _kind = 0;
+  HospitalSession? _pick;
+
+  /// 点过的时间，没点过就是最早的一个。
+  HospitalTime? _time;
+  bool _booking = false;
+
+  HospitalSchedule get _schedule => widget.department.schedules[_kind];
+
+  static List<HospitalDay> _days(HospitalSchedule s) =>
+      [for (final d in s.days) if (d.morning != null || d.afternoon != null) d];
+
+  Future<void> _book(HospitalForm form, HospitalTime time) async {
+    final l10n = L10n.of(context);
+    setState(() => _booking = true);
+    final order = HospitalOrder(clinic: _schedule.clinic, form: form, time: time);
+    final result = await AsyncValue.guard(() async {
+      await ref.read(campusActionsProvider).bookHospital(order);
+      // 等新的记录到了再收面板，露出来的就是刚挂上的号。取不到不要紧，那一块自己会说。
+      try {
+        await ref.read(hospitalBookingsProvider.future);
+      } on Exception {
+        // 号已经挂上了。
+      }
+    });
+    if (!mounted) return;
+    setState(() => _booking = false);
+    switch (result) {
+      case AsyncData():
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.of(context).pop(true);
+        messenger.showRucSnackBar(l10n.hospitalBooked);
+      case AsyncError(error: ActionDeclined()):
+        break;
+      case AsyncError(error: SessionExpired(:final system)):
+        await signIn(context, ref, system);
+      case AsyncError(:final error):
+        // 选的时间可能刚被别人挂走，签名也只认一次：重新取一遍。
+        ref.invalidate(hospitalFormProvider(form.session));
+        setState(() => _time = null);
+        await showRucNotice(context,
+            title: l10n.hospitalBookFailed, body: errorReason(l10n, error), close: l10n.actionClose);
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  Future<void> _remind() async {
+    final l10n = L10n.of(context);
+    final scheduler = ref.read(reminderSchedulerProvider);
+    if (!await scheduler.port.enabled()) {
+      await scheduler.settings.setPermissionAsked();
+      await scheduler.port.request();
+      ref.invalidate(notificationsAllowedProvider);
+    }
+    final done = await ref.read(hospitalAlarmProvider.notifier).toggle(widget.department.name);
+    if (done || !mounted) return;
+    await showRucNotice(context, title: l10n.hospitalRemindBlocked, close: l10n.actionClose);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final schedules = widget.department.schedules;
+    final days = _days(_schedule);
+    final open = days.any((d) => HospitalHalf.values.any((h) => d.of(h)?.open ?? false));
+    // 换号别时面板不跟着一高一矮。
+    final rows = schedules.map((s) => _days(s).length).fold(0, math.max);
+    return RucSheetFrame(
+      title: widget.department.name,
+      // 时间那一排要滑到面板边缘，所以下半截自己排，不放进有边距的 action。
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+              children: [
+                if (schedules.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                    child: Wrap(
+                      spacing: Gap.s,
+                      children: [
+                        for (final (i, s) in schedules.indexed)
+                          RucChip(
+                            label: s.clinic.rank ?? l10n.hospitalOrdinary,
+                            selected: i == _kind,
+                            muted: true,
+                            onPressed: () => setState(() {
+                              _kind = i;
+                              _pick = _time = null;
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: rows * (_DayRow.height + Gap.s)),
+                  child: days.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 36),
+                          child: Text(
+                            l10n.hospitalNoSchedule,
+                            textAlign: TextAlign.center,
+                            style: t.body.copyWith(color: context.colors.textSecondary),
+                          ),
+                        )
+                      : Column(
+                          children: [
+                            for (final d in days)
+                              _DayRow(
+                                day: d,
+                                picked: _pick,
+                                onPick: _booking
+                                    ? null
+                                    : (s) {
+                                        HapticFeedback.selectionClick();
+                                        setState(() {
+                                          _pick = s;
+                                          _time = null;
+                                        });
+                                      },
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+          if (open) _bookBar(l10n) else _remindBar(l10n),
+        ],
+      ),
+    );
+  }
+
+  Widget _bookBar(L10n l10n) {
+    final pick = _pick;
+    final form = pick == null ? null : ref.watch(hospitalFormProvider(pick));
+    final ready = form != null && form.showsValue ? form.requireValue : null;
+    final time = ready == null ? null : _time ?? ready.times.firstOrNull;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RucExpand(
+          open: pick != null,
+          builder: (context) => form == null ? const SizedBox(height: _Times.height) : _times(l10n, form, time),
+        ),
+        _Bottom(
+          tip: pick == null ? '' : l10n.hospitalBringId(formatDate(l10n, pick.date), clockText(pick.half.pickUpBy)),
+          button: RucButton(
+            label: l10n.hospitalBook,
+            primary: true,
+            busy: _booking,
+            onPressed: time == null ? null : () => _book(ready!, time),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _times(L10n l10n, AsyncValue<HospitalForm> form, HospitalTime? time) {
+    if (form.hasError && !form.isLoading && form.error is HospitalNoPatient) return const NoPatientMessage();
+    return RucAsync(
+      value: form,
+      onRetry: () => ref.invalidate(hospitalFormProvider(_pick!)),
+      loading: const SizedBox(height: _Times.height, child: Center(child: RucSpinner())),
+      data: (f) => f.times.isEmpty
+          ? SizedBox(
+              height: _Times.height,
+              child: Center(
+                child: Text(l10n.hospitalNoTimes, style: context.type.body.copyWith(color: context.colors.textSecondary)),
+              ),
+            )
+          : _Times(
+              key: ValueKey(f.session),
+              times: f.times,
+              selected: time,
+              onPick: _booking ? null : (v) => setState(() => _time = v),
+            ),
+    );
+  }
+
+  Widget _remindBar(L10n l10n) {
+    final alarm = ref.watch(hospitalAlarmProvider);
+    final on = alarm != null && alarm.departments.contains(widget.department.name);
+    final now = DateTime.now();
+    return _Bottom(
+      tip: !on
+          ? l10n.hospitalReleaseDaily
+          : alarm.at.day == now.day
+              ? l10n.hospitalRemindToday
+              : l10n.hospitalRemindTomorrow,
+      button: RucButton(
+        label: on ? l10n.hospitalRemindOff : l10n.hospitalRemind,
+        primary: !on,
+        muted: on,
+        onPressed: _remind,
+      ),
+    );
+  }
+}
+
+/// 面板最下面：一句话和一个键。没有话时也占着地方，选中前后键不动。
+class _Bottom extends StatelessWidget {
+  const _Bottom({required this.tip, required this.button});
+
+  final String tip;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Center(
+                child: Text(
+                  tip,
+                  textAlign: TextAlign.center,
+                  style: context.type.body.copyWith(color: context.colors.textSecondary),
+                ),
+              ),
+            ),
+            button,
+          ],
+        ),
+      );
+}
+
+/// 一天：星期与日期在左，上午、下午两个键。没放号的半天空着。
+class _DayRow extends StatelessWidget {
+  const _DayRow({required this.day, required this.picked, required this.onPick});
+
+  static const height = 52.0;
+
+  final HospitalDay day;
+  final HospitalSession? picked;
+  final ValueChanged<HospitalSession>? onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    return Padding(
+      // 键的右缘与下面的挂号键对齐，日期与标题对齐。
+      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.xs, Gap.s),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 70,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(DateFormat.E(l10n.localeName).format(day.date), style: t.rowTitle),
+                Text(
+                  '${day.date.month}/${day.date.day}',
+                  style: t.figureS.copyWith(fontSize: 13, height: 1.3, color: context.colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+          for (final half in HospitalHalf.values) ...[
+            const SizedBox(width: Gap.s),
+            Expanded(
+              child: switch (day.of(half)) {
+                null => const SizedBox(height: height),
+                final s => _Slot(session: s, selected: identical(s, picked), onTap: onPick),
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Slot extends StatelessWidget {
+  const _Slot({required this.session, required this.selected, required this.onTap});
+
+  final HospitalSession session;
+  final bool selected;
+  final ValueChanged<HospitalSession>? onTap;
+
+  /// 剩这么多以内才写出来，多的写了也没用。
+  static const _few = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final open = session.open;
+    final half = halfName(l10n, session.half);
+    final ink = !open
+        ? c.textTertiary
+        : selected
+            ? c.available
+            : c.onAvailable;
+    return Semantics(
+      button: true,
+      enabled: open,
+      selected: selected,
+      child: RucPressScale(
+        enabled: open,
+        scale: 0.97,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: open && onTap != null ? () => onTap!(session) : null,
+          child: AnimatedContainer(
+            duration: Motion.of(context, Motion.press),
+            constraints: const BoxConstraints(minHeight: _DayRow.height),
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: !open
+                  ? c.available.withValues(alpha: 0)
+                  : selected
+                      ? c.onAvailable
+                      : c.available,
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(Radii.control),
+                side: open ? BorderSide.none : BorderSide(color: c.border, width: 1.5),
+              ),
+            ),
+            child: Text.rich(
+              TextSpan(
+                text: open ? half : l10n.hospitalFull(half),
+                children: [
+                  if (open && session.left <= _few)
+                    TextSpan(
+                      text: '  ${l10n.hospitalLeft(session.left)}',
+                      style: t.rowMeta.copyWith(color: ink),
+                    ),
+                ],
+              ),
+              maxLines: 1,
+              style: open ? t.button.copyWith(color: ink) : t.rowTitle.copyWith(color: ink),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一排可以横滑的具体时间。
+class _Times extends StatelessWidget {
+  const _Times({super.key, required this.times, required this.selected, required this.onPick});
+
+  static const height = 56.0;
+
+  final List<HospitalTime> times;
+  final HospitalTime? selected;
+  final ValueChanged<HospitalTime>? onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return SizedBox(
+      height: height,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 6),
+        itemCount: times.length,
+        separatorBuilder: (_, _) => const SizedBox(width: Gap.s),
+        itemBuilder: (context, i) {
+          final time = times[i];
+          final on = time.value == selected?.value;
+          return Semantics(
+            button: true,
+            selected: on,
+            child: GestureDetector(
+              onTap: onPick == null
+                  ? null
+                  : () {
+                      HapticFeedback.selectionClick();
+                      onPick!(time);
+                      unawaited(Scrollable.ensureVisible(context,
+                          alignment: 0.5, duration: Motion.of(context, Motion.enter), curve: Motion.enterCurve));
+                    },
+              child: AnimatedContainer(
+                duration: Motion.of(context, Motion.press),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(color: on ? c.onAvailable : c.surfaceMuted, shape: rucShape(Radii.control)),
+                child: Text(clockText(time.start), style: t.figureS.copyWith(color: on ? c.available : null)),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
