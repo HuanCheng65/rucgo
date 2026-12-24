@@ -8,6 +8,7 @@ import '../ui/settings/settings_widgets.dart';
 import '../web/engine.dart';
 import '../web/engines.dart';
 import '../web/open_results.dart';
+import '../web/papers.dart';
 import '../web/search.dart';
 
 /// 测试用，不进正式版：在这台手机的不可见 WebView 里打开搜索引擎的结果页，看能不能取到结果、
@@ -56,6 +57,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
   static String _top(List<WebHit> hits) => [for (final h in hits.take(3)) '${h.title}（${h.site}）'].join('\n');
 
   Future<void> _run(String name) async {
+    if (_sources.where((s) => s.name == name).firstOrNull case final PaperSource source) return _runPapers(source);
     final engine = webEngines.where((e) => e.name == name).firstOrNull;
     final searcher = WebSearcher(engines: webEngines, open: openSearchResults);
     final lines = _lines[name] = [];
@@ -76,7 +78,42 @@ class _SearchProbePageState extends State<SearchProbePage> {
     setState(() => _running = null);
   }
 
-  static final _names = [_together, for (final e in webEngines) e.name];
+  static const _papers = [
+    '数字经济 高质量发展',
+    '大语言模型 高等教育',
+    '最低工资 就业 效应',
+    '红楼梦 叙事',
+    '民法典 居住权',
+    '数字金融 author:黄益平',
+    'speculative decoding',
+    'minimum wage employment',
+  ];
+
+  static final _sources = <PaperSource>[const BaiduScholar(open: openSearchResults), OpenAlex(), Arxiv()];
+
+  Future<void> _runPapers(PaperSource source) async {
+    final lines = _lines[source.name] = [];
+    setState(() => _running = source.name);
+    for (final text in _papers) {
+      final query = PaperQuery.parse(text);
+      if (!source.answers(query)) continue;
+      final watch = Stopwatch()..start();
+      String result;
+      try {
+        final got = await source.search(query);
+        result = '${got.length} 条\n${[for (final p in got.take(3)) '${p.title}（${p.venue}，${p.date?.year}）'].join('\n')}';
+      } on PaperSourceFailure catch (error) {
+        result = '失败：${error.reason}';
+      } on Object catch (error) {
+        result = '失败：$error';
+      }
+      if (!mounted) return;
+      setState(() => lines.add('$text\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，$result'));
+    }
+    setState(() => _running = null);
+  }
+
+  static final _names = [_together, for (final e in webEngines) e.name, for (final s in _sources) s.name];
 
   Future<void> _runAll() async {
     for (final name in _names) {
@@ -97,7 +134,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
       children: [
         SettingsGroup(
           first: true,
-          footer: '每项连续搜索 ${_queries.length} 次，搜索词是固定的。测试时不要离开本页。',
+          footer: '每项连续搜索约 ${_queries.length} 次，搜索词是固定的。测试时不要离开本页。',
           children: [
             SettingsTile(title: '依次测试全部', onTap: _running != null ? null : _runAll),
             for (final name in _names)
