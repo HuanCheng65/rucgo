@@ -85,6 +85,10 @@ abstract final class Sources {
 
   // 图书馆
   static const libraryLoans = Source('libraryLoans', Duration(hours: 6));
+  // 校医院
+  static const hospitalBoard = Source('hospitalBoard', Duration(minutes: 5), staleIsWorse: true);
+  static const hospitalBookings = Source('hospitalBookings', Duration(hours: 1));
+  static const hospitalRecords = Source('hospitalRecords', Duration(hours: 6));
 
   // 财务
   /// 只管隔多久去财务系统看一次，取到的在 `finance.dart` 的 financeProvider 里。

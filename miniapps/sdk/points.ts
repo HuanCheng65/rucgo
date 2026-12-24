@@ -759,7 +759,7 @@ export interface AppColors {
 /** 「此刻」里的一张卡。 */
 export interface NowCard {
   id: string;
-  kind: "classes" | "reservations" | "exams" | "evaluation" | "applications" | "money" | "visitors" | "repairs" | "library" | "app";
+  kind: "classes" | "reservations" | "exams" | "evaluation" | "applications" | "money" | "visitors" | "repairs" | "library" | "hospital" | "app";
   /** 是什么，两到四个字，如「上课」「取快递」 */
   label: string;
   /** 主要内容，如「网络与通信 · 立德807」；只有课、预约、考试、评教带着，写了就换掉原来的 */
@@ -966,6 +966,8 @@ export interface WrapPoints {
   'page.applications@1': null;
   /** 访客预约页。 */
   'page.visitor@1': null;
+  /** 校医院页：挂号与就诊记录。 */
+  'page.hospital@1': null;
   /** 图书馆页：在借的书、续借与检索。 */
   'page.library@1': null;
   /** 缴费页。 */
@@ -1273,6 +1275,18 @@ export interface Actions {
     date: string;
     visitor: string;
   }, null];
+  /** 在校医院挂号。 */
+  'action.hospital.book@1': [{
+    /** 科室 */
+    department: string;
+    /** 就诊时间，ISO 时间，不带时区 */
+    start: string;
+  }, null];
+  /** 取消校医院的挂号。 */
+  'action.hospital.cancel@1': [{
+    department: string;
+    start: string;
+  }, null];
   /** 挂失校园卡。 */
   'action.card.loss.report@1': [{
   }, null];
@@ -1422,6 +1436,8 @@ export interface Replaceable {
   'services.waterCode': true;
   /** 服务页的图标「报修」。 */
   'services.repair': true;
+  /** 服务页的图标「校医院」。 */
+  'services.hospital': true;
   /** 服务页的图标「食堂热度」。 */
   'services.canteen': true;
   /** 服务页的图标「预约空间」。 */
@@ -1534,6 +1550,8 @@ export interface Replaceable {
   'today.now.repairs': true;
   /** 今天页「此刻」里的图书到期。代替以后用 provide('today.now@1') 说自己的。 */
   'today.now.library': true;
+  /** 今天页「此刻」里的校医院的挂号。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.hospital': true;
   /** 上课提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
   'reminders.classes': true;
   /** 预约提醒：代替以后 App 不再发，由应用用 notify 自己发。 */

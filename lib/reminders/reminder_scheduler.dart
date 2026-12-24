@@ -319,6 +319,16 @@ class ReminderScheduler {
         return true;
       });
 
+  /// 校医院放号时提醒看 [departments]，排在 [at]；空的就撤掉排好的。没有通知权限时排不了，返回 false。
+  Future<bool> remindHospital(List<String> departments, DateTime at) => _serial(ReminderKind.hospital, () async {
+        await port.cancel(ReminderKind.hospital.idBase);
+        if (departments.isEmpty) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await port.schedule(hospitalReminder(l10n, departments: departments, at: at), l10n);
+        return true;
+      });
+
   /// Remi 主动说了一段。[at] 在以后的排到那时，否则现在就发。[slot] 是当天第几条：不同的不互相盖掉。
   Future<void> notifyRemi({required String title, required String body, required int slot, DateTime? at}) =>
       _serial(ReminderKind.remi, () async {

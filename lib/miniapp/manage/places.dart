@@ -51,9 +51,9 @@ enum PlaceArea {
     ],
     life: [
       'card.', 'repair.', 'canteen.',
-      'page.card@', 'page.trades@', 'page.bill@', 'page.power@', 'page.repair@', 'page.canteen@',
+      'page.card@', 'page.trades@', 'page.bill@', 'page.power@', 'page.repair@', 'page.canteen@', 'page.hospital@',
       'data.card.', 'data.repairs@', 'data.canteens@',
-      'action.card.', 'action.repair.',
+      'action.card.', 'action.repair.', 'action.hospital.',
     ],
     spaces: [
       'bookings.', 'spaces.', 'sports.',

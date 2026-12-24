@@ -16,6 +16,7 @@ import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/evaluation.dart';
 import '../systems/hall/hall.dart';
+import '../systems/hospital/hospital.dart';
 import '../systems/repair/repair.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/smartcard/smartcard.dart';
@@ -115,6 +116,8 @@ const activityJoin = ActionService<ActivityJoin, String>('action.activity.join@1
 const activityLeave = ActionService<int, String>('action.activity.leave@1', policy: _policy);
 const visitorBook = ActionService<VisitorRequest, void>('action.visitor.book@1', policy: _policy);
 const visitorCancel = ActionService<VisitorBooking, void>('action.visitor.cancel@1', policy: _policy);
+const hospitalBook = ActionService<HospitalOrder, void>('action.hospital.book@1', policy: _policy);
+const hospitalCancel = ActionService<HospitalBooking, void>('action.hospital.cancel@1', policy: _policy);
 const cardLossReport = ActionService<CardHolder, void>('action.card.loss.report@1', policy: _policy);
 const cardLossCancel = ActionService<CardHolder, void>('action.card.loss.cancel@1', policy: _policy);
 const evaluationSave = ActionService<EvaluationSave, void>('action.evaluation.save@1', policy: _policy);
@@ -150,6 +153,8 @@ class SchoolActionsPlugin extends Plugin {
     provide(activityLeave);
     provide(visitorBook);
     provide(visitorCancel);
+    provide(hospitalBook);
+    provide(hospitalCancel);
     provide(cardLossReport);
     provide(cardLossCancel);
     provide(evaluationSave);
@@ -268,6 +273,14 @@ final visitorCancelJs = ActionCodec(visitorCancel, args: (b) => {
   'date': ymd(b.start),
   'visitor': b.name,
 });
+final hospitalBookJs = ActionCodec(hospitalBook, args: (o) => {
+  'department': o.clinic.department,
+  'start': local(o.start),
+});
+final hospitalCancelJs = ActionCodec(hospitalCancel, args: (b) => {
+  'department': b.department,
+  'start': local(b.start),
+});
 final cardLossReportJs = ActionCodec(cardLossReport, args: (_) => const {});
 final cardLossCancelJs = ActionCodec(cardLossCancel, args: (_) => const {});
 final evaluationSaveJs = ActionCodec(evaluationSave, args: (a) => {
@@ -288,8 +301,8 @@ final hallRevokeJs = ActionCodec(hallRevoke, args: (id) => {'id': id});
 
 final actionServiceCodecs = <String, JsHookCodec>{
   for (final JsHookCodec c in [
-    spaceBookJs, spaceCancelJs, activityJoinJs, activityLeaveJs, visitorBookJs, visitorCancelJs, cardLossReportJs,
-    cardLossCancelJs, evaluationSaveJs, evaluationSubmitJs, repairSubmitJs, hallSubmitJs, hallRevokeJs,
+    spaceBookJs, spaceCancelJs, activityJoinJs, activityLeaveJs, visitorBookJs, visitorCancelJs, hospitalBookJs,
+    hospitalCancelJs, cardLossReportJs, cardLossCancelJs, evaluationSaveJs, evaluationSubmitJs, repairSubmitJs, hallSubmitJs, hallRevokeJs,
   ])
     c.method.name: c,
 };
@@ -358,6 +371,21 @@ const openActions = [
     'action.visitor.cancel@1',
     describe: '取消访客预约，同一次提交的几天、几位一起取消。',
     args: {'campus': 'string', 'date': 'string', 'visitor': 'string'},
+    result: null,
+  ),
+  ServiceType(
+    'action.hospital.book@1',
+    describe: '在校医院挂号。',
+    args: {
+      'department': {'string': '科室'},
+      'start': {'string': '就诊时间，ISO 时间，不带时区'},
+    },
+    result: null,
+  ),
+  ServiceType(
+    'action.hospital.cancel@1',
+    describe: '取消校医院的挂号。',
+    args: {'department': 'string', 'start': 'string'},
     result: null,
   ),
   ServiceType('action.card.loss.report@1', describe: '挂失校园卡。', args: <String, Object?>{}, result: null),

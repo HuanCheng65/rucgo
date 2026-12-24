@@ -159,6 +159,7 @@ const _now = {
   NowKind.visitors: '访客',
   NowKind.repairs: '报修进度',
   NowKind.library: '图书到期',
+  NowKind.hospital: '校医院的挂号',
 };
 
 /// 应用能整个代替的全部。

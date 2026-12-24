@@ -27,6 +27,7 @@ import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
+import '../hospital/hospital_page.dart';
 import '../mail/mailbox_page.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
@@ -261,6 +262,14 @@ final builtinFeatures = <AppFeature>[
     label: (l10n) => l10n.repairTitle,
     open: (context) => _push(context, AppPages.repair(const RepairPage())),
     openItem: RepairPage.openTicket,
+  ),
+  AppFeature(
+    id: 'hospital',
+    group: FeatureGroup.life,
+    icon: Icons.local_hospital_rounded,
+    label: (l10n) => l10n.hospitalTitle,
+    open: (context) => _push(context, AppPages.hospital(const HospitalPage())),
+    pinnable: false,
   ),
   AppFeature(
     id: 'canteen',

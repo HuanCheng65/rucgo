@@ -146,9 +146,11 @@ void main() {
   });
 
   test('学校数据的 provider 都过了插件', () {
-    // 查空教室的学期底子、办理用的一件件选项、待办来源（在 agenda.todos@1 里改）、统计状态的，不在此列；在借的书还没有开放给应用。
+    // 查空教室的学期底子、办理用的一件件选项、待办来源（在 agenda.todos@1 里改）、统计状态的，不在此列；
+    // 校医院的是病历与处方，不交给应用；在借的书还没有开放给应用。
     const inside = {
-      'serviceApps', 'roomTerm', 'obe', 'courseMails', 'feesCheck', 'evaluationRound', 'libraryLoans',
+      'serviceApps', 'roomTerm', 'obe', 'courseMails', 'feesCheck', 'evaluationRound',
+      'hospitalBoard', 'hospitalBookings', 'hospitalRecords', 'libraryLoans',
     };
     final loose = <String>[];
     for (final f in Directory('lib/state').listSync().whereType<File>()) {

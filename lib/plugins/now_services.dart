@@ -86,6 +86,7 @@ const nowCardShape = {
       'visitors',
       'repairs',
       'library',
+      'hospital',
       'app',
     ],
   },
