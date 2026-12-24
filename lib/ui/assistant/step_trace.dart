@@ -444,7 +444,7 @@ class _Entry extends StatelessWidget {
         AppTopic() => Icons.widgets_outlined,
         CodeTopic() => Icons.code_rounded,
         FindToolsTopic() => Icons.travel_explore_rounded,
-        ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
+        ActivitySearchTopic() || ActivityDetailTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
         VisitorBookTopic() => Icons.badge_outlined,
         CardLossTopic() => Icons.credit_card_off_outlined,
         EvaluationFillTopic() || EvaluationSubmitTopic() => Icons.rate_review_outlined,

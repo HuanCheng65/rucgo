@@ -2770,6 +2770,8 @@
   "assistantStepActivitySearch": "搜索活动「{query}」",
   "@assistantStepActivitySearch": {"placeholders": {"query": {"type": "String"}}},
   "assistantStepActivities": "查看近期活动",
+  "assistantStepActivityDetail": "查看活动「{name}」",
+  "@assistantStepActivityDetail": {"placeholders": {"name": {"type": "String"}}},
   "assistantStepJoinActivity": "报名{name}",
   "@assistantStepJoinActivity": {"placeholders": {"name": {"type": "String"}}},
   "assistantStepJoin": "报名活动",

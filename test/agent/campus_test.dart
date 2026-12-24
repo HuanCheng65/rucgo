@@ -765,13 +765,25 @@ void main() {
       expect(s.fetched.where((u) => u.host == 'example.com'), isEmpty);
     });
 
-    test('GBK 编码的旧页面说明读不了；没有文字的页面说明原因', () async {
+    test('GBK 编码的旧页面：按响应头、页面声明解码，都没写的试出来', () async {
+      const body = '通知：图书馆闭馆';
+      // 「通知：图书馆闭馆」的 GBK 字节。
+      const gbk = [0xCD, 0xA8, 0xD6, 0xAA, 0xA3, 0xBA, 0xCD, 0xBC, 0xCA, 0xE9, 0xB9, 0xDD, 0xB1, 0xD5, 0xB9, 0xDD];
+      List<int> page(String head) => [...ascii.encode('<html><head>$head</head><body><p>'), ...gbk, ...ascii.encode('</p></body></html>')];
+      final s = _setup(files: {
+        'http://old.ruc.edu.cn/meta.htm': ('text/html', page('<meta http-equiv="Content-Type" content="text/html; charset=gb2312">')),
+        'http://old.ruc.edu.cn/header.htm': ('text/html; charset=GBK', page('')),
+        'http://old.ruc.edu.cn/none.htm': ('text/html', page('')),
+      });
+      for (final name in ['meta', 'header', 'none']) {
+        expect((await _open(s, 'http://old.ruc.edu.cn/$name.htm'))['content'], contains(body), reason: name);
+      }
+    });
+
+    test('没有文字的页面说明原因', () async {
       final s = _setup(extraPages: {
-        'http://old.ruc.edu.cn/a.htm': '<html><head><meta http-equiv="Content-Type" content="text/html; charset=gb2312"></head><body>x</body></html>',
         'http://app.ruc.edu.cn/': '<html><body><div id="app"></div><script src="/app.js"></script></body></html>',
       });
-      final gbk = await _open(s, 'http://old.ruc.edu.cn/a.htm');
-      expect(gbk['error'], contains('GBK'));
       final empty = await _open(s, 'http://app.ruc.edu.cn/');
       expect(empty['open_only'], allOf(contains('脚本生成'), contains('浏览器里打开超时')));
     });

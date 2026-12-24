@@ -5,6 +5,7 @@ import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
 import '../../net/credential_scope.dart' show preferHttps;
+import '../../net/gb18030.dart';
 import '../../net/http_client.dart';
 import '../../systems/portal/notice.dart';
 import '../campus/directory.dart';
@@ -13,6 +14,7 @@ import '../campus/guard.dart';
 import '../campus/images.dart';
 import '../campus/lines.dart';
 import '../campus/outline.dart';
+import '../campus/page_refs.dart';
 import '../campus/session.dart';
 import '../results.dart';
 import '../tool.dart';
@@ -180,7 +182,7 @@ class CampusReadTool extends AgentTool {
         final name = response.url.pathSegments.lastOrNull ?? url.toString();
         return _document(CampusPage(url: url, title: name, attachment: true), response, view, context, cite: cite);
       case _Page(:final page):
-        final refs = _Refs(context, page.url);
+        final refs = PageRefs(context, page.url);
         final body = page.document.body;
         if (body == null) throw StateError('${page.url} 没有 body');
         final lines = <TextLine>[];
@@ -240,7 +242,7 @@ class CampusReadTool extends AgentTool {
   static int _chars(Element e) => e.text.replaceAll(RegExp(r'\s+'), '').length;
 
   /// 整页里的附件链接（博达的附件列在正文块外面）。
-  static List<Map<String, String>> _attachments(Document doc, Uri base, _Refs refs) {
+  static List<Map<String, String>> _attachments(Document doc, Uri base, PageRefs refs) {
     final seen = <String>{};
     final out = <Map<String, String>>[];
     for (final a in doc.querySelectorAll('a[href]')) {
@@ -329,13 +331,27 @@ class CampusReadTool extends AgentTool {
   /// 博达站的附件下载会先给一张验证码页。
   static bool _isCaptcha(String source) => source.contains('createimage.jsp') && source.contains('codeValue');
 
+  static final _charset = RegExp(r"""charset\s*=\s*["']?\s*([\w-]+)""", caseSensitive: false);
+
+  /// 网页的字节解成文字。编码先看响应头，再看页面开头声明的；都没写、又不是 UTF-8 的，
+  /// 按学校旧系统常用的 GBK 试。
   static String _decode(CampusResponse response) {
-    final head = latin1.decode(response.bytes.take(2048).toList(), allowInvalid: true).toLowerCase();
-    final declared = '${response.contentType.toLowerCase()} $head';
-    if (RegExp(r"""charset\s*=\s*["']?(gb2312|gbk|gb18030)""").hasMatch(declared)) {
-      throw ToolUnavailable('${response.url} 是 GBK 编码的旧页面，暂时读不了。要用户自己看的，在提到它的句末标上它的编号。');
+    final bytes = response.bytes;
+    final head = latin1.decode(bytes.take(2048).toList());
+    final declared = (_charset.firstMatch(response.contentType) ?? _charset.firstMatch(head))?[1]?.toLowerCase();
+    if (const {'gb2312', 'gbk', 'gb18030', 'x-gbk'}.contains(declared)) return decodeGb18030(bytes).text;
+    if (declared == null) {
+      try {
+        return utf8.decode(bytes);
+      } on FormatException {
+        try {
+          return decodeGb18030(bytes, fatal: true).text;
+        } on FormatException {
+          // 两种都不是，照 UTF-8 取能认出的部分。
+        }
+      }
     }
-    return utf8.decode(response.bytes, allowMalformed: true);
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   // -------------------------------------------------------------------------
@@ -428,7 +444,7 @@ class CampusReadTool extends AgentTool {
     }
     final detail = await context.data.noticeDetail(n.id);
     final base = Uri.parse('https://my.ruc.edu.cn/');
-    final refs = _Refs(context, base);
+    final refs = PageRefs(context, base);
     final body = html.parse(detail.contentHtml).body;
     final lines = body == null ? <TextLine>[] : Outliner(base: base, refs: refs, fold: false, rootPath: const []).outline(body);
     final attachments = [
@@ -577,56 +593,6 @@ class _View {
       throw ToolArgumentError(e.message.toString());
     }
     return out;
-  }
-}
-
-/// 大纲里的编号接到对话的短编号表上：链接 `l_`、附件 `f_`、块 `mn_` 与 `b_`。出现过的
-/// 链接都记为可读。
-class _Refs implements OutlineRefs {
-  _Refs(this.context, this.page);
-
-  final ToolContext context;
-  final Uri page;
-
-  /// 这一页给了编号的链接与附件，交给界面：回答里能引用、能放成入口。
-  final items = <String, ViewItem>{};
-
-  @override
-  String link(Uri url, String text, {bool? attachment}) {
-    context.campus.allow(url);
-    final att = attachment ?? isAttachment(url, text);
-    final page = CampusPage(url: url, title: text, attachment: att);
-    final id = context.refs.put(att ? 'f' : 'l', CampusSession.key(url), page);
-    items[id] = PageItem(page);
-    return id;
-  }
-
-  @override
-  String block(String prefix, List<int> path, String label) => context.refs
-      .put(prefix, '${CampusSession.key(page)} ${path.join('.')}', CampusBlock(url: page, path: path, label: label));
-
-  /// 这一页给了编号的图，读完知道页面标题以后补上来源（[sourced]）。
-  final _images = <(String, CampusImage)>[];
-
-  @override
-  String image(Uri url, String label) {
-    final image = CampusImage(url: url, label: label, page: page);
-    final id = context.refs.put('img', _imageKey(url), image);
-    _images.add((id, image));
-    // 写在页面里的图（data: 地址）没有能打开的网址，不交给界面。
-    if (url.data == null) {
-      items[id] = PageItem(CampusPage(url: url, title: label.isEmpty ? url.pathSegments.lastOrNull ?? url.host : label));
-    }
-    return id;
-  }
-
-  static String _imageKey(Uri url) => url.data == null ? CampusSession.key(url) : url.toString();
-
-  /// 补上这一页图片的来源：所在页面的标题。
-  void sourced(String? title) {
-    for (final (_, i) in _images) {
-      context.refs.put('img', _imageKey(i.url), CampusImage(url: i.url, label: i.label, source: title, page: page));
-    }
   }
 }
 

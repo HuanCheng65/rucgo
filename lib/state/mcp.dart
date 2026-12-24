@@ -55,6 +55,20 @@ class McpServersNotifier extends AsyncNotifier<List<McpServer>> {
   }
 }
 
+/// 任务对话里的外部服务：只有声明了只读的工具，其余的每次都要用户在卡片上确认，后台没有人按。
+/// [names] 是有这种工具的服务。读不出清单、连不上的都当作没有，不耽误任务。
+Future<({List<AgentTool> tools, List<String> names})> taskServices(Future<List<McpServer>> Function() servers, McpHub Function() hub) async {
+  try {
+    final on = [for (final s in await servers()) if (s.enabled) s];
+    if (on.isEmpty) return (tools: const <AgentTool>[], names: const <String>[]);
+    final tools = await hub().agentTools(on, readOnly: true);
+    final names = {for (final t in tools) if (t is ExternalReadTool) t.server.name};
+    return (tools: tools, names: [...names]);
+  } on Object {
+    return (tools: const <AgentTool>[], names: const <String>[]);
+  }
+}
+
 final mcpHubProvider = Provider<McpHub>((ref) {
   final hub = McpHub(ref.watch(mcpConnectorProvider));
   ref.onDispose(hub.dispose);
@@ -125,8 +139,9 @@ class McpHub {
   }
 
   /// 一问开始时给模型的外部工具：开着的服务各自开着的工具，按服务在清单里的先后。
-  /// 没取过清单的现取，最多等 [wait]；取不到的这一问就没有它的工具。
-  Future<List<AgentTool>> agentTools(List<McpServer> servers, {Duration wait = const Duration(seconds: 8)}) async {
+  /// 没取过清单的现取，最多等 [wait]；取不到的这一问就没有它的工具。[readOnly] 为真时只给
+  /// 声明了只读的。
+  Future<List<AgentTool>> agentTools(List<McpServer> servers, {bool readOnly = false, Duration wait = const Duration(seconds: 8)}) async {
     final on = [for (final s in servers) if (s.enabled) s];
     final lists = await Future.wait([
       for (final s in on)
@@ -134,7 +149,7 @@ class McpHub {
     ]);
     return [
       for (final (i, s) in on.indexed)
-        if (lists[i] case final list?) ...externalTools(s, list, call),
+        if (lists[i] case final list?) ...externalTools(s, readOnly ? [for (final t in list) if (t.readOnly) t] : list, call),
     ];
   }
 
