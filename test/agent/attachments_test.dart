@@ -3,6 +3,8 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,6 +67,15 @@ void main() {
     await unreadable('有密码.xlsx', [0xD0, 0xCF, 0x11, 0xE0, 0, 0], UnreadableFile.broken);
     await unreadable('a.zip', [0x50, 0x4B, 3, 4, 0], UnreadableFile.unsupported);
     await unreadable('坏.pdf', utf8.encode('%PDF-1.7 坏了'), UnreadableFile.broken);
+  });
+
+  test('压缩包打得开、内容读不出来的 Office 文件照样收下，写明用 python 打开', () async {
+    final zip = ZipDecoder().decodeBytes(File('test/fixtures/documents/exams.xlsx').readAsBytesSync());
+    zip.addFile(ArchiveFile.string('xl/worksheets/sheet1.xml', '<worksheet><row>'));
+    final picked = await pick('问卷.xlsx', bytes: ZipEncoder().encode(zip));
+    expect((picked.info.kind, picked.info.count), (SentKind.sheet, null));
+    final seen = await describeFiles(storeFiles([picked], '${tmp.path}/files'), images: true);
+    expect(seen.block, matches(RegExp(r'<file path="/files/问卷.xlsx" size="\d+ KB">\n没能提取出文字，用 python 打开这个文件。\n</file>')));
   });
 
   test('重名加编号，名字里的特殊字符去掉，图片用文件头认', () async {
