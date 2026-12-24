@@ -6,6 +6,6 @@ import 'open_web.dart';
 const _desktop =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 
-/// 在不可见的浏览器里打开一家搜索引擎的结果页。
-Future<({Uri url, String html})> openSearchResults(Uri address) =>
-    renderPage(address, userAgent: _desktop, allow: (url) => OpenWeb.refusal(url) == null);
+/// 在不可见的浏览器里打开一家搜索引擎的结果页。[until] 见 [renderPage]。
+Future<({Uri url, String html})> openSearchResults(Uri address, {String? until}) =>
+    renderPage(address, userAgent: _desktop, until: until, allow: (url) => OpenWeb.refusal(url) == null);

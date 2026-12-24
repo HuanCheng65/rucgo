@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
@@ -10,13 +11,15 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 /// Cookie，校外经 WebVPN 的网关凭据也在其中。
 ///
 /// 页面加载完以后每半秒看一次正文的字数，有字且连着两次不变就算画完；脚本一直在
-/// 改（轮播、计时）的页面最多再等 [settle]。不加载图片。[userAgent] 不给时用 WebView 自己的。
+/// 改（轮播、计时）的页面最多再等 [settle]。先画出菜单、过一会儿才有内容的页面，给出内容的
+/// 选择器 [until]，见到它才开始看。不加载图片。[userAgent] 不给时用 WebView 自己的。
 Future<({Uri url, String html})> renderPage(
   Uri url, {
   Duration timeout = const Duration(seconds: 20),
   Duration settle = const Duration(seconds: 8),
   String? userAgent,
   bool Function(Uri url)? allow,
+  String? until,
 }) async {
   final loaded = Completer<void>();
   final headless = HeadlessInAppWebView(
@@ -55,7 +58,11 @@ Future<({Uri url, String html})> renderPage(
     final deadline = DateTime.now().add(settle);
     var last = -1;
     while (DateTime.now().isBefore(deadline)) {
-      final n = await controller.evaluateJavascript(source: 'document.body ? document.body.innerText.length : 0');
+      final n = await controller.evaluateJavascript(
+        source: until == null
+            ? 'document.body ? document.body.innerText.length : 0'
+            : 'document.querySelector(${jsonEncode(until)}) ? document.body.innerText.length : 0',
+      );
       final length = n is num ? n.toInt() : 0;
       if (length > 0 && length == last) break;
       last = length;
