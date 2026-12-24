@@ -21,17 +21,15 @@ class SearchProbePage extends StatefulWidget {
 }
 
 class _SearchProbePageState extends State<SearchProbePage> {
+  /// 两次之间停一会儿：平时一次对话也就搜几次，连续不停地搜不是真实的用法。
+  static const _pause = Duration(seconds: 5);
+
   static const _queries = [
     '全国大学生数学建模竞赛 报名时间',
-    '计算机 夏令营 报名要求',
     'Attention Is All You Need 论文',
     '大学英语六级 考试时间',
-    'Python 读取 Excel 表格',
     '北京 周末 天气',
-    '挑战杯 参赛条件',
-    'site:arxiv.org large language model agent',
     '普通话水平测试 报名 北京',
-    '学术论文 参考文献 格式',
   ];
 
   final _lines = <String, List<String>>{};
@@ -41,7 +39,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
 
   /// 一家一家地查，看它自己的结果。
   Future<(String, bool)> _one(WebEngine engine, WebQuery query) async {
-    final opened = await openSearchResults(engine.address(query, DateTime.now()));
+    final opened = await openSearchResults(engine.address(query, DateTime.now()), until: engine.result);
     final page = engine.parse(opened.url, opened.html, DateTime.now());
     if (page.verify) return ('要求验证，已停止', true);
     return ('${page.hits.length} 条\n${page.hits.isEmpty ? '停在 ${opened.url.host}${opened.url.path}' : _top(page.hits)}', false);
@@ -74,19 +72,16 @@ class _SearchProbePageState extends State<SearchProbePage> {
       setState(() => lines.add('$text\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，$result'));
       // 要求验证就停下，不接着试。
       if (stop) break;
+      await Future<void>.delayed(_pause);
     }
     setState(() => _running = null);
   }
 
   static const _papers = [
     '数字经济 高质量发展',
-    '大语言模型 高等教育',
-    '最低工资 就业 效应',
     '红楼梦 叙事',
-    '民法典 居住权',
     '数字金融 author:黄益平',
     'speculative decoding',
-    'minimum wage employment',
   ];
 
   static final _sources = <PaperSource>[const BaiduScholar(open: openSearchResults), OpenAlex(), Arxiv()];
@@ -109,6 +104,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
       }
       if (!mounted) return;
       setState(() => lines.add('$text\n${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，$result'));
+      await Future<void>.delayed(_pause);
     }
     setState(() => _running = null);
   }
@@ -134,7 +130,7 @@ class _SearchProbePageState extends State<SearchProbePage> {
       children: [
         SettingsGroup(
           first: true,
-          footer: '每项连续搜索约 ${_queries.length} 次，搜索词是固定的。测试时不要离开本页。',
+          footer: '每项搜索约 ${_queries.length} 次，每次间隔 ${_pause.inSeconds} 秒，搜索词是固定的。测试时不要离开本页。',
           children: [
             SettingsTile(title: '依次测试全部', onTap: _running != null ? null : _runAll),
             for (final name in _names)
