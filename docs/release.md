@@ -73,7 +73,7 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 
 ## 发版
 
-1. 改 `pubspec.yaml` 的 `version`，写好更新说明：`docs/release-notes/<版本名>.md` 是分组的完整版（`## 分组`、`- **要点** 一句说明`），0.1.0-beta.3 起的更新面板与关于页「本次更新」按组显示；`docs/release-notes/<版本名>.txt` 是逐行的简版（一行一条），留给还不认分组的旧版应用。一起单独提交（`chore(release): 0.1.0-beta.1`）。
+1. 改 `pubspec.yaml` 的 `version`，写好更新说明：`docs/release-notes/<版本名>.md` 是分组的完整版（`## 分组`、`- **要点** 一句说明`），0.1.0-beta.3 起的更新面板与关于页「本次更新」按组显示；`docs/release-notes/<版本名>.txt` 是逐行的简版（一行一条），留给还不认分组的旧版应用。一起单独提交（`chore(release): 0.1.0-beta.1`）。功能较多的版本再做图文版，见下面「图文版更新说明」。
 2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），与 main 一起推到 GitHub（`git push origin main v0.1.0-beta.1`）。
 
 推到 main 触发 `.github/workflows/ci.yml`：跑静态分析与测试，通过后三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），留作产物 14 天。
@@ -92,6 +92,19 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 发版的包必须分 ABI 打：版本号另加架构偏移（arm64 +2000，armeabi-v7a +1000，x86_64 +4000），与此前发给测试者的包一致。`ci.yml` 日常打的包同样分 ABI（`0.1.0-beta.1` 的 arm64 包是 12030），能直接覆盖装在发版包上。本机打包也要加 `--split-per-abi`：只给 `--target-platform` 时版本号没有偏移（装不上），插件自带的原生库还会三种架构全带。
 
 本机打包照旧用 `tool/build_release.sh`，自己装或临时给人时用；本机发到更新渠道见 `tool/publish_update.sh` 开头的说明。
+
+### 图文版更新说明
+
+更新面板与关于页「本次更新」优先显示图文版：主要的几项功能一项一块磁贴，点开是大图和几条短说明，其余的归在「其他更新」。没做的版本显示分组的文字版，再旧的应用显示逐行简版，所以 `.md` 与 `.txt` 照旧要写。
+
+内容写在 `assets/whats_new/whats_new.json`（格式见 `lib/update/whats_new.dart`），图放在同一个文件夹。只留要发的这一版：换新版时把旧图删掉，`version` 改成要发的版本名，对不上的不会显示。
+
+- 磁贴按顺序排，一行是一个 `wide`，或一个 `tall` 加两个 `small`，或两个 `small`。排不满时整份不生效，`test/update/whats_new_test.dart` 会报。
+- 图是 webp，按 3 倍出：`wide` 1050×348，`tall` 513×624，`small` 513×300，大图 1050×600。浅色、深色各一套，全部加起来控制在 500 KB 左右。
+- 图里放真实的界面截图，用示例数据，不能出现真实的姓名、学号、宿舍楼号。磁贴左上角留出 40 高写名字，图里已经有字标时把 `titled` 设为 `false`。
+- `open` 是装好以后从关于页能直接去的功能（`lib/ui/entries.dart` 里的 id，Remi 的设置写 `remi`）。
+
+更新面板由用户手机上的旧版应用画，图随 `latest.json` 下发：`publish_update.sh` 把图传到桶里的 `whats-new/<版本名>/`，再把内容写进说明文件。
 
 ### 正式版与测试版
 

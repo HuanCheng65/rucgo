@@ -13,8 +13,10 @@ import '../../state/settings.dart';
 import '../../update/release_notes.dart';
 import '../../update/update_provider.dart';
 import '../../update/update_state.dart';
+import '../../update/whats_new.dart';
 import '../update/release_notes_view.dart';
 import '../update/update_sheet.dart';
+import '../update/whats_new_sheet.dart';
 import 'debug_page.dart';
 import 'settings_widgets.dart';
 
@@ -33,10 +35,45 @@ final currentReleaseNotesProvider = FutureProvider<List<ReleaseNoteSection>>((
   }
 }, name: 'currentReleaseNotes');
 
+/// 打进包里的图文版更新说明。这一版没做图文版时为 null，「本次更新」显示文字版。
+final currentWhatsNewProvider = FutureProvider<WhatsNew?>((ref) async {
+  final info = await ref.watch(appVersionProvider.future);
+  return WhatsNew.parseBundled(await rootBundle.loadString(WhatsNew.asset), version: info.version);
+}, name: 'currentWhatsNew');
+
 /// 关于：图标、名称、版本，下面是检查更新与「接收测试版更新」，再一组「本次更新」、「数据说明」与「开源许可」；开了
 /// 开发者模式时最下面单独一组「调试」。
 class AboutPage extends ConsumerWidget {
   const AboutPage({super.key});
+
+  /// 有图文版就弹图文版，没有的弹分组的文字版。
+  void _openNotes(
+    BuildContext context, {
+    required String version,
+    required List<ReleaseNoteSection> notes,
+    required WhatsNew? whatsNew,
+  }) {
+    if (whatsNew != null) {
+      showWhatsNewSheet(context, content: whatsNew, version: version);
+      return;
+    }
+    showRucSheet<void>(
+      context: context,
+      builder: (_) => RucSheetFrame(
+        title: L10n.of(context).aboutReleaseNotes,
+        titleSuffix: TextSpan(
+          children: [
+            const WidgetSpan(child: SizedBox(width: Gap.s)),
+            TextSpan(
+              text: version,
+              style: context.type.figureS,
+            ),
+          ],
+        ),
+        children: [ReleaseNotesView(sections: notes)],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,6 +82,7 @@ class AboutPage extends ConsumerWidget {
     final c = context.colors;
     final info = ref.watch(appVersionProvider).value;
     final notes = ref.watch(currentReleaseNotesProvider).value ?? const [];
+    final whatsNew = ref.watch(currentWhatsNewProvider).value;
     // 版本名带着提交号（0.1.0-alpha.1+3f2a1c9）；版本号由版本名算出，不再显示。
     final version = info == null ? null : l10n.aboutVersion(info.version);
 
@@ -80,25 +118,10 @@ class AboutPage extends ConsumerWidget {
           ),
           SettingsGroup(
             children: [
-              if (notes.isNotEmpty && info != null)
+              if ((notes.isNotEmpty || whatsNew != null) && info != null)
                 SettingsTile(
                   title: l10n.aboutReleaseNotes,
-                  onTap: () => showRucSheet<void>(
-                    context: context,
-                    builder: (_) => RucSheetFrame(
-                      title: l10n.aboutReleaseNotes,
-                      titleSuffix: TextSpan(
-                        children: [
-                          const WidgetSpan(child: SizedBox(width: Gap.s)),
-                          TextSpan(
-                            text: info.version.split('+').first,
-                            style: t.figureS,
-                          ),
-                        ],
-                      ),
-                      children: [ReleaseNotesView(sections: notes)],
-                    ),
-                  ),
+                  onTap: () => _openNotes(context, version: info.version.split('+').first, notes: notes, whatsNew: whatsNew),
                 ),
               SettingsTile(
                 title: l10n.aboutDataNotes,

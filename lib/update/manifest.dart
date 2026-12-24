@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'release_notes.dart';
 import 'version.dart';
+import 'whats_new.dart';
 
 /// 发布渠道（Cloudflare R2 的 rucgo-releases 桶）的公开地址，`latest.json`、`beta.json`
 /// 与各个安装包都在它下面。是桶在 R2 里绑的自定义域名。0.1.0 及以前的版本用的是
@@ -72,6 +73,7 @@ class ApkAsset {
 /// 大小与摘要，至少要有 arm64-v8a。
 ///
 /// `sections` 可省，是分组的更新说明（见 [ReleaseNoteSection]），有就按组显示；
+/// `whatsNew` 可省，是图文版（见 [WhatsNew]），有就优先用它。
 /// `notes` 是同一份说明的逐行简版，0.1.0-beta.3 以前的应用只认它，所以一直要给。
 @immutable
 class UpdateInfo {
@@ -83,6 +85,7 @@ class UpdateInfo {
     required this.apks,
     this.minSupported,
     this.sections = const [],
+    this.whatsNew,
   });
 
   final String versionName;
@@ -94,6 +97,9 @@ class UpdateInfo {
 
   /// 分组的更新说明；没给或格式不对时为空，退回 [notes]。
   final List<ReleaseNoteSection> sections;
+
+  /// 图文版的更新说明；没给或格式不对时为 null，退回 [sections]。
+  final WhatsNew? whatsNew;
 
   /// ABI（如 `arm64-v8a`）→ 安装包。
   final Map<String, ApkAsset> apks;
@@ -186,6 +192,7 @@ class UpdateInfo {
       publishedAt: publishedAt,
       notes: notes,
       sections: ReleaseNoteSection.fromJson(json['sections']) ?? const [],
+      whatsNew: WhatsNew.fromJson(json['whatsNew']),
       apks: apks,
       minSupported: minSupported as String?,
     );

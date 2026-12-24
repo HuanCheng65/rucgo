@@ -25,6 +25,7 @@ Widget _app(MemoryPrefs prefs) => ProviderScope(
       ),
     ),
     currentReleaseNotesProvider.overrideWith((ref) async => const []),
+    currentWhatsNewProvider.overrideWith((ref) async => null),
   ],
   child: MaterialApp(
     localizationsDelegates: L10n.localizationsDelegates,
