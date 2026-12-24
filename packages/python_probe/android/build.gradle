@@ -162,6 +162,12 @@ def bundleSandbox = tasks.register('bundleSandbox') {
             from 'src/main/sandbox/bootstrap.py'
             into assets
         }
+        // 拿 Python 的一个扩展当作运行时下载来的动态库。
+        project.copy {
+            from new File(folder, 'target/lib-dynload/arm64-v8a/_decimal.cpython-313-aarch64-linux-android.so')
+            into assets
+            rename { 'library.bin' }
+        }
         // 不随 App 带、运行时才装进去的库，拿它试装库。
         new File(assets, 'markdown.whl').bytes = fetch('https://files.pythonhosted.org/packages/61/54/188fcc228c71a4ae33244008af08c2e7b1945b657390f56d82dfbe4059f0/markdown-3.11.4-py3-none-any.whl', '2e30b19cead1968f391206e184ca67dfe6805c2eb8f383fb07b4dc90f8288075')
     }

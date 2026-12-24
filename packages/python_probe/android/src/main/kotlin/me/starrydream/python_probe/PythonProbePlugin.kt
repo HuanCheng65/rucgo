@@ -168,6 +168,10 @@ class IsolatedService : ProbeService() {
             "read" to "${read - started}",
             "again" to "${again - read}",
             "install" to try { Sandbox.run(INSTALL, emptyMap()) } catch (e: Throwable) { "不能：${e.message}" },
+            "download" to attempt {
+                val library = assets.open("python_sandbox/library.bin").use { it.readBytes() }
+                Sandbox.load(library)?.let { "不能：${it.decodeToString()}" } ?: "能"
+            },
             "memory" to "${Debug.getPss() / 1024}",
         )
     }
@@ -202,6 +206,9 @@ private object Sandbox {
 
     fun run(code: String, files: Map<String, ByteArray>) =
         run(code.encodeToByteArray() + 0, files.keys.toTypedArray(), files.values.toTypedArray()).decodeToString()
+
+    /** 从内存装载一个动态库，失败时返回原因。 */
+    external fun load(library: ByteArray): ByteArray?
 
     private external fun start(bootstrap: ByteArray, bundle: ByteArray, native: String): ByteArray?
 

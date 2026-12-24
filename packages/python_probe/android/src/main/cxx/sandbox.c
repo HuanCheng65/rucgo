@@ -112,8 +112,13 @@ char *sandbox_run(const char *code, const char **names, const char **contents, c
 }
 
 #ifdef __ANDROID__
+#include <android/dlext.h>
+#include <dlfcn.h>
+#include <errno.h>
 #include <jni.h>
 #include <stdlib.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 static jobject text_of(JNIEnv *env, const char *text) {
     // NewStringUTF 要的是改过的 UTF-8，直接给字节，由那边解。
@@ -133,6 +138,37 @@ JNIEXPORT jobject JNICALL Java_me_starrydream_python_1probe_Sandbox_start(
     (*env)->ReleaseStringUTFChars(env, native, path);
     (*env)->ReleaseByteArrayElements(env, bundle, data, JNI_ABORT);
     (*env)->ReleaseByteArrayElements(env, bootstrap, script, JNI_ABORT);
+    return error ? text_of(env, error) : NULL;
+}
+
+// 把一个动态库只放在内存里装载，磁盘上没有它：运行时下载的库能不能用就看这一步。
+// 成功返回 NULL，失败返回卡在哪一步。
+static const char *load_from_memory(const char *content, size_t size) {
+    int fd = (int)syscall(__NR_memfd_create, "library", 0);
+    if (fd < 0) {
+        snprintf(failure, sizeof failure, "memfd_create: %s", strerror(errno));
+        return failure;
+    }
+    for (size_t done = 0; done < size;) {
+        ssize_t wrote = write(fd, content + done, size - done);
+        if (wrote <= 0) {
+            snprintf(failure, sizeof failure, "write: %s", strerror(errno));
+            close(fd);
+            return failure;
+        }
+        done += (size_t)wrote;
+    }
+    android_dlextinfo info = {.flags = ANDROID_DLEXT_USE_LIBRARY_FD, .library_fd = fd};
+    void *library = android_dlopen_ext("libdownloaded.so", RTLD_NOW | RTLD_LOCAL, &info);
+    if (!library) snprintf(failure, sizeof failure, "dlopen: %s", dlerror());
+    close(fd);
+    return library ? NULL : failure;
+}
+
+JNIEXPORT jobject JNICALL Java_me_starrydream_python_1probe_Sandbox_load(JNIEnv *env, jobject self, jbyteArray library) {
+    jbyte *content = (*env)->GetByteArrayElements(env, library, NULL);
+    const char *error = load_from_memory((const char *)content, (size_t)(*env)->GetArrayLength(env, library));
+    (*env)->ReleaseByteArrayElements(env, library, content, JNI_ABORT);
     return error ? text_of(env, error) : NULL;
 }
 
