@@ -9,6 +9,7 @@ library;
 
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart' show AgentLimit;
+import '../agent/attachments.dart';
 import '../agent/chat.dart';
 import '../agent/agents.dart';
 import '../agent/citations.dart';
@@ -31,9 +32,11 @@ sealed class ChatEvent {
 
 /// 用户问了一句，新的一问开始。[asked] 不为空时，这句话是回答 Remi 的那个提问。
 class QuestionSent extends ChatEvent {
-  const QuestionSent(super.at, this.question, {this.asked});
+  const QuestionSent(super.at, this.question, {this.asked, this.sent});
 
+  /// 只发了文件时是空串。
   final String question;
+  final Sent? sent;
   final String? asked;
 }
 
@@ -45,12 +48,16 @@ class WokenUp extends ChatEvent {
 /// 这一问写成的那条消息发给了模型。[answers] 不为空时它是那次 ask_user 的结果。
 /// [reported] 是随它告诉模型的事有几件（见 [ModelNoteAdded]）。
 class QuestionPosted extends ChatEvent {
-  const QuestionPosted(super.at, this.message, {this.answers, this.reported = 0, this.before = const []});
+  const QuestionPosted(super.at, this.message,
+      {this.answers, this.reported = 0, this.before = const [], this.after = const []});
 
   final ChatMessage message;
 
   /// 排在它前面、随它一起定下的几条（后台唤醒时，给上次没人回答的提问收尾）。
   final List<ChatMessage> before;
+
+  /// 跟在它后面的：用户随这一问发来的图。
+  final List<ChatMessage> after;
   final String? answers;
   final int reported;
 }
@@ -233,9 +240,10 @@ class PluginRecorded extends ChatEvent {
 
 /// 重开旧对话：以前答完的一问。
 class TurnRestored extends ChatEvent {
-  const TurnRestored(super.at, this.question, this.reply, {this.asked});
+  const TurnRestored(super.at, this.question, this.reply, {this.asked, this.sent});
 
   final String question;
+  final Sent? sent;
   final ReplyTurn reply;
   final String? asked;
 }
@@ -252,13 +260,16 @@ class TaskTurnsRestored extends ChatEvent {
 /// 一方先做），与记录里的 [ChatTurnEntry] 一一对应。
 ///
 /// 一问的记录在答完时才写，比那一问里办成的几步晚：那几步挪到那一问后面，与当场一致。
-List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> replies}) {
+///
+/// [files] 是用户发来的文件放在哪个文件夹，见 [ChatStore.filesDir]。
+List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> replies, String? files}) {
   final events = <ChatEvent>[];
   var turn = 0;
   for (final e in log) {
     switch (e) {
-      case ChatTurnEntry(:final at, :final question, :final asked):
-        events.add(TurnRestored(at, question, replies[turn++], asked: asked));
+      case ChatTurnEntry(:final at, :final question, :final asked, files: final sent):
+        events.add(TurnRestored(at, question, replies[turn++],
+            asked: asked, sent: files == null || sent.isEmpty ? null : Sent(files, sent)));
       case TaskMessagesEntry(:final at, :final messages):
         events.add(MessagesCommitted(at, messages));
       case TaskCompactedEntry(:final at, :final messages):
@@ -328,7 +339,7 @@ class _HistoryView implements ChatView<List<ChatMessage>> {
 
   @override
   List<ChatMessage> fold(List<ChatMessage> state, ChatEvent event) => switch (event) {
-        QuestionPosted(:final message, :final before) => [...state, ...before, message],
+        QuestionPosted(:final message, :final before, :final after) => [...state, ...before, message, ...after],
         MessagesCommitted(:final messages) => [...state, ...messages],
         HistoryReplaced(:final messages) => messages,
         _ => state,
@@ -359,6 +370,7 @@ class _WordsView implements ChatView<List<UserWords>> {
 
   @override
   List<UserWords> fold(List<UserWords> state, ChatEvent event) => switch (event) {
+        QuestionSent(question: '') || TurnRestored(question: '') => state,
         QuestionSent(:final at, :final question, :final asked) ||
         TurnRestored(:final at, :final question, :final asked) =>
           [...state, UserWords(text: question, at: at, question: asked)],
@@ -439,8 +451,8 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
     }
 
     switch (event) {
-      case QuestionSent(:final at, :final question):
-        return [...state, UserTurn(question), ReplyTurn(started: at)];
+      case QuestionSent(:final at, :final question, :final sent):
+        return [...state, UserTurn(question, sent: sent), ReplyTurn(started: at)];
       case WokenUp(:final at):
         return [...state, ReplyTurn(started: at)];
       case QuestionPosted(:final answers?):
@@ -478,8 +490,8 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         final i = turnOfAction(state, action);
         if (i < 0 || state[i] is! ReplyTurn) return state;
         return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
-      case TurnRestored(:final question, :final reply):
-        return [...state, UserTurn(question), reply];
+      case TurnRestored(:final question, :final reply, :final sent):
+        return [...state, UserTurn(question, sent: sent), reply];
       case MessagePosted(:final at, :final source, :final text, :final children, :final options):
         if (text.isEmpty) return state;
         return [

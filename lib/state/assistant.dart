@@ -20,6 +20,7 @@ import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
 import '../agent/agent_session.dart';
+import '../agent/attachments.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
@@ -196,8 +197,10 @@ class AssistantChat extends Notifier<ChatState> {
                   '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
             }
           }
-        case TaskAskEntry(:final question, :final answer):
-          turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
+        case TaskAskEntry(:final question, :final files, :final answer):
+          final folder = store.filesDir(task!);
+          final sent = folder == null || files.isEmpty ? null : Sent(folder, files);
+          turns.addAll([UserTurn(question, sent: sent), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
           break;
         case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry():
@@ -290,7 +293,7 @@ class AssistantChat extends Notifier<ChatState> {
     _conversation = id;
     _openedBy = openerOf(log);
     _saving = ref.read(chatHistorySettingsProvider).save;
-    for (final e in eventsOf(log, replies: replies)) {
+    for (final e in eventsOf(log, replies: replies, files: ref.read(chatStoreProvider).filesDir(id))) {
       _log.add(e);
     }
     // 从以前「使用记忆」的存档迁来的只有文字，发给模型的历史是拼出来的：存下来，接着问
@@ -510,8 +513,14 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   /// 问一句。[features] 是服务页登记的功能，见 [systemPrompt]；[mainCampus] 见
-  /// [assistantDataProvider]。
-  void send(String text, {required Map<String, String> features, required String mainCampus, required L10n l10n}) {
+  /// [assistantDataProvider]。[files] 是随这一问发的文件。
+  void send(
+    String text, {
+    List<PickedFile> files = const [],
+    required Map<String, String> features,
+    required String mainCampus,
+    required L10n l10n,
+  }) {
     if (state.busy) return;
     // 隔久了、太长了要不要另起一段，由管它的插件定。停在提问上的那段要等回答，不另起。
     if (task == null && _conversation != null && _pendingAsk() == null) {
@@ -524,12 +533,17 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _pressed = null;
     _l10n = l10n;
-    _send(text, features: features, mainCampus: mainCampus);
+    _send(text, files: files, features: features, mainCampus: mainCampus);
   }
 
-  void _send(String text, {required Map<String, String> features, required String mainCampus}) {
+  void _send(
+    String text, {
+    List<PickedFile> files = const [],
+    required Map<String, String> features,
+    required String mainCampus,
+  }) {
     final question = text.trim();
-    if (question.isEmpty) return;
+    if (question.isEmpty && files.isEmpty) return;
     // 上一问停在一个问题上：这句话就是回答，作为那次 ask_user 的结果发回去，不另起
     // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
     final pending = _pendingAsk();
@@ -539,9 +553,10 @@ class AssistantChat extends Notifier<ChatState> {
       _openedBy = task == null ? ref.read(conversationsProvider).place(null).opener : null;
       _openingUnsaved = _openedBy != null;
     }
-    _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending)));
+    final sent = files.isEmpty ? null : storeFiles(files, _workspaceNow().filesPath);
+    _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending), sent: sent));
     final cancel = _cancel = Completer<void>();
-    _run = _ask(question, pending, features, mainCampus, cancel.future, _log).listen(
+    _run = _ask(question, sent, pending, features, mainCampus, cancel.future, _log).listen(
       _apply,
       onError: (Object error) => _end(ReplyStatus.failed, error: error),
       cancelOnError: true,
@@ -630,6 +645,7 @@ class AssistantChat extends Notifier<ChatState> {
 
   Stream<AgentEvent> _ask(
     String question,
+    Sent? sent,
     String? answering,
     Map<String, String> features,
     String mainCampus,
@@ -682,7 +698,7 @@ class AssistantChat extends Notifier<ChatState> {
     if (task != null && taskLog == null) throw StateError('任务对话还没有从记录载入');
     final started = _thread.auth == null;
     void addEarlier(CheckRecord record) {
-      for (final e in earlier) {
+      for (final e in earlier.where((e) => e.question.isNotEmpty)) {
         record.saidEarlier(e.question, at: e.at, question: e.asked);
       }
     }
@@ -769,6 +785,8 @@ class AssistantChat extends Notifier<ChatState> {
       blocks,
       closed: trace.clean ? _told.tags.difference({for (final b in blocks) b.tag}) : const {},
     );
+    final images = ref.read(imageInputStoreProvider).support(config);
+    final attached = sent == null ? null : await describeFiles(sent, images: images.sends);
     final ChatMessage message;
     if (answering != null) {
       // 回答可能隔天才来：带上此刻，「明天」才换算得对。
@@ -776,6 +794,7 @@ class AssistantChat extends Notifier<ChatState> {
         callId: answering,
         content: encodeToolResult({
           'answer': question,
+          'attachments': ?attached?.block,
           'now': nowText(now, week: term?.week),
           if (opening.isNotEmpty) 'context': [for (final b in opening) b.block].join('\n'),
           if (updates.isNotEmpty) 'updates': updates,
@@ -792,12 +811,19 @@ class AssistantChat extends Notifier<ChatState> {
         blocks: [for (final b in turnBlocks) b.text],
         events: events,
         text: question,
+        attachments: attached?.block,
       ));
       _openingAsked = opening.isNotEmpty;
     }
     if (!identical(asking, _log)) return;
     // 这条消息定下来就不再改：下一问时它是前缀的一部分。
-    _add(QuestionPosted(_now(), message, answers: answering, reported: events.length));
+    _add(QuestionPosted(
+      _now(),
+      message,
+      answers: answering,
+      reported: events.length,
+      after: [if (attached case (:final images, block: _) when images.isNotEmpty) ChatMessage.attached(imageParts(images))],
+    ));
     final words = _log.of(wordsView);
     final model = ref.read(chatModelFactoryProvider)(config);
     // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
@@ -806,7 +832,6 @@ class AssistantChat extends Notifier<ChatState> {
     // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final system = prompt.system;
-    final images = ref.read(imageInputStoreProvider).support(config);
     final box = _box = ToolBox(
       prompt.tools,
       deferred: [...prompt.deferred, ...external],

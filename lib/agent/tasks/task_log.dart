@@ -10,6 +10,7 @@ library;
 
 import 'package:flutter/foundation.dart';
 
+import '../attachments.dart';
 import '../chat.dart';
 import '../agents.dart';
 import '../mail_draft.dart';
@@ -54,7 +55,7 @@ sealed class TaskLogEntry {
           heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
         ),
-      'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String),
+      'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String, files: _files(json['files'])),
       'card' => TaskCardEntry(
           at,
           of: DateTime.parse(json['of'] as String),
@@ -66,6 +67,7 @@ sealed class TaskLogEntry {
           at,
           question: json['question'] as String,
           asked: json['asked'] as String?,
+          files: _files(json['files']),
           answer: json['answer'] as String,
           headline: json['headline'] as String?,
           steps: (json['steps'] as List).cast<String>(),
@@ -215,13 +217,21 @@ class TaskRunEntry extends TaskLogEntry {
 /// 用户在任务对话里接着问的一问一答，界面重建用（给模型的在 [TaskMessagesEntry] 里）。
 @immutable
 class TaskAskEntry extends TaskLogEntry {
-  const TaskAskEntry(super.at, {required this.question, required this.answer});
+  const TaskAskEntry(super.at, {required this.question, required this.answer, this.files = const []});
 
   final String question;
+
+  /// 随这一问发来的文件。
+  final List<SentFile> files;
   final String answer;
 
   @override
-  Map<String, Object?> body() => {'kind': 'ask', 'question': question, 'answer': answer};
+  Map<String, Object?> body() => {
+        'kind': 'ask',
+        'question': question,
+        if (files.isNotEmpty) 'files': [for (final f in files) f.toJson()],
+        'answer': answer,
+      };
 }
 
 /// 卡片后来怎样了：撤销了、按了办理、按了暂不。重建卡片时照这个设好状态，不然重开
@@ -253,14 +263,18 @@ class ChatTurnEntry extends TaskLogEntry {
     required this.cards,
     required this.status,
     this.asked,
+    this.files = const [],
     this.headline,
     this.ask,
     this.groups,
     this.reply,
   });
 
-  /// 用户的原话。
+  /// 用户的原话。只发了文件时是空串。
   final String question;
+
+  /// 随这一问发来的文件，放在这段对话的 /files 下。
+  final List<SentFile> files;
 
   /// 这句话回答的是 Remi 的哪个提问（ask_user）；新起的一问为空。
   final String? asked;
@@ -289,6 +303,7 @@ class ChatTurnEntry extends TaskLogEntry {
         cards: cards,
         status: status,
         asked: asked,
+        files: files,
         headline: headline,
         ask: ask,
         groups: groups,
@@ -308,6 +323,7 @@ class ChatTurnEntry extends TaskLogEntry {
         'kind': 'turn',
         'question': question,
         'asked': ?asked,
+        if (files.isNotEmpty) 'files': [for (final f in files) f.toJson()],
         'answer': answer,
         'headline': ?headline,
         'steps': steps,
@@ -636,3 +652,7 @@ String? _cardNote(TaskCardRecord record, CardOutcome outcome) => switch ((record
       (ApplicationRecord(:final matter), CardOutcome.done) => '用户在卡片上交上了申请表「$matter」',
       _ => null,
     };
+
+List<SentFile> _files(Object? json) => [
+      for (final f in json as List? ?? const []) SentFile.fromJson(f as Map<String, dynamic>),
+    ];

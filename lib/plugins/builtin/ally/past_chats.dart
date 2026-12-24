@@ -224,7 +224,7 @@ class PastChatsNotifier extends Notifier<PastChats> {
       l10n: l10n,
     );
     final events = ChatLog();
-    eventsOf(log, replies: replies).forEach(events.add);
+    eventsOf(log, replies: replies, files: _store.filesDir(id)).forEach(events.add);
     final turns = events.of(turnsView);
     return turns.isEmpty ? null : PastChat(id, turns);
   }

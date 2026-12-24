@@ -52,6 +52,9 @@ class ChatWorkspace {
     return (Directory('${_tmp.path}/$name')..createSync()).path;
   }
 
+  /// 用户发来的文件放在磁盘上的哪里（/files）。
+  String get filesPath => filesDir ?? _tmpDir('files');
+
   Future<FileTools>? _files;
   Workspace? _ws;
   bool _disposed = false;
@@ -75,7 +78,7 @@ class ChatWorkspace {
       debugName: 'chat-workspace',
       mounts: [
         DirMount('/work', workDir ?? _tmpDir('work'), limits: limits),
-        DirMount('/files', filesDir ?? _tmpDir('files'), readOnly: true),
+        DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
         DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
         MemoryMount('/skills', skillFiles(skills), readOnly: true),
         ...?await apps?.call(),
