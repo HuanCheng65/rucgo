@@ -1,14 +1,14 @@
 <title>RUCGo 官网</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0&display=block" rel="stylesheet">
 <style>
 /* VOICE everyday product launch, calm and exact like the app itself
    IDEA the welcome page's tilted tiles fall flat into the phone: one continuous shot from opening to the Today page
    PICTURE the real Today page, changing with the hour; then Remi at work; the six service groups; a direct-line privacy diagram
    COLOUR RUC red #8C1D24 field for opening and close; app tokens (warm grey, white, ink) for the middle; red only small
-   TYPE Noto Sans SC + Manrope figures, as in the app
+   TYPE MiSans + Manrope figures, as in the posters
    LAYOUT laptop: text left, phone right, pinned while the hours change; phone: text above, phone below */
 :root,.tok{color-scheme:light dark;
 --bg:light-dark(#EEECE8,#141312);--sf:light-dark(#FFFFFF,#1F1D1C);--mu:light-dark(#E5E2DC,#2A2726);--bd:light-dark(#E2DED9,#34302E);
@@ -22,7 +22,7 @@
 :root[data-theme=light],:root[data-theme=light] .tok{color-scheme:light}:root[data-theme=dark],:root[data-theme=dark] .tok{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--t1);font:16px/1.6 "Noto Sans SC",-apple-system,"PingFang SC",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--t1);font:16px/1.6 MiSans,-apple-system,"PingFang SC",sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
 button{font:inherit;color:inherit}
 .ms{font-family:"Material Symbols Rounded";font-weight:400;font-style:normal;font-size:24px;line-height:1;letter-spacing:normal;text-transform:none;white-space:nowrap;direction:ltr;-webkit-font-feature-settings:"liga";font-feature-settings:"liga";-webkit-font-smoothing:antialiased;display:inline-block;overflow:hidden;width:1em;height:1em}
@@ -133,7 +133,12 @@ button{font:inherit;color:inherit}
 .wk span{padding:4px 0;border-radius:10px}
 .wk b{display:block;font:600 12px Manrope,sans-serif;color:var(--t2)}
 .wk .td{background:var(--t1);color:var(--bg)}.wk .td b{color:var(--bg)}
-.tg{position:absolute;left:0;right:12px;top:162px;height:580px}
+.tg{position:absolute;left:0;right:12px;top:206px;height:580px}
+.tdo{position:absolute;left:0;right:12px;top:158px;height:42px}
+.tdo span{position:absolute;top:0;width:59.6px;height:40px;border-radius:9px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--t1) 30%,transparent);padding:4px 6px;font-size:10.5px;line-height:1.3;overflow:hidden}
+.sc.on .tdo span{animation:pop .5s var(--ease) backwards;animation-delay:var(--d)}
+.cb.ex{background:var(--t1);color:var(--bg)}.cb.ex span{opacity:.8}
+.cb.bk{background:var(--sf);color:var(--t1)}
 .tg .pn{position:absolute;left:8px;width:20px;font:500 12px Manrope,sans-serif;color:var(--t2);text-align:center}
 .cb{position:absolute;border-radius:10px;padding:6px 6px;font-size:12px;line-height:1.3;overflow:hidden}
 .cb b{display:block;font-weight:500;font-size:12.5px;margin-bottom:2px}.cb span{opacity:.72;font-size:11px}
@@ -343,15 +348,60 @@ button{font:inherit;color:inherit}
 footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size:13px;color:var(--t3);display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
 @media(prefers-reduced-motion:reduce){.shim,.line::after,.remi *{animation:none!important}.it{transition:none}}
 
+
+/* 0.3.0: 预约空间列表 */
+.bkf{position:absolute;left:16px;right:16px;top:152px;height:52px;border-radius:18px;background:var(--sf);display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 18px;font-size:15px;font-weight:500}
+.bkf>span:last-child{color:var(--t2);font-weight:400;display:flex;align-items:center;gap:2px}.bkf .ms{font-size:18px;color:var(--t3)}
+.bkd{position:absolute;left:16px;right:16px;top:212px;height:48px;border-radius:18px;background:var(--sf);display:grid;grid-template-columns:repeat(3,1fr);padding:4px;font-size:13.5px;color:var(--t2)}
+.bkd span{display:grid;place-items:center;border-radius:14px;white-space:nowrap}.bkd .on{background:var(--inv);color:var(--invT);font-weight:600}
+.bkh{position:absolute;left:20px;top:274px;font-size:13px;color:var(--t2)}
+.bkl{position:absolute;left:16px;right:16px;top:300px;bottom:-20px;border-radius:20px;background:var(--sf);padding:12px 16px 0}
+.bkx{position:relative;height:16px;font-size:10.5px;color:var(--t3);margin-bottom:4px}.bkx span{position:absolute;top:0}
+.bkr{padding:6px 0 10px}
+.bkn{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}.bkn span{font-size:12.5px;color:var(--t2)}
+.bkr.off .bkn b{color:var(--t3);font-weight:inherit}
+.bkt{position:relative;height:30px}
+.bkt::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--mu)}
+.bkt i{position:absolute;top:0;height:30px;border-radius:7px;background:light-dark(#C7DECB,#2F4A36);color:light-dark(#22432B,#CFE6D3);font:500 11px/30px Manrope,sans-serif;font-style:normal;text-align:center;white-space:nowrap;overflow:hidden}
+.bkt i.two{font-size:8.5px;line-height:1.15;display:flex;align-items:center;justify-content:center;text-align:center}
+.sc.on .bkt i{animation:pop .45s var(--ease) backwards;animation-delay:var(--d)}
+.bkt.full span{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--sf);padding:0 10px;font-size:12px;color:var(--t3);white-space:nowrap}
+
+
+/* 0.3.0: Remi Ally */
+.ally{--pv:light-dark(#C2502F,#E58A68);background:light-dark(#F3E8D7,#1E1A16);--bg:light-dark(#F3E8D7,#1E1A16);--sf:light-dark(#FFFBF4,#2A251F);--mu:light-dark(#E9DBC5,#3A332B)}
+.ally .tok{--bg:light-dark(#F3E8D7,#1E1A16);--sf:light-dark(#FFFBF4,#2A251F);--mu:light-dark(#E9DBC5,#3A332B);--glass:light-dark(#FFFBF4C8,#2A251FC8)}
+.agrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,6vw,96px);align-items:center}
+.amk{display:flex;align-items:flex-end;gap:.08em;font:700 clamp(30px,3.4vw,44px)/1 Manrope,sans-serif;letter-spacing:-.02em;margin-bottom:28px}
+.amk .aly{height:1.62em;width:auto;margin-bottom:-.42em;margin-left:.12em}
+.amk .apv{height:1.05em;width:auto;align-self:flex-start;margin:-.5em 0 0 .02em}
+.ally h2{margin:0;font-size:clamp(40px,5.4vw,72px);line-height:1.12;letter-spacing:-.02em}
+.ally .lead{max-width:30em}
+.afs{list-style:none;margin:36px 0 0;padding:0;display:grid;gap:22px}
+.afs li{display:flex;gap:16px;align-items:flex-start}
+.afs li>.ms{flex:none;margin-top:2px;font-size:24px;color:var(--pv)}
+.afs b{display:block;font-size:17px;font-weight:600}.afs li div span{display:block;color:var(--t2);font-size:15px;margin-top:2px}
+.ally .note{margin-top:48px}
+.apill{position:absolute;right:16px;top:50px;height:44px;padding:0 14px;border-radius:22px;background:var(--sf);box-shadow:0 2px 10px #0000000f;display:flex;align-items:center;gap:18px;z-index:3}.apill .ms{font-size:21px}
+.achat{position:absolute;left:0;right:0;top:104px;bottom:100px;overflow:hidden;padding:4px 20px 20px;display:flex;flex-direction:column;justify-content:flex-end;gap:12px;-webkit-mask-image:linear-gradient(transparent,#000 28px);mask-image:linear-gradient(transparent,#000 28px)}
+.aday{align-self:center;font-size:12.5px;color:var(--t3);margin-bottom:2px}
+.apr{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--t2)}.apr svg{width:17px;height:17px;flex:none}.apr .ms{font-size:16px;color:var(--t3)}
+.achat .ans{font-size:15px;line-height:1.65}.achat .ans p{margin:0}
+.aex{display:flex;gap:14px;align-items:center;padding:14px 16px;border-radius:18px}.aex>b{font:600 19px Manrope,sans-serif}.aex div b{display:block;font-weight:600}.aex small{font-size:12.5px;color:var(--t2)}
+.acmp{bottom:30px;justify-content:space-between}.acmp .ms{font-size:22px;color:var(--t2)}
+.achat>*{opacity:0;transform:translateY(10px);transition:opacity .5s var(--ease),transform .6s var(--ease)}
+.achat>.in{opacity:1;transform:none}
+@media(max-width:899px){.agrid{grid-template-columns:minmax(0,1fr)}.afs{gap:16px;margin-top:28px}}
+
 /* v5: eyebrows, specs */
 .eb{display:block;margin:0 0 16px;font-size:15px;font-weight:600;color:var(--brand);letter-spacing:.04em}
 .rmb .eb{color:#E8949C}
 .specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:80px;border-top:1px solid var(--bd)}
 .specs>div{padding:28px 16px 0 0}
-.specs b{display:flex;align-items:flex-end;height:clamp(40px,4.8vw,66px);gap:4px;font:700 clamp(38px,4.6vw,64px)/1 Manrope,"Noto Sans SC",sans-serif;letter-spacing:-.03em;white-space:nowrap}
+.specs b{display:flex;align-items:flex-end;height:clamp(40px,4.8vw,66px);gap:4px;font:700 clamp(38px,4.6vw,64px)/1 Manrope,MiSans,sans-serif;letter-spacing:-.03em;white-space:nowrap}
 .specs b sup{font-size:.5em;align-self:flex-start;margin-top:.05em}
 .specs b small{font-size:.36em;font-weight:600;letter-spacing:0;margin-bottom:.12em}
-.specs b.zh{font-family:"Noto Sans SC",sans-serif;font-size:clamp(32px,3.8vw,52px);letter-spacing:-.02em}
+.specs b.zh{font-family:MiSans,sans-serif;font-size:clamp(32px,3.8vw,52px);letter-spacing:-.02em}
 .specs>div>span{display:block;margin-top:12px;color:var(--t2);font-size:15px;line-height:1.5}
 @media(max-width:760px){.specs{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:12px;margin-top:56px}.specs>div>span{font-size:14px}}
 
@@ -450,7 +500,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .ga p{margin:0 8px;font-size:14.5px;color:var(--t2);line-height:1.6}
 .gv{height:150px;border-radius:20px;background:var(--bg);padding:16px;display:flex;flex-direction:column;overflow:hidden;position:relative}
 .gv small{font-size:12.5px;color:var(--t2)}
-.gv b{font:700 30px/1.2 Manrope,"Noto Sans SC",sans-serif;margin-top:auto;letter-spacing:-.01em}
+.gv b{font:700 30px/1.2 Manrope,MiSans,sans-serif;margin-top:auto;letter-spacing:-.01em}
 .gv .f{font-size:13px;color:var(--t2)}.gv .w{color:var(--warn);font-weight:600}
 .gv .gbtn{position:absolute;right:16px;bottom:16px;height:34px;padding:0 16px;border-radius:17px;background:var(--t1);color:var(--bg);font-size:13.5px;font-weight:600;display:grid;place-items:center}
 .gl{display:flex;align-items:center;gap:10px;padding:8px 0}
@@ -483,6 +533,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .vis p{margin:20px auto 0;color:var(--t2);font-size:clamp(16px,1.5vw,19px);max-width:30em}
 @media(max-width:899px){.mod{grid-template-columns:minmax(0,1fr)}.gh{display:block}}
 .gal{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mgrid+.gal{margin-top:clamp(80px,9vw,128px)}
 .ga{padding:14px 14px 26px}
 .gv{height:184px}
 .gn{display:flex;align-items:center;gap:6px;margin:20px 10px 0;font-size:14px;color:var(--t2)}.gn .ms{font-size:18px;color:var(--brand)}
@@ -555,8 +606,8 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .pv3{background:var(--sf)}
 .pr{margin-top:clamp(48px,6vw,88px);border-top:1px solid var(--bd)}
 .prr{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:24px;align-items:center;padding:clamp(28px,3.4vw,44px) 0;border-bottom:1px solid var(--bd)}
-.prr>b{font:600 clamp(64px,9vw,136px)/.9 Manrope,"Noto Sans SC",sans-serif;letter-spacing:-.04em}
-.prr>b:not(.fig){font-family:"Noto Sans SC",sans-serif;font-weight:700;font-size:clamp(52px,7.4vw,112px);letter-spacing:-.02em}
+.prr>b{font:600 clamp(64px,9vw,136px)/.9 Manrope,MiSans,sans-serif;letter-spacing:-.04em}
+.prr>b:not(.fig){font-family:MiSans,sans-serif;font-weight:700;font-size:clamp(52px,7.4vw,112px);letter-spacing:-.02em}
 .prr>b small{font-size:.42em;font-weight:600;margin-left:4px;letter-spacing:0}
 .prr h3{margin:0;font-size:clamp(22px,2.2vw,30px);font-weight:700;letter-spacing:-.01em}
 .prr p{margin:10px 0 0;color:var(--t2);font-size:clamp(15px,1.3vw,17px);max-width:30em}
@@ -584,19 +635,17 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       <div class="dt">12月1日</div>
       <div class="dsub">星期二 · 第 13 周</div>
       <div class="nowrow" id="now"></div></div>
-      <div class="sc" id="sc1"><div class="tbt">第 13 周</div><div class="tbs fig">11/30 – 12/6</div><div class="rbs"><i><span class="ms">chevron_left</span></i><i><span class="ms">chevron_right</span></i></div>
-<div class="wk"><span class="">周一<b>11/30</b></span><span class="td">周二<b>12/1</b></span><span class="">周三<b>12/2</b></span><span class="">周四<b>12/3</b></span><span class="">周五<b>12/4</b></span></div><div class="tg"><div class="pn" style="top:4px">1</div><div class="pn" style="top:48px">2</div><div class="pn" style="top:92px">3</div><div class="pn" style="top:136px">4</div><div class="pn" style="top:180px">5</div><div class="pn" style="top:224px">6</div><div class="pn" style="top:268px">7</div><div class="pn" style="top:312px">8</div><div class="pn" style="top:356px">9</div><div class="pn" style="top:400px">10</div><div class="pn" style="top:444px">11</div><div class="pn" style="top:488px">12</div><div class="pn" style="top:532px">13</div><div class="cb" style="--d:0ms;left:34.0px;top:90px;width:59.6px;height:84px;background:var(--c1);color:var(--k1)"><b>机器学习</b><span>公教一 2203</span></div><div class="cb" style="--d:45ms;left:34.0px;top:266px;width:59.6px;height:128px;background:var(--c0);color:var(--k0)"><b>网络与通信</b><span>立德 807</span></div><div class="cb" style="--d:90ms;left:97.6px;top:2px;width:59.6px;height:84px;background:var(--c3);color:var(--k3)"><b>概率论与数理统计</b><span>公教三 3104</span></div><div class="cb" style="--d:135ms;left:97.6px;top:398px;width:59.6px;height:128px;background:var(--c5);color:var(--k5)"><b>微服务与区块链</b><span>立德 807</span></div><div class="cb" style="--d:180ms;left:161.2px;top:90px;width:59.6px;height:84px;background:var(--c1);color:var(--k1)"><b>机器学习</b><span>公教一 2203</span></div><div class="cb" style="--d:225ms;left:224.8px;top:2px;width:59.6px;height:84px;background:var(--c6);color:var(--k6)"><b>大学英语</b><span>公教一 1301</span></div><div class="cb" style="--d:270ms;left:224.8px;top:266px;width:59.6px;height:128px;background:var(--c2);color:var(--k2)"><b>数据库管理系统原理与实现</b><span>立德 807</span></div><div class="cb" style="--d:315ms;left:288.4px;top:178px;width:59.6px;height:84px;background:var(--c4);color:var(--k4)"><b>形势与政策</b><span>明德 0201</span></div></div></div><div class="sc" id="sc2"><div class="rb tr"><span class="ms">open_in_browser</span></div><div class="pt2">校园卡</div>
+      <div class="sc" id="sc1"><div class="tbt">日程</div><div class="tbs">第 13 周 · <span class="fig">11/30 – 12/6</span></div><div class="rbs"><i><span class="ms">chevron_left</span></i><i><span class="ms">chevron_right</span></i></div>
+<div class="wk"><span class="">周一<b>11/30</b></span><span class="td">周二<b>12/1</b></span><span class="">周三<b>12/2</b></span><span class="">周四<b>12/3</b></span><span class="">周五<b>12/4</b></span></div><div class="tdo"><span style="--d:0ms;left:97.6px">提交实验报告</span><span style="--d:60ms;left:224.8px">数据库作业</span></div><div class="tg"><div class="pn" style="top:4px">1</div><div class="pn" style="top:48px">2</div><div class="pn" style="top:92px">3</div><div class="pn" style="top:136px">4</div><div class="pn" style="top:180px">5</div><div class="pn" style="top:224px">6</div><div class="pn" style="top:268px">7</div><div class="pn" style="top:312px">8</div><div class="pn" style="top:356px">9</div><div class="pn" style="top:400px">10</div><div class="pn" style="top:444px">11</div><div class="pn" style="top:488px">12</div><div class="pn" style="top:532px">13</div><div class="cb" style="--d:0ms;left:34.0px;top:90px;width:59.6px;height:84px;background:var(--c1);color:var(--k1)"><b>机器学习</b><span>公教一 2203</span></div><div class="cb" style="--d:45ms;left:34.0px;top:266px;width:59.6px;height:128px;background:var(--c0);color:var(--k0)"><b>网络与通信</b><span>立德 807</span></div><div class="cb" style="--d:90ms;left:97.6px;top:2px;width:59.6px;height:84px;background:var(--c3);color:var(--k3)"><b>概率论与数理统计</b><span>公教三 3104</span></div><div class="cb" style="--d:135ms;left:97.6px;top:398px;width:59.6px;height:128px;background:var(--c5);color:var(--k5)"><b>微服务与区块链</b><span>立德 807</span></div><div class="cb" style="--d:180ms;left:161.2px;top:90px;width:59.6px;height:84px;background:var(--c1);color:var(--k1)"><b>机器学习</b><span>公教一 2203</span></div><div class="cb ex" style="--d:225ms;left:224.8px;top:90px;width:59.6px;height:84px"><b>大学英语</b><span>10:00 开考</span></div><div class="cb" style="--d:270ms;left:224.8px;top:266px;width:59.6px;height:128px;background:var(--c2);color:var(--k2)"><b>数据库管理系统原理与实现</b><span>立德 807</span></div><div class="cb bk" style="--d:270ms;left:161.2px;top:266px;width:59.6px;height:84px"><b>研讨室</b><span>图书馆</span></div><div class="cb" style="--d:315ms;left:288.4px;top:178px;width:59.6px;height:84px;background:var(--c4);color:var(--k4)"><b>形势与政策</b><span>明德 0201</span></div></div></div><div class="sc" id="sc2"><div class="rb tr"><span class="ms">open_in_browser</span></div><div class="pt2">校园卡</div>
 <div class="rail"><div class="rtrack"><div class="bal"><div class="rl"><span>一卡通</span><em><span class="ms">badge</span>卡面</em></div><div class="rf fig">¥86.40</div></div><div class="pw"><div class="rl"><span>宿舍电量</span><small>知行 1 号楼 532</small></div><div class="rf fig">49<small>kWh</small></div></div></div></div><div class="rdots"><i class="on"></i><i></i></div>
 <div class="cbtn"><div class="k1"><span class="ms">qr_code_2</span>校园码</div><div class="k2"><span class="ms">qr_code_scanner</span>扫一扫</div></div>
 <div class="qi"><span><i><span class="ms" style="color:var(--wat)">water_drop</span></i>用水码</span><span><i><span class="ms">bar_chart</span></i>账单</span><span><i><span class="ms">bolt</span></i>电费</span><span><i><span class="ms">grid_view</span></i>全部</span></div>
 <div class="mh"><b class="fig">12月 <span class="ms">chevron_right</span></b><b class="fig">-¥30.80</b></div>
-<div class="txl"><div style="--d:300ms"><i><span class="ms">restaurant</span></i><b>东区食堂</b><small>12月1日 12:03</small><em class="">-14.50</em></div><div style="--d:390ms"><i><span class="ms">arrow_downward</span></i><b>微信支付转账充值</b><small>12月1日 09:12</small><em class="pos">+100.00</em></div><div style="--d:480ms"><i><span class="ms">local_grocery_store</span></i><b>物美超市</b><small>11月30日 21:40</small><em class="">-6.80</em></div><div style="--d:570ms"><i><span class="ms">wifi</span></i><b>网费</b><small>11月30日 10:16</small><em class="">-10.00</em></div></div></div><div class="sc" id="sc3"><div class="rb tl"><span class="ms">arrow_back</span></div><div class="pt2">图书馆 D406</div>
-<div class="mt" style="top:146px">可容 6 人 · 图书馆四层</div><div class="mt" style="top:166px">明天 · 单次 60–240 分钟 · 3–6 人</div>
-<div class="blk" style="top:200px;padding:18px"><div class="bh">选择时段</div><div class="mt0">点击时间轴选择起止时间</div>
-<div class="tl2"><i class="" style="--d:0"></i><i class="" style="--d:1"></i><i class="" style="--d:2"></i><i class="" style="--d:3"></i><i class="f" style="--d:4"></i><i class="f" style="--d:5"></i><i class="f" style="--d:6"></i><i class="f" style="--d:7"></i><i class="" style="--d:8"></i><i class="" style="--d:9"></i><i class="f" style="--d:10"></i><i class="f" style="--d:11"></i><i class="f s" style="--d:12"></i><i class="f s" style="--d:13"></i><i class="f s" style="--d:14"></i><i class="f s" style="--d:15"></i><i class="f" style="--d:16"></i><i class="f" style="--d:17"></i><i class="f" style="--d:18"></i><i class="f" style="--d:19"></i><i class="" style="--d:20"></i><i class="" style="--d:21"></i><i class="" style="--d:22"></i><i class="" style="--d:23"></i><i class="f" style="--d:24"></i><i class="f" style="--d:25"></i><i class="f" style="--d:26"></i><i class="f" style="--d:27"></i></div><div class="scl fig"><span>08</span><span>11</span><span>14</span><span>17</span><span>20</span><span>22</span></div>
-<div class="sline"><span class="sel1">可预约 10:00–12:00、13:00–14:00、16:00–18:00、20:00–22:00</span><span class="sel2">已选 14:00–16:00（120 分钟）</span><em>清除</em></div></div>
-<div class="blk" style="top:392px"><div class="fr2"><span>预约类型</span><span>学习研讨<span class="ms">chevron_right</span></span></div><div class="fr2"><span>参与人</span><span>林知远 等 3 人<span class="ms">chevron_right</span></span></div></div>
-<div class="botbar"><div class="pb2">预约</div></div></div><div class="sc" id="sc4"><div class="rb tl"><span class="ms">arrow_back</span></div><div class="mt" style="top:100px">信息学院</div><div class="pt2" style="top:118px;font-size:25px">学生教学活动请假</div>
+<div class="txl"><div style="--d:300ms"><i><span class="ms">restaurant</span></i><b>东区食堂</b><small>12月1日 12:03</small><em class="">-14.50</em></div><div style="--d:390ms"><i><span class="ms">arrow_downward</span></i><b>微信支付转账充值</b><small>12月1日 09:12</small><em class="pos">+100.00</em></div><div style="--d:480ms"><i><span class="ms">local_grocery_store</span></i><b>物美超市</b><small>11月30日 21:40</small><em class="">-6.80</em></div><div style="--d:570ms"><i><span class="ms">wifi</span></i><b>网费</b><small>11月30日 10:16</small><em class="">-10.00</em></div></div></div><div class="sc" id="sc3"><div class="rb tr"><span class="ms">event_note</span></div><div class="pt2">预约空间</div>
+<div class="bkf"><span>小组学习室</span><span>图书馆<span class="ms">chevron_right</span></span></div>
+<div class="bkd"><span>今天 12/1</span><span class="on">明天 12/2</span><span>周四 12/3</span></div>
+<div class="bkh">图书馆5层</div>
+<div class="bkl"><div class="bkx fig"><span style="left:0">08:00</span><span style="left:28.57%">12:00</span><span style="left:57.14%">16:00</span><span style="left:85.71%">20:00</span></div><div class="bkr"><div class="bkn"><b>5-01学习室</b><span>6 人</span></div><div class="bkt"><i class="" style="left:10.71%;width:17.86%;--d:200ms">9:30–12</i><i class="" style="left:42.86%;width:35.71%;--d:240ms">14–19</i><i class="two" style="left:89.29%;width:10.71%;--d:280ms">20:30<br>22</i></div></div><div class="bkr"><div class="bkn"><b>5-02学习室</b><span>6 人</span></div><div class="bkt"><i class="" style="left:21.43%;width:35.71%;--d:290ms">11–16</i><i class="" style="left:71.43%;width:28.57%;--d:330ms">18–22</i></div></div><div class="bkr"><div class="bkn"><b>5-03学习室</b><span>8 人</span></div><div class="bkt"><i class="two" style="left:10.71%;width:7.14%;--d:380ms">9:30<br>10:30</i><i class="" style="left:28.57%;width:21.43%;--d:420ms">12–15</i><i class="" style="left:67.86%;width:32.14%;--d:460ms">17:30–22</i></div></div><div class="bkr"><div class="bkn"><b>5-04学习室</b><span>4 人</span></div><div class="bkt"><i class="" style="left:39.29%;width:32.14%;--d:470ms">13:30–18</i></div></div><div class="bkr off"><div class="bkn"><b>5-05学习室</b><span>4 人</span></div><div class="bkt full"><span>当天已约满</span></div></div><div class="bkr"><div class="bkn"><b>5-06学习室</b><span>8 人</span></div><div class="bkt"><i class="" style="left:0.00%;width:21.43%;--d:650ms">8–11</i><i class="" style="left:32.14%;width:67.86%;--d:690ms">12:30–22</i></div></div></div></div><div class="sc" id="sc4"><div class="rb tl"><span class="ms">arrow_back</span></div><div class="mt" style="top:100px">信息学院</div><div class="pt2" style="top:118px;font-size:25px">学生教学活动请假</div>
 <div class="blk" style="top:166px"><div class="fr2"><span>姓名</span><span class="fv" style="--d:400ms">林知远</span></div><div class="fr2"><span>请假类型</span><span class="fv" style="--d:660ms">因病<span class=ms>chevron_right</span></span></div><div class="fr2"><span>原因简述</span><span class="fv" style="--d:920ms">发烧就医<span class=ms>chevron_right</span></span></div><div class="fr2"><span>请假时间</span><span class="fv" style="--d:1180ms">12月1日 全天<span class=ms>chevron_right</span></span></div><div class="fr2 multi"><span>请假课程</span><span class="fv" style="--d:1500ms">机器学习 第 3–4 节<br>网络与通信 第 7–9 节</span></div></div>
 <div class="cfm"><div class="ch3">提交即表示你确认以下 2 条</div><div class="fr3">阅读请假须知<span class="ms">expand_more</span></div><div class="fr3">本人承诺<span class="ms">expand_more</span></div></div>
 <div class="botbar"><div class="pb2">提交申请</div></div></div>
@@ -610,7 +659,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       <div class="tile t-week"><div class="c"></div></div>
     </div></div>
     <div class="dev over" id="do">
-      <div class="bar" id="bar"><div class="on"><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>课表</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
+      <div class="bar" id="bar"><div class="on"><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>日程</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
       <div class="orb"><svg class="remi idle" viewBox="0 0 100 100" data-remi></svg></div>
       <div class="home"></div>
     </div>
@@ -624,12 +673,12 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
     <div class="tt" id="tt">
       <div class="chs" id="chs">
         <div class="ch on"><h2>你的一天，<br class="dk">一页尽览</h2><p>课程、余额、电量与预约，按你的习惯排布。临近的课程与待办，会在恰当的时候来到最前面。</p></div>
-        <div class="ch"><h2>课表，<br class="dk">清晰到每一节</h2><p>整周课程以颜色区分，调课与考试一并标注，并可同步至系统日历。</p></div>
+        <div class="ch"><h2>日程，<br class="dk">清晰到每一节</h2><p>课程、考试、预约与待办排在同一张表上，调课与考场一并标注，并可同步至系统日历。</p></div>
         <div class="ch"><h2>校园卡，<br class="dk">抬手即付</h2><p>校园码、用水码、余额与每一笔流水尽在一处；余额不足时，提前提醒。</p></div>
-        <div class="ch"><h2>研讨室与场馆，<br class="dk">即看即约</h2><p>图书馆研讨室、成长空间与体育场馆，空闲时段一目了然，在时间轴上选好即可预约。</p></div>
+        <div class="ch"><h2>研讨室与场馆，<br class="dk">即看即约</h2><p>图书馆研讨室、成长空间与体育场馆，每一间的空闲时段排在一起，一眼找到合适的时间。</p></div>
         <div class="ch"><h2>办事大厅，<br class="dk">在手机上办完</h2><p>请假、开具证明、报修与访客预约，在手机上即可填写、提交，并随时查看进度。</p></div>
       </div>
-      <ol class="n5" id="n5"><li class="on">今天</li><li>课表</li><li>校园卡</li><li>预约</li><li>办事</li></ol>
+      <ol class="n5" id="n5"><li class="on">今天</li><li>日程</li><li>校园卡</li><li>预约</li><li>办事</li></ol>
     </div>
     <div class="mk" id="mark"><svg><use href="#mk"/></svg></div>
   </div>
@@ -648,7 +697,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
         <li data-x="1"><i><span class="ms">assignment</span></i><b>填写表单</b><span>请假、证明等办事大厅表单，按你的描述直接填好。</span></li>
         <li data-x="2"><i><span class="ms">near_me</span></i><b>问路与导航</b><span>认得校内 130 余处地点，告诉你在哪、要走多久，一键开始导航。</span></li>
         <li data-x="3"><i><span class="ms">travel_explore</span></i><b>检索学校通知</b><span>遍读学校 100 余个网站的通知与公告，并注明出处。</span></li>
-        <li data-x="4"><i><span class="ms">extension</span></i><b>连接外部服务</b><span>通过 MCP 接入你常用的工具，待办、日历、笔记，Remi 都能用上。</span></li>
+        <li data-x="4"><i><span class="ms">mail</span></i><b>处理邮件与待办</b><span>查找邮件、起草回复、添加待办，邮件由你确认后发出。</span></li>
       </ul>
     </div>
     <div class="pwrap" id="pwrap"><div class="ph2 tok" id="ph2"><div class="scr2">
@@ -657,7 +706,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       <div class="rtl"><svg class="remi idle" viewBox="0 0 100 100" data-remi></svg>Remi</div>
       <div class="chat" id="chat" aria-live="polite"></div>
       <div class="cmp">问 Remi</div>
-      <div class="bar"><div><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>课表</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
+      <div class="bar"><div><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>日程</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
       <div class="orb"><svg class="remi idle" viewBox="0 0 100 100" data-remi></svg></div>
       <div class="home"></div>
     </div></div></div>
@@ -668,6 +717,43 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
     <div><b class="fig"><span data-n="130">130</span><sup>+</sup></b><span>处校内地点</span></div>
   </div>
   <p class="note">Remi 使用你选择的模型服务。</p>
+</div></section>
+
+
+<section class="sec gut ally" id="ally"><div class="wrap">
+  <div class="agrid">
+    <div class="atext">
+      <div class="amk" role="img" aria-label="Remi Ally Preview"><span>Remi</span><svg class="aly" viewBox="7 -1020 2418 1451" aria-hidden="true"><path d="M96 26Q55 26 41 5Q27 -17 27 -39Q27 -74 46 -108L137 -262Q146 -276 166 -314Q185 -352 212 -399Q243 -453 282 -518Q321 -583 368 -650Q413 -717 465 -781Q517 -844 571 -893Q626 -942 681 -971Q736 -1000 791 -1000Q843 -1000 892 -968Q942 -936 987 -863Q992 -854 992 -847Q992 -829 974 -813Q957 -798 936 -798Q924 -798 907 -803Q891 -809 877 -827Q855 -852 832 -863Q809 -874 786 -874Q743 -874 698 -844Q652 -813 606 -761Q560 -709 517 -646Q485 -601 455 -553Q425 -505 399 -461Q374 -420 352 -382Q329 -345 312 -319H439L653 -335L721 -491L811 -693Q820 -720 838 -731Q856 -742 876 -742Q897 -742 916 -729Q935 -716 936 -689Q936 -669 912 -608Q887 -546 856 -476Q825 -402 792 -324Q760 -247 746 -198Q743 -184 739 -167Q735 -150 735 -135Q735 -121 739 -112Q743 -102 757 -102Q786 -102 829 -131Q873 -160 920 -204Q969 -249 1014 -298Q1060 -346 1093 -388L1119 -295Q1073 -234 1024 -178Q976 -122 926 -79Q875 -36 825 -10Q774 15 724 15Q665 15 641 -20Q617 -55 617 -102Q617 -131 620 -158Q623 -186 623 -213L262 -196Q248 -164 233 -137Q218 -109 205 -85Q179 -42 150 -8Q122 26 96 26ZM1052 17Q995 17 974 -11Q953 -40 953 -80Q953 -114 963 -150Q973 -186 987 -216Q1011 -270 1036 -323Q1061 -377 1082 -421L1292 -868Q1308 -903 1340 -913Q1372 -924 1398 -912Q1425 -899 1425 -868Q1425 -855 1419 -841Q1413 -827 1404 -811Q1379 -764 1341 -687Q1302 -610 1256 -514Q1205 -408 1171 -336Q1137 -264 1107 -200Q1099 -184 1092 -163Q1085 -142 1085 -126Q1085 -103 1105 -103Q1127 -103 1164 -121Q1201 -139 1241 -167Q1282 -194 1320 -224Q1359 -253 1391 -281Q1402 -290 1417 -290Q1449 -290 1449 -255Q1449 -240 1440 -222Q1430 -204 1406 -187Q1361 -146 1317 -109Q1272 -73 1227 -44Q1182 -17 1138 0Q1094 17 1052 17ZM1418 17Q1361 17 1340 -11Q1319 -40 1319 -80Q1319 -114 1329 -150Q1339 -186 1353 -216Q1377 -270 1402 -323Q1427 -377 1448 -421L1658 -868Q1674 -903 1706 -913Q1738 -924 1765 -912Q1791 -899 1791 -868Q1791 -855 1785 -841Q1779 -827 1770 -811Q1745 -764 1707 -687Q1669 -610 1622 -514Q1571 -408 1537 -336Q1503 -264 1473 -200Q1465 -184 1458 -163Q1451 -142 1451 -126Q1451 -103 1471 -103Q1493 -103 1530 -121Q1567 -139 1607 -167Q1648 -194 1687 -224Q1725 -253 1757 -281Q1768 -290 1784 -290Q1816 -290 1816 -255Q1816 -240 1806 -222Q1796 -204 1772 -187Q1727 -146 1683 -109Q1638 -73 1593 -44Q1549 -17 1504 0Q1460 17 1418 17ZM1815 411Q1787 411 1770 393Q1752 374 1752 343Q1752 314 1760 285Q1767 257 1786 222Q1804 187 1834 145Q1864 102 1910 44L2049 -236Q1945 -113 1860 -48Q1775 17 1702 17Q1678 17 1662 7Q1645 -4 1645 -29Q1645 -64 1662 -107Q1675 -141 1691 -171Q1707 -200 1723 -233Q1741 -268 1764 -318Q1786 -369 1814 -440Q1828 -467 1850 -479Q1872 -491 1893 -491Q1915 -491 1930 -481Q1945 -471 1945 -454Q1945 -445 1942 -440L1815 -175Q1805 -155 1805 -144Q1805 -133 1813 -133Q1821 -133 1833 -141Q1845 -148 1855 -158L2141 -440Q2176 -467 2195 -474Q2214 -480 2232 -480Q2246 -480 2252 -469Q2259 -458 2259 -447Q2259 -438 2255 -429L2100 -105Q2133 -130 2176 -154Q2219 -178 2260 -197Q2301 -216 2329 -228Q2358 -239 2361 -239Q2379 -239 2392 -226Q2405 -213 2405 -193Q2405 -175 2391 -155Q2378 -135 2344 -116Q2300 -92 2261 -71Q2222 -50 2196 -35L2146 -8Q2113 12 2085 33Q2057 55 2028 81Q1998 161 1971 222Q1945 283 1938 295Q1882 411 1815 411Z" fill="currentColor"/></svg><svg class="apv" viewBox="0 0 112 54" aria-hidden="true"><g transform="translate(56.0 22.0) rotate(-7) scale(0.02500) translate(-2200 440)"><path d="M283 26Q241 26 226 4Q212 -19 212 -42Q212 -59 217 -76Q223 -94 230 -108L496 -597Q528 -653 554 -667Q580 -682 599 -682Q612 -682 622 -674Q632 -665 632 -642Q632 -621 621 -581Q610 -543 577 -481Q651 -487 718 -511Q786 -535 829 -578Q872 -621 872 -682Q872 -739 848 -786Q824 -834 778 -862Q732 -891 666 -891Q598 -891 550 -878Q501 -865 466 -845Q431 -824 407 -797Q383 -770 367 -742Q345 -706 328 -672Q311 -637 290 -615Q268 -593 232 -593Q166 -593 166 -660Q166 -725 232 -805Q264 -843 310 -878Q355 -913 412 -940Q469 -967 536 -984Q603 -1000 677 -1000Q770 -1000 851 -965Q931 -930 982 -860Q1032 -789 1032 -683Q1032 -610 997 -552Q963 -494 903 -453Q779 -368 602 -368Q584 -368 566 -369Q547 -370 529 -372Q510 -331 485 -266Q460 -202 426 -129Q394 -64 357 -19Q320 26 283 26ZM861 17Q826 17 826 -18Q826 -26 828 -37Q831 -49 838 -62Q850 -85 864 -115Q878 -145 893 -178Q910 -213 932 -259Q954 -305 983 -365Q974 -374 967 -386Q960 -398 960 -416Q960 -449 986 -464Q1011 -480 1046 -480Q1081 -480 1114 -468Q1147 -456 1147 -431Q1147 -429 1143 -419Q1138 -408 1138 -405Q1138 -404 1139 -404H1139L1141 -404Q1192 -436 1251 -458Q1310 -481 1348 -481Q1379 -481 1396 -466Q1413 -451 1413 -415Q1413 -408 1413 -399Q1412 -390 1410 -381Q1405 -355 1371 -314Q1337 -273 1299 -235Q1282 -218 1257 -194Q1233 -170 1215 -150Q1197 -130 1197 -123Q1197 -114 1204 -114Q1254 -135 1317 -167Q1380 -198 1439 -230Q1498 -262 1535 -284Q1550 -292 1560 -292Q1589 -292 1589 -261Q1589 -245 1576 -225Q1562 -205 1531 -182Q1501 -164 1449 -131Q1397 -98 1347 -69Q1297 -40 1251 -20Q1206 0 1175 0Q1128 0 1104 -23Q1080 -46 1080 -82Q1080 -88 1080 -90Q1088 -135 1112 -176Q1137 -218 1163 -252Q1189 -286 1210 -316Q1230 -345 1230 -365Q1230 -376 1223 -376Q1212 -376 1182 -365Q1153 -354 1125 -337Q1096 -320 1086 -300Q1072 -276 1051 -233Q1030 -189 1009 -144Q989 -99 975 -69Q960 -31 925 -7Q890 17 861 17ZM1605 17Q1550 17 1511 -10Q1472 -37 1451 -82Q1431 -127 1431 -178Q1431 -223 1457 -279Q1483 -335 1531 -386Q1580 -438 1647 -471Q1715 -505 1795 -505Q1852 -505 1881 -477Q1909 -449 1909 -400Q1909 -371 1894 -339Q1879 -307 1841 -275Q1804 -241 1741 -207Q1678 -173 1584 -138Q1592 -95 1653 -95Q1701 -95 1757 -115Q1812 -135 1863 -160Q1915 -185 1951 -207Q1988 -230 1995 -232Q2001 -236 2007 -237Q2012 -238 2016 -238Q2033 -238 2039 -225Q2046 -212 2046 -204Q2046 -198 2044 -189Q2043 -180 2034 -169Q2025 -160 1981 -130Q1938 -99 1888 -71Q1827 -37 1752 -10Q1677 17 1605 17ZM1574 -218Q1619 -241 1665 -273Q1712 -304 1736 -319Q1769 -340 1779 -356Q1791 -373 1791 -385Q1791 -395 1785 -402Q1778 -408 1770 -409L1764 -410H1757Q1719 -410 1687 -388Q1655 -366 1632 -334Q1609 -300 1595 -270Q1580 -240 1574 -218ZM2074 17Q2025 17 1988 -18Q1951 -53 1951 -120Q1951 -175 1967 -240Q1982 -304 2001 -362Q2019 -419 2030 -450Q2044 -479 2065 -492Q2086 -505 2106 -505Q2124 -505 2141 -493Q2159 -481 2159 -463Q2159 -455 2156 -450Q2142 -405 2123 -352Q2104 -299 2089 -247Q2075 -195 2075 -153Q2075 -142 2080 -124Q2085 -107 2093 -107Q2111 -107 2133 -127Q2155 -147 2182 -182Q2215 -217 2244 -271Q2274 -326 2300 -376Q2325 -425 2349 -460Q2373 -495 2397 -495Q2426 -495 2438 -477Q2449 -458 2449 -433Q2449 -394 2431 -359Q2413 -323 2386 -284Q2359 -245 2329 -196Q2341 -182 2364 -182Q2416 -182 2469 -206Q2523 -231 2571 -269Q2582 -275 2591 -275Q2603 -275 2611 -264Q2619 -253 2619 -236Q2619 -217 2608 -195Q2597 -173 2571 -155Q2519 -116 2467 -93Q2415 -71 2352 -71Q2331 -71 2312 -78Q2293 -86 2261 -105Q2216 -45 2170 -14Q2123 17 2074 17ZM2773 -551Q2730 -551 2713 -564Q2696 -578 2693 -600Q2693 -632 2717 -664Q2741 -696 2788 -696Q2829 -696 2845 -680Q2861 -664 2861 -641Q2861 -614 2840 -583Q2820 -551 2773 -551ZM2603 17Q2547 17 2515 -11Q2483 -40 2483 -101Q2483 -144 2498 -186Q2514 -227 2533 -265Q2552 -302 2563 -329Q2567 -338 2575 -357Q2584 -376 2594 -395L2617 -444Q2629 -463 2644 -472Q2660 -480 2675 -480Q2702 -480 2721 -463Q2740 -446 2740 -420Q2739 -413 2738 -407Q2737 -401 2734 -395Q2718 -367 2707 -343Q2696 -319 2684 -295Q2675 -275 2660 -245Q2646 -216 2635 -187Q2623 -157 2623 -135Q2623 -116 2633 -110Q2642 -104 2660 -104Q2687 -104 2721 -121Q2755 -139 2785 -164Q2817 -190 2844 -217Q2871 -243 2884 -260Q2897 -273 2912 -273Q2924 -273 2932 -262Q2940 -251 2940 -234Q2940 -218 2932 -200Q2924 -182 2906 -166Q2861 -119 2811 -77Q2761 -35 2708 -9Q2656 17 2603 17ZM2981 17Q2926 17 2887 -10Q2847 -37 2827 -82Q2807 -127 2807 -178Q2807 -223 2833 -279Q2859 -335 2907 -386Q2956 -438 3023 -471Q3091 -505 3171 -505Q3228 -505 3257 -477Q3285 -449 3285 -400Q3285 -371 3270 -339Q3255 -307 3217 -275Q3180 -241 3117 -207Q3054 -173 2960 -138Q2967 -95 3029 -95Q3077 -95 3132 -115Q3188 -135 3239 -160Q3291 -185 3327 -207Q3364 -230 3371 -232Q3377 -236 3382 -237Q3388 -238 3392 -238Q3408 -238 3415 -225Q3422 -212 3422 -204Q3422 -198 3420 -189Q3419 -180 3410 -169Q3401 -160 3357 -130Q3313 -99 3264 -71Q3202 -37 3128 -10Q3053 17 2981 17ZM2949 -218Q2994 -241 3041 -273Q3088 -304 3112 -319Q3145 -340 3155 -356Q3167 -373 3167 -385Q3167 -395 3161 -402Q3154 -408 3146 -409L3139 -410H3133Q3095 -410 3063 -388Q3031 -366 3008 -334Q2985 -300 2971 -270Q2956 -240 2949 -218ZM3405 17Q3345 17 3321 -10Q3298 -37 3298 -80Q3298 -124 3314 -174Q3329 -224 3349 -268Q3368 -313 3380 -339Q3402 -387 3416 -416Q3430 -446 3441 -463Q3453 -479 3464 -484Q3475 -490 3492 -490Q3519 -490 3538 -473Q3557 -456 3557 -429Q3557 -420 3551 -404L3433 -126Q3428 -115 3428 -103Q3428 -85 3440 -85Q3457 -85 3479 -104Q3501 -123 3539 -162Q3569 -193 3599 -239Q3629 -284 3656 -334Q3683 -383 3701 -424Q3721 -465 3735 -477Q3750 -490 3772 -490Q3814 -490 3814 -453Q3813 -446 3813 -440Q3812 -434 3809 -424L3700 -105Q3700 -87 3718 -87Q3736 -89 3765 -109Q3793 -128 3820 -157Q3847 -187 3857 -218Q3877 -279 3899 -339Q3920 -399 3946 -440Q3972 -481 4005 -484Q4027 -484 4041 -470Q4055 -456 4055 -433Q4055 -377 4028 -311Q4001 -245 3967 -199Q3973 -184 3988 -184Q4041 -184 4085 -201Q4129 -217 4177 -245Q4189 -253 4199 -253Q4213 -253 4224 -243Q4235 -232 4235 -216Q4235 -193 4207 -169Q4178 -145 4136 -125Q4089 -103 4047 -92Q4005 -80 3976 -80Q3938 -80 3897 -102Q3798 17 3689 17Q3639 17 3618 -9Q3596 -35 3596 -85Q3494 17 3405 17Z" fill="var(--pv)"/></g><path d="M12 45C34 37 68 33 101 33C84 35 64 38 47 43C60 41 72 40.5 83 41" fill="none" stroke="var(--pv)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      <h2>想你所想，<br>先你一步。</h2>
+      <p class="lead">无需提问，Remi 会留意你的校园生活。课程、考试与申请有了变化，学校发了与你有关的通知，它会主动告诉你。</p>
+      <ul class="afs">
+        <li><span class="ms">light_mode</span><div><b>每天早上，先看重点</b><span>今天什么最要紧，哪里赶、哪里有空，Remi 已经替你看过。</span></div></li>
+        <li><span class="ms">notifications</span><div><b>安排有变，主动提醒</b><span>教室更换、考试调整、申请有进展时，告诉你有什么影响、接下来怎么做。</span></div></li>
+        <li><span class="ms">campaign</span><div><b>学校通知，只说有用的</b><span>从学校和学院的新通知中，挑出与你有关的。</span></div></li>
+        <li><span class="ms">forum</span><div><b>一段对话，一直延续</b><span>昨天没说完的事，今天可以接着说。</span></div></li>
+        <li><span class="ms">tune</span><div><b>主动多少，由你设置</b><span>可以选择主动程度和免打扰时段。</span></div></li>
+      </ul>
+    </div>
+    <div class="pwrap" id="awrap"><div class="ph2 tok" id="aph"><div class="scr2">
+      <div class="sb"><span class="fig">15:42</span><span class="ic"><span class="ms">signal_cellular_alt</span><span class="ms">wifi</span><span class="ms">battery_full</span></span></div>
+      <div class="apill"><span class="ms">search</span><span class="ms">tune</span></div>
+      <div class="achat" id="achat">
+        <div class="aday">12月3日 星期四</div>
+        <div class="apr"><svg class="remi" viewBox="0 0 100 100" data-remi></svg>每日简报 · 07:50<span class="ms">chevron_right</span></div>
+        <div class="ans"><p>早上好。今天 10:00 有一场考试：</p></div>
+        <div class="card aex"><b class="fig">10:00</b><div><b>大学英语</b><small>公共教学一楼 1105 · 座位 7</small></div></div>
+        <div class="ans"><p>从宿舍步行过去约 12 分钟，记得带上学生证。</p></div>
+        <div class="apr"><svg class="remi" viewBox="0 0 100 100" data-remi></svg>教室变更 · 11:20<span class="ms">chevron_right</span></div>
+        <div class="ans"><p>下午的<b>数据库管理系统原理与实现</b>换到了立德楼 0506，时间不变。</p></div>
+        <div class="apr"><svg class="remi" viewBox="0 0 100 100" data-remi></svg>学校通知 · 15:40<span class="ms">chevron_right</span></div>
+        <div class="ans"><p>信息学院的寒假科研训练开始报名了，12 月 10 日截止，和你关注的科研项目有关。</p></div>
+        <div class="src"><span>信息学院<span class="ms">arrow_outward</span></span></div>
+      </div>
+      <div class="cmp acmp">问 Remi<span class="ms">mic</span></div>
+      <div class="home"></div>
+    </div></div></div>
+  </div>
+  <p class="note">Remi Ally 目前为预览版，在「设置 › Remi」中启用，需先填写模型服务的 API Key。</p>
 </div></section>
 
 <section class="sec gut" id="apps"><div class="wrap">
@@ -705,15 +791,14 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
           <div class="t2"><div class="lb">下一节 · 16:00</div><div class="nm">网络与通信</div><div class="ft">立德楼 807</div></div>
           <div class="t2"><div class="lb">宿舍电量</div><div class="bg">49<small style="font-size:14px;margin-left:3px">kWh</small></div><div class="ft">知行 1 号楼 532</div></div>
         </div>
-        <div class="bar"><div class="on"><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>课表</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
+        <div class="bar"><div class="on"><span class="ms">calendar_today</span>今天</div><div><span class="ms">view_week</span>日程</div><div><span class="ms">credit_card</span>校园卡</div><div><span class="ms">apps</span>服务</div></div>
         <div class="orb"><svg class="remi idle" viewBox="0 0 100 100" data-remi></svg></div>
       </div>
       <div class="home" style="z-index:8;bottom:10px"></div>
     </div></div></div>
   </div>
 
-  <div class="gh"><h3>每个人的 RUCGo，都不一样</h3></div>
-  <div class="gal">
+    <div class="gal">
     <div class="ga"><div class="gv"><small>待取 3 件</small><b>3-2-1047</b><span class="f">菜鸟驿站 · <span class="w">今天截止</span></span></div><span class="gn"><span class="ms">package_2</span>取快递</span><h4>取件码，一眼可见</h4><p>读取驿站短信，把待取的快递汇总在一处，截止当天提醒你。</p></div>
     <div class="ga"><div class="gv"><small>成长空间 · 研讨间</small><b style="font-size:26px">14:00 有空位</b><span class="f">明天 · 可容 6 人</span><span class="gbtn">预约</span></div><span class="gn"><span class="ms">event_seat</span>研讨间</span><h4>空位出现，第一时间知道</h4><p>关注想要的时段，一有空位就提醒你，确认后直接预约。</p></div>
     <div class="ga"><div class="gv"><small>世纪馆 · 羽毛球 · 周六 19:00</small><div class="courts"><i>1</i><i>2</i><i class="f">3</i><i>4</i><i>5</i><i class="f">6</i><i>7</i><i>8</i></div><span class="f"><span style="color:var(--pos);font-weight:600">2 块场地可约</span> · 刚刚开放</span></div><span class="gn"><span class="ms">sports_tennis</span>约场地</span><h4>热门场次，不必反复刷新</h4><p>体育场馆放出新场次时提醒你，想打球的时段不再错过。</p></div>
@@ -721,7 +806,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
   </div>
 
   <div class="mod" id="mod">
-    <div><span class="soon">即将推出</span><h3 class="big">RUCGo，<br>随你生长。</h3><p>迷你应用还能走进 App 原有的页面，比如把作业的截止时间标在课表里对应的课上。往后，RUCGo 的每一处都将向你开放。</p></div>
+    <div><h3 class="big">所想，<br>即所用。</h3><p>一句话，让 RUCGo 变成你想要的样子。哪里用着不顺手，说出来就能改，比如把作业的截止时间标在日程里对应的课上；停用之后，一切恢复原样。</p></div>
     <div class="modv tok">
       <div class="mdh"><b>周二</b><small class="fig">12月1日</small></div>
       <div class="ls"><span class="fig">08:00</span><div style="--c:var(--c1);--k:var(--k1)"><b>数据库系统</b><small>公共教学二楼 1201</small><em><span class="ms">assignment</span>作业 · 明天截止</em></div></div>
@@ -761,7 +846,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
   </div>
   <div class="qr"><div id="qr"></div>用手机扫码下载</div>
 </div></div></section>
-<footer class="gut"><span>RUCGo 由学生独立开发，是非官方应用，与中国人民大学没有隶属关系。</span><span class="fig">© 2026 RUCGo</span></footer>
+<footer class="gut"><span>RUCGo 由学生独立开发，是非官方应用，与中国人民大学没有隶属关系。</span><span>中文字体使用 MiSans · <span class="fig">© 2026 RUCGo</span></span></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
@@ -944,9 +1029,9 @@ const EX=[
   a:'这周有 2 场面向本科生的讲座：',
   card:`<div class="lr"><b>数字经济与就业</b><small>形势与政策讲座 · 明德堂</small><em class="fig">12月3日 14:00</em></div><div class="lr"><b>大模型与社会科学研究</b><small>信息学院 · 理工配楼报告厅</small><em class="fig">12月4日 19:00</em></div>`,
   src:['学生处','信息学院']},
- {q:'把明天的考试加到我的待办',step:'查询明天的考试',done:'查询了明天的考试',step2:'使用外部工具「待办」',done2:'使用了外部工具「待办」',
-  a:'明天 09:00 有**数据库系统**考试，已整理成一条待办：',
-  card:`<div class="org"><span class="ms" style="font-size:16px;vertical-align:-3px">extension</span> 外部工具 · 待办</div><h4>添加待办</h4><div class="fr"><span>标题</span><span>数据库系统考试</span></div><div class="fr"><span>时间</span><span>12月2日 09:00</span></div><div class="fr"><span>地点</span><span>公共教学二楼 1201</span></div><div class="pbtn2"><span>取消</span><span>添加</span></div>`}];
+ {q:'帮我回王老师的邮件，说报告周五前交',step:'查找王老师的邮件',done:'找到了 1 封邮件',step2:'起草回复',done2:'起草了回复',
+  a:'王老师昨天来信问**课程报告**的进度，回复已经写好，并添加了一条待办：',
+  card:`<div class="org"><span class="ms" style="font-size:16px;vertical-align:-3px">mail</span> 回复邮件</div><h4>Re: 课程报告</h4><div class="fr"><span>收件人</span><span>王老师</span></div><div class="cbox" style="font-size:14.5px;line-height:1.65">王老师您好：<br>课程报告我会在本周五前提交，届时以附件发送给您。谢谢老师！<br>林知远</div><div class="cnote">待办「提交课程报告」· 周五 18:00 截止</div><div class="pbtn2"><span>取消</span><span>发送</span></div>`}];
 const chat=$('#chat');let run=0,auto=true,cur=0,started=false,timer=null;
 const wait=ms=>new Promise(r=>{timer=setTimeout(r,reduced?Math.min(ms,80):ms)});
 async function stream(el,md,alive){
@@ -991,8 +1076,10 @@ new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!started){start
 const ph2=$('#ph2'),pwrap=$('#pwrap');
 const mph=$('#mph'),mwrap=$('#mwrap');
 function fitP(ph,w){const k=Math.min(1,w.clientWidth/380,(innerHeight*.86)/780);ph.style.transform=`scale(${k})`;w.style.height=780*k+'px'}
-const fitPh=()=>{fitP(ph2,pwrap);fitP(mph,mwrap)};
+const aph=$('#aph'),awrap=$('#awrap');
+const fitPh=()=>{fitP(ph2,pwrap);fitP(mph,mwrap);fitP(aph,awrap)};
 fitPh();addEventListener('resize',fitPh);
+{const it=[...$('#achat').children];let go=false;new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!go){go=true;it.forEach((x,k)=>setTimeout(()=>x.classList.add('in'),reduced?0:300+k*420))}}),{threshold:.3}).observe(awrap)}
 
 /* ---------- mini app demo ---------- */
 const mchat=$('#mchat'),mst=$$('#msteps li');let mrun=0;
@@ -1031,10 +1118,10 @@ mst.forEach((li,i)=>li.addEventListener('click',()=>{mrun++;mstage(['chat','prev
 {const io=new IntersectionObserver((es,o)=>es.forEach(e=>{if(!e.isIntersecting)return;o.unobserve(e.target);const el=e.target,n=+el.dataset.n;if(reduced)return;const t0=performance.now();el.textContent=0;const tick=now=>{const t=Math.min(1,(now-t0)/1400);el.textContent=Math.round(n*(1-(1-t)**3));if(t<1)requestAnimationFrame(tick)};requestAnimationFrame(tick)}),{threshold:.6});$$('[data-n]').forEach(x=>{if(x.tagName==='SPAN')io.observe(x)})}
 new IntersectionObserver((es,o)=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');o.disconnect()}}),{threshold:.4}).observe($('#mod'));
 /* ---------- services ---------- */
-const G=[['学业',[['grading','成绩'],['edit_calendar','考试安排'],['rate_review','评教'],['manage_search','课程查询'],['meeting_room','空闲教室'],['donut_large','学分进度']]],
+const G=[['学业',[['check_circle','待办'],['description','我的课程'],['grading','成绩'],['edit_calendar','考试安排'],['rate_review','评教'],['manage_search','课程查询'],['meeting_room','空闲教室'],['donut_large','学分进度']]],
  ['生活',[['bolt','电费'],['wifi','缴网费'],['water_drop','用水码'],['build','报修'],['restaurant','食堂热度']]],
  ['场地',[['event_seat','预约空间'],['groups','成长空间'],['fitness_center','体育场馆'],['event_note','我的预约']]],
- ['资讯',[['campaign','通知公告'],['newspaper','资讯订阅'],['local_activity','活动']]],
+ ['资讯',[['mail','邮件'],['campaign','通知公告'],['newspaper','资讯订阅'],['local_activity','活动']]],
  ['事务',[['account_balance','办事大厅'],['assignment','我的申请'],['badge','访客预约']]],
  ['财务',[['receipt_long','缴费'],['payments','收入']]]];
 const sgrid=$('#sgrid');let n=0;
