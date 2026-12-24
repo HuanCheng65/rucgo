@@ -11,7 +11,11 @@ if [[ -n "$(git status --porcelain)" ]]; then
 fi
 
 sha=$(git rev-parse --short=7 HEAD)
-flutter build apk --release --android-project-arg="gitSha=$sha" "$@"
+# 函数名与行号另存一份，不打进安装包（arm64 小 1.8 MB）。包里报出的 Dart 堆栈只有地址，
+# 用同一次打包的符号文件还原，见 docs/release.md「还原堆栈」。
+symbols=build/symbols
+rm -rf "$symbols"
+flutter build apk --release --split-debug-info="$symbols" --android-project-arg="gitSha=$sha" "$@"
 
 # 滑动网页掉帧的修复是打包时改引擎的一个类（android/build-logic），没改上也能打包成功，
 # 所以在成品里再查一遍：没有代码调用它时，这个类会被裁掉，它的日志标签也就不在包里。
