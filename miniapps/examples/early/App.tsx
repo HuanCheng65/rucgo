@@ -1,6 +1,6 @@
 // 早八：日程页标出早八的课；哪门不用标，在课程详情里关掉。
 // 示例应用，用来试改 App（wrap 往课里加标签、往详情里加一行，after 给 Remi 补一句）。
-import { stored, wrap, after, type Lesson } from 'rucgo';
+import { stored, wrap, after, settings, type Lesson } from 'rucgo';
 import { Page, Section, Row, Badge, Toggle } from 'rucgo/ui';
 
 const quiet = stored<{ names: string[] }>('quiet', { names: [] });
@@ -31,7 +31,9 @@ after('agent.prompt.turn@1', (sections) =>
     : sections,
 );
 
-export default function Home() {
+settings(Settings);
+
+function Settings() {
   return (
     <Page title="早八">
       <Section title="不标出的课" empty="课表里的早八都会标出">

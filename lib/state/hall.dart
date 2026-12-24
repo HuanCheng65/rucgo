@@ -30,20 +30,37 @@ final hallCountsProvider = FutureProvider<HallCounts>(
   name: 'hallCounts',
 );
 
-/// 当前身份能办的事项，访问量高的在前。
-final hallMattersProvider = FutureProvider<List<HallMatter>>((ref) async {
-  final matters = await ref.plugged(hallMattersData, null, _repo(ref).matters());
-  return [for (final m in matters) if (m is! HallReserveMatter || m.listed) m]
-    ..sort((a, b) => b.views.compareTo(a.views));
-}, name: 'hallMatters');
+/// 当前身份能办的事项目录：[school] 是学校列着哪些，[matters] 是套过插件的，访问量高的在前。要重取就作废它。
+final hallCatalogProvider = FutureProvider<({Set<HallMatterRef> school, List<HallMatter> matters})>((ref) async {
+  bool listed(HallMatter m) => m is! HallReserveMatter || m.listed;
+  final fetched = _repo(ref).matters();
+  final matters = await ref.plugged(hallMattersData, null, fetched);
+  return (
+    school: {for (final m in await fetched) if (listed(m)) m.ref},
+    matters: [for (final m in matters) if (listed(m)) m]..sort((a, b) => b.views.compareTo(a.views)),
+  );
+}, name: 'hallCatalog');
+
+/// 目录里的事项。
+final hallMattersProvider = FutureProvider<List<HallMatter>>(
+  (ref) async => (await ref.watch(hallCatalogProvider.future)).matters,
+  name: 'hallMatters',
+);
 
 /// 把首页各栏引用的事项换成目录里的事项。首页各栏与目录同按当前身份给出，引用到
-/// 目录里没有的事项说明两边对不上，报错而不是少列一项。
-List<HallMatter> _resolve(List<HallMatter> catalog, List<HallMatterRef> refs, String what) {
-  final byRef = {for (final m in catalog) m.ref: m};
+/// 目录里没有的事项说明两边对不上，报错而不是少列一项。应用从目录里去掉的，这里也不列。
+List<HallMatter> _resolve(
+  ({Set<HallMatterRef> school, List<HallMatter> matters}) catalog,
+  List<HallMatterRef> refs,
+  String what,
+) {
+  final byRef = {for (final m in catalog.matters) m.ref: m};
   return [
     for (final r in refs)
-      byRef[r] ?? (throw StateError('$what 引用的事项 ${r.reserve ? '预约 ' : ''}${r.id} 不在目录里')),
+      if (byRef[r] case final matter?)
+        matter
+      else if (!catalog.school.contains(r))
+        throw StateError('$what 引用的事项 ${r.reserve ? '预约 ' : ''}${r.id} 不在目录里'),
   ];
 }
 
@@ -52,7 +69,7 @@ typedef HallHome = ({List<List<HallMatter>> crowds, List<HallMatter> topics});
 
 final hallHomeProvider = FutureProvider<HallHome>((ref) async {
   final repo = _repo(ref);
-  final catalog = await ref.watch(hallMattersProvider.future);
+  final catalog = await ref.watch(hallCatalogProvider.future);
   final (students, staff, everyone, topics) =
       await (repo.crowd(1), repo.crowd(2), repo.crowd(3), repo.topics()).wait;
   return (
@@ -67,7 +84,7 @@ final hallHomeProvider = FutureProvider<HallHome>((ref) async {
 
 /// 各分类与其中的事项（全部事项页）。
 final hallTagsProvider = FutureProvider.autoDispose<List<({HallTag tag, List<HallMatter> matters})>>((ref) async {
-  final catalog = await ref.watch(hallMattersProvider.future);
+  final catalog = await ref.watch(hallCatalogProvider.future);
   final tags = await _repo(ref).tags();
   return [for (final t in tags) (tag: t, matters: _resolve(catalog, t.matters, '分类「${t.name}」'))];
 }, name: 'hallTags');

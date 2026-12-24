@@ -116,6 +116,12 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
                 value: on,
                 onChanged: (v) => unawaited(setMiniAppEnabled(container, app, v)),
               ),
+              if (hasSettings(manifest))
+                SettingsTile(
+                  title: '设置',
+                  enabled: on,
+                  onTap: () => unawaited(openMiniAppSettings(context, app)),
+                ),
             ],
           ),
           if (needs.isNotEmpty)

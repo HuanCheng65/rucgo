@@ -211,13 +211,22 @@ class MiniDevtool {
   static const settle = Duration(seconds: 10);
 
   /// rucgo open：用 [code]（最新的草稿）重开。
-  Future<DevReply> reopen(String code) async {
+  /// [settings]：接着打开它的设置页（App 里从管理页和「⋯」进）。
+  Future<DevReply> reopen(String code, {bool settings = false}) async {
     await open(code);
     final host = await preview.ensure();
     if (host == null) return (ok: false, text: '预览没有起来');
     final blocked = preview.sandbox.blocked.length;
     await host.whenIdle(timeout: settle);
-    return _report(host, '已用最新代码重新打开预览，从首页开始，存储保留。', logs: 0, blocked: blocked);
+    if (settings) {
+      final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
+      if ((info['declared'] as Map<String, Object?>?)?['settings'] != true) {
+        return (ok: false, text: '应用没有设置页：顶层写 settings(组件) 才有');
+      }
+      host.show('app', 'settings');
+      await host.whenIdle(timeout: settle);
+    }
+    return _report(host, '已用最新代码重新打开预览，${settings ? '打开了设置页' : '从首页开始'}，存储保留。', logs: 0, blocked: blocked);
   }
 
   /// 其余的子命令。
@@ -739,7 +748,7 @@ Object? inputValue(MiniNode node, String raw) {
       };
     case 'Slider':
       return number();
-    case 'Chips' when node.flag('multiple'):
+    case 'Chips' || 'Choice' when node.flag('multiple'):
       final List<Object?> wanted;
       try {
         wanted = jsonDecode(raw) as List<Object?>;

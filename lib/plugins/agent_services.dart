@@ -648,6 +648,51 @@ const _coreServices = [
     result: {'ref': 'TermCalendar'},
   ),
   ServiceType(
+    'data.activity.detail@1',
+    describe: '一个活动的详情。能改 name、summary、html、location、contacts、extras，别的改了不起作用。报名照学校的原样，不受影响。',
+    args: {'id': 'number'},
+    result: {'ref': 'ActivityPage'},
+  ),
+  ServiceType(
+    'data.activities.scores@1',
+    describe: '活动积分的记录，从晚到早。总分和各类的分数由它们加出来。能改 name、category、kind、score，能去掉，不能新加。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'ActivityScore'},
+    },
+  ),
+  ServiceType(
+    'data.notice.detail@1',
+    describe: '一条学校通知的正文。能改 title、org、html，别的改了不起作用。',
+    args: {'id': 'number'},
+    result: {'ref': 'NoticePage'},
+  ),
+  ServiceType(
+    'data.courses@1',
+    describe: '全校开课里搜出的一页。term 是学期代码，keyword 没搜是空的。能改 name、className、department、category、teacher、campus，'
+        '能去掉、换先后，不能新加。',
+    args: {'term': 'string', 'keyword': 'string', 'page': {'number': '第几页，从 1 起'}},
+    result: {
+      'list': {'ref': 'OfferedCourse'},
+    },
+  ),
+  ServiceType(
+    'data.card.bill@1',
+    describe: '校园卡某个月按类别汇总的消费。「本月支出」用的是 total，不会照 items 重算，两处要一起改。',
+    args: {
+      'month': {'string': 'YYYY-MM'},
+    },
+    result: {'ref': 'CardBill'},
+  ),
+  ServiceType(
+    'data.hall.matters@1',
+    describe: '办事大厅能办的事项。能改 name、departments、views，能去掉，不能新加；换先后改 views。去掉的，推荐和分类里也不再列。',
+    args: <String, Object?>{},
+    result: {
+      'list': {'ref': 'HallMatter'},
+    },
+  ),
+  ServiceType(
     'agenda.todos@1',
     describe: '没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。',
     args: <String, Object?>{},

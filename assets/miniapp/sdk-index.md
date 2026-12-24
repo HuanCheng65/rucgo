@@ -22,6 +22,7 @@
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
 - every(minutes: number, run: () => unknown): void  // 隔 minutes 分钟跑一次 run（比如去学校系统看一眼）
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
+- settings(page: Component<{}>): void  // 这个应用的设置页
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; card?: Card<T> | undefined; }): View<T>
 - action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; always?: boolean | undefined; card…
@@ -185,7 +186,7 @@ mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
 - Row(props: RowProps): RucElement  // 列表里的一行
 - Field(props: FieldProps): RucElement  // 表单里的一项，放在 Section 里，名字在左
-- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项：一项一行，选中的一行右边打勾
+- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项，或选几项（multiple）：一项一行，选中的右边打勾
 - Segmented({ options, ...props }: SegmentedProps): RucElement  // 分段控件：同一样东西的几种看法之间切换（「借阅中 / 历史」「日 / 周 / 月」），放在页面 上方
 - Chips({ options, ...props }: ChipsProps): RucElement  // 一排筛选标签：按条件筛下面那一个列表，可单选或多选（multiple）
 - Button({ children, ...props }: ButtonProps): RucElement
@@ -202,7 +203,8 @@ mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
-- Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
+- Link(props: LinkProps): RucElement  // 点了打开下一页的一行，行尾有 ›，和 App 设置里的一样
+- Toggle(props: { label: string; detail?: string | undefined; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
 - Slider(props: { label: string; value: number; min?: number | undefined; max?: number | undefined; step?: number | undefined; unit?: string | undefined; onChange: (v:…
 - Stat(props: { value: string | number; label?: string | undefined; unit?: string | undefined; delta?: number | undefined; caption?: string | undefined; }): RucEleme…
 - Progress(props: { label?: string | undefined; value: number; max?: number | undefined; }): RucElement | null

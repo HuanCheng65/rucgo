@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/academic.dart';
 import '../../systems/undergraduate/free_rooms.dart';
 import '../async_view.dart';
@@ -265,11 +267,16 @@ class _BuildingRow extends ConsumerWidget {
     final t = context.type;
     final c = context.colors;
     final share = building.total == 0 ? 0.0 : building.free / building.total;
+    final data = (building: building, day: day, period: period);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
+        PluginWrap.item(
+          point: freeBuildingItem,
+          data: data,
+          onOpen: onTap,
+          builder: (context, item) => InkWell(
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.m, Gap.m),
@@ -279,7 +286,7 @@ class _BuildingRow extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(building.name, style: t.rowTitle),
+                      item.withAfterTitle(Text(item.text('name', building.name), style: item.title(t.rowTitle))),
                       const SizedBox(height: Gap.s),
                       // 空闲比例一眼可比：几栋楼并排时，长短比数字好认。
                       ClipRSuperellipse(
@@ -298,6 +305,7 @@ class _BuildingRow extends ConsumerWidget {
                         ),
                         ),
                       ),
+                      item.belowInfo(padding: const EdgeInsets.only(top: Gap.s)),
                     ],
                   ),
                 ),
@@ -324,10 +332,11 @@ class _BuildingRow extends ConsumerWidget {
               ],
             ),
           ),
+          ),
         ),
         RucExpand(
           open: open,
-          builder: (context) => _Rooms(query: (day, period, building)),
+          builder: (context) => _Rooms(building: data),
         ),
       ],
     );
@@ -336,15 +345,15 @@ class _BuildingRow extends ConsumerWidget {
 
 /// 展开的那栋楼里空着的教室。教室类型不止一种时按类型分开列。
 class _Rooms extends ConsumerWidget {
-  const _Rooms({required this.query});
+  const _Rooms({required this.building});
 
-  /// （那一天, 第几个大节, 楼）。
-  final (DateTime, int, BuildingVacancy) query;
+  final BuildingProps building;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = context.type;
     final c = context.colors;
+    final query = (building.day, building.period, building.building);
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.l),
       child: RucAsync(
@@ -375,7 +384,18 @@ class _Rooms extends ConsumerWidget {
                             horizontal: Gap.m - 2, vertical: Gap.xs + 2),
                         decoration: ShapeDecoration(
                             color: c.surfaceMuted, shape: rucShape(Radii.inner)),
-                        child: Text(room.name, style: t.rowMeta),
+                        child: PluginWrap.item(
+                          point: freeRoomItem,
+                          data: (room: room, building: building),
+                          builder: (context, item) => Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              item.withAfterTitle(Text(item.text('name', room.name), style: item.title(t.rowMeta))),
+                              item.belowInfo(padding: const EdgeInsets.only(top: 2), small: true),
+                            ],
+                          ),
+                        ),
                       ),
                   ],
                 ),

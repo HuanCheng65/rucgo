@@ -42,7 +42,7 @@ class HallTopicPage extends ConsumerWidget {
             onRetry: () => ref.invalidate(hallTopicProvider(topicId)),
             data: (topic) => RucAsync(
               value: catalog,
-              onRetry: () => ref.invalidate(hallMattersProvider),
+              onRetry: () => ref.invalidate(hallCatalogProvider),
               data: (catalog) {
                 final byRef = {for (final m in catalog) m.ref: m};
                 return Column(
@@ -140,7 +140,7 @@ class _HallAllMattersPageState extends ConsumerState<HallAllMattersPage> {
             onRetry: () => ref.invalidate(hallTagsProvider),
             data: (tags) => RucAsync(
               value: catalog,
-              onRetry: () => ref.invalidate(hallMattersProvider),
+              onRetry: () => ref.invalidate(hallCatalogProvider),
               data: (catalog) {
                 final shown = _tag == null
                     ? catalog

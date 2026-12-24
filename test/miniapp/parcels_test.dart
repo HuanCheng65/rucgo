@@ -266,18 +266,6 @@ void main() {
     expect(find.text('12345678'), findsOneWidget);
     await _shot(tester, 'parcels-done');
 
-    // 设置是压上去的下一页：点右上角进去，改了再用返回退出来。
-    await tester.tap(find.byTooltip('设置'));
-    await _settle(tester);
-    expect(find.text('截止当天提醒时间'), findsOneWidget);
-    await _shot(tester, 'parcels-settings');
-    await tester.pageBack();
-    await _settle(tester);
-    expect(find.text('截止当天提醒时间'), findsNothing);
-    expect(find.text('粘贴短信'), findsOneWidget);
-    await tester.tap(find.byTooltip('设置'));
-    await _settle(tester);
-    expect(find.text('截止当天提醒时间'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

@@ -797,9 +797,13 @@ class RucButton extends StatelessWidget {
     this.muted = false,
     this.busy = false,
     this.hug = false,
+    this.danger = false,
   });
 
   final String label;
+
+  /// 清空、删除这类，字用人大红。
+  final bool danger;
   final IconData? icon;
   final VoidCallback? onPressed;
   final bool primary;
@@ -817,7 +821,7 @@ class RucButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final bg = primary ? c.textPrimary : (muted ? c.surfaceMuted : c.surface);
-    final fg = primary ? c.surface : c.textPrimary;
+    final fg = primary ? c.surface : (danger ? c.brand : c.textPrimary);
     final enabled = onPressed != null && !busy;
 
     return AnimatedOpacity(

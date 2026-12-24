@@ -968,6 +968,7 @@ var __app = (() => {
     if (value.data == null) return value.error ? error : h("Loading", {});
     return h(Fragment, {}, error || null, render(value.data));
   }
+  var Link = (props) => h("Link", press(props));
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
@@ -1009,7 +1010,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
-  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) fn.$ui = name;
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Link, Segmented, Button, Loaded, List })) fn.$ui = name;
 
   // examples/newsletters/App.tsx
   var __LZ0 = [0, "title"];
@@ -1062,4 +1063,4 @@ var __app = (() => {
   }
   return __toCommonJS(App_exports);
 })();
-globalThis.App = __app.default;
+globalThis.App = (__app || {}).default;

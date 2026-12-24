@@ -2,20 +2,24 @@
 library;
 
 import 'package:rucgo/plugins/record_services.dart';
+import 'package:rucgo/state/activities.dart' show ScoreBreakdown;
 import 'package:rucgo/state/term_calendar.dart';
 import 'package:rucgo/systems/activities/activity.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/canteen/canteen.dart' show CanteenBoard, CanteenPlace;
+import 'package:rucgo/systems/course_catalog.dart';
 import 'package:rucgo/systems/evaluation.dart';
 import 'package:rucgo/systems/finance/finance.dart';
 import 'package:rucgo/systems/finance/finance_repository.dart';
 import 'package:rucgo/systems/graduate/study_plan.dart';
+import 'package:rucgo/systems/graduate/timetable.dart' show Term;
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/news/news.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/systems/reserve/reserve.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart' show BillItem, MonthlyBill;
 import 'package:rucgo/systems/sports/traffic.dart';
 import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/free_rooms.dart';
@@ -78,6 +82,18 @@ final calendar = TermCalendar(
     Milestone(kind: MilestoneKind.holiday, name: '国庆节', start: DateTime(2026, 10, 1), end: DateTime(2026, 10, 7)),
     Milestone(kind: MilestoneKind.exams, name: '考试周', start: DateTime(2027, 1, 4), end: DateTime(2027, 1, 17)),
   ],
+);
+
+final matters = <HallMatter>[
+  const HallFormMatter(id: 1, name: '成绩单申请', departments: ['教务处'], views: 900, guide: '', pcOnly: false),
+  const HallLinkMatter(id: 2, name: '校医院挂号', departments: ['校医院', '后勤'], views: 500, guide: '', url: null),
+  // 预约的编号另算，可能同号。
+  const HallReserveMatter(id: 2, name: '场地预约', departments: ['学生处'], views: 300, guide: '', sourceType: 1, listed: true),
+];
+
+final notice = NoticeDetail(
+  id: 1, articleId: 11, title: '寒假安排', org: '校办', publishedAt: _at, categories: const ['公告'], visitCount: 5,
+  contentHtml: '<p style="background:url(/bg.png)">放假<img src="/a.png"></p>', attachments: const [],
 );
 
 /// 服务的名字 → 参数与学校给的那一份。
@@ -168,4 +184,45 @@ final Map<String, (Object?, Object)> records = {
     ),
   ),
   calendarData.name: (null, calendar),
+  hallMattersData.name: (null, matters),
+  activityScoresData.name: (
+    null,
+    ScoreBreakdown([
+      (
+        kind: const ActivityKind(2, 3),
+        record: ScoreRecord(
+          activityId: 1, activity: '读书会', smallType: 3, category: '学业辅导类', kind: '参与', score: 2, time: _later,
+        ),
+      ),
+    ]),
+  ),
+  activityDetailData.name: (
+    1,
+    ActivityDetail(
+      id: 1, name: '读书会', summary: '读一本书', description: '<p>带书来。</p>', begin: _at, end: _later, location: '报告厅',
+      contacts: '王老师', poster: null, needsRegistration: true, capacity: 100, registrationOpens: _day, registrationCloses: null,
+      teamOnly: false, points: 2, extras: const [(label: '主讲人', value: '王老师')], type: const ActivityType(95, 1),
+    ),
+  ),
+  noticeDetailData.name: (1, notice),
+  courseSearchData.name: (
+    (term: const Term(code: '20261', name: '第一学期'), keyword: '数据库', page: 1),
+    (
+      total: 41,
+      courses: const [
+        CourseOffering(
+          code: 'CS1', name: '数据库系统', className: '1班', department: '信息学院', category: '专业课', credits: 3, hours: 48,
+          teacher: '王老师', campus: '中关村校区', enrolled: 30, capacity: 60,
+          sessions: [
+            CourseSession(slot: (weekday: 2, firstPeriod: 1, lastPeriod: 2), span: '1-16周', room: '立德楼302'),
+            CourseSession(slot: null, span: '1-3周', room: ''),
+          ],
+        ),
+      ],
+    ),
+  ),
+  billData.name: (
+    '2026-12',
+    const MonthlyBill(total: 38640, items: [BillItem(category: '餐饮消费', amount: 30000), BillItem(category: '洗浴', amount: 8640)]),
+  ),
 };

@@ -72,6 +72,7 @@ const declarations: {
   mail: MailFilter[];
   events: string[];
   tile: boolean;
+  settings?: boolean;
   every?: number;
   wraps: string[];
   hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
@@ -2224,6 +2225,21 @@ function runDueJobs() {
   everyJobs.forEach((job, i) => {
     if (now - (lastRun[i] ?? 0) >= job.minutes * 60e3 - 60e3) runJob(i);
   });
+}
+
+// ---------------------------------------------------------------- 设置页
+
+/**
+ * 这个应用的设置页。写了以后，App 设置里这个应用的管理页、应用右上角的「⋯」里都有「设置」，点了打开它，自己的页面上
+ * 不用再放设置按钮。page 和 open() 打开的页面一样写，最外层是 <Page title="设置">。
+ *
+ *   settings(Settings);
+ *
+ * 只改 App 别处、没有自己页面的应用可以只写设置页，不写 export default：打开应用就是它，这时标题写应用名。
+ */
+export function settings(page: Component): void {
+  declarations.settings = true;
+  rt.page('settings', () => page({}));
 }
 
 // ---------------------------------------------------------------- 磁贴

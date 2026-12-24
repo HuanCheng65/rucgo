@@ -64,7 +64,7 @@ function inspect(bundle) {
       exports[name] = { kind: 'action', describe: v.describe, input: v.input.json, ...(v.output ? { output: v.output.json } : {}), consequence: v.consequence, ...(v.always ? { always: true } : {}), ...(v.card ? { card: v.card } : {}), replies: true };
     }
   }
-  return { declared, exports };
+  return { declared, exports, home: typeof ctx.App === 'function' };
 }
 
 // 被别的应用 import 的先编（它的清单要先有）：没有依赖的排前面。
@@ -93,7 +93,7 @@ for (const id of order) {
     plugins: [sdk],
     format: 'iife',
     globalName: '__app',
-    footer: { js: 'globalThis.App = __app.default;' },
+    footer: { js: 'globalThis.App = (__app || {}).default;' },
     // 用不常见的名字：应用里常有叫 h 的变量（磁贴的 ({ w, h })），挡住了 h() 就全错。
     jsxFactory: '__h',
     jsxFragment: '__Fragment',
@@ -106,7 +106,7 @@ for (const id of order) {
   if (!existsSync(hand)) throw new Error(`${id} 缺 app.json（编号、名字、图标、介绍）`);
   const meta = JSON.parse(readFileSync(hand, 'utf8'));
   if (meta.id !== id) throw new Error(`${id}/app.json 里的 id 是 ${meta.id}，要和文件夹同名`);
-  const { declared, exports } = inspect(readFileSync(outfile, 'utf8'));
+  const { declared, exports, home } = inspect(readFileSync(outfile, 'utf8'));
   const manifest = {
     ...meta,
     uses: deps(id),
@@ -115,6 +115,7 @@ for (const id of order) {
     ...(declared.mail?.length ? { mail: declared.mail } : {}),
     ...(declared.events?.length ? { events: [...new Set(declared.events)] } : {}),
     tile: declared.tile,
+    ...(declared.settings ? { settings: true, ...(home ? {} : { home: false }) } : {}),
     ...(declared.every ? { every: declared.every } : {}),
     ...(declared.wraps?.length ? { wraps: [...new Set(declared.wraps)] } : {}),
     ...(declared.hooks?.length ? { hooks: declared.hooks } : {}),

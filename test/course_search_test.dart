@@ -168,6 +168,11 @@ void main() {
     expect(find.text('1-3,5-8周 · 经济学部楼G023'), findsNWidgets(2));
     await tester.tapAt(const Offset(195, 40));
     await tester.pumpAndSettle();
+    // 翻到下一页：第二页也经过课程数据那一处，应用的改动一样算数。
+    await tester.ensureVisible(find.text('加载更多'));
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(catalog.searched.last, ('20261', '', 2));
 
     await tester.enterText(find.byType(TextField), '机器学习');
     await tester.testTextInput.receiveAction(TextInputAction.search);

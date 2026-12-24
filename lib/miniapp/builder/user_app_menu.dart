@@ -1,4 +1,4 @@
-/// 用户做的应用顶栏右边的「⋯」：管理、修改、版本记录、删除。
+/// 用户做的应用顶栏右边的「⋯」：设置、管理、修改、版本记录、删除。
 library;
 
 import 'dart:async';
@@ -17,7 +17,7 @@ import '../../ui/assistant/answer_markdown.dart' show plainAnswer;
 import '../apps.dart';
 import '../manage/app_care.dart';
 import '../manage/app_page.dart';
-import '../manage/manage_parts.dart' show pushManage;
+import '../manage/manage_parts.dart' show miniAppManifestsProvider, pushManage;
 import '../studio/project.dart';
 import '../user_apps.dart';
 import 'build_job.dart';
@@ -31,10 +31,17 @@ class UserAppMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final project = app.project;
+    final manifest = ref.watch(miniAppManifestsProvider).value?[app.caller];
     return RucMenu(
       semanticLabel: '更多',
       groups: [
         [
+          if (hasSettings(manifest) && !opensToSettings(manifest))
+            RucMenuItem(
+              icon: Icons.settings_outlined,
+              label: '设置',
+              onTap: () => unawaited(openMiniAppSettings(context, app)),
+            ),
           RucMenuItem(
             icon: Icons.tune,
             label: '管理',

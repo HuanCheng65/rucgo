@@ -70,7 +70,7 @@ class _HallPageState extends ConsumerState<HallPage> {
           ref
             ..invalidate(hallCountsProvider)
             ..invalidate(hallApplicationsProvider)
-            ..invalidate(hallMattersProvider)
+            ..invalidate(hallCatalogProvider)
             ..invalidate(hallHomeProvider);
           await ref.read(hallHomeProvider.future);
         },
@@ -135,7 +135,7 @@ class _HallPageState extends ConsumerState<HallPage> {
               child: _query.isNotEmpty
                   ? RucAsync(
                       value: ref.watch(hallMattersProvider),
-                      onRetry: () => ref.invalidate(hallMattersProvider),
+                      onRetry: () => ref.invalidate(hallCatalogProvider),
                       data: (matters) => _search(context, matters),
                     )
                   : Column(

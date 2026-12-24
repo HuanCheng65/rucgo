@@ -67,7 +67,7 @@ Future<HookCase?> realHookInput(ProviderContainer container, String service) asy
   } else if (!miniAppHookServices.contains(service)) {
     return null;
   }
-  // 新闻这类没有列在上面的，用户打开过那一页就有。
+  // 新闻、通知正文没有列在上面，用户打开过就有；通知正文一取就会在门户里标成已读，不替用户去取。
   return container.read(askedDataProvider)[service];
 }
 
@@ -100,5 +100,16 @@ final _records = <String, Future<void> Function(ProviderContainer c)>{
     await c.plugged(financeData, null, Future.value(record));
   },
   creditsData.name: (c) => c.readSettled(creditProgressProvider.future),
+  courseSearchData.name: (c) async {
+    final terms = await c.readSettled(courseTermsProvider.future);
+    await c.readSettled(courseSearchProvider((terms.initial, '', 1)).future);
+  },
+  billData.name: (c) => c.readSettled(monthlyBillProvider(billMonthKey(thisMonth())).future),
+  hallMattersData.name: (c) => c.readSettled(hallMattersProvider.future),
+  activityScoresData.name: (c) => c.readSettled(scoreBreakdownProvider.future),
+  activityDetailData.name: (c) async {
+    final ahead = await c.readSettled(upcomingActivitiesProvider.future);
+    if (ahead.isNotEmpty) await c.readSettled(activityDetailProvider(ahead.first.id).future);
+  },
   calendarData.name: (c) => c.readSettled(termCalendarProvider.future),
 };

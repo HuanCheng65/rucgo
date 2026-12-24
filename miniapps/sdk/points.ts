@@ -302,6 +302,174 @@ export interface NewsArticle {
   date: string;
 }
 
+/** 资讯订阅里的一条。 */
+export interface NewsItem {
+  id: string;
+  /** 来源的编号 */
+  source: string;
+  title: string;
+  url: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** 来源的名字 */
+  label: string;
+  /** 用户看过 */
+  read: boolean;
+}
+
+/** 空闲教室里的一栋楼，某天某个大节的。 */
+export interface FreeBuilding {
+  id: string;
+  name: string;
+  campus: string;
+  /** 空着几间 */
+  free: number;
+  total: number;
+  /** YYYY-MM-DD */
+  date: string;
+  /** 第几个大节，从 1 起 */
+  period: number;
+}
+
+/** 空闲教室里展开一栋楼后的一间。 */
+export interface FreeRoomItem {
+  name: string;
+  /** 教室类型，学校给的原话 */
+  type: string;
+  /** 楼名 */
+  building: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** 第几个大节，从 1 起 */
+  period: number;
+}
+
+/** 食堂页里的一处：一个食堂，或展开后的一层。 */
+export interface CanteenItem {
+  /** 食堂名；一层时带着食堂名，如「东区食堂一层」 */
+  name: string;
+  /** 此刻的人数 */
+  current: number;
+  /** 历史最高；current 除以它就是多挤 */
+  peak: number;
+  /** 是哪个食堂的一层 */
+  canteen?: string;
+}
+
+/** 一个活动的详情。 */
+export interface ActivityPage {
+  id: number;
+  name: string;
+  /** 一句话简介，没有时是空的 */
+  summary: string;
+  /** 正文，HTML。改过的只留排版：脚本、表单、原来没有的图片会去掉 */
+  html: string;
+  /** 本地时间，YYYY-MM-DDTHH:mm:ss */
+  begin: string;
+  end: string;
+  /** 没有时是空的 */
+  location: string;
+  /** 联系方式，学校给的原话 */
+  contacts: string;
+  needsRegistration: boolean;
+  capacity: number;
+  /** 报名开始 */
+  opens?: string;
+  /** 报名截止 */
+  closes?: string;
+  /** 参与分 */
+  points?: number;
+  extras: {
+    label: string;
+    value: string;
+  }[];
+}
+
+/** 一条活动积分记录。 */
+export interface ActivityScore {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  /** 活动的编号 */
+  activity: number;
+  /** 活动名 */
+  name: string;
+  /** 活动的类别 */
+  category: string;
+  /** 为什么得分，学校给的原话 */
+  kind: string;
+  score: number;
+  /** 活动结束的时间，YYYY-MM-DDTHH:mm:ss */
+  time: string;
+}
+
+/** 一条学校通知的正文。 */
+export interface NoticePage {
+  id: number;
+  title: string;
+  /** 发布部门 */
+  org: string;
+  publishedAt: string;
+  /** 正文，HTML。改过的只留排版：脚本、表单、原来没有的图片会去掉 */
+  html: string;
+  attachments: string[];
+}
+
+/** 全校开课里的一门课。 */
+export interface OfferedCourse {
+  /** 编号，改了别的也照原样留着；新加的不写 */
+  id?: string;
+  /** 课程代码 */
+  code: string;
+  name: string;
+  /** 班级名 */
+  className: string;
+  /** 开课单位 */
+  department: string;
+  category: string;
+  credits: number;
+  teacher: string;
+  /** 没有时是空的 */
+  campus: string;
+  /** 选了的人数 */
+  enrolled: number;
+  capacity?: number;
+  sessions: {
+    /** 星期几，1 是星期一；没有固定时段的没有 */
+    weekday?: number;
+    firstPeriod?: number;
+    lastPeriod?: number;
+    /** 哪几周或哪一天，学校给的原话 */
+    weeks: string;
+    /** 没排教室时是空的 */
+    room: string;
+  }[];
+}
+
+/** 校园卡一个月的账单。 */
+export interface CardBill {
+  /** 这个月一共花了多少，单位分 */
+  total: number;
+  items: {
+    /** 编号，改了别的也照原样留着；新加的不写 */
+    id?: string;
+    /** 类别，如「餐饮消费」 */
+    category: string;
+    /** 单位分 */
+    amount: number;
+  }[];
+}
+
+/** 办事大厅的一个事项。 */
+export interface HallMatter {
+  id: number;
+  name: string;
+  departments: string[];
+  /** 能在网上办；为 false 的只能线下或扫码办理 */
+  online: boolean;
+  /** 全校累计访问量，列表按它从多到少排 */
+  views: number;
+}
+
 /** 这学期的校历。 */
 export interface TermCalendar {
   /** 这学期开学那天，YYYY-MM-DD */
@@ -704,6 +872,16 @@ export interface WrapPoints {
   'courses.homework@1': Homework;
   /** 一门课里的一个课件（课程平台上的）。 */
   'courses.file@1': Courseware;
+  /** 资讯订阅里的一条。 */
+  'news.item@1': NewsItem;
+  /** 空闲教室里的一栋楼。 */
+  'rooms.building@1': FreeBuilding;
+  /** 空闲教室里展开一栋楼后的一间，是一个小块，加的东西要短。 */
+  'rooms.free@1': FreeRoomItem;
+  /** 食堂页里的一处：一个食堂，或展开后的一层（带着 canteen）。 */
+  'canteen.place@1': CanteenItem;
+  /** 体育场馆页里的一处场地。 */
+  'sports.venue@1': VenueCrowd;
   /** 课程详情：点日程页的一节课、课程清单里的一门课打开的。 */
   'agenda.lesson.detail@1': CourseDetail;
   /** 日程详情（考试、预约、自己添加的日程；课的见 agenda.lesson.detail@1）。 */
@@ -836,6 +1014,11 @@ export interface Places {
   'mail.item@1': 'AfterTitle' | 'BelowInfo';
   'courses.homework@1': 'AfterTitle' | 'BelowInfo';
   'courses.file@1': 'AfterTitle' | 'BelowInfo';
+  'news.item@1': 'AfterTitle' | 'BelowInfo';
+  'rooms.building@1': 'AfterTitle' | 'BelowInfo';
+  'rooms.free@1': 'AfterTitle' | 'BelowInfo';
+  'canteen.place@1': 'AfterTitle' | 'BelowInfo';
+  'sports.venue@1': 'AfterTitle' | 'BelowInfo';
 }
 
 /** <Original /> 上能改的字段，只改这一处显示的；没列的组件只能整个变淡。 */
@@ -856,6 +1039,11 @@ export interface Edits {
   'mail.item@1': 'title';
   'courses.homework@1': 'title';
   'courses.file@1': 'name';
+  'news.item@1': 'title' | 'label';
+  'rooms.building@1': 'name';
+  'rooms.free@1': 'name';
+  'canteen.place@1': 'name';
+  'sports.venue@1': 'site' | 'venue';
 }
 
 /** 能在前后插一手的 App 服务：名字对 [参数, 结果]。 */
@@ -970,6 +1158,32 @@ export interface Services {
   /** 校历：开学、放假、考试周。改了它，第几周、今天页写的节点一起变。 */
   'data.calendar@1': [{
   }, TermCalendar];
+  /** 一个活动的详情。能改 name、summary、html、location、contacts、extras，别的改了不起作用。报名照学校的原样，不受影响。 */
+  'data.activity.detail@1': [{
+    id: number;
+  }, ActivityPage];
+  /** 活动积分的记录，从晚到早。总分和各类的分数由它们加出来。能改 name、category、kind、score，能去掉，不能新加。 */
+  'data.activities.scores@1': [{
+  }, ActivityScore[]];
+  /** 一条学校通知的正文。能改 title、org、html，别的改了不起作用。 */
+  'data.notice.detail@1': [{
+    id: number;
+  }, NoticePage];
+  /** 全校开课里搜出的一页。term 是学期代码，keyword 没搜是空的。能改 name、className、department、category、teacher、campus，能去掉、换先后，不能新加。 */
+  'data.courses@1': [{
+    term: string;
+    keyword: string;
+    /** 第几页，从 1 起 */
+    page: number;
+  }, OfferedCourse[]];
+  /** 校园卡某个月按类别汇总的消费。「本月支出」用的是 total，不会照 items 重算，两处要一起改。 */
+  'data.card.bill@1': [{
+    /** YYYY-MM */
+    month: string;
+  }, CardBill];
+  /** 办事大厅能办的事项。能改 name、departments、views，能去掉，不能新加；换先后改 views。去掉的，推荐和分类里也不再列。 */
+  'data.hall.matters@1': [{
+  }, HallMatter[]];
   /** 没做完的待办。改了它，待办页、日程页、磁贴、Remi 看到的一起变；存着的不变，提醒照原来的。用 provide 列进来的会提醒。 */
   'agenda.todos@1': [{
   }, AgendaTodo[]];

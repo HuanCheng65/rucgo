@@ -15,6 +15,7 @@ import '../../systems/undergraduate/free_rooms.dart' show BuildingVacancy;
 import '../../systems/portal/identity.dart';
 import '../capability.dart';
 import 'common.dart';
+import 'records.dart';
 
 /// 日程一次最多查几天。
 const _maxDays = 31;
@@ -247,36 +248,11 @@ List<Capability> academicCapabilities(CampusData data) => [
                 ? terms.initial
                 : terms.terms.where((t) => t.code == wanted).firstOrNull ??
                     (throw CapabilityError(CapabilityError.invalid, '没有学期 $wanted'));
-            final catalog = await data.get(courseCatalogProvider.future);
-            final result = await catalog.searchCourses(term, keyword, page: page);
+            final result = await data.get(courseSearchProvider((term, keyword, page)).future);
             return {
               'term': term.code,
               'total': result.total,
-              'courses': [
-                for (final c in result.courses)
-                  {
-                    'code': c.code,
-                    'name': c.name,
-                    'className': c.className,
-                    'department': c.department,
-                    'category': c.category,
-                    'credits': c.credits,
-                    'teacher': c.teacher,
-                    'campus': c.campus,
-                    'enrolled': c.enrolled,
-                    'capacity': c.capacity,
-                    'sessions': [
-                      for (final s in c.sessions)
-                        {
-                          'weekday': s.slot?.weekday,
-                          'firstPeriod': s.slot?.firstPeriod,
-                          'lastPeriod': s.slot?.lastPeriod,
-                          'weeks': s.span,
-                          'room': s.room,
-                        },
-                    ],
-                  },
-              ],
+              'courses': [for (final c in result.courses) courseOfferingJson(c)],
             };
           });
         },

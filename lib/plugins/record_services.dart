@@ -4,31 +4,31 @@
 /// 每一项给应用的样子与能力层列的、页面里能包的同一份（capabilities/campus/records.dart），编号对得上。
 /// 学校的记录（预约、申请这些）能藏起来、换先后、改写着的字，不能凭空加：点开的是学校系统里的那一条。
 ///
-/// 最后一段（[trustedServices]）是只开给 App 自带插件的：一项一项的详情、预约要挑的场馆与时段。办理时
-/// 要照学校的规则填、提交时取的选项不过服务。
+/// 最后一段（[trustedServices]）是只开给 App 自带插件的：预约要挑的场馆、日期与时段。办理时要照学校给的选项填，
+/// 改了会约错。
 library;
 
 import '../capabilities/campus/common.dart' show local, ymd;
 import '../capabilities/campus/records.dart';
 import '../reminders/reminder_plan.dart' show examStart;
-import '../state/activities.dart' show ScoreBreakdown;
+import '../state/activities.dart' show KindedRecord, ScoreBreakdown;
 import '../state/term_calendar.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart' show Reservation, Room, RoomType, Venue;
 import '../systems/booking/space_catalog.dart' show SpaceCatalog;
 import '../systems/canteen/canteen.dart' show CanteenBoard, CanteenPlace;
-import '../systems/course_catalog.dart' show CoursePage;
+import '../systems/course_catalog.dart' show CourseOffering, CoursePage;
 import '../systems/evaluation.dart' show EvaluationBatch;
 import '../systems/finance/finance.dart' show FeeItem;
 import '../systems/finance/finance_repository.dart' show FinanceRecord;
 import '../systems/graduate/study_plan.dart' show CreditProgress, ProgressRow;
 import '../systems/graduate/timetable.dart' show Term;
-import '../systems/hall/hall.dart' show HallApplication, HallMatter;
+import '../systems/hall/hall.dart' show HallApplication, HallFormMatter, HallLinkMatter, HallMatter, HallReserveMatter;
 import '../systems/news/news.dart' show NewsItem, NewsPage;
 import '../systems/portal/notice.dart' show Notice, NoticeDetail, NoticePage;
 import '../systems/repair/repair.dart' show RepairTicket;
 import '../systems/reserve/reserve.dart' show ReserveOrder, ReserveResource, ReserveResourceDetail, ReserveSlot;
-import '../systems/smartcard/smartcard.dart' show MonthlyBill;
+import '../systems/smartcard/smartcard.dart' show BillItem, MonthlyBill;
 import '../systems/sports/traffic.dart' show SiteTraffic;
 import '../systems/undergraduate/exams.dart' show Exam, ExamBatch, examSlot;
 import '../systems/undergraduate/free_rooms.dart' show BuildingVacancy, FreeRoom;
@@ -37,6 +37,7 @@ import 'data_items.dart';
 import 'data_services.dart';
 import 'js_plugin.dart';
 import 'kernel.dart';
+import 'school_html.dart';
 
 /// 换掉或改过的考试。
 typedef Exams = List<(ExamBatch, List<Exam>)>;
@@ -83,14 +84,22 @@ const evaluationsData = DataService<void, List<EvaluationBatch>>('data.evaluatio
 const newsData = DataService<({String source, int page}), NewsPage>('data.news@1', policy: dataPolicy);
 const calendarData = DataService<void, TermCalendar>('data.calendar@1', policy: dataPolicy);
 
+const activityDetailData = DataService<int, ActivityDetail>('data.activity.detail@1', policy: dataPolicy);
+const activityScoresData = DataService<void, ScoreBreakdown>('data.activities.scores@1', policy: dataPolicy);
+const noticeDetailData = DataService<int, NoticeDetail>('data.notice.detail@1', policy: dataPolicy);
+
+/// 某个月的账单，参数形如 `2026-11`。
+const billData = DataService<String, MonthlyBill>('data.card.bill@1', policy: dataPolicy);
+
+/// 全校开课里搜出的一页，从第 1 页起。
+const courseSearchData = DataService<({Term term, String keyword, int page}), CoursePage>(
+  'data.courses@1',
+  policy: dataPolicy,
+);
+const hallMattersData = DataService<void, List<HallMatter>>('data.hall.matters@1', policy: dataPolicy);
+
 const _trusted = ServicePolicy(userIntercept: InterceptMode.none);
 
-const activityDetailData = DataService<int, ActivityDetail>('data.activity.detail@1', policy: _trusted);
-const activityScoresData = DataService<void, ScoreBreakdown>('data.activities.scores@1', policy: _trusted);
-const noticeDetailData = DataService<int, NoticeDetail>('data.notice.detail@1', policy: _trusted);
-const billData = DataService<String, MonthlyBill>('data.card.bill@1', policy: _trusted);
-const courseSearchData = DataService<(Term, String), CoursePage>('data.courses@1', policy: _trusted);
-const hallMattersData = DataService<void, List<HallMatter>>('data.hall.matters@1', policy: _trusted);
 const spaceCatalogData = DataService<void, SpaceCatalog>('data.spaces.catalog@1', policy: _trusted);
 const roomTypesData = DataService<Venue, List<RoomType>>('data.spaces.types@1', policy: _trusted);
 const openDatesData = DataService<RoomType, List<DateTime>>('data.spaces.dates@1', policy: _trusted);
@@ -105,7 +114,6 @@ const communitySlotsData =
 
 /// 只有 App 自带的插件能包、能换的。
 const trustedServices = <DataService<Object?, Object?>>[
-  activityDetailData, activityScoresData, noticeDetailData, billData, courseSearchData, hallMattersData,
   spaceCatalogData, roomTypesData, openDatesData, roomsData, communityData, communityDetailData, communitySlotsData,
 ];
 
@@ -394,7 +402,216 @@ final evaluationsDataJs = _records<void, EvaluationBatch>(
   ),
 );
 
+// 办事事项与活动
+
+final hallMattersDataJs = _records<void, HallMatter>(
+  hallMattersData,
+  what: '事项',
+  json: (_, m) => {
+    'id': m.id,
+    'name': m.name,
+    'departments': m.departments,
+    'online': m.entry != null,
+    'views': m.views,
+  },
+  edit: (m, o) => _matter(
+    o,
+    name: _text(m, 'name'),
+    departments: [for (final d in m['departments']! as List<Object?>) d! as String],
+    views: _int(m, 'views'),
+  ),
+);
+
+HallMatter _matter(HallMatter o, {required String name, required List<String> departments, required int views}) => switch (o) {
+  HallFormMatter() => HallFormMatter(
+    id: o.id, name: name, departments: departments, views: views, guide: o.guide, pcOnly: o.pcOnly,
+  ),
+  HallLinkMatter() => HallLinkMatter(
+    id: o.id, name: name, departments: departments, views: views, guide: o.guide, url: o.url,
+  ),
+  HallReserveMatter() => HallReserveMatter(
+    id: o.id, name: name, departments: departments, views: views, guide: o.guide, sourceType: o.sourceType, listed: o.listed,
+  ),
+};
+
+final activityScoresDataJs = _within<void, ScoreBreakdown, KindedRecord>(
+  activityScoresData,
+  items: (s) => s.records,
+  put: (_, records) => ScoreBreakdown(records),
+  what: '积分记录',
+  json: (i, r) => {
+    'id': '$i',
+    'activity': r.record.activityId,
+    'name': r.record.activity,
+    'category': r.record.category,
+    'kind': r.record.kind,
+    'score': r.record.score,
+    'time': local(r.record.time),
+  },
+  edit: (m, o) => (
+    kind: o.kind,
+    record: ScoreRecord(
+      activityId: o.record.activityId,
+      activity: _text(m, 'name'),
+      smallType: o.record.smallType,
+      category: _text(m, 'category'),
+      kind: _text(m, 'kind'),
+      score: _int(m, 'score'),
+      time: o.record.time,
+    ),
+  ),
+);
+
+/// 一条详情的服务：参数是编号，交回的只取改了的几个字段。
+JsCodec<DataRequest<A, T>, T> _detail<A, T>(
+  DataService<A, T> method, {
+  required Map<String, Object?> Function(A args) args,
+  required Map<String, Object?> Function(T item) json,
+  required T Function(JsonItem m, T original) edit,
+}) => JsCodec(
+  method: method,
+  kept: true,
+  encodeArgs: (r) => args(r.args),
+  decodeArgs: (_, original) => original,
+  encodeResult: json,
+  decodeResult: (changed, inner) {
+    final m = (changed! as Map).cast<String, Object?>();
+    return sameJson(m, json(inner)) ? inner : edit(m, inner);
+  },
+);
+
+final activityDetailDataJs = _detail<int, ActivityDetail>(
+  activityDetailData,
+  args: (id) => {'id': id},
+  json: (d) => {
+    'id': d.id,
+    'name': d.name,
+    'summary': d.summary,
+    'html': d.description,
+    'begin': local(d.begin),
+    'end': local(d.end),
+    'location': d.location,
+    'contacts': d.contacts,
+    'needsRegistration': d.needsRegistration,
+    'capacity': d.capacity,
+    'opens': switch (d.registrationOpens) { final at? => local(at), null => null },
+    'closes': switch (d.registrationCloses) { final at? => local(at), null => null },
+    'points': d.points,
+    'extras': [for (final x in d.extras) {'label': x.label, 'value': x.value}],
+  },
+  edit: (m, o) => ActivityDetail(
+    id: o.id,
+    name: _text(m, 'name'),
+    summary: _text(m, 'summary'),
+    description: safeSchoolHtml(_text(m, 'html'), o.description),
+    begin: o.begin,
+    end: o.end,
+    location: _text(m, 'location'),
+    contacts: _text(m, 'contacts'),
+    poster: o.poster,
+    needsRegistration: o.needsRegistration,
+    capacity: o.capacity,
+    registrationOpens: o.registrationOpens,
+    registrationCloses: o.registrationCloses,
+    teamOnly: o.teamOnly,
+    points: o.points,
+    extras: [for (final x in jsonItems(m['extras'])) (label: _text(x, 'label'), value: _text(x, 'value'))],
+    type: o.type,
+  ),
+);
+
+final noticeDetailDataJs = _detail<int, NoticeDetail>(
+  noticeDetailData,
+  args: (id) => {'id': id},
+  json: (d) => {
+    'id': d.id,
+    'title': d.title,
+    'org': d.org,
+    'publishedAt': local(d.publishedAt),
+    'html': d.contentHtml,
+    'attachments': [for (final f in d.attachments) f.name],
+  },
+  edit: (m, o) => NoticeDetail(
+    id: o.id,
+    articleId: o.articleId,
+    title: _text(m, 'title'),
+    org: _text(m, 'org'),
+    publishedAt: o.publishedAt,
+    categories: o.categories,
+    visitCount: o.visitCount,
+    contentHtml: safeSchoolHtml(_text(m, 'html'), o.contentHtml),
+    attachments: o.attachments,
+  ),
+);
+
+// 全校开课、账单
+
+final courseSearchDataJs = _within<({Term term, String keyword, int page}), CoursePage, CourseOffering>(
+  courseSearchData,
+  args: (a) => {'term': a.term.code, 'keyword': a.keyword, 'page': a.page},
+  items: (p) => p.courses,
+  put: (p, courses) => (total: p.total, courses: courses),
+  what: '开课',
+  json: (i, c) => {'id': '$i', ...courseOfferingJson(c)},
+  edit: (m, o) => CourseOffering(
+    code: o.code,
+    name: _text(m, 'name'),
+    className: _text(m, 'className'),
+    department: _text(m, 'department'),
+    category: _text(m, 'category'),
+    credits: o.credits,
+    hours: o.hours,
+    teacher: _text(m, 'teacher'),
+    campus: _text(m, 'campus'),
+    sessions: o.sessions,
+    enrolled: o.enrolled,
+    capacity: o.capacity,
+  ),
+);
+
+final billDataJs = JsCodec<DataRequest<String, MonthlyBill>, MonthlyBill>(
+  method: billData,
+  kept: true,
+  encodeArgs: (r) => {'month': r.args},
+  decodeArgs: (_, original) => original,
+  encodeResult: _billJson,
+  decodeResult: (json, inner) {
+    final m = (json! as Map).cast<String, Object?>();
+    return MonthlyBill(
+      total: _int(m, 'total'),
+      items: changedItems(
+        m['items'],
+        itemsById(inner.items, jsonItems(_billJson(inner)['items'])),
+        (x, _) => BillItem(category: _text(x, 'category'), amount: _int(x, 'amount')),
+      ),
+    );
+  },
+);
+
+Map<String, Object?> _billJson(MonthlyBill b) => {
+  'total': b.total,
+  'items': [for (final (i, x) in b.items.indexed) {'id': '$i', 'category': x.category, 'amount': x.amount}],
+};
+
 // 人数与空教室
+
+Map<String, Object?> canteenPlaceJson(CanteenPlace p) => {'name': p.name, 'current': p.current, 'peak': p.peak};
+
+Map<String, Object?> venueCrowdJson(SiteTraffic s) => {
+  'id': s.site.id,
+  'site': s.site.name,
+  'venue': s.site.venue,
+  'inside': s.inside,
+  'today': s.today,
+};
+
+Map<String, Object?> vacancyJson(BuildingVacancy b) => {
+  'id': b.id,
+  'name': b.name,
+  'campus': b.campus,
+  'free': b.free,
+  'total': b.total,
+};
 
 final canteensDataJs = _within<({String? campus, String? canteen}), CanteenBoard, CanteenPlace>(
   canteensData,
@@ -403,20 +620,14 @@ final canteensDataJs = _within<({String? campus, String? canteen}), CanteenBoard
   put: (b, places) =>
       CanteenBoard(windowStart: b.windowStart, windowEnd: b.windowEnd, updatedAt: b.updatedAt, places: places),
   what: '食堂',
-  json: (i, p) => {'id': '$i', 'name': p.name, 'current': p.current, 'peak': p.peak},
+  json: (i, p) => {'id': '$i', ...canteenPlaceJson(p)},
   edit: (m, o) => CanteenPlace(name: _text(m, 'name'), current: _int(m, 'current'), peak: _int(m, 'peak')),
 );
 
 final venuesDataJs = _records<void, SiteTraffic>(
   venuesData,
   what: '场馆',
-  json: (_, s) => {
-    'id': s.site.id,
-    'site': s.site.name,
-    'venue': s.site.venue,
-    'inside': s.inside,
-    'today': s.today,
-  },
+  json: (_, s) => venueCrowdJson(s),
   edit: (m, o) => SiteTraffic(
     site: o.site,
     inside: (m['inside'] as num?)?.round(),
@@ -430,7 +641,7 @@ final vacanciesDataJs = _records<({DateTime day, int period}), BuildingVacancy>(
   vacanciesData,
   args: (a) => {'date': ymd(a.day), 'period': a.period + 1},
   what: '教学楼',
-  json: (_, b) => {'id': b.id, 'name': b.name, 'campus': b.campus, 'free': b.free, 'total': b.total},
+  json: (_, b) => vacancyJson(b),
   edit: (m, o) => BuildingVacancy(
     id: o.id,
     name: _text(m, 'name'),
@@ -518,6 +729,14 @@ Map<String, Object?> _creditsJson(CreditProgress p) => {
   ],
 };
 
+Map<String, Object?> newsJson(NewsItem n) => {
+  'id': n.key,
+  'source': n.source,
+  'title': n.title,
+  'url': '${n.url}',
+  'date': ymd(n.date),
+};
+
 NewsItem _news(JsonItem m, [NewsItem? o]) => NewsItem(
   source: _text(m, 'source'),
   title: _text(m, 'title'),
@@ -532,7 +751,7 @@ final newsDataJs = _within<({String source, int page}), NewsPage, NewsItem>(
   items: (p) => p.items,
   put: (p, items) => NewsPage(items: items, hasMore: p.hasMore, next: p.next),
   what: '新闻',
-  json: (_, n) => {'id': n.key, 'source': n.source, 'title': n.title, 'url': '${n.url}', 'date': ymd(n.date)},
+  json: (_, n) => newsJson(n),
   edit: _news,
   add: _news,
 );
@@ -576,7 +795,8 @@ final recordServiceCodecs = <String, JsCodec<dynamic, dynamic>>{
   for (final JsCodec<dynamic, dynamic> c in [
     examsDataJs, bookingsDataJs, spacesDataJs, applicationsDataJs, repairsDataJs, visitorsDataJs, activitiesDataJs,
     joinedActivitiesDataJs, noticesDataJs, evaluationsDataJs, canteensDataJs, venuesDataJs, vacanciesDataJs,
-    freeRoomsDataJs, financeDataJs, creditsDataJs, newsDataJs, calendarDataJs,
+    freeRoomsDataJs, financeDataJs, creditsDataJs, newsDataJs, calendarDataJs, hallMattersDataJs, activityScoresDataJs,
+    activityDetailDataJs, noticeDetailDataJs, courseSearchDataJs, billDataJs,
   ])
     c.method.name: c,
 };
@@ -615,6 +835,84 @@ const openActivityShape = {
   'registration': {'string': '学校给的原话'},
   'capacity': 'number',
   'registered': 'number',
+};
+
+const _html = {'string': '正文，HTML。改过的只留排版：脚本、表单、原来没有的图片会去掉'};
+
+const activityDetailShape = {
+  'id': 'number',
+  'name': 'string',
+  'summary': {'string': '一句话简介，没有时是空的'},
+  'html': _html,
+  'begin': {'string': '本地时间，YYYY-MM-DDTHH:mm:ss'},
+  'end': 'string',
+  'location': {'string': '没有时是空的'},
+  'contacts': {'string': '联系方式，学校给的原话'},
+  'needsRegistration': 'boolean',
+  'capacity': 'number',
+  'opens': {'optional': {'string': '报名开始'}},
+  'closes': {'optional': {'string': '报名截止'}},
+  'points': {'optional': {'number': '参与分'}},
+  'extras': {
+    'list': {'label': 'string', 'value': 'string'},
+  },
+};
+
+const activityScoreShape = {
+  'id': _id,
+  'activity': {'number': '活动的编号'},
+  'name': {'string': '活动名'},
+  'category': {'string': '活动的类别'},
+  'kind': {'string': '为什么得分，学校给的原话'},
+  'score': 'number',
+  'time': {'string': '活动结束的时间，YYYY-MM-DDTHH:mm:ss'},
+};
+
+const noticeDetailShape = {
+  'id': 'number',
+  'title': 'string',
+  'org': {'string': '发布部门'},
+  'publishedAt': 'string',
+  'html': _html,
+  'attachments': {'list': 'string'},
+};
+
+const hallMatterShape = {
+  'id': 'number',
+  'name': 'string',
+  'departments': {'list': 'string'},
+  'online': {'boolean': '能在网上办；为 false 的只能线下或扫码办理'},
+  'views': {'number': '全校累计访问量，列表按它从多到少排'},
+};
+
+const offeredCourseShape = {
+  'id': _id,
+  'code': {'string': '课程代码'},
+  'name': 'string',
+  'className': {'string': '班级名'},
+  'department': {'string': '开课单位'},
+  'category': 'string',
+  'credits': 'number',
+  'teacher': 'string',
+  'campus': {'string': '没有时是空的'},
+  'enrolled': {'number': '选了的人数'},
+  'capacity': {'optional': 'number'},
+  'sessions': {
+    'list': {
+      'weekday': {'optional': {'number': '星期几，1 是星期一；没有固定时段的没有'}},
+      'firstPeriod': {'optional': 'number'},
+      'lastPeriod': {'optional': 'number'},
+      'weeks': {'string': '哪几周或哪一天，学校给的原话'},
+      'room': {'string': '没排教室时是空的'},
+    },
+  },
+};
+
+const cardBillShape = {
+  'total': {'number': '这个月一共花了多少，单位分'},
+  'items': {
+    'list': {'id': _id, 'category': {'string': '类别，如「餐饮消费」'}, 'amount': _cents},
+  },
 };
 
 const canteenPlaceShape = {

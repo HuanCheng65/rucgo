@@ -11,6 +11,8 @@ import 'package:rucgo/systems/undergraduate/free_rooms.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/free_rooms_page.dart';
 
+import 'support/fills.dart';
+
 /// 2026-11-28 从本科教务「自习教室查询」取的真实回包：作息时间、某时段各楼空闲数、
 /// 求是楼的空教室。只有公共信息；作息记录里的工号已抹掉。
 Map<String, dynamic> _fixture() => asJsonObject(
@@ -85,7 +87,7 @@ void main() {
     expect(term.slotOf(term.lastDay.add(const Duration(days: 1))), isNull);
   });
 
-  testWidgets('默认今天的下一个大节；点开一栋楼列出空教室', (tester) async {
+  Future<_FakeRepo> show(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -105,11 +107,26 @@ void main() {
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
+        builder: fillsHost,
         theme: rucTheme(Brightness.light),
         home: const FreeRoomsPage(),
       ),
     ));
     await tester.pumpAndSettle();
+    return repo;
+  }
+
+  testWidgets('应用能往每栋楼、每间教室里放东西', (tester) async {
+    await installFills(tester);
+    await show(tester);
+    await expectFills(tester, 'free-rooms');
+    await tester.tap(find.text('求是楼'));
+    await tester.pumpAndSettle();
+    await expectFills(tester, 'free-rooms-open');
+  });
+
+  testWidgets('默认今天的下一个大节；点开一栋楼列出空教室', (tester) async {
+    final repo = await show(tester);
 
     expect(find.text('今天'), findsOneWidget);
     expect(repo.asked, hasLength(1));

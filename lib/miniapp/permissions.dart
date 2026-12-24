@@ -662,6 +662,7 @@ const changeReads = <String, (AppPermission, String)>{
   'data.repairs@1': (AppPermission.records, 'repairs'),
   'data.visitors@1': (AppPermission.records, 'visitors'),
   'data.activities.joined@1': (AppPermission.records, 'activities'),
+  'data.activities.scores@1': (AppPermission.records, 'activities'),
   'data.fees@1': (AppPermission.payments, 'finance'),
   'data.credits@1': (AppPermission.grades, 'credits'),
   'data.evaluations@1': (AppPermission.records, 'evaluation'),
@@ -673,6 +674,7 @@ const changeReads = <String, (AppPermission, String)>{
   'data.card.account@1': (AppPermission.card, 'balance'),
   'data.card.dorm@1': (AppPermission.card, 'power'),
   'data.card.trades@1': (AppPermission.payments, 'trades'),
+  'data.card.bill@1': (AppPermission.payments, 'trades'),
 };
 
 /// 一个应用能用的一项权限。[need] 的范围是它读的那些。

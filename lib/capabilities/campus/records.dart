@@ -4,12 +4,36 @@ library;
 
 import '../../systems/activities/activity.dart' show ActivitySummary, JoinedActivity;
 import '../../systems/booking/booking.dart' show Reservation;
+import '../../systems/course_catalog.dart' show CourseOffering;
 import '../../systems/hall/hall.dart' show HallApplication;
 import '../../systems/portal/notice.dart' show Notice;
 import '../../systems/repair/repair.dart' show RepairTicket;
 import '../../systems/reserve/reserve.dart' show ReserveOrder;
 import '../../systems/visitor/visitor.dart' show VisitorBooking;
 import 'common.dart';
+
+Map<String, Object?> courseOfferingJson(CourseOffering c) => {
+  'code': c.code,
+  'name': c.name,
+  'className': c.className,
+  'department': c.department,
+  'category': c.category,
+  'credits': c.credits,
+  'teacher': c.teacher,
+  'campus': c.campus,
+  'enrolled': c.enrolled,
+  'capacity': c.capacity,
+  'sessions': [
+    for (final s in c.sessions)
+      {
+        'weekday': s.slot?.weekday,
+        'firstPeriod': s.slot?.firstPeriod,
+        'lastPeriod': s.slot?.lastPeriod,
+        'weeks': s.span,
+        'room': s.room,
+      },
+  ],
+};
 
 Map<String, Object?> reservationJson(Reservation r) => {
   'id': r.id,

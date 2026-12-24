@@ -7,6 +7,8 @@ import 'package:rucgo/state/canteen.dart';
 import 'package:rucgo/systems/canteen/canteen.dart';
 import 'package:rucgo/ui/canteen/canteen_page.dart';
 
+import 'support/fills.dart';
+
 class _FakeCanteens extends CanteenRepository {
   @override
   Future<CanteenBoard> canteens(Campus campus) async =>
@@ -90,7 +92,7 @@ void main() {
     );
   });
 
-  testWidgets('食堂热度：按校区列出，点开看各层', (tester) async {
+  Future<void> show(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -103,12 +105,27 @@ void main() {
           localizationsDelegates: L10n.localizationsDelegates,
           supportedLocales: L10n.supportedLocales,
           locale: const Locale('zh'),
+          builder: fillsHost,
           theme: rucTheme(Brightness.light),
           home: const CanteenPage(),
         ),
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('应用能往每个食堂、每一层里放东西', (tester) async {
+    await installFills(tester);
+    await show(tester);
+    await expectFills(tester, 'canteens', n: 4);
+    await tester.tap(find.text('中关村东区食堂').first);
+    await tester.pumpAndSettle();
+    await expectFills(tester, 'canteen-floors');
+    expect(tester.widgetList(find.text('后')).length, greaterThan(4));
+  });
+
+  testWidgets('食堂热度：按校区列出，点开看各层', (tester) async {
+    await show(tester);
 
     expect(find.text('中关村校区'), findsOneWidget);
     expect(find.text('中关村东区食堂'), findsNWidgets(2));

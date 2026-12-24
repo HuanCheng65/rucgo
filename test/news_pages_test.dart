@@ -17,6 +17,8 @@ import 'package:rucgo/ui/news/news_feed_page.dart';
 import 'package:rucgo/ui/news/news_sources_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fills.dart';
+
 /// 信息流与订阅页用真实列表页样本走一遍：取得到、合得起来、画得出来。
 
 class _Prefs implements SharedPreferencesWithCache {
@@ -83,6 +85,7 @@ Future<_Prefs> _show(WidgetTester tester, Widget page,
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
       locale: const Locale('zh'),
+      builder: fillsHost,
       theme: rucTheme(Brightness.light),
       home: page,
     ),
@@ -96,6 +99,23 @@ void main() {
     await _show(tester, const NewsFeedPage());
     expect(find.text('暂无订阅'), findsOneWidget);
     expect(find.text('选择来源'), findsOneWidget);
+  });
+
+  testWidgets('应用能往每条新闻里放东西、改标题、划掉', (tester) async {
+    final subscribed = [_site('info.xygg', '信息学院', '学院公告'), _site('grs.tzkx', '研究生院', '通知快讯')];
+    await installFills(tester);
+    await _show(tester, const NewsFeedPage(), subscribed: subscribed);
+    await expectFills(tester, 'news');
+    await tester.pumpWidget(const SizedBox());
+
+    await installFills(
+      tester,
+      source: "wrap('news.item@1', (n, Original) => h(Original, "
+          "n.title.includes('博士') ? { title: '招生简章', struck: true } : { dimmed: true }));",
+    );
+    await _show(tester, const NewsFeedPage(), subscribed: subscribed);
+    expect(find.text('招生简章'), findsWidgets);
+    expect(find.textContaining('2027年电子信息博士'), findsNothing);
   });
 
   testWidgets('两个官网栏目合成一条按日分组的信息流', (tester) async {

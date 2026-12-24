@@ -9,6 +9,8 @@ import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/sports.dart';
 import '../../systems/sports/traffic.dart';
 import '../async_view.dart';
@@ -112,9 +114,15 @@ class _SportsPageState extends ConsumerState<SportsPage> {
                   RucGroupedItem(
                     first: i == 0,
                     last: i == list.length - 1,
-                    child: _TrafficRow(
-                      traffic: traffic,
-                      onTap: () => _TrafficSheet.open(context, traffic),
+                    child: PluginWrap.item(
+                      point: venueItem,
+                      data: traffic,
+                      onOpen: () => _TrafficSheet.open(context, traffic),
+                      builder: (_, item) => _TrafficRow(
+                        item: item,
+                        traffic: traffic,
+                        onTap: () => _TrafficSheet.open(context, traffic),
+                      ),
                     ),
                   ),
               ],
@@ -141,7 +149,10 @@ String _clock(DateTime at) =>
 
 /// 一行：场地名与今日人次在左，今天逐小时的小柱在中，此刻在馆人数在右。
 class _TrafficRow extends StatelessWidget {
-  const _TrafficRow({required this.traffic, required this.onTap});
+  const _TrafficRow({required this.item, required this.traffic, required this.onTap});
+
+  /// 应用改的、加的。
+  final PluginItem<SiteTraffic> item;
 
   final SiteTraffic traffic;
   final VoidCallback onTap;
@@ -163,16 +174,22 @@ class _TrafficRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(traffic.site.name, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  item.withAfterTitle(Text(
+                    item.text('site', traffic.site.name),
+                    style: item.title(t.rowTitle),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )),
                   Text(
                     [
-                      traffic.site.venue,
+                      item.text('venue', traffic.site.venue),
                       today == null ? l10n.sportsNoEntriesToday : l10n.sportsTodayEntries(today),
                     ].join(' · '),
                     style: t.rowMeta.copyWith(color: c.textSecondary),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  item.belowInfo(),
                 ],
               ),
             ),

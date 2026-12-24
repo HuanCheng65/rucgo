@@ -30,7 +30,7 @@ import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/sheet.dart';
 import '../design/tokens.dart';
-import '../ui/settings/settings_widgets.dart' show RucSwitch, SettingsChoiceTile;
+import '../ui/settings/settings_widgets.dart' show SettingsChoiceTile, SettingsSwitchTile, SettingsTile;
 import 'gestures.dart';
 import 'motion_values.dart';
 import 'motion_view.dart';
@@ -112,7 +112,7 @@ class MiniRenderer {
             label: title,
             children: [
               for (final k in kids)
-                _isBlock(k)
+                _isBlock(k) && !_isRowButton(k)
                     ? Padding(
                         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
                         child: _At(place: _Place.nested, child: build(k)),
@@ -208,6 +208,9 @@ class MiniRenderer {
   /// 整页。Page 必须是应用的根。Page 里套的 Page 是压在上面的下一页（见 [MiniPages]），
   /// 不画在这一页里。
   static const _blocks = {'Stack', 'Grid', 'Box', 'Text', 'Image', 'Button', 'Ring', 'Canvas', 'AskRemi'};
+
+  /// 放在卡片里时画成一行的：清空、删除按钮。
+  static bool _isRowButton(MiniNode n) => n.type == 'Button' && n.flag('danger');
 
   /// 积木要留页边距；Motion、Layers、跟手的 Gesture 看里面放的是什么。
   static bool _isBlock(MiniNode n) {
@@ -764,7 +767,7 @@ class _NodeView extends StatelessWidget {
         return MiniLayers(n, r.children(n));
       case 'Field':
         return switch (n.str('type')) {
-          'text' || 'number' => _InputField(n, r),
+          'text' || 'number' || 'password' => _InputField(n, r),
           _ => _Field(n, r),
         };
       case 'Search':
@@ -799,18 +802,38 @@ class _NodeView extends StatelessWidget {
         );
       case 'Stat':
         return _Stat(n);
+      case 'Button' when n.flag('danger') && _At.of(context) == _Place.card:
+        return SettingsTile(
+          title: miniText(n),
+          destructive: true,
+          onTap: n.flag('disabled') || n.flag('busy') ? null : r.tap(n),
+        );
       case 'Button':
         return RucButton(
           label: miniText(n),
           icon: miniIcon(n.str('icon')),
           primary: n.flag('primary'),
           muted: n.flag('muted'),
+          danger: n.flag('danger'),
           busy: n.flag('busy'),
           hug: _At.of(context) == _Place.inline,
           onPressed: n.flag('disabled') ? null : r.tap(n),
         );
       case 'Toggle':
-        return _Toggle(n, r);
+        final onChange = r.change<bool>(n);
+        return SettingsSwitchTile(
+          title: n.str('label') ?? '',
+          subtitle: n.str('detail'),
+          value: n.flag('value'),
+          onChanged: onChange,
+        );
+      case 'Link':
+        return SettingsTile(
+          title: n.str('label') ?? '',
+          subtitle: n.str('detail'),
+          value: n.str('value'),
+          onTap: r.tap(n),
+        );
       case 'Slider':
         return _Slider(n, r);
       case 'Chips':
@@ -1021,6 +1044,11 @@ class _Section extends StatelessWidget {
             _Reorder(kids: kids, r: r, onMove: move)
           else
             MiniAnimatedColumn(items: kids, build: (k, first, last) => _item(k, first, last, r)),
+          if (n.str('note') case final note?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset + Gap.l, Gap.s, pageInset + Gap.l, 0),
+              child: Text(note, style: t.rowMeta.copyWith(color: c.textTertiary)),
+            ),
         ],
       ),
     );
@@ -1031,7 +1059,7 @@ class _Section extends StatelessWidget {
 Widget _item(MiniNode n, bool first, bool last, MiniRenderer r) {
   if (n.type != 'Row' || MiniSwipeAction.of(n).isEmpty) {
     // 积木在卡片里和行的文字左右对齐；行、输入框这类自己带着行的内边距。
-    final child = MiniRenderer._isBlock(n)
+    final child = MiniRenderer._isBlock(n) && !MiniRenderer._isRowButton(n)
         ? Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
             child: _At(place: _Place.nested, child: r.build(n)),
@@ -1162,31 +1190,6 @@ class _Stat extends StatelessWidget {
   static String _trim(num v) => v is int || v == v.roundToDouble() ? '${v.round()}' : '$v';
 }
 
-class _Toggle extends StatelessWidget {
-  const _Toggle(this.n, this.r);
-
-  final MiniNode n;
-  final MiniRenderer r;
-
-  @override
-  Widget build(BuildContext context) {
-    final onChange = r.change<bool>(n);
-    final value = n.flag('value');
-    return InkWell(
-      onTap: onChange == null ? null : () => onChange(!value),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.m, Gap.xs),
-        child: Row(
-          children: [
-            Expanded(child: Text(n.str('label') ?? '', style: context.type.rowTitle)),
-            RucSwitch(value: value, onChanged: onChange),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 拖动时只在原生这边动，松手才把值交给 JS。
 class _Slider extends StatefulWidget {
   const _Slider(this.n, this.r);
@@ -1211,7 +1214,12 @@ class _SliderState extends State<_Slider> {
     final step = n.number('step')?.toDouble() ?? 1;
     final value = (_dragging ?? n.number('value')?.toDouble() ?? min).clamp(min, max);
     final onChange = widget.r.change<num>(n);
-    final shown = step >= 1 ? '${value.round()}' : value.toStringAsFixed(1);
+    final number = step >= 1 ? '${value.round()}' : value.toStringAsFixed(1);
+    final shown = switch (n.str('unit')) {
+      null => number,
+      '%' => '$number%',
+      final unit => '$number $unit',
+    };
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
       child: Column(
@@ -1768,6 +1776,9 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
   MiniNode get n => widget.n;
   bool get _number => n.str('type') == 'number';
 
+  /// 口令现在看得见。
+  var _revealed = false;
+
   @override
   String get shownValue => switch (n.props['value']) {
     null => '',
@@ -1786,7 +1797,8 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final lines = (n.number('lines') ?? 1).toInt().clamp(1, 12);
+    final secret = n.str('type') == 'password';
+    final lines = secret ? 1 : (n.number('lines') ?? 1).toInt().clamp(1, 12);
     final unit = n.str('unit');
     final error = n.str('error');
     final onSubmit = widget.r.change<Object?>(n, 'onSubmit');
@@ -1795,6 +1807,7 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
       focusNode: focus,
       hint: n.str('placeholder'),
       enabled: n.handler('onChange') != null || onSubmit != null,
+      obscureText: secret && !_revealed,
       minLines: lines,
       maxLines: lines > 1 ? lines * 2 : 1,
       keyboardType: _number
@@ -1832,6 +1845,16 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
                 ConstrainedBox(constraints: const BoxConstraints(minWidth: 84, maxWidth: 140), child: label),
                 const SizedBox(width: Gap.m),
                 Expanded(child: input),
+                if (secret)
+                  IconButton(
+                    icon: Icon(
+                      _revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                      size: 20,
+                      color: c.textSecondary,
+                    ),
+                    tooltip: _revealed ? '隐藏' : '显示',
+                    onPressed: () => setState(() => _revealed = !_revealed),
+                  ),
                 if (unit != null) ...[
                   const SizedBox(width: Gap.s),
                   Text(unit, style: t.body.copyWith(color: c.textSecondary)),
@@ -1907,7 +1930,7 @@ class _SearchState extends State<_Search> with _SyncedText<_Search> {
   }
 }
 
-/// 从几项里选一项（SettingsChoiceTile）：选中的一行右边打勾。
+/// 从几项里选一项或几项（SettingsChoiceTile）：选中的右边打勾。
 class _Choice extends StatelessWidget {
   const _Choice(this.n, this.r);
 
@@ -1917,8 +1940,17 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final onChange = r.change<Object?>(n);
-    final value = n.props['value'];
     final list = ((n.props['options'] as List<Object?>?) ?? const []).whereType<Map<Object?, Object?>>();
+    final multiple = n.flag('multiple');
+    final chosen = switch (n.props['value']) {
+      final List<Object?> several when multiple => several.toSet(),
+      final one => {one},
+    };
+    // 交回去的几项照选项的先后排。
+    List<Object?> toggled(Object? v) => [
+      for (final o in list)
+        if (o['value'] == v ? !chosen.contains(v) : chosen.contains(o['value'])) o['value'],
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1926,8 +1958,8 @@ class _Choice extends StatelessWidget {
           SettingsChoiceTile(
             title: o['label'] as String? ?? '${o['value']}',
             subtitle: o['detail'] as String?,
-            selected: o['value'] == value,
-            onTap: onChange == null ? null : () => onChange(o['value']),
+            selected: chosen.contains(o['value']),
+            onTap: onChange == null ? null : () => onChange(multiple ? toggled(o['value']) : o['value']),
           ),
       ],
     );

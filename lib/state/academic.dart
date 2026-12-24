@@ -119,9 +119,14 @@ final courseTermsProvider = FutureProvider.autoDispose<({List<Term> terms, Term 
   return (terms: terms, initial: catalog.defaultCourseTerm(terms));
 }, name: 'courseTerms');
 
-/// 某学期、某关键字的第一页课程。往后翻页由界面接着取。
-final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String)>((ref, key) async {
+/// 某学期、某关键字的一页课程，从第 1 页起。
+final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String, int)>((ref, key) async {
   ref.watch(signInEpochProvider);
   final catalog = await ref.watch(courseCatalogProvider.future);
-  return ref.plugged(courseSearchData, key, catalog.searchCourses(key.$1, key.$2));
+  final (term, keyword, page) = key;
+  return ref.plugged(
+    courseSearchData,
+    (term: term, keyword: keyword, page: page),
+    catalog.searchCourses(term, keyword, page: page),
+  );
 }, name: 'courseSearch');

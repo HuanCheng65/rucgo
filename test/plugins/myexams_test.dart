@@ -38,9 +38,10 @@ import 'package:rucgo/ui/today/now_sources.dart';
 import '../miniapp/example_apps.dart';
 import '../support/reminders.dart';
 
-final _now = DateTime.now();
+// 定在今晚八点：明天 14:00 的考试在 24 小时之内，几点跑这个测试都一样。
+final _now = DateUtils.dateOnly(DateTime.now()).add(const Duration(hours: 20));
 
-/// 学校排的考试：两小时后开始，十分钟内结束不了，今天明天都算得上。
+/// 学校排的考试：明天上午九点。
 final _start = DateTime(_now.year, _now.month, _now.day + 1, 9);
 final _school = Exam(
   course: '数据库系统',

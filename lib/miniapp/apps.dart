@@ -19,6 +19,7 @@ import '../state/capabilities.dart';
 import 'app_view.dart';
 import 'builder/build_screen.dart';
 import 'builder/user_app_menu.dart';
+import 'engine.dart' show settingsSurface;
 import 'hosts.dart';
 import 'manage/app_page.dart';
 import 'manage/manage_parts.dart' show pushManage;
@@ -163,6 +164,16 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
   );
 }
 
+/// 清单里有设置页（`settings()`）。
+bool hasSettings(Map<String, Object?>? manifest) => manifest?['settings'] == true;
+
+/// 清单里写明没有自己的首页，打开就是设置页。
+bool opensToSettings(Map<String, Object?>? manifest) => manifest?['home'] == false;
+
+/// 打开一个迷你应用的设置页。应用自己的页面不用开着；开着的话两边是同一份数据。
+Future<void> openMiniAppSettings(BuildContext context, MiniAppManifest app) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunningApp(app: app, settings: true)));
+
 /// 外壳登记：应用放在底栏上时由外壳切过去，返回 true。
 bool Function(MiniAppManifest app, String? action)? openTabbedMiniApp;
 
@@ -208,10 +219,13 @@ class MiniAppScreen extends StatelessWidget {
 }
 
 class _RunningApp extends ConsumerStatefulWidget {
-  const _RunningApp({required this.app, this.action});
+  const _RunningApp({required this.app, this.action, this.settings = false});
 
   final MiniAppManifest app;
   final String? action;
+
+  /// 画的是它的设置页，不是首页。
+  final bool settings;
 
   @override
   ConsumerState<_RunningApp> createState() => _RunningAppState();
@@ -252,13 +266,13 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route != null && route != _route) _live[widget.app.id] = _route = route;
+    if (!widget.settings && route != null && route != _route) _live[widget.app.id] = _route = route;
   }
 
   @override
   void dispose() {
     UserApps.changes.removeListener(_installedChanged);
-    if (_live[widget.app.id] == _route) _live.remove(widget.app.id);
+    if (_route != null && _live[widget.app.id] == _route) _live.remove(widget.app.id);
     _lease.release();
     super.dispose();
   }
@@ -266,14 +280,16 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
   @override
   Widget build(BuildContext context) {
     final app = _app;
-    final menu = [if (app.userMade) UserAppMenu(app: app)];
+    final title = widget.settings ? '设置' : app.name;
+    final menu = [if (app.userMade && !widget.settings) UserAppMenu(app: app)];
     return FutureBuilder(
       key: ValueKey(_lease),
       future: _lease.host,
       builder: (context, snap) => switch (snap.data) {
         final host? => MiniAppView.shared(
-          title: app.name,
+          title: title,
           host: host,
+          surface: widget.settings ? settingsSurface : 'app',
           menu: menu,
           // 新应用自己处理没有允许的情况；旧应用不认识，由 App 说明。
           banner: app.api < 2 ? PermissionBanner(lease: _lease) : null,
@@ -286,7 +302,7 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
           },
         ),
         null => Scaffold(
-          body: RucPage(title: app.name, actions: menu, children: [RucMessage.loading()]),
+          body: RucPage(title: title, actions: menu, children: [RucMessage.loading()]),
         ),
       },
     );

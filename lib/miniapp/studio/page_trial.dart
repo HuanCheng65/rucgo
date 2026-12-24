@@ -53,6 +53,10 @@ const _pageOf = <String, String>{
   'visitor.booking@1': 'visitor',
   'courses.homework@1': 'myCourses',
   _courseware: 'myCourses',
+  'news.item@1': 'news',
+  'rooms.building@1': 'freeRooms',
+  'canteen.place@1': 'canteen',
+  'sports.venue@1': 'sports',
 };
 
 /// 课件在一门课的页面里，要从「我的课程」再点开一门有课件的课。
@@ -70,6 +74,8 @@ const _items = <String, String>{
   'repair.ticket.detail@1': 'repair.ticket@1',
   'visitor.booking.detail@1': 'visitor.booking@1',
   'courses.homework.detail@1': 'courses.homework@1',
+  // 展开一栋楼才有。
+  'rooms.free@1': 'rooms.building@1',
 };
 
 /// 应用在页面上的一处。

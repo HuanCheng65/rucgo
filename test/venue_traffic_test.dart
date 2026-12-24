@@ -7,6 +7,8 @@ import 'package:rucgo/state/sports.dart';
 import 'package:rucgo/systems/sports/traffic.dart';
 import 'package:rucgo/ui/sports/sports_page.dart';
 
+import 'support/fills.dart';
+
 /// 泳池回包的样子：形状与前两天、今天的数照 2026-11-30 01:50 实测，后面几天的数是编的。
 Map<String, dynamic> _pool() => {
       'code': 200,
@@ -69,7 +71,7 @@ void main() {
         throwsFormatException);
   });
 
-  testWidgets('场馆页：每个场地一行，写在馆人数；没人进出的写「今日暂无进出」', (tester) async {
+  Future<void> show(WidgetTester tester) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         venueTrafficProvider.overrideWith((ref) async => [
@@ -81,11 +83,23 @@ void main() {
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
+        builder: fillsHost,
         theme: rucTheme(Brightness.light),
         home: const SportsPage(),
       ),
     ));
     await tester.pumpAndSettle();
+  }
+
+  testWidgets('应用能往每个场地里放东西', (tester) async {
+    await installFills(tester);
+    await show(tester);
+    await expectFills(tester, 'venues', n: 2);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('场馆页：每个场地一行，写在馆人数；没人进出的写「今日暂无进出」', (tester) async {
+    await show(tester);
     expect(find.text('健身房'), findsOneWidget);
     expect(find.text('46'), findsOneWidget);
     expect(find.text('世纪馆 · 今日 312 人次'), findsOneWidget);

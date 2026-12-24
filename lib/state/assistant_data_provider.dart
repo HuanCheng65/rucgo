@@ -241,8 +241,8 @@ class ProviderAssistantData implements AssistantData {
   Future<({List<Term> terms, Term initial})> courseTerms() => _get(courseTermsProvider.future);
 
   @override
-  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async =>
-      (await _get(courseCatalogProvider.future)).searchCourses(term, keyword, page: page);
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) =>
+      _get(courseSearchProvider((term, keyword, page)).future);
 
   @override
   Future<bool> courseKeywordMatchesTeacher() async => (await _get(courseCatalogProvider.future)).keywordMatchesTeacher;

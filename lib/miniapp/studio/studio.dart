@@ -102,7 +102,7 @@ class MiniStudio {
         'check' => await _check(
             call['code']! as String, (call['files'] as Map<String, Object?>? ?? const {}).cast<String, String>()),
         'run' => await _run(call['code']! as String),
-        'open' => await _dev(() => devtool!.reopen(call['code']! as String)),
+        'open' => await _dev(() => devtool!.reopen(call['code']! as String, settings: call['settings'] == true)),
         'dev' => await _dev(
             () => devtool!.run(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>())),
         'web' => await _web(call['name']! as String, (call['args'] as List<Object?>? ?? const []).cast<String>()),
@@ -152,6 +152,7 @@ class MiniStudio {
       if (root != null) problems.addAll(miniTreeProblems(root));
       final info = await host.inspect().timeout(const Duration(seconds: 3), onTimeout: () => const {});
       final wrapped = await _tryWraps(host, info, problems);
+      final settings = await _trySettings(host, info, problems);
       final hooked = await _tryHooks(host, info, problems);
       switch (await typing) {
         case final List<TypeProblem> types:
@@ -175,6 +176,7 @@ class MiniStudio {
       _blocked(b);
       b.writeln(root == null ? '\n没有画出界面。' : '\n首页界面大纲：\n${miniOutline(root)}');
       if (wrapped.isNotEmpty) b.writeln('\n$wrapped'.trimRight());
+      if (settings.isNotEmpty) b.writeln('\n$settings'.trimRight());
       if (hooked.isNotEmpty) b.writeln('\n$hooked'.trimRight());
       if (problems.isEmpty && devtool != null) {
         await devtool!.open(code);
@@ -184,6 +186,26 @@ class MiniStudio {
     } finally {
       host.dispose();
     }
+  }
+
+  /// 设置页（`settings()`）画一遍。首页就是设置页的，大纲里已经有了。
+  Future<String> _trySettings(MiniAppHost host, Map<String, Object?> info, List<String> problems) async {
+    final d = info['declared'] as Map<String, Object?>? ?? const {};
+    if (d['settings'] != true || d['home'] == false || host.error != null) return '';
+    host.show(settingsSurface);
+    await host.whenIdle(timeout: const Duration(seconds: 15));
+    if (host.error case final String e) {
+      problems.add('设置页画时出错：${cleanMiniStack(e)}');
+      return '';
+    }
+    final root = host.rootOf(settingsSurface);
+    if (root == null) {
+      problems.add('设置页没有画出界面');
+      return '';
+    }
+    problems.addAll([for (final p in miniTreeProblems(root)) '设置页：$p']);
+    host.hide(settingsSurface);
+    return '设置页：\n${miniOutline(root)}';
   }
 
   /// after / before / provide 各跑一次，出错算问题。交回各处的结果。
@@ -434,6 +456,7 @@ class MiniStudio {
       lines.add('短信：含 ${sms.expand((x) => x is List ? x : [x]).toSet().map((x) => '「$x」').join('、')}');
     }
     if (d['tile'] == true) lines.add('有磁贴');
+    if (d['settings'] == true) lines.add(d['home'] == false ? '首页就是设置页' : '有设置页');
     if (d['every'] case final num every) lines.add('每 $every 分钟跑一次');
     if (d['wraps'] case final List<Object?> w when w.isNotEmpty) lines.add('包住 App 的组件：${w.toSet().join('、')}');
     if (d['hooks'] case final List<Object?> h when h.isNotEmpty) {

@@ -100,8 +100,9 @@
   - after('reminders.list@1', (items, { kind }) => …) 改 App 要发的提醒，after('calendar.events@1', (events, { scope }) => …) 改写进系统日历的日程：能去掉、换时间、改写着的字，不能加新的。
   - after('app.colors@1', (colors, { dark }) => …) 换全 App 的强调色与底色，深浅两套分开给。只在用户要换 App 的颜色时用；底色上的字读不清的不会换上。
   - before('action.space.book@1', async (book) => { … stop('原因', { canContinue: true }) }) 在办理前检查：预约、取消预约、报名、访客、挂失、评教、报修、办事大厅都有一个 action.* 服务，见 /sdk/points.ts 的 Actions。从页面、Remi、别的应用发起的都会经过。不拦就什么都不返回；stop 的原因写清是什么问题，只是提醒的给 canContinue，用户可以选择继续办理。内容用户已经确认过，改不了。这里可以调能力查数据，要在几秒内完成，出错或太慢就不拦。办完要记一笔的用 after。
-  - 这类应用的首页放它自己的设置（比如哪些不用标），不要把要包的内容在首页再做一遍。
-- 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
+  - 这类应用没有别的页面要给用户看时，只写 settings(Settings)，不写 export default，打开应用就是设置页，页标题写应用名；不要把要包的内容在自己的页面上再做一遍。
+- 有不常改的选项时写 settings(Settings)：管理页和右上角「⋯」里自动有「设置」，自己的页面上不再放设置按钮。开关用 Toggle，单选、多选用 Choice（多选写 multiple），填写用 Field，密钥写 type="password"，点开下一页的用 Link，清空、删除用 <Button danger>，几项放在一起有要说明的后果写在 Section 的 note。没有要用户定的就不写设置页。
+- 界面只能用 rucgo/ui 的组件。最外层是 Page（或装着几个 Page 的 Tabs）；成组的行放进 Section；文字、数字就地用 Field 输入，搜索用 Search，筛列表用 Chips，切同一内容的几种看法用 Segmented，单选或多选一组带说明的项用 Choice；单个数字用 Stat，比例用 Ring，走势和对比用 Chart；长列表分页取用 LoadMore；整页的提交放 Page 的 footer；组件拼不出的图（周课表、座位图）才用 Canvas 自己画；没有数据时用 Section 的 empty 或 Message。样式由组件决定，不要试图自己调颜色字号。
 - 动画和跟手（/sdk/motion.ts）：列表增删、换页、Ring 和 Toggle 这些自带动效，不用写。要自己做时，按需要从简单的选：
   - <Motion x={open ? 0 : 240} opacity={…} from={{ opacity: 0, y: 16 }}> 数变了就动过去，from 是第一次出现时从哪来。多数情况用它就够。
   - const x = motion(0)，Gesture 的 drag={{ x, snapX: [0, 200], onEnd }} 让它跟手，x.to(0) 让它动，x.map([0, 200], [1, 0]) 换算出透明度、角度、颜色，一起交给 Motion。要按松手的位置和速度决定做什么，写在 onEnd 里。
@@ -265,6 +266,7 @@ export default function Home() {
 - notifications(fn: () => Maybe<NotificationSpec>[]): void  // 通知栏此刻该有的通知
 - every(minutes: number, run: () => unknown): void  // 隔 minutes 分钟跑一次 run（比如去学校系统看一眼）
 - runNow(): Promise<void>  // 马上跑一遍 every 的任务（比如用户下拉刷新），不等间隔
+- settings(page: Component<{}>): void  // 这个应用的设置页
 - tile(fn: (size: TileSize) => RucElement | null): void  // 「今天」页上这个应用的磁贴
 - view<T>(get: () => T, options: { describe: string; type: Schema<T>; card?: Card<T> | undefined; }): View<T>
 - action<I, R = void>(options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' | undefined; always?: boolean | undefined; card…
@@ -428,7 +430,7 @@ mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
 - Section({ empty, onMove, children, ...props }: SectionProps): RucElement | null  // 分组卡片，里面放 Row、Field、Toggle 等
 - Row(props: RowProps): RucElement  // 列表里的一行
 - Field(props: FieldProps): RucElement  // 表单里的一项，放在 Section 里，名字在左
-- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项：一项一行，选中的一行右边打勾
+- Choice({ options, ...props }: ChoiceProps): RucElement  // 从几项里选一项，或选几项（multiple）：一项一行，选中的右边打勾
 - Segmented({ options, ...props }: SegmentedProps): RucElement  // 分段控件：同一样东西的几种看法之间切换（「借阅中 / 历史」「日 / 周 / 月」），放在页面 上方
 - Chips({ options, ...props }: ChipsProps): RucElement  // 一排筛选标签：按条件筛下面那一个列表，可单选或多选（multiple）
 - Button({ children, ...props }: ButtonProps): RucElement
@@ -445,7 +447,8 @@ mail：用户在 RUCGo 里添加的邮箱，只有收件箱里的
 - Search(props: SearchProps): RucElement | null  // 搜索框
 - Tabs(props: TabsProps): RucElement | null  // 底部标签栏：应用有几个并列的功能（「借阅 / 检索 / 收藏」）时，各占一格，切换时换掉 上面那一页
 - Loading(props: {}): RucElement | null  // 进度未知的等待：一个转圈，等得久（300 毫秒以上）才出来
-- Toggle(props: { label: string; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
+- Link(props: LinkProps): RucElement  // 点了打开下一页的一行，行尾有 ›，和 App 设置里的一样
+- Toggle(props: { label: string; detail?: string | undefined; value: boolean; onChange: (v: boolean) => void; }): RucElement | null
 - Slider(props: { label: string; value: number; min?: number | undefined; max?: number | undefined; step?: number | undefined; unit?: string | undefined; onChange: (v:…
 - Stat(props: { value: string | number; label?: string | undefined; unit?: string | undefined; delta?: number | undefined; caption?: string | undefined; }): RucEleme…
 - Progress(props: { label?: string | undefined; value: number; max?: number | undefined; }): RucElement | null
