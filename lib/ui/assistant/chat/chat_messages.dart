@@ -98,6 +98,7 @@ class ChatMessages extends ConsumerWidget {
     final config = ref.watch(assistantConfigProvider);
     final state = ref.watch(chat);
     final turns = state.turns;
+    scroll.padded = spacer;
     final lastUser = turns.lastIndexWhere((t) => t is UserTurn);
     final top = anchor ?? lastUser;
     // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。

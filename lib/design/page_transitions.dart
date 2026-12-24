@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassSnapshotSurface;
 
 import 'motion.dart';
+import 'page.dart' show barHeight;
 import '../debug/render_switches.dart';
 
 /// 页面转场：从右边推进来、退回右边，底下那页往左让出三分之一。
@@ -497,11 +498,14 @@ class _CardExpand extends StatelessWidget {
   final double radius;
   final Widget child;
 
-  /// 展开到这里时内容已经全显出来，底下那张卡不再透出。
-  static const _shown = Interval(0, 0.3);
+  /// 长到这么大时内容已经全显出来，底下那张卡不再透出。收回时也是快到卡片大小才换成卡片。
+  static const _shown = Interval(0.04, 0.35);
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) {
+    // 页面的标题在顶栏下面，卡片的标题在卡片顶上：从同一处升上去。
+    final rise = origin.top - MediaQuery.paddingOf(context).top - barHeight;
+    return AnimatedBuilder(
         animation: animation,
         builder: (context, child) {
           final t = _paced(animation);
@@ -511,11 +515,11 @@ class _CardExpand extends StatelessWidget {
             clipper: done ? null : _CardClipper(origin: origin, radius: radius, t: t),
             clipBehavior: done ? Clip.none : Clip.antiAlias,
             child: Opacity(
-              opacity: done ? 1 : _shown.transform(animation.value),
+              opacity: done ? 1 : _shown.transform(t),
               child: ColoredBox(
                 color: Theme.of(context).scaffoldBackgroundColor,
                 child: Transform.translate(
-                  offset: Offset(0, done ? 0 : origin.top * 0.5 * (1 - t)),
+                  offset: Offset(0, done ? 0 : rise * (1 - t)),
                   child: child,
                 ),
               ),
@@ -524,6 +528,7 @@ class _CardExpand extends StatelessWidget {
         },
         child: child,
       );
+  }
 }
 
 class _CardClipper extends CustomClipper<Path> {
