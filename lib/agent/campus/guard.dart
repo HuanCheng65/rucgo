@@ -22,6 +22,7 @@ const blockedHosts = <String, String>{
   'guest.ruc.edu.cn': '访客预约系统',
   'career.ruc.edu.cn': '就业信息网的登录系统',
   'xljk.ruc.edu.cn': '心理健康服务平台',
+  'xyywx.ruc.edu.cn': '校医院的挂号系统',
   'cas.ruc.edu.cn': '统一身份认证',
   'webvpn.ruc.edu.cn': 'WebVPN 网关',
 };

@@ -129,6 +129,30 @@ class OAuthTicketTransport extends CredentialTransport {
   final bool Function(Uri terminal, dynamic response) stalledAtLogin;
 }
 
+/// 凭据挂在登录链最后一跳的地址片段里，图书馆书目系统属于这一种。
+///
+/// 链条中间有几跳是网页脚本拼的地址（HTTP 200 的页面里写 `window.location`），原生逐跳跟随
+/// 302 走不完，所以让 WebView 从 [entry] 走一遍，在要跳到带着令牌的那一页时拦下。没有第二步
+/// 换取：片段里的就是会话令牌，是一段 JWT，之后每个请求以 [headerName] 头携带，不靠 Cookie。
+class LandingTokenTransport extends CredentialTransport {
+  const LandingTokenTransport({required this.entry, required this.headerName});
+
+  /// 登录的起点。
+  final Uri entry;
+
+  /// 令牌放进哪个请求头。
+  final String headerName;
+
+  static final _jwt = RegExp(r'eyJ[\w-]+\.[\w-]+\.[\w-]+');
+
+  /// [page] 是落地页时，取出地址片段里的令牌；不是就返回 null。
+  ///
+  /// 认令牌的样子，不认参数名：同一个网页认两种写法，`#/Home?jwt=…` 与
+  /// `#/loginExternal/<令牌>/…`。
+  String? tokenIn(Uri page) =>
+      page.host == entry.host ? _jwt.firstMatch(page.fragment)?.group(0) : null;
+}
+
 /// 从 WebView 的本地存储里读出一个键值。
 ///
 /// 用无头 WebView：加载页面、执行 JS 取值、销毁，全程不出现任何界面，用户无感。
@@ -252,6 +276,12 @@ String dropDeadTokenScript(String key, String? rejected) => '''
   } catch (e) {}
 })();
 ''';
+
+/// 令牌留一份在 [TokenVault] 里的系统，令牌放在哪个请求头；别的系统是 null。
+String? vaultedHeader(CredentialTransport transport) => switch (transport) {
+      StorageTokenTransport(:final headerName) || LandingTokenTransport(:final headerName) => headerName,
+      _ => null,
+    };
 
 /// [readWebStorage] 的签名。测试借它换掉取值的办法，不必起 WebView。
 typedef StorageReader = Future<StorageRead> Function(

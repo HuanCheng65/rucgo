@@ -16,8 +16,8 @@ import 'kernel.dart';
 /// 一类提醒的插件，编号是这个加上 [ReminderKind] 的名字。
 const reminderPluginPrefix = 'reminders.';
 
-/// 不交给迷你应用的：用户自己定的用量上限到了，不能被改掉；Remi 主动说的话里有从邮件、日程、记忆里看来的内容。
-const privateReminders = {ReminderKind.remi, ReminderKind.usage};
+/// 不交给迷你应用的：用户自己定的用量上限到了、点过「提醒我」的校医院放号，不能被改掉；Remi 主动说的话里有从邮件、日程、记忆里看来的内容。
+const privateReminders = {ReminderKind.remi, ReminderKind.usage, ReminderKind.hospital};
 
 String _kindId(ReminderKind kind) => kind.name;
 

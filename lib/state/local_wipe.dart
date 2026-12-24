@@ -17,6 +17,7 @@ import 'chat_history.dart' show chatStoreProvider;
 import 'dependencies.dart';
 import 'hall_history.dart';
 import 'handin.dart' show handinStoreProvider;
+import 'hospital.dart' show HospitalKeys;
 import 'mail.dart' show forgetMail;
 import 'mail_tidy.dart' show forgetAppMailProvider;
 import 'mailbox.dart' show mailStoreProvider;
@@ -114,6 +115,12 @@ final builtinWipes = [
   }),
   // 交上去的申请表里是这个学号的信息与同行的人。
   LocalWipe('applications', _identity, (c) => c.read(hallHistoryProvider).clear()),
+  // 挂过号、约了哪科的放号提醒。
+  LocalWipe('hospital', _identity, (c) async {
+    for (final key in HospitalKeys.all) {
+      await c.read(preferencesProvider).remove(key);
+    }
+  }),
   // 打开过什么、常去哪个食堂。
   LocalWipe('usage', _identity, (c) => forgetUsage(c.read(preferencesProvider))),
 ];

@@ -1,7 +1,7 @@
 /// 落盘的数据源快照：把取到的东西连同取到的时刻存在本机，冷启动时先读出来用。
 ///
 /// 只给变化不快、旧一点也照样可信的那几样：日程、余额、电量、成绩、考试、评教、
-/// 办事大厅申请、活动积分。预约、通知、食堂、空教室、人流过期了比没有更坏，不落盘
+/// 办事大厅申请、活动积分、借着的书。预约、通知、食堂、空教室、人流过期了比没有更坏，不落盘
 /// （见 [Source.staleIsWorse]）。
 ///
 /// 存的是解析后的样子，格式在这里写死；每份带一个格式号 [snapshotVersion]，格式变了
@@ -19,6 +19,7 @@ import '../systems/cache.dart';
 import '../systems/graduate/grades.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/hall/hall.dart';
+import '../systems/library/library.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/graduate/evaluation.dart';
@@ -363,6 +364,17 @@ final examsCodec = SnapshotCodec<List<(ExamBatch, List<Exam>)>>(
         ],
       ),
   ],
+);
+
+final loansCodec = SnapshotCodec<LibraryLoans>(
+  encode: (l) => {
+    'remaining': l.remaining,
+    'loans': [for (final loan in l.loans) loan.toJson()],
+  },
+  decode: (json) => LibraryLoans(
+    loans: [for (final loan in _list(_map(json)['loans'])) LibraryLoan.fromJson(_map(loan))],
+    remaining: _map(json)['remaining'] as int?,
+  ),
 );
 
 /// 评教的批次与课程本来就是接口原文包一层，存原文。原文出自哪个系统，看有没有研究生

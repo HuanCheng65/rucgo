@@ -27,12 +27,14 @@ import '../handin/handin_page.dart';
 import '../hall/hall_applications_page.dart';
 import '../hall/hall_page.dart';
 import '../hall/reserve_pages.dart';
+import '../hospital/hospital_page.dart';
 import '../mail/mailbox_page.dart';
 import '../news/news_feed_page.dart';
 import '../notices/notice_list_page.dart';
 import '../repair/repair_page.dart';
 import '../sports/sports_page.dart';
 import '../timetable/timetable_page.dart';
+import '../library/library_page.dart';
 import '../visitor/visitor_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -175,6 +177,14 @@ final builtinFeatures = <AppFeature>[
     open: (context) => _push(context, AppPages.exams(const ExamsPage())),
   ),
   AppFeature(
+    id: 'library',
+    group: FeatureGroup.study,
+    icon: Icons.local_library_rounded,
+    label: (l10n) => l10n.libraryTitle,
+    open: (context) => _push(context, AppPages.library(const LibraryPage())),
+    pinnable: false,
+  ),
+  AppFeature(
     id: 'evaluation',
     group: FeatureGroup.study,
     icon: Icons.rate_review_rounded,
@@ -252,6 +262,14 @@ final builtinFeatures = <AppFeature>[
     label: (l10n) => l10n.repairTitle,
     open: (context) => _push(context, AppPages.repair(const RepairPage())),
     openItem: RepairPage.openTicket,
+  ),
+  AppFeature(
+    id: 'hospital',
+    group: FeatureGroup.life,
+    icon: Icons.local_hospital_rounded,
+    label: (l10n) => l10n.hospitalTitle,
+    open: (context) => _push(context, AppPages.hospital(const HospitalPage())),
+    pinnable: false,
   ),
   AppFeature(
     id: 'canteen',

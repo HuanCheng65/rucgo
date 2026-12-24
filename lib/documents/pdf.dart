@@ -34,7 +34,8 @@ const _fewChars = 20;
 
 Future<void>? _pdfium;
 
-Future<PdfDocument> _open(Uint8List bytes) async {
+/// PDF 引擎，用之前等它准备好。
+Future<void> pdfReady() async {
   try {
     await (_pdfium ??= pdfrxInitialize(tmpPath: Directory.systemTemp.path));
   } on Object {
@@ -42,6 +43,10 @@ Future<PdfDocument> _open(Uint8List bytes) async {
     _pdfium = null;
     rethrow;
   }
+}
+
+Future<PdfDocument> _open(Uint8List bytes) async {
+  await pdfReady();
   return PdfDocument.openData(bytes);
 }
 

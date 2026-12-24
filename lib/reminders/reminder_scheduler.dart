@@ -11,6 +11,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../systems/library/library.dart';
 import '../agenda/agenda.dart';
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
@@ -225,6 +226,13 @@ class ReminderScheduler {
     return _replan(ReminderKind.todos);
   }
 
+  /// 取到在借的书时。
+  Future<void> syncLoans(List<LibraryLoan> loans) {
+    _latest[ReminderKind.library] =
+        (l10n, lead, now) => planLoans(l10n: l10n, loans: loans, lead: lead, now: now);
+    return _replan(ReminderKind.library);
+  }
+
   /// 取到余额时。[below] 为 null 是磁贴上关了提醒。
   Future<void> checkBalance(int cents, int? below) =>
       _threshold(ReminderKind.balance, cents, below,
@@ -308,6 +316,16 @@ class ReminderScheduler {
         if (!await port.enabled()) return false;
         final l10n = _l10n;
         await _deliver(reminder(l10n, _clock()), l10n);
+        return true;
+      });
+
+  /// 校医院放号时提醒看 [departments]，排在 [at]；空的就撤掉排好的。没有通知权限时排不了，返回 false。
+  Future<bool> remindHospital(List<String> departments, DateTime at) => _serial(ReminderKind.hospital, () async {
+        await port.cancel(ReminderKind.hospital.idBase);
+        if (departments.isEmpty) return true;
+        if (!await port.enabled()) return false;
+        final l10n = _l10n;
+        await port.schedule(hospitalReminder(l10n, departments: departments, at: at), l10n);
         return true;
       });
 

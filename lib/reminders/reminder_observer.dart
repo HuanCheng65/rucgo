@@ -9,6 +9,7 @@
 ///   了连同下周）。没放日程磁贴就取不到，上课提醒也就不排。
 /// - 预约：[myReservationsProvider]，「今天」页的预约磁贴与「我的预约」页。
 /// - 活动：[joinedActivitiesProvider]，只在活动页取，「今天」页上没有。
+/// - 图书到期：[libraryLoansProvider]，图书馆页、今天页，以及定时取数（只对用过图书馆的人）。
 /// - 考试：[examsProvider]，考试安排页，以及前台的定时取数（见 `background/refresh.dart`）。
 /// - 自己添加的日程、待办截止：[storedAgendaProvider]，读本机存着的，改了就重排。
 /// - 余额、电量：[cardAccountProvider]、[dormPowerProvider]。
@@ -18,6 +19,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../systems/library/library.dart';
+import '../state/library.dart';
 import '../agenda/repeat.dart' show addDays, dateOf;
 import '../state/academic.dart';
 import '../state/activities.dart';
@@ -91,6 +94,8 @@ final class ReminderObserver extends ProviderObserver {
     } else if (provider == examsProvider) {
       final batches = value.value as List<(ExamBatch, List<Exam>)>;
       later(() => scheduler.syncExams([for (final (_, exams) in batches) ...exams]));
+    } else if (provider == libraryLoansProvider) {
+      later(() => scheduler.syncLoans((value.value as LibraryLoans).loans));
     } else if (provider == storedAgendaProvider) {
       final agenda = value.value as StoredAgenda;
       final today = dateOf(DateTime.now());
