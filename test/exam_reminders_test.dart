@@ -228,6 +228,7 @@ void main() {
           ReminderKind.exams,
           ReminderKind.events,
           ReminderKind.todos,
+          ReminderKind.library,
         ],
       );
     });

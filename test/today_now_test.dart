@@ -16,7 +16,9 @@ import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/grade_watch.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/repair.dart';
+import 'package:rucgo/state/library.dart';
 import 'package:rucgo/state/visitor.dart';
+import 'package:rucgo/systems/library/library.dart';
 import 'package:rucgo/systems/hall/hall.dart';
 import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/systems/visitor/visitor.dart';
@@ -145,6 +147,7 @@ Future<void> _show(
   List<HallApplication> applications = const [],
   List<VisitorBooking> visitors = const [],
   List<RepairTicket> repairs = const [],
+  List<LibraryLoan> loans = const [],
   Map<String, Object> prefs = const {},
   Set<String> inHand = const {'cardAccount'},
   DateTime Function()? clock,
@@ -172,6 +175,8 @@ Future<void> _show(
       hallApplicationsProvider.overrideWith((ref) => ref.source(Sources.hallApplications, () async => applications)),
       visitorBookingsProvider.overrideWith((ref) => ref.source(Sources.visitorBookings, () async => visitors)),
       repairTicketsProvider.overrideWith((ref) => ref.source(Sources.repairTickets, () async => repairs)),
+      libraryLoansProvider.overrideWith((ref) =>
+          ref.source(Sources.libraryLoans, () async => LibraryLoans(loans: loans, remaining: null))),
       examsProvider.overrideWith((ref) => ref.source(Sources.exams,
           () async => [(const ExamBatch(id: 'q', term: '2026-2027-1', name: '期末考试', note: null), exams)])),
       // 别处取到一半的电量：还没有值，此刻不提它。
@@ -303,7 +308,7 @@ void main() {
     await tester.tap(find.text('此刻设置'));
     await tester.pumpAndSettle();
     expect(find.text('显示在日期下方，列出即将开始或临近截止的事项。首页已有对应磁贴的，不重复显示。'), findsOneWidget);
-    expect(find.text('7 类'), findsOneWidget);
+    expect(find.text('8 类'), findsOneWidget);
   });
 
   testWidgets('没放课表：一小时内的下一节出现，十分钟内反色；两件时紧急的在前，每张露出下一张一截',
@@ -449,6 +454,28 @@ void main() {
     expect(find.text('王思远'), findsNothing);
     final container = ProviderScope.containerOf(tester.element(find.byType(TodayNow)));
     expect(container.read(visitorBookingsProvider.exists), isFalse);
+  });
+
+  LibraryLoan loan(String title, int day) =>
+      LibraryLoan(loanId: title, recordId: '1', title: title, due: DateTime(2026, 12, day));
+
+  testWidgets('用过图书馆：逾期、今天、明天到期的书各出一张卡，同一天的合成一张；后天的不说', (tester) async {
+    await _show(tester,
+        loans: [loan('乡土中国', 1), loan('机器学习', 3), loan('刑法学', 3), loan('万历十五年', 4)],
+        inHand: const {},
+        prefs: {LibraryKeys.used: true});
+    expect(find.text('还书 · 已逾期'), findsOneWidget);
+    expect(find.text('乡土中国'), findsOneWidget);
+    expect(find.text('还书 · 明天'), findsOneWidget);
+    expect(find.text('机器学习等 2 本'), findsOneWidget);
+    expect(find.text('万历十五年'), findsNothing);
+  });
+
+  testWidgets('没用过图书馆：不去取在借的书', (tester) async {
+    await _show(tester, loans: [loan('机器学习', 3)], inHand: const {});
+    expect(find.text('机器学习'), findsNothing);
+    final container = ProviderScope.containerOf(tester.element(find.byType(TodayNow)));
+    expect(container.read(libraryLoansProvider.exists), isFalse);
   });
 
   testWidgets('在 App 里提交过报修：上次在报修页看过以来办结的出一张卡', (tester) async {

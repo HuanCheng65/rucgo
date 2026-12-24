@@ -246,7 +246,7 @@ void main() {
     expect(find.text('3.8 MB'), findsOneWidget);
     // 通知默认开着上课、考试、预约、活动、电量、申请有结果、自动任务七项，余额低默认
     // 关；这个身份是研究生，还有新成绩一项。
-    expect(find.text('已开启 10 项'), findsOneWidget);
+    expect(find.text('已开启 11 项'), findsOneWidget);
     expect(find.text('1.0.0'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
   });

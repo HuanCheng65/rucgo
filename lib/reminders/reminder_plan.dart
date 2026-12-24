@@ -7,6 +7,7 @@ import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
+import '../systems/library/library.dart';
 import '../agenda/agenda.dart';
 import '../agenda/repeat.dart' show addDays, dateOf;
 import '../l10n/l10n.dart';
@@ -41,7 +42,10 @@ enum ReminderKind {
   remi,
 
   /// 每月用量提醒：模型这个月花的到了用户定的数。开关在用量页，不列在提醒页上。
-  usage;
+  usage,
+
+  /// 图书馆借的书到期前。
+  library;
 
   /// 按时刻提醒的那几类。考试等排在阈值类之后（只能往后加），所以逐个列出，不按序号
   /// 划界。
@@ -51,7 +55,8 @@ enum ReminderKind {
         ReminderKind.activities ||
         ReminderKind.exams ||
         ReminderKind.events ||
-        ReminderKind.todos =>
+        ReminderKind.todos ||
+        ReminderKind.library =>
           true,
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
         ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage => false,
@@ -68,13 +73,14 @@ enum ReminderKind {
         ReminderKind.courseware => 995000,
         ReminderKind.remi => 901000,
         ReminderKind.usage => 902000,
+        ReminderKind.library => 903000,
         _ => (index + 1) * 100000,
       };
 
   int get _idCount => switch (this) {
         ReminderKind.events || ReminderKind.todos => 40000,
         ReminderKind.homework || ReminderKind.courseware => 5000,
-        ReminderKind.remi || ReminderKind.usage => 1000,
+        ReminderKind.remi || ReminderKind.usage || ReminderKind.library => 1000,
         _ => 100000,
       };
 
@@ -109,6 +115,7 @@ sealed class ReminderTarget {
         ['signIn'] => const OpenSignIn(),
         ['applications'] => const OpenApplications(),
         ['repairs'] => const OpenRepairs(),
+        ['library'] => const OpenLibrary(),
         ['payElectricity'] => const OpenPayElectricity(),
         ['topUp'] => const OpenTopUp(),
         ['task', final String id] => OpenTask(id),
@@ -301,6 +308,13 @@ class OpenRepairs extends ReminderTarget {
   const OpenRepairs();
   @override
   List<Object> get _parts => const ['repairs'];
+}
+
+/// 图书馆页。
+class OpenLibrary extends ReminderTarget {
+  const OpenLibrary();
+  @override
+  List<Object> get _parts => const ['library'];
 }
 
 /// 电费页，并直接弹出缴电费。电量低的通知上那个按钮。
@@ -640,6 +654,43 @@ List<Reminder> planTodos({
             : [for (final t in items) t.title].join(l10n.listSeparator),
         target: const OpenTodos(),
       ),
+  ]);
+}
+
+/// 图书到期前 [lead] 那天的 9:00 提醒，标题「《置身事内》明天应还」，正文「可续借至 1月8日」：
+/// 续借从办理那天起算，所以照提醒那天算。不能再续借的写「请于 12月26日前归还」。同一天到期的
+/// 几本合成一条，正文列书名。
+List<Reminder> planLoans({
+  required L10n l10n,
+  required List<LibraryLoan> loans,
+  required Duration lead,
+  required DateTime now,
+}) {
+  final byDay = <DateTime, List<LibraryLoan>>{};
+  for (final loan in loans) {
+    if (loan.due case final due?) (byDay[due] ??= []).add(loan);
+  }
+  // 后台也会排：那里没有界面，按语言写日期的那套数据没有加载，`DateFormat` 用不了。
+  String day(DateTime at) => l10n.reminderLibraryDay(at.month, at.day);
+  final when = lead.inDays == 1 ? l10n.agendaTomorrow : l10n.reminderLibraryInDays(lead.inDays);
+  return _number(ReminderKind.library, now, [
+    for (final MapEntry(key: due, value: books) in byDay.entries)
+      if (_at(addDays(due, -lead.inDays), 9) case final at)
+        (
+          at: at,
+          // 标题写着还有几天，过了那天就不对了。
+          until: addDays(dateOf(at), 1),
+          title: books.length == 1
+              ? l10n.reminderLibraryTitle(books.single.title, when)
+              : l10n.reminderLibraryMany(books.length, when),
+          body: books.length > 1
+              ? [for (final b in books) b.title].join(l10n.listSeparator)
+              : switch (books.single.renewedUntil(at)) {
+                  final until? => l10n.reminderLibraryRenewable(day(until)),
+                  null => l10n.reminderLibraryReturn(day(due)),
+                },
+          target: const OpenLibrary(),
+        ),
   ]);
 }
 

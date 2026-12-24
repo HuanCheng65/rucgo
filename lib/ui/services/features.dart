@@ -33,6 +33,7 @@ import '../notices/notice_list_page.dart';
 import '../repair/repair_page.dart';
 import '../sports/sports_page.dart';
 import '../timetable/timetable_page.dart';
+import '../library/library_page.dart';
 import '../visitor/visitor_page.dart';
 
 /// 本应用自己做成原生的功能，一项一枚图标。
@@ -173,6 +174,14 @@ final builtinFeatures = <AppFeature>[
     icon: Icons.edit_calendar_rounded,
     label: (l10n) => l10n.examsTitle,
     open: (context) => _push(context, AppPages.exams(const ExamsPage())),
+  ),
+  AppFeature(
+    id: 'library',
+    group: FeatureGroup.study,
+    icon: Icons.local_library_rounded,
+    label: (l10n) => l10n.libraryTitle,
+    open: (context) => _push(context, AppPages.library(const LibraryPage())),
+    pinnable: false,
   ),
   AppFeature(
     id: 'evaluation',

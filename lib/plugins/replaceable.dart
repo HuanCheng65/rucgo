@@ -132,6 +132,7 @@ const _reminders = {
   ReminderKind.todos: '待办',
   ReminderKind.homework: '新作业',
   ReminderKind.courseware: '新课件',
+  ReminderKind.library: '图书到期',
 };
 
 /// 日程、待办的来源，系统日历写的几类。
@@ -157,6 +158,7 @@ const _now = {
   NowKind.money: '余额与电量不足',
   NowKind.visitors: '访客',
   NowKind.repairs: '报修进度',
+  NowKind.library: '图书到期',
 };
 
 /// 应用能整个代替的全部。

@@ -31,6 +31,11 @@ String formatMomentShort(L10n l10n, DateTime at, {DateTime? now}) =>
 String formatDate(L10n l10n, DateTime at, {DateTime? now}) =>
     at.year == (now ?? DateTime.now()).year ? l10n.momentThisYear(at) : l10n.momentEarlier(at);
 
+/// 前后不到一年的日子只写月日，跨年也不带年份：「12月26日应还，可续借至 1月8日」不会认错。隔得
+/// 更远的照 [formatDate] 带上。
+String formatNearDate(L10n l10n, DateTime at, {DateTime? now}) =>
+    at.difference(now ?? DateTime.now()).inDays.abs() < 300 ? l10n.momentThisYear(at) : l10n.momentEarlier(at);
+
 /// 「…更新」那句注脚。按远近分开写，而不是把 [formatMomentShort] 塞进一句话：
 /// 中文里「14:00 更新」要空格、「昨天更新」「11月26日更新」不要，一句模板顾不全。
 String formatUpdated(L10n l10n, DateTime at, {DateTime? now}) =>

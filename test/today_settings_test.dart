@@ -101,27 +101,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('显示内容'));
     await tester.pumpAndSettle();
-    expect(find.text('访客、报修仅在使用过相应功能后显示。'), findsNothing);
+    expect(find.text('访客、报修、图书到期仅在使用过相应功能后显示。'), findsNothing);
 
     await tester.tap(find.text('按使用习惯推荐'));
     await tester.pumpAndSettle();
     expect(find.text('不再记录，建议按时间排序。'), findsOneWidget);
   });
 
-  testWidgets('显示内容：八类各一个开关，关一类后上一层写还剩几类', (tester) async {
+  testWidgets('显示内容：九类各一个开关，关一类后上一层写还剩几类', (tester) async {
     await _show(tester, MemoryPrefs());
     await tester.tap(find.text('显示内容'));
     await tester.pumpAndSettle();
 
-    for (final name in ['上课', '预约', '考试', '评教', '申请结果', '余额和电量', '访客', '报修']) {
+    for (final name in ['上课', '预约', '考试', '评教', '申请结果', '余额和电量', '访客', '报修', '图书到期']) {
       expect(find.text(name), findsOneWidget);
     }
-    expect(find.text('访客、报修仅在使用过相应功能后显示。'), findsOneWidget);
+    expect(find.text('访客、报修、图书到期仅在使用过相应功能后显示。'), findsOneWidget);
     await tester.tap(find.text('评教'));
     await tester.pumpAndSettle();
     _back(tester);
     await tester.pumpAndSettle();
-    expect(find.text('7 类'), findsOneWidget);
+    expect(find.text('8 类'), findsOneWidget);
   });
 
   testWidgets('建议内容：按场合分组，点一行从三档里选，上一层写几类关闭、几类减少', (tester) async {

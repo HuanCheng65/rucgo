@@ -45,7 +45,7 @@ enum PlaceArea {
     study: [
       'courses.', 'grades.', 'exams.', 'rooms.',
       'page.myCourses@', 'page.handin@', 'page.homework@', 'page.grades@', 'page.exams@', 'page.evaluation@',
-      'page.courseSearch@', 'page.freeRooms@', 'page.creditProgress@',
+      'page.courseSearch@', 'page.freeRooms@', 'page.creditProgress@', 'page.library@',
       'data.grades@', 'data.exams@', 'data.credits@', 'data.evaluations@', 'data.vacancies@', 'data.rooms.', 'data.courses@',
       'action.evaluation.',
     ],

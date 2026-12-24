@@ -15,7 +15,7 @@ import '../systems/canteen/canteen.dart';
 import 'dependencies.dart';
 
 /// 「此刻」里的一类事。
-enum NowKind { classes, reservations, exams, evaluation, applications, money, visitors, repairs }
+enum NowKind { classes, reservations, exams, evaluation, applications, money, visitors, repairs, library }
 
 /// 「建议」磁贴的一类卡。存进使用记录、设置里的就是 [name]。
 enum SuggestionKind { freeRooms, firstClass, exams, newGrades, canteen, payCode, waterCode, balanceDays, activity }

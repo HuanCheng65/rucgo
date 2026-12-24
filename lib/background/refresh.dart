@@ -15,6 +15,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/library.dart';
 import '../agent/agents.dart' show AgentMessage;
 import '../agent/tasks/task.dart' show ClassWake, EventWake;
 import '../agent/tasks/task_runner.dart' show PressedStep;
@@ -150,6 +151,19 @@ final builtinRefreshSteps = [
         await freshOf(c, examsProvider);
       } on SessionExpired catch (e) {
         if (e.system != undergraduateSystem) rethrow;
+      }
+    },
+  ),
+  // 在借的书：到期提醒。只对用过图书馆的人取。登录要走一遍网页，在后台办不到，等下次打开 App。
+  RefreshStep(
+    'library',
+    batch: 4,
+    applies: (c, _) => c.read(libraryUsedProvider),
+    run: (c) async {
+      try {
+        await freshOf(c, libraryLoansProvider);
+      } on SessionExpired catch (e) {
+        if (e.system != librarySystem) rethrow;
       }
     },
   ),
