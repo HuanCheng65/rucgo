@@ -11,6 +11,9 @@
 /// **每个应用一个 Cookie 罐。**应用在各系统的会话存在自己的罐子里，与 App 和别的应用
 /// 都分开；只有认证方（CAS、微人大、WebVPN 网关）的凭据用 App 那一份：应用拿着它去
 /// 换自己的会话，但读不到它——响应里的 Set-Cookie 不交给应用，应用也设不了 Cookie 头。
+///
+/// **跳转过去的与直接访问的一样要用户允许。**一开始的地址由注册表核对，之后每跳到一个
+/// 学校系统，先核对过它的权限再发请求（见 [_HopPermits]）。
 library;
 
 import 'dart:async';
@@ -28,6 +31,7 @@ import '../../net/http_client.dart';
 import '../../net/request_log.dart';
 import '../../net/webvpn.dart';
 import '../capability.dart';
+import '../permissions.dart';
 
 /// 应用在 app.json 的 scopes 里声明的网络访问。
 class NetDeclarations {
@@ -138,6 +142,31 @@ bool isForbiddenCardUrl(Uri url) =>
 /// App 的登录：Cookie 罐与 User-Agent。用到学校系统时才取。
 typedef SchoolSession = ({CookieJar jar, String userAgent});
 
+/// 一次 fetch 途中去过哪些要用户允许的学校系统。同一个系统只核对一次，登录来回跳的不重复问。
+class _HopPermits {
+  _HopPermits(this._caller, Uri start) {
+    if (_need(start) case final need?) _granted.add(need.key);
+  }
+
+  final CapabilityCaller _caller;
+
+  /// 已经允许的。起点在调用 net.fetch 时核对过。
+  final _granted = <String>{};
+
+  PermissionNeed? _need(Uri url) => permissionNeed('net.fetch', {'url': '$url'}, _caller.scopes);
+
+  /// 要跳到 [next]：没问过的问，不允许的抛出，请求不会发出去。
+  Future<void> check(Uri next) async {
+    final caller = _caller;
+    final need = _need(next);
+    if (need == null || caller is! PermissionHolder || _granted.contains(need.key)) return;
+    if (!await caller.permit(need)) {
+      throw CapabilityError(CapabilityError.notPermitted, '未允许访问 ${need.target}', need.key);
+    }
+    _granted.add(need.key);
+  }
+}
+
 class NetFetcher {
   NetFetcher({
     required this._root,
@@ -227,7 +256,8 @@ class NetFetcher {
     final client = await _clientFor(caller.id, declared);
     final request = _Request(url, method, headers, body);
     try {
-      final (terminal, response, bytes, hops) = await _run(client, declared, request, redirect, caller.id);
+      final (terminal, response, bytes, hops) =
+          await _run(client, declared, request, redirect, caller.id, _HopPermits(caller, url));
       return _result(terminal, response, bytes, hops > 0);
     } on CapabilityError {
       rethrow;
@@ -252,7 +282,8 @@ class NetFetcher {
     NetDeclarations declared,
     _Request original,
     String redirect,
-    String caller, {
+    String caller,
+    _HopPermits permits, {
     bool resent = false,
     bool waited = false,
   }) async {
@@ -274,7 +305,7 @@ class NetFetcher {
           final bytes = await _read(response);
           if (identity) _checkLoginPage(request.url, original.url, response, bytes);
           if (resendAfterLogin && !resent) {
-            return await _run(client, declared, original, redirect, caller, resent: true, waited: true);
+            return await _run(client, declared, original, redirect, caller, permits, resent: true, waited: true);
           }
           return (request.url, response, bytes, hops);
         }
@@ -288,7 +319,7 @@ class NetFetcher {
           if (running != null) {
             await _drain(response);
             await running;
-            return await _run(client, declared, original, redirect, caller, resent: resent, waited: true);
+            return await _run(client, declared, original, redirect, caller, permits, resent: resent, waited: true);
           }
           chain = Completer<void>();
           _chains[chainKey] = chain.future;
@@ -309,6 +340,7 @@ class NetFetcher {
         if (!(declared.allows(next.host) || (identity && isIdentityHost(next.host)))) {
           throw CapabilityError(CapabilityError.denied, '${request.url.host} 跳到了没有声明的 ${next.host}（${next.scheme}://${next.host}${next.path}）');
         }
+        await permits.check(next);
         if (declared.school(next.host)) identity = true;
 
         if (intoLogin && request.method != 'GET' && request.method != 'HEAD') resendAfterLogin = true;
