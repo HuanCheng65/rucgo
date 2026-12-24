@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// 一个文件夹挂载的规矩。
 class DirLimits {
@@ -63,9 +64,12 @@ class DirFs {
       return switch (op) {
         'stat' => _stat(path),
         'ls' => _ls(path),
-        'read' => _read(path),
-        'write' => _write(path, args.first! as String, append: false),
-        'append' => _write(path, args.first! as String, append: true),
+        'read' => utf8.decode(_read(path), allowMalformed: true),
+        'readBytes' => base64.encode(_read(path)),
+        'write' => _write(path, utf8.encode(args.first! as String), append: false),
+        'append' => _write(path, utf8.encode(args.first! as String), append: true),
+        'writeBytes' => _write(path, base64.decode(args.first! as String), append: false),
+        'appendBytes' => _write(path, base64.decode(args.first! as String), append: true),
         'mkdir' => _mkdir(path, recursive: args.firstOrNull == true),
         'rm' => _rm(path, recursive: args.elementAtOrNull(0) == true, force: args.elementAtOrNull(1) == true),
         'cp' => _cp(path, args.first! as String, recursive: args.elementAtOrNull(1) == true),
@@ -148,7 +152,7 @@ class DirFs {
     return out;
   }
 
-  String _read(String path) {
+  Uint8List _read(String path) {
     final abs = _abs(path);
     switch (_type(abs)) {
       case FileSystemEntityType.notFound:
@@ -156,7 +160,7 @@ class DirFs {
       case FileSystemEntityType.directory:
         throw const _Fail('EISDIR');
       default:
-        return utf8.decode(File(abs).readAsBytesSync(), allowMalformed: true);
+        return File(abs).readAsBytesSync();
     }
   }
 
@@ -173,14 +177,13 @@ class DirFs {
     }
   }
 
-  Object? _write(String path, String content, {required bool append}) {
+  Object? _write(String path, List<int> bytes, {required bool append}) {
     _writable();
     final abs = _abs(path);
     _parent(abs);
     final type = _type(abs);
     if (type == FileSystemEntityType.directory) throw const _Fail('EISDIR');
     final exists = type != FileSystemEntityType.notFound;
-    final bytes = utf8.encode(content);
     final old = exists ? File(abs).lengthSync() : 0;
     final size = append ? old + bytes.length : bytes.length;
     if (limits.maxFileBytes case final max? when size > max) {

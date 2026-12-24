@@ -81,6 +81,20 @@ void main() {
     expect(ls, contains('3'));
   });
 
+  test('图片、Office 文件经过命令不变样', () async {
+    final bytes = File('test/fixtures/documents/report.docx').readAsBytesSync();
+    Directory('${tmp.path}/w').createSync();
+    File('${tmp.path}/w/a.docx').writeAsBytesSync(bytes);
+    final ws = ChatWorkspace(shell: _shell, workDir: '${tmp.path}/w');
+    addTearDown(ws.dispose);
+    final run = await call(box(ws), 'bash', {
+      'command': 'cp a.docx /tmp/b.docx && cp /tmp/b.docx c.docx && cat a.docx > d.docx && cat a.docx >> d.docx',
+    });
+    expect(run.failure, isNull);
+    expect(File('${tmp.path}/w/c.docx').readAsBytesSync(), bytes);
+    expect(File('${tmp.path}/w/d.docx').readAsBytesSync(), [...bytes, ...bytes]);
+  });
+
   test('/skills 能读不能写，说清楚', () async {
     final ws = ChatWorkspace(shell: _shell);
     addTearDown(ws.dispose);

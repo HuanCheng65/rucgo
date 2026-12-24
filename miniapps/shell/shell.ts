@@ -189,23 +189,33 @@ class BridgeFs implements IFileSystem {
     };
   }
 
-  // 桥上只走 UTF-8 文字：文件夹里放的是源码、文本和 JSON。
+  // 桥上走 UTF-8 文字；不是文字的（图片、Office 文件）按字节走 base64，复制、重定向才不会弄坏。
   async readFile(path: string, options?: EncodingOption) {
-    const text = this.call('read', path) as string;
     const enc = encodingOf(options);
-    return enc === 'utf8' || enc === 'utf-8' ? text : fromBytes(new TextEncoder().encode(text), enc);
+    if (enc === 'utf8' || enc === 'utf-8') return this.call('read', path) as string;
+    return fromBytes(await this.readFileBuffer(path), enc);
   }
   async readFileBytes(path: string) {
     return this.readFile(path, 'binary');
   }
   async readFileBuffer(path: string) {
-    return new TextEncoder().encode(this.call('read', path) as string);
+    return toBytes(this.call('readBytes', path) as string, 'base64');
   }
   async writeFile(path: string, content: string | Uint8Array, options?: EncodingOption) {
-    this.call('write', path, new TextDecoder().decode(toBytes(content, options)));
+    this.put('write', path, toBytes(content, options));
   }
   async appendFile(path: string, content: string | Uint8Array, options?: EncodingOption) {
-    this.call('append', path, new TextDecoder().decode(toBytes(content, options)));
+    this.put('append', path, toBytes(content, options));
+  }
+  private put(op: 'write' | 'append', path: string, bytes: Uint8Array) {
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      this.call(`${op}Bytes`, path, fromBytes(bytes, 'base64'));
+      return;
+    }
+    this.call(op, path, text);
   }
   async exists(path: string) {
     return this.call('stat', path) != null;
