@@ -17,6 +17,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../systems/downloads.dart';
+import '../../systems/library/library_proxy.dart';
 import '../../systems/public_downloads.dart';
 import 'browser.dart';
 import 'tabs.dart';
@@ -165,6 +166,8 @@ Future<void> downloadFile(
     ),
   );
   try {
+    // 图书馆代理下的数据库网站，会话只有网页里有，先搬过来再下载。
+    if (isProxied(url)) await ref.read(sessionStoreProvider).harvest([url]);
     final file = await ref
         .read(downloadsProvider)
         .fetch(
@@ -182,8 +185,8 @@ Future<void> downloadFile(
     }
     if (saved != null && await file.exists()) await file.delete();
     final downloaded = saved == null
-        ? DownloadedFile(name, url.host, file: file)
-        : DownloadedFile(saved.name, url.host, saved: saved);
+        ? DownloadedFile(name, maskProxy(url.host), file: file)
+        : DownloadedFile(saved.name, maskProxy(url.host), saved: saved);
     ref.read(browserDownloadsProvider.notifier).add(downloaded);
     messenger.showRucSnackBar(
       saved == null
@@ -195,10 +198,10 @@ Future<void> downloadFile(
       ),
     );
   } on DioException catch (error) {
-    messenger.showRucSnackBar(l10n.attachmentFailed('${error.message}'));
+    messenger.showRucSnackBar(l10n.attachmentFailed(maskProxy('${error.message}')));
   } on StateError catch (error) {
     // RucHttp.download 在服务端返回网页或非 200 时这样报。
-    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
+    messenger.showRucSnackBar(l10n.attachmentFailed(maskProxy(error.message)));
   } finally {
     bar.close();
     progress.dispose();

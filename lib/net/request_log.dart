@@ -10,6 +10,8 @@ import 'dart:developer' as developer;
 
 import 'package:dio/dio.dart';
 
+import '../systems/library/library_proxy.dart';
+
 /// 一次请求。重定向的每一跳各算一次：换票的那几跳正是登录的成本。
 class RequestRecord {
   const RequestRecord({required this.at, required this.method, required this.host, required this.path});
@@ -82,7 +84,7 @@ class RequestLogInterceptor extends Interceptor {
     log.add(RequestRecord(
       at: DateTime.now(),
       method: options.method,
-      host: options.uri.host,
+      host: maskProxy(options.uri.host),
       path: options.uri.path,
     ));
     handler.next(options);

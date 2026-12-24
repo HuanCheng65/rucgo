@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../background/refresh_log.dart';
 import '../../debug/frame_bench.dart';
 import '../../debug/frame_recorder.dart';
+import '../../debug/paper_probe_page.dart';
 import '../../debug/render_switches.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -88,6 +89,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: '迷你应用组件目录',
                 onTap: () => push(const MiniAppDemoPage()),
+              ),
+              SettingsTile(
+                title: '论文下载测试',
+                onTap: () => push(const PaperProbePage()),
               ),
               SettingsTile(
                 title: '插件',
