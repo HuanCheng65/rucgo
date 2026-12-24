@@ -51,6 +51,9 @@ class ChatScroll {
   /// 列表底部要让出的高度：输入条、它上方的建议行与手势条或键盘。页面每次排的时候给。
   double reserved = 0;
 
+  /// 末尾有没有补那段留白（[spacer]）。页面每次排的时候给。
+  bool padded = true;
+
   late final Ticker _ticker;
   int _quietFrames = 0;
 
@@ -65,6 +68,15 @@ class ChatScroll {
 
   /// 正在跟着往下走的那一段还没走完。
   bool _following = false;
+
+  /// 上次量的时候底下占了多少。
+  double _reservedAt = 0;
+
+  /// 底下一下子多占了一块，滚上去要有过程，见 [aimAgain]。
+  bool _glide = false;
+
+  /// 第几趟滚动：半路改了目的地的，前一趟结束时不算数。
+  int _run = 0;
 
   void wake() {
     _quietFrames = 0;
@@ -81,6 +93,14 @@ class ChatScroll {
   void follow({bool anchor = false}) {
     _follow = true;
     _anchorPending = anchor;
+    wake();
+  }
+
+  /// 底下的地方变了：正滚着的，从此刻的位置改滚到新的最下面，不等这一趟停了再起步。
+  void aimAgain() {
+    _run++;
+    _following = false;
+    _glide = true;
     wake();
   }
 
@@ -130,7 +150,10 @@ class ChatScroll {
       return;
     }
     _following = true;
-    p.animateTo(target, duration: duration, curve: Motion.pageCurve).whenComplete(() => _following = false);
+    final run = ++_run;
+    p.animateTo(target, duration: duration, curve: Motion.pageCurve).whenComplete(() {
+      if (run == _run) _following = false;
+    });
   }
 
   /// 量一遍：补多少留白、要不要跟着往下走、要不要给「回到最新」。
@@ -142,7 +165,7 @@ class ChatScroll {
     final top = topLine();
     final bottom = MediaQuery.sizeOf(context).height - reserved;
     final anchor = topOf(anchorKey);
-    if (anchor != null) {
+    if (anchor != null && padded) {
       final need = math.max(0.0, bottom - top - (end - anchor));
       if ((need - spacer.value).abs() > 0.5) {
         spacer.value = need;
@@ -164,7 +187,13 @@ class ChatScroll {
     }
     onMeasured?.call(p);
     final overflow = end - bottom;
-    if (_follow && overflow > 1 && !_following && !_anchorPending) {
+    final grown = reserved - _reservedAt;
+    _reservedAt = reserved;
+    if (_follow && overflow > 0 && !_following && !_anchorPending && !_glide && grown > 0 && overflow <= grown + 1) {
+      // 输入条、键盘在长高：它们自己就是逐帧的，贴着走。
+      p.jumpTo(math.min(p.pixels + overflow, p.maxScrollExtent));
+    } else if (_follow && overflow > 1 && !_following && !_anchorPending) {
+      _glide = false;
       _animate(context, p.pixels + overflow, Motion.enter);
     }
     behind.value = !_follow && overflow > Gap.xl;

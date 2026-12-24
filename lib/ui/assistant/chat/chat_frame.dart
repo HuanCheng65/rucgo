@@ -109,7 +109,8 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
   /// 空页上示例那一块有多高：大 Remi 在顶栏与它之间居中。
   final _chipsHeight = ValueNotifier<double>(0);
 
-  /// 给 [ChatFrame.dock] 让出多少：它出现、收起时内容跟着慢慢让位，不一下子跳。
+  /// 给 [ChatFrame.dock] 让出多少。它出现时立即让出，由滚动带着内容上去；收起时慢慢收回，停在最下面的
+  /// 内容才不会一下子落下来。
   late final _dockRoom = AnimationController(
     vsync: this,
     duration: Motion.enter,
@@ -120,9 +121,15 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
   void didUpdateWidget(ChatFrame old) {
     super.didUpdateWidget(old);
     if ((widget.dock == null) == (old.dock == null)) return;
-    final to = widget.dock == null ? 0.0 : 1.0;
-    Motion.reduced(context) ? _dockRoom.value = to : _dockRoom.animateTo(to, curve: Motion.enterCurve);
-    widget.scroll.wake();
+    if (widget.dock != null) {
+      _dockRoom.value = 1;
+      widget.scroll.aimAgain();
+    } else if (Motion.reduced(context)) {
+      _dockRoom.value = 0;
+    } else {
+      _dockRoom.animateTo(0, curve: Motion.enterCurve);
+      widget.scroll.wake();
+    }
   }
 
   /// 左边是 [ChatFrame.dock]，右边是「回到最新」。
