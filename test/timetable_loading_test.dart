@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/calendar/calendar_sync.dart';
+import 'package:rucgo/design/page.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/data_services.dart';
@@ -48,11 +49,14 @@ TermTimetable _loaded() {
 
 /// 本科教务的替身：联网那一步由 [network] 决定，缓存由 [cache] 决定。
 class _Source implements UndergraduateRepository {
-  _Source({required this.network, this.cache});
+  _Source({required this.network, this.cache, this.termsAt});
 
   final Future<TermTimetable> Function() network;
   final Future<Cached<TermTimetable>?> Function()? cache;
   var fetches = 0;
+
+  /// 存着的学期清单是什么时候取的。
+  final DateTime? termsAt;
 
   @override
   Future<List<Term>> terms() async {
@@ -62,7 +66,7 @@ class _Source implements UndergraduateRepository {
 
   @override
   Future<Cached<List<Term>>?> cachedTerms() async =>
-      cache == null ? null : Cached(value: const [_term], fetchedAt: DateTime(2026, 11, 30));
+      cache == null ? null : Cached(value: const [_term], fetchedAt: termsAt ?? DateTime(2026, 11, 30));
 
   @override
   Term defaultTerm(List<Term> terms) => terms.first;
@@ -139,6 +143,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('并行计算'), findsWidgets);
     expect(find.text('学校系统太久没有回应，再试一次'), findsOneWidget);
+  });
+
+  testWidgets('存着的 6 小时内取过：不联网；下拉照样重取', (tester) async {
+    final loaded = _loaded();
+    final at = DateTime.now().subtract(const Duration(hours: 5));
+    final source = _Source(
+        network: () async => loaded, termsAt: at, cache: () async => Cached(value: loaded, fetchedAt: at));
+    await _show(tester, source);
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算'), findsWidgets);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(source.fetches, 0);
+
+    // 时间线停在今天，不在最顶上，手势下拉到不了顶：直接叫下拉那一下。
+    await tester.widget<RucPage>(find.byType(RucPage)).onRefresh!();
+    await tester.pumpAndSettle();
+    expect(source.fetches, 1);
+  });
+
+  testWidgets('存着的过了 6 小时：先画出来，再联网', (tester) async {
+    final loaded = _loaded();
+    final at = DateTime.now().subtract(const Duration(hours: 7));
+    final source = _Source(
+        network: () async => loaded, termsAt: at, cache: () async => Cached(value: loaded, fetchedAt: at));
+    await _show(tester, source);
+    await tester.pumpAndSettle();
+    expect(source.fetches, 1);
   });
 
   testWidgets('存着的那份读不懂：当作没有，照样联网', (tester) async {

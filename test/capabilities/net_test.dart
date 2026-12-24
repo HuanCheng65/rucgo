@@ -88,7 +88,8 @@ void main() {
   late CookieJar shared;
   late Map<String, CookieJar> appJars;
 
-  NetFetcher fetcher(_Server server) => NetFetcher(
+  NetFetcher fetcher(_Server server, {NetPace pace = const NetPace()}) => NetFetcher(
+        pace: pace,
         root: () async => Directory.systemTemp,
         school: () async => (jar: shared, userAgent: 'RUCGo-test'),
         userAgent: () async => 'RUCGo-test',
@@ -139,6 +140,27 @@ void main() {
       await net.fetch(app, {'url': 'https://smartcard.ruc.edu.cn/bill/openMyBill', 'method': 'POST'});
     }
     expect({for (final r in server.requests) Uri.parse(r.url).path}, {'/go', '/bill/openMyBill'});
+  });
+
+  test('访问学校网站限速：攒着的用完就排队，排得太久的不收；别的网站、别的应用不受影响', () async {
+    final server = _Server((_, _, _) => _ok('ok'));
+    final net = fetcher(
+      server,
+      pace: const NetPace(burst: 3, every: Duration(milliseconds: 100), patience: Duration(milliseconds: 150)),
+    );
+    final app = _Caller('app:a', {'school:jw.ruc.edu.cn', 'net:api.example.com'});
+    Future<Object?> school(_Caller who) => net.fetch(who, {'url': 'https://jw.ruc.edu.cn/x'});
+
+    final watch = Stopwatch()..start();
+    final asked = [for (var i = 0; i < 6; i++) school(app).then<Object?>((_) => null, onError: (Object e) => e)];
+    await school(_Caller('app:b', {'school:jw.ruc.edu.cn'}));
+    await net.fetch(app, {'url': 'https://api.example.com/'});
+    expect(watch.elapsedMilliseconds, lessThan(90));
+
+    final results = await Future.wait(asked);
+    expect(watch.elapsedMilliseconds, greaterThanOrEqualTo(95));
+    expect(results.take(4), everyElement(isNull));
+    expect(results.skip(4), everyElement(isA<CapabilityError>().having((e) => e.code, 'code', CapabilityError.limited)));
   });
 
   test('通配只配子域名', () {

@@ -289,7 +289,9 @@ class AgentLoop {
 /// 工具读到的图写成附图消息的各段：每张先一句说明（编号、来源，不是用户发的），再是图。
 List<ChatPart> imageParts(List<ToolImage> shots) => [
   for (final s in shots) ...[
-    TextPart('以下是 App 附上的 ${s.id} 图片${s.piece ?? ''}（来自「${s.source}」），不是用户发的。'),
+    TextPart(s.source == null
+        ? '以下是 ${s.id} ${s.piece ?? ''}的图片。'
+        : '以下是 App 附上的 ${s.id} 图片${s.piece ?? ''}（来自「${s.source}」），不是用户发的。'),
     ImagePart('data:image/jpeg;base64,${base64Encode(s.jpeg)}'),
   ],
 ];

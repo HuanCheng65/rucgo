@@ -84,7 +84,7 @@ class ChatMessages extends ConsumerWidget {
       final above = before[i];
       if (above != null) messages.add(i == top && anchor != null ? KeyedSubtree(key: scroll.anchorKey, child: above) : above);
       final message = switch (turn) {
-        UserTurn(:final text) => UserBubble(text),
+        UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
         TaskHeadTurn(:final card) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             child: ResultCard(card: card),
@@ -97,6 +97,7 @@ class ChatMessages extends ConsumerWidget {
             reply: reply,
             earlier: seen,
             features: features,
+            fileAt: ref.read(chat.notifier).fileAt,
             nav: nav,
             onRetry: state.busy ? null : (id) => ref.read(chat.notifier).retry(id),
             onAnswer: onAnswer,

@@ -1336,7 +1336,7 @@ export interface Replaceable {
   'remi.tools.campus_search': true;
   /** Remi 的工具：搜索互联网上的网页与学术论文。 */
   'remi.tools.web_search': true;
-  /** Remi 的工具：读网页与附件的正文，campus_search 和 web_search 查到的靠它读。 */
+  /** Remi 的工具：读网页，下载其中的附件和图片，campus_search 和 web_search 查到的靠它读。 */
   'remi.tools.web_fetch': true;
   /** Remi 的工具：查校园卡余额、流水与宿舍电量。 */
   'remi.tools.card_overview': true;
@@ -1404,6 +1404,8 @@ export interface Replaceable {
   'remi.skills.course-evaluation': true;
   /** Remi 的做法说明：筛选新记录。 */
   'remi.skills.task-events': true;
+  /** Remi 的做法说明：制作 Word、PPT、Excel。 */
+  'remi.skills.office-files': true;
   /** 服务页的图标「日程」。 */
   'services.timetable': true;
   /** 服务页的图标「待办」。 */

@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -164,12 +165,68 @@ class _HopPermits {
   }
 }
 
+/// 一个应用访问学校网站的快慢：同时最多 [atOnce] 个；攒着的 [burst] 次用完以后，每隔
+/// [every] 才放一次，要等的排队，排到 [patience] 以后的不收。
+///
+/// 应用里一个写错的循环，会从每个装了它的人那里一直打到学校服务器上。平常取数碰不到这个数。
+class NetPace {
+  const NetPace({
+    this.burst = 60,
+    this.every = const Duration(seconds: 2),
+    this.atOnce = 6,
+    this.patience = const Duration(seconds: 20),
+  });
+
+  final int burst;
+  final Duration every;
+  final int atOnce;
+  final Duration patience;
+}
+
+class _Pacer {
+  _Pacer(this.pace);
+
+  final NetPace pace;
+
+  /// 攒着的次数都攒满是什么时候。每发一次往后推一个 [NetPace.every]。
+  DateTime _full = DateTime.fromMillisecondsSinceEpoch(0);
+  int _open = 0;
+  final _waiting = Queue<Completer<void>>();
+
+  Future<T> run<T>(Future<T> Function() job) async {
+    final now = DateTime.now();
+    final from = _full.isAfter(now) ? _full : now;
+    final wait = from.difference(now) - pace.every * (pace.burst - 1);
+    if (wait > pace.patience) {
+      throw CapabilityError(
+        CapabilityError.limited,
+        '访问学校网站太频繁：连着最多 ${pace.burst} 次，之后每 ${pace.every.inSeconds} 秒 1 次。少取几次，或者隔久一点再取',
+      );
+    }
+    _full = from.add(pace.every);
+    if (wait > Duration.zero) await Future<void>.delayed(wait);
+    if (_open < pace.atOnce) {
+      _open++;
+    } else {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future;
+    }
+    try {
+      return await job();
+    } finally {
+      _waiting.isEmpty ? _open-- : _waiting.removeFirst().complete();
+    }
+  }
+}
+
 class NetFetcher {
   NetFetcher({
     required this._root,
     required this._school,
     required this._userAgent,
     this._adapter,
+    this._pace = const NetPace(),
     Future<CookieJar> Function(String caller)? appJar,
   }) : _appJarOverride = appJar;
 
@@ -177,6 +234,10 @@ class NetFetcher {
   final Future<SchoolSession> Function() _school;
   final Future<String?> Function() _userAgent;
   final HttpClientAdapter? _adapter;
+  final NetPace _pace;
+
+  /// 应用 → 它访问学校网站的快慢。
+  final _pacers = <String, _Pacer>{};
   final Future<CookieJar> Function(String caller)? _appJarOverride;
 
   /// 与浏览器一致。
@@ -256,8 +317,11 @@ class NetFetcher {
     final client = await _clientFor(caller.id, declared);
     final request = _Request(url, method, headers, body);
     try {
-      final (terminal, response, bytes, hops) =
-          await _run(client, declared, request, redirect, caller.id, _HopPermits(caller, url));
+      Future<(Uri, Response<ResponseBody>, Uint8List, int)> run() =>
+          _run(client, declared, request, redirect, caller.id, _HopPermits(caller, url));
+      final (terminal, response, bytes, hops) = url.host.toLowerCase().endsWith('.ruc.edu.cn')
+          ? await (_pacers[caller.id] ??= _Pacer(_pace)).run(run)
+          : await run();
       return _result(terminal, response, bytes, hops > 0);
     } on CapabilityError {
       rethrow;

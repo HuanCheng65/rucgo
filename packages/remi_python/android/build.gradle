@@ -1,0 +1,43 @@
+group 'me.starrydream.remi_python'
+version '1.0'
+
+apply plugin: 'com.android.library'
+
+// 同 rucgo_device：AGP 9 起自带 Kotlin，旧的要自己加 KGP。
+def agpMajor = com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0] as int
+def builtInKotlin = agpMajor >= 9 && project.findProperty('android.builtInKotlin')?.toString() != 'false'
+if (!builtInKotlin) {
+    apply plugin: 'kotlin-android'
+}
+
+android {
+    namespace 'me.starrydream.remi_python'
+    compileSdk 36
+    ndkVersion '28.2.13676358'
+    sourceSets {
+        main.java.srcDirs += 'src/main/kotlin'
+    }
+    defaultConfig {
+        minSdkVersion 24
+        ndk {
+            // 下载来的 Python 只有这一种。
+            abiFilters 'arm64-v8a'
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cxx/CMakeLists.txt')
+            version '3.18.1+'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}

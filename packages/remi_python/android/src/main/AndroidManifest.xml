@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- 系统隔离的进程：没有任何权限，读不到 App 的文件，连不上网。每次运行 python 都是新的一个。 -->
+        <service android:name=".PythonService" android:exported="false" android:isolatedProcess="true"/>
+    </application>
+</manifest>

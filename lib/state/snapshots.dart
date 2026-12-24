@@ -1,7 +1,7 @@
 /// 落盘的数据源快照：把取到的东西连同取到的时刻存在本机，冷启动时先读出来用。
 ///
-/// 只给变化不快、旧一点也照样可信的那几样：日程、余额、电量、成绩、考试、评教、
-/// 办事大厅申请、活动积分、借着的书。预约、通知、食堂、空教室、人流过期了比没有更坏，不落盘
+/// 只给变化不快、旧一点也照样可信的那几样：日程、校历、余额、本月账单、电量、成绩、考试、
+/// 评教、办事大厅申请、活动积分、借着的书。预约、通知、食堂、空教室、人流过期了比没有更坏，不落盘
 /// （见 [Source.staleIsWorse]）。
 ///
 /// 存的是解析后的样子，格式在这里写死；每份带一个格式号 [snapshotVersion]，格式变了
@@ -27,6 +27,7 @@ import '../systems/undergraduate/evaluation.dart';
 import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/transcript.dart';
 import '../systems/activities/activity.dart';
+import 'term_calendar.dart' show Milestone, MilestoneKind, TermCalendar;
 
 /// 快照的格式号。任何一种快照的格式改了就加一。
 const snapshotVersion = 2;
@@ -173,7 +174,7 @@ typedef DormPowerParts = (MyDorm?, Electricity?);
 final dormPowerCodec = SnapshotCodec<DormPowerParts>(
   encode: (p) => {
     'dorm': switch (p.$1) {
-      final d? => {'building': d.building.name, 'group': d.building.group, 'floor': d.floor, 'room': d.room.id},
+      final d? => _dorm(d),
       null => null,
     },
     'power': switch (p.$2) {
@@ -183,22 +184,70 @@ final dormPowerCodec = SnapshotCodec<DormPowerParts>(
   },
   decode: (json) {
     final m = _map(json);
-    final dorm = m['dorm'] == null ? null : _map(m['dorm']);
     final power = m['power'] == null ? null : _map(m['power']);
     return (
-      dorm == null
-          ? null
-          : MyDorm(
-              building: DormBuilding(name: dorm['building'] as String, group: dorm['group'] as String),
-              floor: dorm['floor'] as String,
-              room: DormRoom(id: dorm['room'] as String),
-            ),
+      m['dorm'] == null ? null : _dormOf(m['dorm']),
       power == null
           ? null
           : Electricity(kwh: (power['kwh'] as num).toDouble(), pricePerKwh: (power['price'] as num).toDouble()),
     );
   },
 );
+
+final termCalendarCodec = SnapshotCodec<TermCalendar>(
+  encode: (c) => {
+    'termStart': _iso(c.termStart),
+    'breakStart': _iso(c.breakStart),
+    'milestones': [
+      for (final m in c.milestones)
+        {'kind': m.kind.name, 'name': m.name, 'start': _iso(m.start), 'end': _iso(m.end)},
+    ],
+  },
+  decode: (json) {
+    final m = _map(json);
+    return TermCalendar(
+      termStart: _at(m['termStart']),
+      breakStart: _at(m['breakStart']),
+      milestones: [
+        for (final x in _list(m['milestones']).map(_map))
+          Milestone(
+            kind: MilestoneKind.values.byName(x['kind'] as String),
+            name: x['name'] as String,
+            start: _at(x['start']),
+            end: _at(x['end']),
+          ),
+      ],
+    );
+  },
+);
+
+final monthlyBillCodec = SnapshotCodec<MonthlyBill>(
+  encode: (b) => {
+    'total': b.total,
+    'items': [for (final i in b.items) {'category': i.category, 'amount': i.amount}],
+  },
+  decode: (json) => MonthlyBill(
+    total: _map(json)['total'] as int,
+    items: [
+      for (final i in _list(_map(json)['items']).map(_map))
+        BillItem(category: i['category'] as String, amount: i['amount'] as int),
+    ],
+  ),
+);
+
+Map<String, Object?> _dorm(MyDorm d) =>
+    {'building': d.building.name, 'group': d.building.group, 'floor': d.floor, 'room': d.room.id};
+
+MyDorm _dormOf(Object? json) {
+  final m = _map(json);
+  return MyDorm(
+    building: DormBuilding(name: m['building'] as String, group: m['group'] as String),
+    floor: m['floor'] as String,
+    room: DormRoom(id: m['room'] as String),
+  );
+}
+
+final dormCodec = SnapshotCodec<MyDorm>(encode: _dorm, decode: _dormOf);
 
 Map<String, Object?> _term(Term t) => {'code': t.code, 'name': t.name};
 Term _termOf(Object? json) => Term(code: _map(json)['code'] as String, name: _map(json)['name'] as String);

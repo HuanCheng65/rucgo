@@ -276,7 +276,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   }
 
   Future<void> _send(String text) async {
-    if (text.trim().isEmpty) return;
+    if (!input.sendable(text)) return;
     if (!ref.read(pastChatsProvider).ready) {
       // 最近那段还在打开：等它开好，才知道是接着说还是另起一段。
       input.text.clear();

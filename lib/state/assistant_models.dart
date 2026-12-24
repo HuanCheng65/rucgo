@@ -3,6 +3,7 @@ library;
 
 import '../agent/actions.dart' show CardActionKind;
 import '../agent/agent_loop.dart' show AgentLimit;
+import '../agent/attachments.dart';
 import '../agent/chat.dart';
 import '../agent/agents.dart';
 import '../agent/results.dart';
@@ -124,9 +125,12 @@ sealed class ChatTurn {
 }
 
 class UserTurn extends ChatTurn {
-  const UserTurn(this.text);
+  const UserTurn(this.text, {this.sent});
 
   final String text;
+
+  /// 随它发来的文件。
+  final Sent? sent;
 }
 
 enum ReplyStatus { running, done, stopped, failed }

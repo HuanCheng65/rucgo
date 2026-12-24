@@ -316,6 +316,9 @@ abstract interface class AssistantData {
   /// 提交时的去向与受理人，提交前现取。
   Future<RepairRoute> repairRoute(RepairKind kind);
 
+  /// 上传报修单上的一张照片，返回学校存下的文件名。
+  Future<String> repairUpload(String path, String name);
+
   /// 本人的报修单，新的在前。
   Future<List<RepairTicket>> repairTickets();
 

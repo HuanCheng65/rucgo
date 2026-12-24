@@ -523,6 +523,9 @@ class ProviderAssistantData implements AssistantData {
   Future<RepairRoute> repairRoute(RepairKind kind) => _container.read(repairRepositoryProvider).route(kind);
 
   @override
+  Future<String> repairUpload(String path, String name) => _container.read(repairRepositoryProvider).upload(path, name);
+
+  @override
   Future<List<RepairTicket>> repairTickets() => _container.read(repairRepositoryProvider).tickets();
 
   @override

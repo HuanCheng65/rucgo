@@ -8,6 +8,7 @@ library;
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:image/image.dart' as img;
 
@@ -30,7 +31,34 @@ class ShrunkImage {
 }
 
 /// 在另一个 isolate 里处理，大图解码要上百毫秒，不卡界面。认不出格式（如 SVG）为空。
-Future<ShrunkImage?> shrinkImage(Uint8List bytes) => Isolate.run(() => shrinkImageSync(bytes));
+///
+/// HEIC 这类 image 包不认、系统认的，先交给系统解码。
+Future<ShrunkImage?> shrinkImage(Uint8List bytes) async {
+  final shrunk = await Isolate.run(() => shrinkImageSync(bytes));
+  if (shrunk != null) return shrunk;
+  final Uint8List png;
+  try {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final image = (await codec.getNextFrame()).image;
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    codec.dispose();
+    png = data!.buffer.asUint8List();
+  } on Object {
+    return null;
+  }
+  return Isolate.run(() => shrinkImageSync(png));
+}
+
+/// 图片的宽高，只读文件头。认不出格式的抛出。
+Future<({int width, int height})> imageSize(Uint8List bytes) async {
+  final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+  final descriptor = await ui.ImageDescriptor.encoded(buffer);
+  final size = (width: descriptor.width, height: descriptor.height);
+  descriptor.dispose();
+  buffer.dispose();
+  return size;
+}
 
 ShrunkImage? shrinkImageSync(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);

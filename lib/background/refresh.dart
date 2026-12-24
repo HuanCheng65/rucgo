@@ -167,7 +167,7 @@ final builtinRefreshSteps = [
       }
     },
   ),
-  // 报修：办结、退回时告诉一声。
+  // 报修：办结、退回时告诉一声。没有在办的就不取，除非有应用或自动任务等着报修的变化。
   const RefreshStep('repairs', batch: 4, run: _repairs),
   // 自动任务：各自的检查、办理与通知。
   const RefreshStep('tasks', batch: 5, run: runTaskBatch),
@@ -338,6 +338,7 @@ Future<void> _applications(ProviderContainer c) async {
 
 /// 与「推送过的」游标比，有了结果的报修发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _repairs(ProviderContainer c) async {
+  if (!repairPending(c.read(preferencesProvider)) && !(await eventDemand(c)).contains(EventKinds.repair)) return;
   final tickets = await freshOf(c, repairTicketsProvider);
   final source = c.read(repairSourceProvider);
   final news = repairNews(await source.changes(tickets, repairNotifiedCursor));

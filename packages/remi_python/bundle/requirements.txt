@@ -1,0 +1,8 @@
+# 随 Python 一起下载的库。pip 装的放在另一处，不改这里的。
+lxml==5.3.0
+Pillow==11.0.0
+python-docx==1.2.0
+python-pptx==1.0.2
+openpyxl==3.1.5
+pip==26.3.1
+certifi==2026.11.20

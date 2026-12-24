@@ -9,7 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx_engine/pdfrx_engine.dart';
 
-import '../agent/campus/documents.dart' show pdfReady;
+import '../documents/pdf.dart' show pdfReady;
 import '../systems/hospital/hospital.dart';
 import '../systems/hospital/hospital_repository.dart';
 import 'dependencies.dart';

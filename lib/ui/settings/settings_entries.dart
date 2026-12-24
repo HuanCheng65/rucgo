@@ -21,19 +21,20 @@ import '../../plugins/switches.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
+import '../../state/chat_history.dart' show chatListProvider;
 import '../../state/developer_mode.dart';
 import '../../state/mail.dart';
 import '../../state/mailbox.dart';
 import '../../state/places.dart';
 import '../../state/plugins.dart';
+import '../../state/python.dart';
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/shell_tabs.dart';
-import '../../state/storage.dart';
+import '../../state/storage.dart' show localDataUsageMeasureProvider;
 import '../../state/today_settings.dart';
 import '../../state/voice.dart';
 import '../../systems/canteen/canteen.dart';
-import '../../systems/local_data.dart';
 import '../../update/update_provider.dart';
 import '../../voice/speech_client.dart';
 import '../assistant/amap_settings_page.dart';
@@ -387,6 +388,7 @@ final builtinSettings = [
           if (mailboxes.isNotEmpty) l10n.remiMail,
           l10n.webTitle,
           l10n.externalToolsGroup,
+          if (watch(pythonSupportedProvider).value ?? false) l10n.pythonTitle,
           for (final p in authPages) p.title(l10n),
         ]),
         ..._page([...remi, l10n.webTitle], WebSettingsPage.new, [
@@ -483,17 +485,23 @@ final builtinSettings = [
     section: 3,
     icon: _icon((c) => c.settings.storage, Icons.storage_rounded),
     title: (l10n) => l10n.settingsStorage,
-    value: (l10n, watch) => switch (watch(localDataUsageMeasureProvider).value) {
+    value: (l10n, watch) => switch (watch(storagePartsProvider).value) {
       null => null,
-      final usage => formatBytes(usage.values.fold(0, (a, b) => a + b)),
+      final sizes => formatBytes(sizes.values.fold(0, (a, b) => a + b)),
     },
     open: _push(StoragePage.new),
-    rows: (l10n, _) => _page([l10n.settingsStorage], StoragePage.new, [
-      for (final k in LocalDataKind.values) storageKindLabel(l10n, k),
-      l10n.storageClear,
-      l10n.storageChats,
-      l10n.storageChatsDelete,
-    ]),
+    rows: (l10n, watch) => [
+      ..._page([l10n.settingsStorage], StoragePage.new, [l10n.storageClear]),
+      ..._page([l10n.settingsStorage, l10n.storageCache], CachePage.new, [
+        for (final MapEntry(:key, :value) in (watch(localDataUsageMeasureProvider).value ?? const {}).entries)
+          if (value > 0) storageKindLabel(l10n, key),
+      ]),
+      // 没有对话时这两行不在。
+      if (watch(chatListProvider).value?.isNotEmpty ?? false) ...[
+        ..._page([l10n.settingsStorage], StoragePage.new, [l10n.storageChats]),
+        ..._page([l10n.settingsStorage, l10n.storageChats], ChatStoragePage.new, [l10n.storageChatsDelete]),
+      ],
+    ],
   ),
   SettingsCategory(
     id: 'about',

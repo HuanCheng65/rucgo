@@ -462,7 +462,11 @@ class DriverPlugin extends _Builtin {
     var working = [...run.history];
 
     if (run.newQuestion && working.isNotEmpty) {
-      final question = working.last;
+      // 用户随这一问发来的图跟在他的话后面，一起留下。
+      final from = working.last.attached && working.length > 1 && working[working.length - 2].role == ChatRole.user
+          ? working.length - 2
+          : working.length - 1;
+      final question = working.sublist(from);
       final List<ChatMessage>? shorter;
       try {
         shorter = await kernel.call(
@@ -470,8 +474,8 @@ class DriverPlugin extends _Builtin {
           HistoryRequest(
             run: run,
             moment: HistoryMoment.question,
-            history: working.sublist(0, working.length - 1),
-            next: [question],
+            history: working.sublist(0, from),
+            next: question,
             measured: run.memory.measured,
           ),
         );
@@ -480,7 +484,7 @@ class DriverPlugin extends _Builtin {
         return;
       }
       if (shorter != null) {
-        working = [...shorter, question];
+        working = [...shorter, ...question];
         yield AgentCompacted([...working]);
       }
     }

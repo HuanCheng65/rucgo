@@ -3,13 +3,16 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/repair_filling.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/hall_search.dart';
 import 'package:rucgo/agent/tools/hall_status.dart';
@@ -82,8 +85,8 @@ void main() {
     });
     final out = _json(fill);
     expect(out['missing'], isEmpty, reason: fill.content);
-    expect([for (final f in out['fields'] as List) f['name']], ['故障类型', '故障地点', '故障描述', '手机']);
-    expect((out['fields'] as List).last['value'], '13800001111');
+    expect([for (final f in out['fields'] as List) f['name']], ['故障类型', '故障地点', '故障描述', '手机', '故障照片']);
+    expect((out['fields'] as List)[3]['value'], '13800001111');
 
     // 全部直接办理也先给预览卡：报修的提交接口还没在真实账号上走通过。
     final submit = await _call(context, const HallSubmitTool(), {'matter': id});
@@ -103,7 +106,7 @@ void main() {
     expect(filling.state, RepairFillState.submitted);
   });
 
-  test('必填栏空着不交；不在选项里的值写进 not_filled；必填照片的表交给报修页', () async {
+  test('必填栏空着不交；不在选项里的值写进 not_filled；必填照片的没有照片也不交', () async {
     final sent = <Map<String, Object>>[];
     final context = _context(_data(sent: sent), AuthMode.all);
     final id = ((_json(await _call(context, const HallSearchTool(), {'query': '报修'}))['matters'] as List).single as Map)['id'];
@@ -115,7 +118,47 @@ void main() {
 
     final photo = _context(_data(sent: sent, photoRequired: true), AuthMode.all);
     final pid = ((_json(await _call(photo, const HallSearchTool(), {'query': '报修'}))['matters'] as List).single as Map)['id'];
-    expect((await _call(photo, const HallFillTool(), {'matter': pid})).failure, contains('上传照片'));
+await _call(photo, const HallFillTool(), {'matter': pid});
+    expect(_json(await _call(photo, const HallSubmitTool(), {'matter': pid}))['missing'], contains('故障照片'));
+  });
+
+  test('照片栏填用户发来的照片：去掉拍摄位置，提交时才上传；用户在卡片上也能加', () async {
+    final tmp = Directory.systemTemp.createTempSync('sent');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    final photo = img.Image(width: 40, height: 20)..exif.gpsIfd.data[0x0001] = img.IfdValueAscii('N');
+    photo.exif.imageIfd.orientation = 6;
+    File('${tmp.path}/网口.jpg').writeAsBytesSync(img.encodeJpg(photo));
+    expect(img.decodeJpg(File('${tmp.path}/网口.jpg').readAsBytesSync())!.exif.gpsIfd.data, isNotEmpty);
+
+    final sent = <Map<String, Object>>[];
+    final uploads = <(String, String)>[];
+    final context = ToolContext(
+      data: _data(sent: sent, photoRequired: true)
+        ..onRepairUpload = (path, name) async {
+          uploads.add((path, name));
+          return 'stored-${uploads.length}.jpg';
+        },
+      refs: RefTable(),
+      now: testNow,
+      auth: MemoryAuthStore(const AuthSettings(mode: AuthMode.all)),
+      workspace: ChatWorkspace(shell: () async => '', filesDir: tmp.path),
+    );
+    final id = ((_json(await _call(context, const HallSearchTool(), {'query': '报修'}))['matters'] as List).single as Map)['id'];
+    final out = _json(await _call(context, const HallFillTool(), {
+      'matter': id,
+      'fields': {'故障类型': '有线网络', '故障地点': '品园三楼', '故障描述': '网口松脱', '故障照片': '/files/网口.jpg'},
+    }));
+    expect(out['missing'], isEmpty);
+    expect((out['fields'] as List).last['files'], ['/files/网口.jpg']);
+    expect(uploads, isEmpty);
+
+    final card = (await _call(context, const HallSubmitTool(), {'matter': id})).output!.cards.single as RepairFillCard;
+    card.filling.addPhoto(card.filling.photoFields.single, RepairPick(path: '${tmp.path}/网口.jpg', name: '全景.jpg'));
+    await card.filling.submit();
+    expect([for (final (_, name) in uploads) name], ['网口.jpg', '全景.jpg']);
+    final uploaded = img.decodeJpg(File(uploads.first.$1).readAsBytesSync())!;
+    expect((uploaded.width, uploaded.height, uploaded.exif.gpsIfd.data.isEmpty), (20, 40, true));
+    expect((sent.single['bizData'] as Map)['Files_1'], ['stored-1.jpg', 'stored-2.jpg']);
   });
 
   test('hall_status 列出报修单的进度', () async {

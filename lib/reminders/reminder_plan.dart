@@ -130,6 +130,7 @@ sealed class ReminderTarget {
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
         ['remi', 'undo'] => const OpenRemi(undo: true),
+        ['ask', final String files, final String text] => OpenAsk(files, text),
         ['todos'] => const OpenTodos(),
         ['courses'] => const OpenCourses(),
         ['courses', final String homework] => OpenCourses(homework),
@@ -170,6 +171,18 @@ class OpenTask extends ReminderTarget {
 }
 
 /// 待办页。从别的应用分享来、添加完以后点「查看」。
+/// 别的应用分享文字、文件来「问 Remi」：放进输入框，用户写好问题再发。
+class OpenAsk extends ReminderTarget {
+  const OpenAsk(this.files, this.text);
+
+  /// 分享来的文件放在缓存的哪一份里，见 `sharedFiles`。
+  final String files;
+  final String text;
+
+  @override
+  List<Object> get _parts => ['ask', files, text];
+}
+
 class OpenTodos extends ReminderTarget {
   const OpenTodos();
 

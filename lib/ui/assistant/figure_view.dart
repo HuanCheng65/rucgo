@@ -5,11 +5,11 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../agent/views.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../browser/browser.dart';
+import '../photo_view.dart';
 import '../zoom_view.dart';
 
 /// 卡片里图的最高高度。再长的图（通知长图）只露上面这一截，点开看全图。
@@ -89,22 +89,13 @@ class FigureView extends StatelessWidget {
     );
   }
 
-  void _open(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
-        opaque: false,
-        barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-        transitionDuration: Motion.page,
-        reverseTransitionDuration: Motion.exit,
-        pageBuilder: (_, _, _) => _FigureViewer(item: item, caption: _caption, source: _source),
-        transitionsBuilder: (_, animation, _, child) => FadeTransition(
-          opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
-          child: child,
-        ),
-      ));
+  void _open(BuildContext context) => Navigator.of(context)
+      .push(photoRoute(context, (_) => _FigureViewer(item: item, caption: _caption, source: _source)));
 
   static bool _looksLikeFile(String s) => RegExp(r'\.(jpe?g|png|gif|webp|bmp)$', caseSensitive: false).hasMatch(s);
 }
 
-/// 全屏看图：黑底，捏合或双击放大，点空白处不关（放大后拖动容易误触），左上角关闭。
+/// 全屏看图，底部是说明、出处与打开原网页。
 class _FigureViewer extends StatelessWidget {
   const _FigureViewer({required this.item, required this.caption, required this.source});
 
@@ -129,25 +120,7 @@ class _FigureViewer extends StatelessWidget {
               child: Image.memory(item.bytes, fit: BoxFit.contain, width: double.infinity, height: double.infinity),
             ),
           ),
-          Positioned(
-            left: Gap.l,
-            top: padding.top + Gap.s,
-            child: Semantics(
-              button: true,
-              label: l10n.assistantFigureClose,
-              child: RucPressScale(
-                child: GestureDetector(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: const ShapeDecoration(color: Color(0x29FFFFFF), shape: CircleBorder()),
-                    child: const Icon(Icons.close_rounded, color: onDark, size: 22),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          const PhotoClose(),
           Positioned(
             left: Gap.xl,
             right: Gap.xl,

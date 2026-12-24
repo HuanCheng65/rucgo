@@ -1,11 +1,14 @@
 /// 对话里的一条：用户的话、Remi 的一次回答。
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../agent/agent_loop.dart' show AgentLimit;
 import '../../../agent/agents.dart';
+import '../../../agent/attachments.dart';
 import '../../../agent/citations.dart';
 import '../../../agent/followups.dart';
 import '../../../agent/results.dart';
@@ -29,7 +32,9 @@ import '../step_trace.dart';
 import '../streaming_text.dart';
 import '../web_settings_page.dart' show verifySite;
 import '../view_components.dart';
+import 'attachments.dart';
 import 'chat_motion.dart';
+import 'made_file.dart';
 
 /// Remi 说的一条。只给 App 自带的插件包：里面是用户的对话，不交给应用。
 const chatMessage = WrapPoint<ReplyTurn>('conversation.message@1', toJson: _private);
@@ -59,9 +64,13 @@ Widget spotlit(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifie
 
 /// 用户的话：右侧一块白底。
 class UserBubble extends StatelessWidget {
-  const UserBubble(this.text, {super.key});
+  const UserBubble(this.text, {super.key, this.sent});
 
+  /// 只发了文件时是空串。
   final String text;
+
+  /// 随这句话发的照片和文件，排在话的上面。
+  final Sent? sent;
 
   @override
   Widget build(BuildContext context) {
@@ -73,10 +82,19 @@ class UserBubble extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) => ConstrainedBox(
             constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
-              decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
-              child: SelectableText(text, style: context.type.rowTitle),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: Gap.xs,
+              children: [
+                if (sent case final sent?) SentFilesView(sent),
+                if (text.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
+                    decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
+                    child: SelectableText(text, style: context.type.rowTitle),
+                  ),
+              ],
             ),
           ),
         ),
@@ -93,6 +111,7 @@ class ChatReply extends StatelessWidget {
     required this.reply,
     required this.earlier,
     required this.features,
+    required this.fileAt,
     required this.nav,
     required this.onRetry,
     required this.onAnswer,
@@ -117,6 +136,9 @@ class ChatReply extends StatelessWidget {
 
   /// 入口能开的功能，见 [layoutAnswer]。
   final Set<String> features;
+
+  /// 工作区路径对应的文件，不存在时为空。回答里用 `<file>` 交给用户的从这里取。
+  final File? Function(String path) fileAt;
 
   /// 点了问题下面的一个选项：作为回答发出。
   final ValueChanged<String> onAnswer;
@@ -206,6 +228,16 @@ class ChatReply extends StatelessWidget {
                   child: AppLinks(links: links, nav: nav),
                 ),
               ),
+            FilePart(:final path) => switch (fileAt(path)) {
+                final file? => ChatAppear(
+                    key: ValueKey('file$i'),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(pageInset, i == 0 && !trace ? 0 : Gap.m, pageInset, 0),
+                      child: MadeFile(file),
+                    ),
+                  ),
+                null => const SizedBox.shrink(),
+              },
             final ComponentPart component => ChatAppear(
                 key: ValueKey('part$i'),
                 child: Padding(
@@ -347,7 +379,7 @@ List<AnswerPart> _joinText(List<AnswerPart> parts) {
       case LinksPart():
         flush();
         out.add(part);
-      case ComponentPart():
+      case ComponentPart() || FilePart():
         break;
     }
   }

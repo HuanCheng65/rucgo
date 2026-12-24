@@ -37,6 +37,23 @@ export function clip(s: string) {
   return out + note;
 }
 
+/** 交给宿主运行的一条 python 命令。stdin 与结果的 stdout 是 base64。 */
+export interface PythonCall {
+  op: 'python';
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  stdin?: string;
+}
+
+export interface PythonReply {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export type RunPython = (call: PythonCall) => Promise<PythonReply>;
+
 export interface ShellOptions {
   mounts: MountSpec[];
   cwd: string;
@@ -44,6 +61,8 @@ export interface ShellOptions {
   commands?: CustomCommand[];
   /** 模型常顺手去找、这里没有的命令：名字与该用什么。 */
   missing?: [string, string][];
+  /** 给了才有 python、python3、pip、pip3。 */
+  python?: RunPython;
 }
 
 export interface ShellResult {
@@ -189,23 +208,33 @@ class BridgeFs implements IFileSystem {
     };
   }
 
-  // 桥上只走 UTF-8 文字：文件夹里放的是源码、文本和 JSON。
+  // 桥上走 UTF-8 文字；不是文字的（图片、Office 文件）按字节走 base64，复制、重定向才不会弄坏。
   async readFile(path: string, options?: EncodingOption) {
-    const text = this.call('read', path) as string;
     const enc = encodingOf(options);
-    return enc === 'utf8' || enc === 'utf-8' ? text : fromBytes(new TextEncoder().encode(text), enc);
+    if (enc === 'utf8' || enc === 'utf-8') return this.call('read', path) as string;
+    return fromBytes(await this.readFileBuffer(path), enc);
   }
   async readFileBytes(path: string) {
     return this.readFile(path, 'binary');
   }
   async readFileBuffer(path: string) {
-    return new TextEncoder().encode(this.call('read', path) as string);
+    return toBytes(this.call('readBytes', path) as string, 'base64');
   }
   async writeFile(path: string, content: string | Uint8Array, options?: EncodingOption) {
-    this.call('write', path, new TextDecoder().decode(toBytes(content, options)));
+    this.put('write', path, toBytes(content, options));
   }
   async appendFile(path: string, content: string | Uint8Array, options?: EncodingOption) {
-    this.call('append', path, new TextDecoder().decode(toBytes(content, options)));
+    this.put('append', path, toBytes(content, options));
+  }
+  private put(op: 'write' | 'append', path: string, bytes: Uint8Array) {
+    let text: string;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      this.call(`${op}Bytes`, path, fromBytes(bytes, 'base64'));
+      return;
+    }
+    this.call(op, path, text);
   }
   async exists(path: string) {
     return this.call('stat', path) != null;
@@ -293,7 +322,7 @@ export class Shell {
       fs: this.fs,
       cwd: opts.cwd,
       commands: [...COMMANDS],
-      customCommands: [...(opts.commands ?? []), ...missing],
+      customCommands: [...(opts.commands ?? []), ...(opts.python ? pythonCommands(opts.python) : []), ...missing],
       // 死循环靠它挡住；每条命令在 QuickJS 里约 0.1 ms。
       executionLimits: { maxCommandCount: 20000, maxLoopIterations: 20000 },
       env: { HOME: opts.cwd, PATH: '/bin' },
@@ -351,6 +380,22 @@ export class Shell {
   }
 }
 
+function pythonCommands(run: RunPython) {
+  const command = (name: string, before: string[]) =>
+    defineCommand(name, async (args, ctx) => {
+      const r = await run({
+        op: 'python',
+        args: [...before, ...args],
+        cwd: ctx.cwd,
+        // HOME、PATH 由 Python 那边定。
+        env: Object.fromEntries(Object.entries(ctx.exportedEnv ?? {}).filter(([k]) => !['HOME', 'PATH', 'PWD', 'OLDPWD'].includes(k))),
+        // ctx.stdin 一个字符一个字节。
+        stdin: ctx.stdin ? btoa(ctx.stdin as unknown as string) : undefined,
+      });
+      return { stdout: atob(r.stdout), stdoutKind: 'bytes', stderr: r.stderr, exitCode: r.exitCode };
+    });
+  return [command('python', []), command('python3', []), command('pip', ['-m', 'pip']), command('pip3', ['-m', 'pip'])];
+}
 
 function defineMissing(name: string, hint: string) {
   return defineCommand(name, async () => ({ stdout: '', stderr: `${name}：这个环境没有 ${name}。${hint}\n`, exitCode: 127 }));

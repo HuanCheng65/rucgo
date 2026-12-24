@@ -140,7 +140,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   }
 
   void _send(String text) {
-    if (text.trim().isEmpty) return;
+    if (!input.sendable(text)) return;
     final first = empty;
     if (first) remi.fly();
     input.text.clear();

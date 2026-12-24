@@ -87,21 +87,32 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
     }
   }
 
-  /// 从别处带着一句话过来问（如邮件页的「问 Remi」）。
+  /// 从别处带着一句话过来问、几个文件过来问（如邮件页的「问 Remi」、别的应用的分享）。
   void takePrefill() {
     if (!takesPrefill || ref.read(assistantPrefillProvider) == null) return;
     // 取走要改提供者，不能在建页面的途中做；也等外壳先切到这一页再要焦点。
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      if (ref.read(assistantPrefillProvider.notifier).take() case final text?) input.write(text);
+      final prefill = ref.read(assistantPrefillProvider.notifier).take();
+      if (prefill == null) return;
+      if (prefill.text.isNotEmpty || prefill.files.isEmpty) {
+        input.write(prefill.text);
+      } else {
+        // 只带了文件：写到一半的话留着。
+        input.focus.requestFocus();
+      }
+      input.files.add(prefill.files, l10n: L10n.of(context), messenger: ScaffoldMessenger.of(context));
     });
   }
 
-  /// 把 [text] 发给这一页的对话。
+  /// 把 [text] 连同选好的照片和文件发给这一页的对话。
   void ask(String text) {
     final l10n = L10n.of(context);
+    final files = input.files.take();
+    if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
     ref.read(chat.notifier).send(
           text,
+          files: files,
           features: {
             for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
           },

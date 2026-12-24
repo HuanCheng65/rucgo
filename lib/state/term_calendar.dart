@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../plugins/record_services.dart';
 import '../systems/portal/schedule.dart';
 import 'dependencies.dart';
+import 'snapshots.dart';
 import 'sources.dart';
 import 'plugged.dart';
 
@@ -139,4 +140,4 @@ final termCalendarProvider = FutureProvider<TermCalendar>((ref) => ref.plugged(c
   final to = DateTime(now.year, now.month + 6, 0);
   final days = await repo.schedule(from: from, to: to);
   return TermCalendar.from(days, today: now);
-}, plugs: const [calendarData])), name: Sources.termCalendar.name);
+}, snapshot: termCalendarCodec, plugs: const [calendarData])), name: Sources.termCalendar.name);

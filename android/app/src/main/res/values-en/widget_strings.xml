@@ -42,4 +42,9 @@
     <string name="widget_water_code">Water code</string>
     <string name="widget_pay_power">Electricity</string>
     <string name="share_todos">Add to to-dos</string>
+    <string name="share_remi">Ask Remi</string>
+    <string name="share_too_many">You can add up to 9 files at a time</string>
+    <string name="share_too_large">Choose a file under 50 MB</string>
+    <string name="share_unreadable">Can\'t read the shared file</string>
+    <string name="share_unnamed">File</string>
 </resources>

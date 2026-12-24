@@ -41,6 +41,7 @@ import 'tools/ask_user.dart';
 import 'tools/build_app.dart' show AppBuildStarter;
 import 'tools/spawn_agent.dart' show AgentSpawner;
 import 'tools/mini_app_tools.dart' show MiniAppSource;
+import 'tools/workspace_tools.dart' show WorkspaceBashTool;
 import 'workspace.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
@@ -790,7 +791,14 @@ class ToolBox implements ToolHost {
     if (args.invalid case final String invalid) return _failed(invalid);
     try {
       if (tool is WriteTool) return await _queue.run(tool.sites, () => _write(tool, args, cancelled));
-      final output = await _queue.run(tool.sites, () => tool.run(args, context));
+      var over = false;
+      if (tool is WorkspaceBashTool) unawaited(cancelled?.then((_) => over ? null : context.workspace?.stopPython()));
+      final ToolOutput output;
+      try {
+        output = await _queue.run(tool.sites, () => tool.run(args, context));
+      } finally {
+        over = true;
+      }
       return ToolRun(content: encodeToolResult(output.data), output: output, ends: output.ends);
     } on ToolArgumentError catch (error) {
       return _failed('参数有误：${error.message}');

@@ -56,13 +56,13 @@ class ChatLogWriter {
     switch (event) {
       case QuestionSent():
         _question = event;
-      case QuestionPosted(:final at, :final message, :final before, :final answers):
+      case QuestionPosted(:final at, :final message, :final before, :final after, :final answers):
         // 回答一个问题的那条（ask_user 的结果）当场记下：没有它，那次调用悬着，之后每次
         // 请求都被拒。新起的一问才等回复一起记。
         if (answers != null) {
-          append(TaskMessagesEntry(at, [...before, message]));
+          append(TaskMessagesEntry(at, [...before, message, ...after]));
         } else {
-          _unsaved = [...before, message];
+          _unsaved = [...before, message, ...after];
         }
       case MessagesCommitted(:final at, :final messages):
         for (final m in [..._unsaved, ...messages]) {
@@ -81,7 +81,12 @@ class ChatLogWriter {
             _turn(reply());
           case LoggedChat.task when status == ReplyStatus.done:
             // 停在问题上的这一问也记：以后翻得到用户当时要办的事。
-            append(TaskAskEntry(at, question: _question!.question, answer: stripCites(reply().text).trim()));
+            append(TaskAskEntry(
+              at,
+              question: _question!.question,
+              files: _question!.sent?.files ?? const [],
+              answer: stripCites(reply().text).trim(),
+            ));
           case LoggedChat.task || LoggedChat.messagesOnly:
             break;
         }
@@ -142,6 +147,7 @@ class ChatLogWriter {
       reply.started!,
       question: _question!.question,
       asked: _question!.asked,
+      files: _question!.sent?.files ?? const [],
       answer: stripCites(reply.text).trim(),
       headline: traceHeadline(l10n, steps),
       steps: [for (final s in steps) stepDone(l10n, s.topic)],
