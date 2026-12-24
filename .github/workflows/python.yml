@@ -65,7 +65,8 @@ jobs:
           CIBW_ARCHS: arm64_v8a
           # 托管机上没有 arm64 的安卓可以跑。
           CIBW_TEST_SKIP: '*'
-          CIBW_ENVIRONMENT: ANDROID_API_LEVEL=24
+          # 安卓的扩展要自己写明依赖 libpython，meson 找到的编译参数里没有。
+          CIBW_ENVIRONMENT: ANDROID_API_LEVEL=24 LDFLAGS="$LDFLAGS -lpython3.13"
           CIBW_BUILD_VERBOSITY: 1
         run: |
           pip install cibuildwheel==4.4.0
