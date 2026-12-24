@@ -17,6 +17,7 @@ import 'package:rucgo/miniapp/builder/build_job.dart' show isWebCommand;
 import 'package:rucgo/miniapp/builder/app_look.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/session.dart';
+import 'package:rucgo/plugins/agent_services.dart' show PromptParts, PromptSection;
 import 'package:rucgo/miniapp/builder/tools.dart';
 import 'package:rucgo/miniapp/studio/project.dart';
 import 'package:rucgo/state/agent_thread.dart';
@@ -109,6 +110,16 @@ void main() {
     addTearDown(b.dispose);
     return (b, project);
   }
+
+  test('做应用的系统提示按标签分段：拼回来一字不差，怎么回报接在身份后面', () {
+    final text = File('assets/miniapp/builder-prompt.md').readAsStringSync();
+    final parts = PromptParts(system: promptSections(text), tools: const []);
+    expect(parts.system.length, greaterThan(3));
+    expect(parts.systemText, text);
+    final reporting = parts.insertAfter('role', const PromptSection('agent', '<agent>\n</agent>\n\n')).systemText;
+    expect(reporting.replaceFirst('<agent>\n</agent>\n\n', ''), text);
+    expect(reporting, startsWith('${parts.system.first.text}<agent>'));
+  });
 
   test('列步骤、写、检查、改错、交付', () async {
     final model = _Script([

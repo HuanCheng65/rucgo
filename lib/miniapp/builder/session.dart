@@ -13,7 +13,7 @@ import 'dart:convert';
 import '../../agent/agent_loop.dart';
 import '../../agent/agent_session.dart' show Compaction;
 import '../../agent/loop_plugins.dart' show CompactionPlugin;
-import '../../plugins/agent_services.dart' show ProfilesPlugin;
+import '../../plugins/agent_services.dart' show ProfilesPlugin, PromptParts, PromptSection;
 import '../../plugins/kernel.dart' show Kernel;
 import '../../state/agent_thread.dart';
 import '../../state/assistant_models.dart' show ReplyStatus;
@@ -107,6 +107,17 @@ class BuildIdle extends BuildEvent {
   final String? error;
 }
 
+/// builder-prompt.md 按最外层的标签分段，段名就是标签名；第一个标签之前的是身份（role）。
+List<PromptSection> promptSections(String text) {
+  final heads = RegExp(r'^<([a-z_]+)>$', multiLine: true).allMatches(text).toList();
+  if (heads.isEmpty) return [PromptSection('role', text)];
+  return [
+    PromptSection('role', text.substring(0, heads.first.start)),
+    for (final (i, head) in heads.indexed)
+      PromptSection(head[1]!, text.substring(head.start, i + 1 < heads.length ? heads[i + 1].start : text.length)),
+  ];
+}
+
 class BuildSession {
   BuildSession({
     required this.model,
@@ -117,7 +128,7 @@ class BuildSession {
     this.window,
     this.withReasoning = true,
     this.images,
-  }) : _prompt = system {
+  }) : _prompt = PromptParts(system: promptSections(system), tools: const []) {
     thread.open(
       kernel,
       ProfilesPlugin.build,
@@ -193,9 +204,11 @@ class BuildSession {
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
 
-  final String _prompt;
+  final PromptParts _prompt;
 
-  ChatMessage get _system => ChatMessage.system(reports ? '${agentSection.text}$_prompt' : _prompt);
+  late final _reportingPrompt = _prompt.insertAfter('role', agentSection);
+
+  ChatMessage get _system => ChatMessage.system((reports ? _reportingPrompt : _prompt).systemText);
 
   List<BuildTodo> todos = const [];
 
