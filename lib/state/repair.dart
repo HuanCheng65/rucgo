@@ -46,7 +46,17 @@ final repairSetupProvider = FutureProvider.autoDispose.family<RepairSetup, Repai
 
 /// 本人的报修单，新的在前。
 final repairTicketsProvider = FutureProvider.autoDispose<List<RepairTicket>>(
-  (ref) => ref.plugged(repairsData, null, ref.source(Sources.repairTickets, () => _repo(ref).tickets(), plugs: const [repairsData])),
+  (ref) => ref.plugged(repairsData, null, ref.source(Sources.repairTickets, () async {
+    final prefs = ref.read(preferencesProvider);
+    final tickets = await _repo(ref).tickets();
+    await prefs.setBool(RepairKeys.pending, tickets.any((t) => t.state == RepairState.processing));
+    // 在网页上报过修的，在这里看到了也算。
+    if (tickets.isNotEmpty && !(prefs.getBool(RepairKeys.submitted) ?? false)) {
+      await prefs.setBool(RepairKeys.submitted, true);
+      if (ref.mounted) ref.invalidate(repairSubmittedProvider);
+    }
+    return tickets;
+  }, plugs: const [repairsData])),
   name: Sources.repairTickets.name,
 );
 
@@ -73,13 +83,17 @@ abstract final class RepairKeys {
   /// 上次提交时填的地点。
   static const lastPlace = 'repair.lastPlace';
 
-  /// 在 App 里提交过报修。提交过的人，「今天」页才去取报修单。
+  /// 报过修：在 App 里提交过，或者取到过自己的报修单。「今天」页只对这些人取报修单。
   static const submitted = 'repair.submitted';
+
+  /// 上一次取到时，还有没有在办理中的。后台据此决定要不要取，见 [repairPending]。
+  static const pending = 'repair.pending';
 
   static final all = {
     drafts,
     lastPlace,
     submitted,
+    pending,
     PrefsWatchStore.key('repair', repairNotifiedCursor),
     PrefsWatchStore.key('repair', repairSeenCursor),
   };
@@ -115,13 +129,18 @@ Future<void> markRepairsSeen(WidgetRef ref, List<RepairTicket> tickets) async {
   ref.read(seenRevisionProvider.notifier).bump();
 }
 
-/// 在 App 里提交过报修。
+/// 还有没办完的报修，后台要接着查。升级前没记过的，按报没报过修算。
+bool repairPending(SharedPreferencesWithCache prefs) =>
+    prefs.getBool(RepairKeys.pending) ?? prefs.getBool(RepairKeys.submitted) ?? false;
+
+/// 报过修，见 [RepairKeys.submitted]。
 final repairSubmittedProvider = Provider<bool>(
   (ref) => ref.watch(preferencesProvider).getBool(RepairKeys.submitted) ?? false,
   name: 'repairSubmitted',
 );
 
 Future<void> rememberRepairSubmitted(WidgetRef ref) async {
+  await ref.read(preferencesProvider).setBool(RepairKeys.pending, true);
   if (ref.read(repairSubmittedProvider)) return;
   await ref.read(preferencesProvider).setBool(RepairKeys.submitted, true);
   ref.invalidate(repairSubmittedProvider);

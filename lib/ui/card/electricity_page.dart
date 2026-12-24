@@ -158,6 +158,8 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
     setState(() => _saving = const AsyncLoading());
     final dorm = MyDorm(building: _building!, floor: _floor!, room: _room!);
     final repo = ref.read(smartcardRepositoryProvider);
+    // 不论成没成都重新问：解绑成功、绑定失败时，记着的那间也不对了。
+    await forgetDorm(ref);
     final result = await AsyncValue.guard(() => repo.bindDorm(dorm));
     if (!mounted) return;
     setState(() => _saving = result);

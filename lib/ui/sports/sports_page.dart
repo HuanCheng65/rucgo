@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/sports.dart';
+import '../../state/sources.dart';
 import '../../systems/sports/traffic.dart';
 import '../async_view.dart';
 import '../browser/browser.dart';
@@ -42,9 +43,19 @@ class _SportsPageState extends ConsumerState<SportsPage> {
   /// 这一次的数是什么时候取到的。
   DateTime? _updated;
 
+  /// 从上一次取到算起，满 [_every] 就重取；已经满了的，App 回到前台时统一补（见
+  /// [SourceLedger.revalidate]），这里不另取。
   void _startTimer() {
     _timer?.cancel();
-    _timer = Timer.periodic(_every, (_) => ref.invalidate(venueTrafficProvider));
+    final age = switch (ref.read(sourceLedgerProvider.notifier).fetchedAt(venueTrafficProvider)) {
+      final at? => ref.read(sourceClockProvider)().difference(at),
+      null => Duration.zero,
+    };
+    final rest = _every - age;
+    _timer = Timer(rest > Duration.zero ? rest : _every, () {
+      ref.invalidate(venueTrafficProvider);
+      _timer = Timer.periodic(_every, (_) => ref.invalidate(venueTrafficProvider));
+    });
   }
 
   void _stopTimer() {
@@ -59,10 +70,7 @@ class _SportsPageState extends ConsumerState<SportsPage> {
     _lifecycle = AppLifecycleListener(
       onHide: _stopTimer,
       onPause: _stopTimer,
-      onResume: () {
-        _startTimer();
-        ref.invalidate(venueTrafficProvider);
-      },
+      onResume: _startTimer,
     );
   }
 

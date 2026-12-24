@@ -50,7 +50,7 @@ class FinanceNotifier extends Notifier<FinanceView> {
       if (!ref.mounted || !identical(school, _school)) return;
       state = FinanceView(record: record, refresh: state.refresh, refreshing: state.refreshing);
     });
-    Future.microtask(load);
+    Future.microtask(() => load(maxAge: Sources.feesCheck.maxAge));
     return const FinanceView(refreshing: true);
   }
 
@@ -64,17 +64,25 @@ class FinanceNotifier extends Notifier<FinanceView> {
   /// 正在跑的那一次。几处同时要，合成一次。
   Future<void>? _loading;
 
-  /// 先把存着的那份画出来，再联网要新的。
-  Future<void> load() {
-    if (_loading case final running?) return running;
+  /// 正在跑的那一次已经在联网了。
+  bool _online = false;
+
+  /// 先把存着的那份画出来，再联网要新的。给了 [maxAge] 时，手上那份在这么久以内取的就不联网。
+  Future<void> load({Duration? maxAge}) {
+    if (_loading case final running?) {
+      if (maxAge != null || _online) return running;
+      // 那一次可能用存着的就够了，这一次一定要新的。
+      return running.then((_) => ref.mounted ? load() : null);
+    }
     late final Future<void> run;
-    run = _load().whenComplete(() {
+    _online = false;
+    run = _load(maxAge).whenComplete(() {
       if (identical(_loading, run)) _loading = null;
     });
     return _loading = run;
   }
 
-  Future<void> _load() async {
+  Future<void> _load(Duration? maxAge) async {
     state = FinanceView(
         record: state.record, refresh: state.refresh, refreshing: true);
 
@@ -96,6 +104,15 @@ class FinanceNotifier extends Notifier<FinanceView> {
       }
     }
 
+    if (state.record case final record? when maxAge != null) {
+      final age = ref.read(sourceClockProvider)().difference(record.fetchedAt);
+      if (!age.isNegative && age < maxAge) {
+        state = FinanceView(record: record, refresh: const AsyncData(null));
+        return;
+      }
+    }
+
+    _online = true;
     final fresh = await AsyncValue.guard(() async => _plugged(_school = await _repo.fetch()));
     if (!ref.mounted) return;
     state = switch (fresh) {
@@ -115,7 +132,7 @@ final _feesCheckProvider = FutureProvider.autoDispose<void>(
     // 这里还在建造途中，不许改别的 provider 的状态，等到下一个微任务。
     await Future<void>.value();
     if (!ref.mounted) return;
-    await ref.read(financeProvider.notifier).load();
+    await ref.read(financeProvider.notifier).load(maxAge: Sources.feesCheck.maxAge);
     if (ref.mounted) {
       if (ref.read(financeProvider).refresh case AsyncError(:final error, :final stackTrace)) {
         Error.throwWithStackTrace(error, stackTrace);

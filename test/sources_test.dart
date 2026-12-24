@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/net/request_log.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/sources.dart';
 
@@ -211,7 +212,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(remote.calls, 1);
 
-    container.read(sourceLedgerProvider.notifier).networkBack();
+    container.read(sourceLedgerProvider.notifier).networkBack(const HostAnswer(host: '', sent: 1, recovered: false));
     expect(await container.read(calm.future), 2);
     sub.close();
   });

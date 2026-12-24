@@ -23,6 +23,19 @@ class RequestRecord {
   String toString() => '$method $host$path';
 }
 
+/// 一个主机有了回应。
+class HostAnswer {
+  const HostAnswer({required this.host, required this.sent, required this.recovered});
+
+  final String host;
+
+  /// 这个请求是第几个发出的，见 [RequestLog.sent]。
+  final int sent;
+
+  /// 这个主机上一次还连不上：网络刚恢复。
+  final bool recovered;
+}
+
 /// 全应用共用的一本记录。请求从两处发出（[RucHttp] 与食堂热度自己的 Dio），都记在这里。
 final requestLog = RequestLog();
 
@@ -32,15 +45,23 @@ class RequestLog {
 
   final _records = ListQueue<RequestRecord>();
 
-  final _responses = StreamController<void>.broadcast(sync: true);
+  final _answers = StreamController<HostAnswer>.broadcast(sync: true);
 
-  /// 每拿到一个回应（不论状态码）响一次：说明网络是通的。
-  Stream<void> get responses => _responses.stream;
+  /// 上一次请求连不上的主机。
+  final _unreachable = <String>{};
+
+  /// 每拿到一个回应（不论状态码）响一次。
+  Stream<HostAnswer> get answers => _answers.stream;
+
+  /// 到现在一共发出了多少个请求。
+  int get sent => _sent;
+  int _sent = 0;
 
   /// 从早到晚。
   List<RequestRecord> get records => List.unmodifiable(_records);
 
   void add(RequestRecord record) {
+    _sent++;
     _records.addLast(record);
     while (_records.length > capacity) {
       _records.removeFirst();
@@ -68,7 +89,7 @@ class RequestLog {
   }
 
   /// 关闭响应流。应用级全局实例一般随进程结束，单独实例（如测试）可在用完后释放。
-  Future<void> dispose() => _responses.close();
+  Future<void> dispose() => _answers.close();
 }
 
 /// 挂在 Dio 上，每发一个请求记一条。
@@ -76,6 +97,8 @@ class RequestLogInterceptor extends Interceptor {
   RequestLogInterceptor(this.log);
 
   final RequestLog log;
+
+  static const _sentKey = 'requestLog.sent';
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
@@ -85,12 +108,32 @@ class RequestLogInterceptor extends Interceptor {
       host: options.uri.host,
       path: options.uri.path,
     ));
+    options.extra[_sentKey] = log.sent;
     handler.next(options);
   }
 
   @override
   void onResponse(Response<dynamic> response, ResponseInterceptorHandler handler) {
-    log._responses.add(null);
+    _answered(response.requestOptions);
     handler.next(response);
+  }
+
+  @override
+  void onError(DioException err, ErrorInterceptorHandler handler) {
+    if (err.response != null) {
+      _answered(err.requestOptions);
+    } else if (err.type == DioExceptionType.connectionError || err.type == DioExceptionType.connectionTimeout) {
+      log._unreachable.add(err.requestOptions.uri.host);
+    }
+    handler.next(err);
+  }
+
+  void _answered(RequestOptions options) {
+    final host = options.uri.host;
+    log._answers.add(HostAnswer(
+      host: host,
+      sent: options.extra[_sentKey] as int? ?? log.sent,
+      recovered: log._unreachable.remove(host),
+    ));
   }
 }

@@ -2,7 +2,8 @@
 ///
 /// 时机有四个：
 /// - 打开 App、登录以后（见 [CalendarSyncObserver] 与 [signInEpochProvider]）：课表与
-///   考试各取一次。课表页的课表不是 provider，旁观不到，所以这里自己取。
+///   考试各看一次，存着的还新鲜就用存着的，不联网（见 [timetableMaxAge] 与 [Sources.exams]）。
+///   课表页的课表不是 provider，旁观不到，所以这里自己取。
 /// - 课表页、考试页取到新的数据时：直接拿那一份写，不再多打一次服务端。
 /// - 自己添加的日程改了的时候。
 /// - 打开开关、打开某一类时。
@@ -12,6 +13,7 @@
 library;
 
 import 'dart:async';
+import 'dart:developer' show log;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,7 +25,8 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/identity.dart';
-import '../plugins/record_services.dart' show examsData;
+import '../systems/portal/portal_repository.dart';
+import '../systems/portal/schedule.dart' show CalendarNotes;
 import '../systems/undergraduate/exams.dart';
 import 'academic.dart';
 import 'agenda.dart';
@@ -31,6 +34,7 @@ import 'dependencies.dart';
 import 'identity.dart';
 import 'sample_scope.dart';
 import 'settings.dart';
+import 'sources.dart';
 import 'plugged.dart';
 import 'plugins.dart' show pluginKernelProvider, serviceRevisionProvider;
 import '../plugins/calendar_services.dart';
@@ -122,6 +126,7 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
   /// 正在跑的那一次。又要同步时并进去：跑完再补一次，不并发。
   Future<void>? _running;
   bool _again = false;
+  bool _againForced = false;
 
   /// 各类读不懂的东西，按类存，拼起来给界面。
   final _skipped = <CalendarScope, List<CalendarSkipped>>{};
@@ -129,7 +134,7 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
   @override
   CalendarSyncState build() {
     final engine = ref.watch(calendarEngineProvider);
-    ref.listen(signInEpochProvider, (_, _) => unawaited(syncAll()));
+    ref.listen(signInEpochProvider, (_, _) => unawaited(syncAll(force: true)));
     // 改课表的插件变了，系统日历里的课跟着改。刚启动时那一次由 launched 管。
     for (final service in <Service>[timetableData, calendarScopes, calendarEventList]) {
       ref.listen(serviceRevisionProvider(service), (_, _) {
@@ -220,9 +225,10 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
         l10n: _l10n,
       );
 
-  /// 几类都取一遍、写一遍。
-  Future<void> syncAll() async {
+  /// 几类都写一遍。存着的课表、校历、考试还新鲜就用存着的，[force] 时一律重取。
+  Future<void> syncAll({bool force = false}) async {
     if (!state.on) return;
+    if (_running != null) _againForced |= force;
     await _run(() async {
       for (final scope in CalendarScope.values) {
         if (!_writes(scope)) {
@@ -232,11 +238,10 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
         }
         switch (scope) {
           case CalendarScope.courses:
-            await _courses(await _fetchTimetable());
+            await _courses(await _timetable(force: force), force: force);
           case CalendarScope.exams:
-            await _exams(
-              await ref.pluggedOnce(examsData, null, ref.read(undergraduateRepositoryProvider).exams()),
-            );
+            if (force) ref.invalidate(examsProvider);
+            await _exams(await freshOf(ref.container, examsProvider));
           case CalendarScope.personal:
             // 还没读出来：读出来时 [agendaChanged] 会写。读坏了就不动日历里已有的。
             if (ref.read(storedAgendaProvider).value case final agenda?) await _personal(agenda);
@@ -261,7 +266,9 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
     }
     if (_again) {
       _again = false;
-      await syncAll();
+      final force = _againForced;
+      _againForced = false;
+      await syncAll(force: force);
     }
   }
 
@@ -306,25 +313,41 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
 
   L10n get _l10n => CalendarSync.l10nFor(ref.read(settingsProvider).locale);
 
-  Future<Timetable> _fetchTimetable() async {
+  Future<Timetable> _timetable({required bool force}) async {
     final level = (await ref.read(accountProvider.future)).current.level;
     final source = ref.read(timetablesProvider(level == StudyLevel.undergraduate));
+    if (!force) {
+      if (await source.storedCurrent(DateTime.now()) case final stored?) return stored.timetable;
+    }
     final terms = await source.terms();
     if (terms.isEmpty) throw StateError('课表来源没有给出任何学期');
     return (await source.timetable(source.defaultTerm(terms))).timetable;
   }
 
-  Future<void> _courses(Timetable timetable) async {
+  Future<void> _courses(Timetable timetable, {bool force = false}) async {
     final monday = timetable.firstMonday;
     if (monday == null) {
       throw StateError('${timetable.term.code} 学期的课表推不出第一周的日期，展开不成日程');
     }
     // 校历与课表页取的是同一段：第一周的星期一到最后一周的星期日。
     final to = DateTime(monday.year, monday.month, monday.day + timetable.weekCount * 7 - 1);
-    final notes = await ref.read(portalRepositoryProvider).calendarNotes(from: monday, to: to);
+    final portal = ref.read(portalRepositoryProvider);
+    final stored = force ? null : await _storedNotes(portal, monday, to);
+    final notes = stored ?? await portal.calendarNotes(from: monday, to: to);
     final adjustments = readAdjustments(notes, from: monday, to: to);
     await _apply(CalendarScope.courses, planCourses(timetable, adjustments, _l10n));
     _skipped[CalendarScope.courses] = [for (final u in adjustments.unreadable) SkippedMakeup(u.day, u.title)];
+  }
+
+  /// 存着的校历备注。没有、旧了、读不懂都是 null。
+  Future<CalendarNotes?> _storedNotes(PortalRepository portal, DateTime from, DateTime to) async {
+    try {
+      final cached = await portal.cachedCalendarNotes(from: from, to: to);
+      return cached != null && timetableFresh(cached.fetchedAt, DateTime.now()) ? cached.value : null;
+    } on Object catch (error, stack) {
+      log('读不出存着的校历，当作没有', name: 'calendar', error: error, stackTrace: stack);
+      return null;
+    }
   }
 
   Future<void> _personal(StoredAgenda agenda) =>

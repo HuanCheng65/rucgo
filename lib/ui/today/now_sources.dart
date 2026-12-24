@@ -529,8 +529,7 @@ List<NowItem> _hospital(NowScope s) {
   ];
 }
 
-/// 报修：还在处理的，和上次在报修页看过以来有了结果的。只对在 App 里提交过报修的人
-/// 去取。学校系统不给预计完成时间，第一行只写状态。
+/// 报修：还在处理的，和上次在报修页看过以来有了结果的。只对报过修的人去取。学校系统不给预计完成时间，第一行只写状态。
 List<NowItem> _repairs(NowScope s) {
   final NowScope(:ref, :l10n) = s;
   final items = <NowItem>[];
