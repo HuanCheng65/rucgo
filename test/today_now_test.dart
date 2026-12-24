@@ -365,7 +365,7 @@ void main() {
           course: course,
           time: '${day(offset)} 08:00-10:00',
           session: '第一周上午',
-          weekday: 1,
+          weekday: DateTime(now.year, now.month, now.day + offset).weekday,
           room: '公教二 2104',
           seat: null,
           className: course,

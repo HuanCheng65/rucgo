@@ -1,4 +1,5 @@
 import '../l10n/l10n.dart';
+import '../systems/undergraduate/exams.dart';
 
 /// 把发布时间写成列表里那一行附注的样子。
 ///
@@ -55,3 +56,17 @@ int _distanceInDays(DateTime at, DateTime? now) {
       .difference(DateTime(at.year, at.month, at.day))
       .inDays;
 }
+
+/// 一场考试的开考时刻：「12月28日 14:00」。读不出时写学校给的原文。
+String examTimeText(L10n l10n, Exam exam) => switch (exam.slot) {
+      final slot? => l10n.agendaDayTime(
+          formatDate(l10n, slot.day, now: slot.day), _hourMinute(slot.from)),
+      null => exam.time,
+    };
+
+/// 考试的钟点：「14:00」，学校给了结束时间的是「14:00–16:00」。
+String examClockText(ExamSlot slot) =>
+    slot.endKnown ? '${_hourMinute(slot.from)}–${_hourMinute(slot.to)}' : _hourMinute(slot.from);
+
+String _hourMinute(Duration at) =>
+    '${'${at.inHours}'.padLeft(2, '0')}:${'${at.inMinutes % 60}'.padLeft(2, '0')}';

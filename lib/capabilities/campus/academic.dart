@@ -64,7 +64,7 @@ List<Capability> academicCapabilities(CampusData data) => [
         consequence: Consequence.read,
         scope: 'academic:read',
         description: '本学期的考试（本科）：[{batch, course, time, date, from, to, start, room, seat, conflict}]。time 是学校给的原文，'
-            'start 是从中读出的开考时刻（读不出为 null）。研究生报 not_available。只能在 App 打开时取（要用网页里的凭据）。',
+            'start 是从中读出的开考时刻（读不出为 null）；学校通常不给结束时间，这时 to 为 null。研究生报 not_available。只能在 App 打开时取（要用网页里的凭据）。',
         run: (caller, a) => school(() async {
           if (await _level(data) != StudyLevel.undergraduate) {
             throw const CapabilityError(CapabilityError.notAvailable, '只有本科生有考试安排');

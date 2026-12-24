@@ -52,7 +52,7 @@ final examsProvider =
         expiresAt: (batches) => nextAfter([
               for (final (_, exams) in batches)
                 for (final e in exams)
-                  if (examSlot(e.time) case final slot?) slot.day.add(slot.to),
+                  if (e.slot case final slot?) slot.day.add(slot.to),
             ], DateTime.now()),
         plugs: const [examsData])),
     name: Sources.exams.name);

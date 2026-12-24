@@ -3,10 +3,11 @@ import '../json.dart';
 /// 本科教务「考试日程查询」（资源码 XSMH0604）的数据。研究生账号也能查，但研究生
 /// 的考试不在这里排，所以多半是空的。
 ///
-/// **字段含义来自网页：**表头文案文件 `XSMH0604.json`（「考场名称」「考试课程」
-/// 「考试时间」「座位号」）与页面模板。2026-11-28 两个身份本学期都没有考试，真实的
-/// 有考试的回包还没见过；考试时间是服务端拼好的展示文字，网页原样显示，这里也原样
-/// 显示。考试提醒要开考时刻，按猜的几种格式从这段文字里读，见 `examStart`。
+/// **字段含义来自网页的文案文件 `XSMH0604.json`：**`lb_kcmc` 是「考场名称」，`lb_kskc` 是
+/// 「考试课程」。所以格子里 `kcmc_name` 是考场，`kc_name` 才是课程，别按拼音猜反。
+///
+/// 考试时间只有开考时刻，如「2026-12-28 14:00」（2026-12-24 对照同学的真实页面）。考多久由
+/// 任课老师定，学校不给，见 [ExamSlot]。
 
 /// 一次考试安排的批次，如「2026-2027 学年秋季学期 期末考试」。
 class ExamBatch {
@@ -65,10 +66,10 @@ class Exam {
     required this.conflict,
   });
 
-  /// 考试课程（`kcmc_name`）。
+  /// 考试课程（`kc_name`）。
   final String course;
 
-  /// 考试时间，服务端拼好的文字（`newformatkssj`），原样显示。
+  /// 考试时间，服务端拼好的文字（`newformatkssj`）。要用时刻的地方读 [slot]。
   final String time;
 
   /// 场次，如「第一周上午」（表的行）。
@@ -77,7 +78,7 @@ class Exam {
   /// 星期几，1 是星期一（表的列）。
   final int weekday;
 
-  /// 考场（`kc_name`）。还没分配考场时可能没有。
+  /// 考场（`kcmc_name`）。还没分配考场时可能没有。
   final String? room;
 
   /// 座位号（`zwh`）。网页也是有才显示。
@@ -88,31 +89,56 @@ class Exam {
 
   /// 与别的考试时间冲突（`sfct` 为 1），网页标红。
   final bool conflict;
+
+  /// 从 [time] 读出的时段。读不出，或者日期与学校排的星期对不上，是 null：这时只把原文
+  /// 显示出来，不拿来排提醒、写日程。
+  ExamSlot? get slot => switch (examSlot(time)) {
+        final slot? when slot.day.weekday == weekday => slot,
+        _ => null,
+      };
 }
 
-/// 一场考试在哪天、几点到几点（相对那天零点）。
-typedef ExamSlot = ({DateTime day, Duration from, Duration to});
+/// 一场考试占着哪天的几点到几点（相对那天零点）。
+///
+/// 学校只给开考时刻时 [endKnown] 为 false，[to] 按半天算：上午的到 12:00，下午的到 18:00，
+/// 晚上的到零点。它只用来占住时间、决定什么时候算过去，**不能当成结束时间写给用户看**。
+typedef ExamSlot = ({DateTime day, Duration from, Duration to, bool endKnown});
 
-/// 「2027-01-05 08:00-10:00」。服务端拼好的展示文字，只认这一种写法。
-final _examTime = RegExp(r'^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*[-–~]\s*(\d{1,2}):(\d{2})$');
+/// 年、月、日，分隔符是「-」「/」「.」或「年」「月」（「日」可有可无）。
+final _date = RegExp(r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})');
 
-/// 从 [Exam.time] 读出日子与起止。别的写法、日期或时刻不成立的读不懂，是 null：
-/// 那是展示文字，学校改了写法也照样能显示，用到时刻的地方各自决定读不懂怎么办。
+/// 时:分，冒号可以是全角的。
+final _clock = RegExp(r'(\d{1,2})\s*[:：]\s*(\d{2})');
+
+/// 从 [Exam.time] 读出时段：日期，其后第一个时刻是开考，再有一个是结束。读不出、日期或开考
+/// 时刻不成立是 null。真实的写法是「2026-12-28 14:00」，别的写法也尽量认。
 ExamSlot? examSlot(String time) {
-  final m = _examTime.firstMatch(time.trim());
-  if (m == null) return null;
-  int n(int i) => int.parse(m[i]!);
-  final day = DateTime(n(1), n(2), n(3));
-  final from = Duration(hours: n(4), minutes: n(5));
-  final to = Duration(hours: n(6), minutes: n(7));
-  if (day.month != n(2) || day.day != n(3) || to <= from || n(4) > 23 || n(6) > 23) return null;
-  return (day: day, from: from, to: to);
+  final date = _date.firstMatch(time);
+  if (date == null) return null;
+  final [year, month, dayOfMonth] = [for (var i = 1; i <= 3; i++) int.parse(date[i]!)];
+  final day = DateTime(year, month, dayOfMonth);
+  // DateTime 会把 2 月 30 日悄悄进位成 3 月 2 日，进了位就是日期本身不成立。
+  if (day.month != month || day.day != dayOfMonth) return null;
+
+  final clocks = _clock.allMatches(time.substring(date.end)).toList();
+  Duration? clock(int i) {
+    if (i >= clocks.length) return null;
+    final (hour, minute) = (int.parse(clocks[i][1]!), int.parse(clocks[i][2]!));
+    return hour > 23 || minute > 59 ? null : Duration(hours: hour, minutes: minute);
+  }
+
+  final from = clock(0);
+  if (from == null) return null;
+  final to = clock(1);
+  if (to != null && to > from) return (day: day, from: from, to: to, endKnown: true);
+  final halfDay = Duration(hours: from.inHours < 12 ? 12 : from.inHours < 18 ? 18 : 24);
+  return (day: day, from: from, to: halfDay, endKnown: false);
 }
 
 /// `findXsksapNew` 回的「场次 × 星期」表，摊成一串考试。
 ///
-/// 表本身就是时间顺序：行是「第一周上午、第一周下午、第二周上午……」，列是星期一
-/// 到星期日。按行、再按列读下来，就是先后顺序，不用解析考试时间的文字。
+/// 表是一行一个场次（第一周上午、第一周下午……）、一列一天，一行读完才到下一行，所以周三
+/// 上午会读在周一下午前面。这里按开考时刻从早到晚排，时间读不出的排在最后、保持原来的先后。
 ///
 /// 空格子是空字符串，有考试的格子是数组（网页模板逐条遍历它）。别的形状没见过，
 /// 抛出。
@@ -134,11 +160,11 @@ List<Exam> parseExams(Map<String, dynamic> body) {
       }
       for (final item in cell.cast<Map<String, dynamic>>()) {
         exams.add(Exam(
-          course: _text(item, 'kcmc_name'),
+          course: _text(item, 'kc_name'),
           time: _text(item, 'newformatkssj'),
           session: session,
           weekday: weekday,
-          room: _optional(item, 'kc_name'),
+          room: _optional(item, 'kcmc_name'),
           seat: _optional(item, 'zwh'),
           className: _optional(item, 'ktmc'),
           conflict: '${item['sfct']}' == '1',
@@ -146,7 +172,10 @@ List<Exam> parseExams(Map<String, dynamic> body) {
       }
     }
   }
-  return exams;
+  DateTime? start(Exam e) => switch (e.slot) { final slot? => slot.day.add(slot.from), null => null };
+  final timed = [for (final (i, e) in exams.indexed) if (start(e) case final at?) (at, i, e)]
+    ..sort((a, b) => a.$1 == b.$1 ? a.$2.compareTo(b.$2) : a.$1.compareTo(b.$1));
+  return [for (final (_, _, e) in timed) e, for (final e in exams) if (e.slot == null) e];
 }
 
 void _check(Map<String, dynamic> body, String what) {

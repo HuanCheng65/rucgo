@@ -126,6 +126,7 @@ class AgendaEvent extends AgendaItem {
     super.repeats,
     super.change,
     this.allDay = false,
+    this.endKnown = true,
     this.place,
     this.series,
     this.original,
@@ -139,6 +140,9 @@ class AgendaEvent extends AgendaItem {
   final DateTime start;
   final DateTime end;
   final bool allDay;
+
+  /// 为 false 时来源只给了开始（考试），[end] 是预留到几点：照样占着时间，界面上不写出来。
+  final bool endKnown;
 
   /// 没有地点时为 null。
   final String? place;

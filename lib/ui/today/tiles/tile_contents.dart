@@ -1105,14 +1105,21 @@ class ExamTile extends ConsumerWidget {
         label: l10n.tileNextExam,
       );
     }
-    // 考试表本身按时间排，第一场就是最早的那场。时间是展示文字，照原样写。
     final all = [for (final (_, list) in exams.requireValue) ...list];
     if (all.isEmpty) {
       return TileFrame(
           extent: extent, label: l10n.examsTitle, body: _Note(l10n.examsEmpty, extent: extent));
     }
     final count = l10n.tileExamsCount(all.length);
-    final first = all.first;
+    // 按时间排好的，第一场还没过去的就是下一场。
+    final now = DateTime.now();
+    final first = all
+        .where((e) => switch (e.slot) { final s? => s.day.add(s.to).isAfter(now), null => true })
+        .firstOrNull;
+    if (first == null) {
+      return TileFrame(
+          extent: extent, label: l10n.examsTitle, meta: count, body: _Note(l10n.tileExamsDone, extent: extent));
+    }
     if (extent.h == 1) {
       return TileFrame(
         extent: extent,
@@ -1120,7 +1127,7 @@ class ExamTile extends ConsumerWidget {
         meta: count,
         body: _Line(
           text: first.course,
-          trailing: Text(first.time, style: t.rowMeta),
+          trailing: Text(examTimeText(l10n, first), style: t.rowMeta),
         ),
       );
     }
@@ -1130,7 +1137,7 @@ class ExamTile extends ConsumerWidget {
         label: l10n.examsTitle,
         meta: count,
         rows: [
-            for (final e in all) _Row(text: e.course, trailing: e.time),
+            for (final e in all) _Row(text: e.course, trailing: examTimeText(l10n, e)),
           ],
       );
     }
@@ -1146,7 +1153,7 @@ class ExamTile extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          _Figure(Text(first.time, style: t.figureM)),
+          _Figure(Text(examTimeText(l10n, first), style: t.figureM)),
           const SizedBox(height: Gap.xs),
           Text(first.course,
               maxLines: 1,

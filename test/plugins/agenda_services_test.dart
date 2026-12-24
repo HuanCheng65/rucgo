@@ -93,7 +93,7 @@ void main() {
         examsProvider.overrideWith((ref) async => [
               (
                 const ExamBatch(id: '1', term: '2026-2027-1', name: '期末考试', note: ''),
-                [Exam(course: '数据库系统', time: '${ymd(_day)} 09:00-11:00', room: '明德楼0302', seat: null, session: '1', weekday: 1, className: null, conflict: false)],
+                [Exam(course: '数据库系统', time: '${ymd(_day)} 09:00-11:00', room: '明德楼0302', seat: null, session: '1', weekday: _day.weekday, className: null, conflict: false)],
               ),
             ]),
         scheduleRangeProvider.overrideWith((ref, range) async => [

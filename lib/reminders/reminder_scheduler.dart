@@ -200,11 +200,11 @@ class ReminderScheduler {
 
   /// 取到考试安排时，[exams] 是各批次摊平的全部考试。
   ///
-  /// 考试时间的格式还没见过真实回包（见 [examStart]），读不出的那几场不排提醒，在这里
+  /// 考试时间读不出的那几场（见 [examStart]）不排提醒，在这里
   /// 记一条日志，好对着原文补上格式。
   Future<void> syncExams(List<Exam> exams) {
     for (final e in exams) {
-      if (examStart(e.time) == null) debugPrint('考试「${e.course}」的时间读不出，不排提醒：${e.time}');
+      if (examStart(e) == null) debugPrint('考试「${e.course}」的时间读不出，不排提醒：${e.time}');
     }
     _latest[ReminderKind.exams] = (l10n, lead, now) =>
         planExams(l10n: l10n, exams: exams, lead: lead, now: now);

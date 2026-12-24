@@ -1529,6 +1529,10 @@ class TimetableGrid extends StatelessWidget {
                           item: item,
                           place: item.text(item.data is LessonProps ? 'room' : 'place', event.place ?? ''),
                           title: item.text(item.data is LessonProps ? 'name' : 'title', event.title),
+                          // 块画到半天为止，读不出考多久，把开考时刻写出来。
+                          time: event.endKnown
+                              ? null
+                              : '${clockText(event.start)}\n${L10n.of(context).agendaExamStarts}',
                           look: itemLook(c, item, eventLook(c, event, planned.tintOf(event))),
                           onTap: () => planned.onEvent(event),
                         ),
@@ -1781,11 +1785,15 @@ class _Block extends StatelessWidget {
     required this.title,
     required this.look,
     required this.onTap,
+    this.time,
   });
 
   final PluginItem<Object?> item;
   final String place;
   final String title;
+
+  /// 位置说不清时刻的才写，如只知道几点开考的考试。
+  final String? time;
 
   /// 底色与字色。同一门课在整张表上是同一种。
   final ({Color surface, Color text}) look;
@@ -1804,12 +1812,14 @@ class _Block extends StatelessWidget {
       overflow: TextOverflow.ellipsis,
       maxLines: lines,
     );
+    final where = [?time, if (place.isNotEmpty) place].join('\n');
     final room = Text(
-      place,
+      where,
       // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会
       // 在有的块上偏亮、有的块上偏暗。
       style: t.cellMeta.copyWith(color: look.text.withValues(alpha: 0.75)),
-      maxLines: 1,
+      // [time] 自己占两行。
+      maxLines: time == null ? 1 : 3,
       overflow: TextOverflow.ellipsis,
     );
     return Material(
@@ -1850,7 +1860,7 @@ class _Block extends StatelessWidget {
                     ),
                     LayoutId(
                       id: _BlockPart.room,
-                      child: place.isEmpty
+                      child: where.isEmpty
                           ? const SizedBox.shrink()
                           : Padding(padding: const EdgeInsets.only(top: 2), child: room),
                     ),

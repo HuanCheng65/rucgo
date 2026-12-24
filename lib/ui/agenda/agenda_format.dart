@@ -43,7 +43,7 @@ String fullDayText(L10n l10n, DateTime day, DateTime now) => daysBetween(now, da
     ? dayText(l10n, day, now)
     : l10n.agendaFullDay(formatDate(l10n, day, now: now), weekdayName(l10n, day.weekday));
 
-/// 起止：「今天 14:00–15:30」，跨天的两头都写日期，全天的只写日期。
+/// 起止：「今天 14:00–15:30」，跨天的两头都写日期，全天的只写日期，不知道结束的写「今天 14:00 开考」。
 String eventTimeText(L10n l10n, AgendaEvent e, DateTime now) {
   if (e.allDay) {
     final first = dateOf(e.start), last = addDays(e.end, -1);
@@ -52,6 +52,7 @@ String eventTimeText(L10n l10n, AgendaEvent e, DateTime now) {
         : l10n.timetableWeekDates(first, last);
   }
   String at(DateTime t) => l10n.agendaDayTime(fullDayText(l10n, t, now), clockText(t));
+  if (!e.endKnown) return l10n.agendaStartsAt(at(e.start));
   return dateOf(e.start) == dateOf(e.end)
       ? l10n.agendaTimeRange(fullDayText(l10n, e.start, now), clockText(e.start), clockText(e.end))
       : '${at(e.start)} – ${at(e.end)}';

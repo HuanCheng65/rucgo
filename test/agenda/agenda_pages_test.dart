@@ -339,7 +339,7 @@ Future<_Store> _show(WidgetTester tester, Widget page,
                 [
                   Exam(
                     course: '学术英语写作',
-                    time: '${_date(addDays(_monday, 4))} 10:00-12:00',
+                    time: '${_date(addDays(_monday, 4))} 10:00',
                     session: '第一周上午',
                     weekday: 5,
                     room: '公共教学一楼1203',

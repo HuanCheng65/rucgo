@@ -171,7 +171,10 @@ class _EventBlock extends StatelessWidget {
                         children: [
                           Text(clockText(start), style: t.figureM.copyWith(color: look.text)),
                           const SizedBox(height: Gap.s),
-                          Text(ends ? clockText(event.end) : '24:00', style: t.figureS.copyWith(color: soft)),
+                          if (event.endKnown)
+                            Text(ends ? clockText(event.end) : '24:00', style: t.figureS.copyWith(color: soft))
+                          else
+                            Text(l10n.agendaExamStarts, style: t.rowMeta.copyWith(color: soft)),
                         ],
                       ),
               ),

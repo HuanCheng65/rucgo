@@ -99,6 +99,7 @@ Map<String, Object?> eventJson(AgendaEvent e) => {
   'start': e.allDay ? ymd(e.start) : local(e.start),
   'end': e.allDay ? ymd(addDays(e.end, -1)) : local(e.end),
   'allDay': e.allDay,
+  if (!e.endKnown) 'endUnknown': true,
   'place': e.place,
 };
 
@@ -203,6 +204,8 @@ AgendaEvent _event(Map<String, Object?> json, AgendaEvent? original, String app)
     start: span.start,
     end: span.end,
     allDay: span.allDay,
+    // 应用改了结束时间，那就是有了。
+    endKnown: original.endKnown || span.end != original.end,
     place: _placeOf(json['place']),
     series: original.series,
     original: original.original,
@@ -248,6 +251,7 @@ const agendaEventShape = {
   'start': _start,
   'end': {'string': '同 start；全天的是最后一天（含）'},
   'allDay': 'boolean',
+  'endUnknown': {'optional': {'boolean': '只知道几点开始（考试），end 是预留到几点；知道结束时间的不带'}},
   'place': _place,
 };
 

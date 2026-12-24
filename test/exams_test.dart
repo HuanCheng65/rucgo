@@ -19,7 +19,7 @@ import 'package:rucgo/ui/courses/exams_page.dart';
 import 'support/reminders.dart';
 import 'support/fills.dart';
 
-/// 批次与空表是真实回包；有考试的那张表是照网页模板合成的，见样本里的 `_note`。
+/// 批次与空表是真实回包；有考试的那张表是合成的，见样本里的 `_note`。
 Map<String, dynamic> _fixture() => asJsonObject(
     File('test/fixtures/undergraduate_exams.json').readAsStringSync());
 
@@ -87,21 +87,47 @@ void main() {
     expect(parseExams(asJsonObject(_fixture()['emptyTable'])), isEmpty);
   });
 
-  test('按行再按列读下来就是先后顺序；考场、座位有才有', () {
+  test('按开考时刻排，不按表的行列；考场、座位有才有', () {
     final exams = parseExams(asJsonObject(_fixture()['filledTable']));
 
     expect(exams.map((e) => e.course), [
-      '数据结构',
+      // 表里周二上午那行在前，日子却是周一下午的早。
       '概率论与数理统计',
+      '数据结构',
       '大学英语',
       '中国近现代史纲要',
     ]);
-    expect(exams.first.session, '第一周上午');
-    expect(exams.first.weekday, 2);
-    expect(exams.first.seat, '12');
+    expect(exams[1].session, '第一周上午');
+    expect(exams[1].weekday, 2);
+    expect(exams[1].room, '公共教学二楼2101');
+    expect(exams[1].seat, '12');
     expect(exams[2].room, isNull);
     expect(exams[2].conflict, isTrue);
     expect(exams.first.conflict, isFalse);
+  });
+
+  test('时段：没有结束时间的按半天占，写法不同也认，不成立的读不出', () {
+    final day = DateTime(2026, 12, 28);
+    ExamSlot slot(int from, int to, {bool endKnown = false}) =>
+        (day: day, from: Duration(hours: from), to: Duration(hours: to), endKnown: endKnown);
+    expect(examSlot('2026-12-28 08:00'), slot(8, 12));
+    expect(examSlot('2026-12-28 14:00'), slot(14, 18));
+    expect(examSlot('2026-12-28 19:00'), slot(19, 24));
+    expect(examSlot('2026-12-28 14:00-16:00'), slot(14, 16, endKnown: true));
+    expect(examSlot('2026年12月28日(星期一) 14:00~16:00'), slot(14, 16, endKnown: true));
+    expect(examSlot('第一周上午'), isNull);
+    expect(examSlot('2026-02-30 08:00'), isNull);
+  });
+
+  test('日期与星期对不上、时间读不出的排在最后，不当成读懂了', () {
+    final body = asJsonObject(_fixture()['filledTable']);
+    final rows = (body['data'] as List).cast<Map>();
+    ((rows[0]['xq2'] as List).single as Map)['newformatkssj'] = '2027-01-06 08:00';
+    ((rows[1]['xq1'] as List).single as Map)['newformatkssj'] = '待定';
+    final exams = parseExams(body);
+    expect(exams.map((e) => e.course), ['大学英语', '中国近现代史纲要', '数据结构', '概率论与数理统计']);
+    expect(exams[2].slot, isNull);
+    expect(exams[3].slot, isNull);
   });
 
   test('格子既不是空字符串也不是数组，就是没见过的形状', () {
@@ -115,10 +141,14 @@ void main() {
     expect(find.text('本学期暂无考试安排'), findsOneWidget);
   });
 
-  testWidgets('有考试：按场次分组，冲突的标出来，没分考场的写待定', (tester) async {
+  testWidgets('有考试：按日期从早到晚分组，冲突的标出来，没分考场的写待定', (tester) async {
     await _show(tester, 'filledTable');
 
-    expect(find.text('第一周上午'), findsOneWidget);
+    expect(find.textContaining('第一周'), findsNothing);
+    final days = ['1月4日 周一', '1月5日 周二', '1月7日 周四'];
+    final tops = [for (final d in days) tester.getTopLeft(find.text(d)).dy];
+    expect(tops, [...tops]..sort());
+    expect(find.text('08:00'), findsOneWidget);
     expect(find.text('数据结构'), findsOneWidget);
     expect(find.text('公共教学二楼2101 · 座位 12'), findsOneWidget);
     expect(find.text('时间冲突'), findsNWidgets(2));

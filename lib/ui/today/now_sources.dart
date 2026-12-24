@@ -369,7 +369,7 @@ List<NowItem> _exams(NowScope s) {
         : s.peek(examsProvider, within: Sources.exams.maxAge);
     for (final (batch, exams) in batches ?? const <(ExamBatch, List<Exam>)>[]) {
       for (final exam in exams) {
-        final slot = examSlot(exam.time);
+        final slot = exam.slot;
         if (slot == null || (slot.day != s.today && slot.day != s.tomorrow)) continue;
         final start = slot.day.add(slot.from);
         if (!slot.day.add(slot.to).isAfter(s.now)) continue;
@@ -378,7 +378,9 @@ List<NowItem> _exams(NowScope s) {
           kind: NowKind.exams,
           icon: Icons.edit_note_rounded,
           label: l10n.nowExam,
-        when: start.difference(s.now) <= const Duration(hours: 1)
+        when: !start.isAfter(s.now)
+              ? l10n.nowExamStarted
+              : start.difference(s.now) <= const Duration(hours: 1)
                   ? s.until(start)
                   : slot.day == s.today
                       ? l10n.nowToday(s.clock(start))

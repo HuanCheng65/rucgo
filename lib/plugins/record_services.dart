@@ -191,7 +191,7 @@ List<(ExamBatch, Exam)> _flat(Exams batches) => [
 
 /// 一场考试给应用的样子，考试安排能力（academic.exams.list）也用它。
 Map<String, Object?> examJson(ExamBatch batch, Exam e) {
-  final slot = examSlot(e.time);
+  final slot = e.slot;
   String hm(Duration d) => '${'${d.inHours}'.padLeft(2, '0')}:${'${d.inMinutes % 60}'.padLeft(2, '0')}';
   return {
     'batch': batch.name,
@@ -199,8 +199,9 @@ Map<String, Object?> examJson(ExamBatch batch, Exam e) {
     'time': e.time,
     'date': slot == null ? null : ymd(slot.day),
     'from': slot == null ? null : hm(slot.from),
-    'to': slot == null ? null : hm(slot.to),
-    'start': switch (examStart(e.time)) { final d? => local(d), null => null },
+    // 学校通常只给开考时刻，这时没有结束时间，不拿占住的半天充数。
+    'to': slot == null || !slot.endKnown ? null : hm(slot.to),
+    'start': switch (examStart(e)) { final d? => local(d), null => null },
     'room': e.room,
     'seat': e.seat,
     'conflict': e.conflict,
@@ -234,10 +235,12 @@ final examsDataJs = _within<void, Exams, (ExamBatch, Exam)>(
   final slot = (m['date'], m['from'], m['to']);
   final time = switch (slot) {
     (final String date, final String from, final String to) => '$date $from-$to',
+    (final String date, final String from, null) => '$date $from',
     _ => _text(m, 'time'),
   };
-  if (slot.$1 != null && examSlot(time) == null) {
-    throw FormatException('「${m['course']}」的时间读不出：date 写 YYYY-MM-DD，from、to 写 HH:mm，to 晚于 from');
+  final read = examSlot(time);
+  if (slot.$1 != null && (read == null || read.endKnown != (slot.$3 != null))) {
+    throw FormatException('「${m['course']}」的时间读不出：date 写 YYYY-MM-DD，from、to 写 HH:mm，to 晚于 from，没有结束时间就不写 to');
   }
   return (
     batch != null && batch.name == name ? batch : ExamBatch(id: 'plugin:$name', term: '', name: name, note: null),
@@ -245,7 +248,8 @@ final examsDataJs = _within<void, Exams, (ExamBatch, Exam)>(
       course: m['course']! as String,
       time: time,
       session: o?.session ?? '',
-      weekday: examSlot(time)?.day.weekday ?? o?.weekday ?? 1,
+      // 没改时间的照原来的星期，日期与星期对不上的仍然不算读得出。
+      weekday: (slot.$1 == null ? o?.weekday : null) ?? read?.day.weekday ?? o?.weekday ?? 1,
       room: m['room'] as String?,
       seat: m['seat'] as String?,
       className: o?.className,
@@ -815,7 +819,7 @@ const examItemShape = {
   'course': 'string',
   'date': {'optional': {'string': 'YYYY-MM-DD。学校给的时间读不出时没有'}},
   'from': {'optional': {'string': 'HH:mm'}},
-  'to': {'optional': {'string': 'HH:mm'}},
+  'to': {'optional': {'string': 'HH:mm。学校通常只给开考时刻，这时没有'}},
   'time': {'optional': {'string': '学校给的原文。改时间改 date、from、to'}},
   'start': {'optional': {'string': '开考时刻，由上面几项算出，改它不起作用'}},
   'room': _optionalText,

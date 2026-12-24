@@ -38,7 +38,7 @@ Exam _exam(String time, {String course = '数值分析', String? room = '明德�
       course: course,
       time: time,
       session: '第一周上午',
-      weekday: 4,
+      weekday: examSlot(time)?.day.weekday ?? 4,
       room: room,
       seat: seat,
       className: null,
@@ -90,17 +90,17 @@ void main() {
         ' 2026 - 12 - 25  08 : 30 ',
         '2026-12-25 08:30',
       ]) {
-        expect(examStart(text), at, reason: text);
+        expect(examStart(_exam(text)), at, reason: text);
       }
     });
 
     test('月、日、时可以是一位数', () {
-      expect(examStart('2027-1-5 8:00-10:00'), DateTime(2027, 1, 5, 8));
-      expect(examStart('2027年1月5日 14:00-16:00'), DateTime(2027, 1, 5, 14));
+      expect(examStart(_exam('2027-1-5 8:00-10:00')), DateTime(2027, 1, 5, 8));
+      expect(examStart(_exam('2027年1月5日 14:00-16:00')), DateTime(2027, 1, 5, 14));
     });
 
     test('前面有别的字也认', () {
-      expect(examStart('第17周 星期四 2026-12-24 14:00-16:00'), DateTime(2026, 12, 24, 14));
+      expect(examStart(_exam('第17周 星期四 2026-12-24 14:00-16:00')), DateTime(2026, 12, 24, 14));
     });
 
     test('读不出就是 null：没有日期、没有时刻、日期或时刻不成立', () {
@@ -117,12 +117,12 @@ void main() {
         '2026-12-25 24:00-10:30',
         '2026-12-25 08:60-10:30',
       ]) {
-        expect(examStart(text), isNull, reason: text);
+        expect(examStart(_exam(text)), isNull, reason: text);
       }
     });
 
     test('时刻在日期之前的不算：只认日期之后的', () {
-      expect(examStart('08:30 2026-12-25'), isNull);
+      expect(examStart(_exam('08:30 2026-12-25')), isNull);
     });
   });
 

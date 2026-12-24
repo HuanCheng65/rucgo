@@ -171,7 +171,7 @@ export interface ExamItem {
   date?: string;
   /** HH:mm */
   from?: string;
-  /** HH:mm */
+  /** HH:mm。学校通常只给开考时刻，这时没有 */
   to?: string;
   /** 学校给的原文。改时间改 date、from、to */
   time?: string;
@@ -516,6 +516,8 @@ export interface AgendaEvent {
   /** 同 start；全天的是最后一天（含） */
   end: string;
   allDay: boolean;
+  /** 只知道几点开始（考试），end 是预留到几点；知道结束时间的不带 */
+  endUnknown?: boolean;
   /** 地点 */
   place?: string;
 }

@@ -123,6 +123,7 @@ Map<String, Object?> eventsSnapshot(List<AgendaEvent> events, DateTime now) => {
               'title': e.title,
               'place': e.place ?? '',
               'allDay': e.allDay,
+              'endKnown': e.endKnown,
             },
       ],
     };
