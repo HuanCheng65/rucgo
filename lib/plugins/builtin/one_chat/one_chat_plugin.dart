@@ -23,6 +23,7 @@ import '../../../agent/model_usage.dart';
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
+import '../../../reminders/reminder_plan.dart' show ReminderKind;
 import '../../../state/ally_chats.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
@@ -34,6 +35,7 @@ import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../../agent_services.dart';
 import '../../kernel.dart';
 import '../../points.dart';
+import '../../reminder_services.dart' show reminderKinds;
 import '../../triggers.dart';
 import '../../ui.dart';
 import 'earlier.dart';
@@ -107,6 +109,10 @@ class OneChatPlugin extends Plugin {
     scope
       ..contribute(agentTriggers, (_) => proactive.triggers)
       ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
+      ..interceptSync(conversationOwn, (all, next) => _ref.read(allyChatsProvider.notifier).of(next(all)))
+      ..interceptSync(conversationContinuous, (_, _) => true)
+      // Remi 主动发来的，只有启用了才有这一类通知。
+      ..contribute(reminderKinds, (_) => const [ReminderKind.remi], order: ReminderKind.remi.index)
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])
       ..after(
         agentPromptSession,

@@ -41,7 +41,9 @@ void main() {
     expect(seen, [ReminderKind.balance]);
     for (final kind in privateReminders) {
       expect(replaceablePlugins, isNot(contains('$reminderPluginPrefix${kind.name}')));
-      expect(reminders.sends(kind), isTrue);
     }
+    expect(reminders.sends(ReminderKind.usage), isTrue);
+    // Remi 主动发来的那一类跟着 Remi Ally 走，没启用就没有。
+    expect(reminders.sends(ReminderKind.remi), isFalse);
   });
 }

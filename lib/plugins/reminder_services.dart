@@ -84,7 +84,13 @@ final reminderListJs = JsCodec<ReminderBatch, List<Reminder>>(
 final reminderServiceCodecs = <String, JsHookCodec>{reminderList.name: reminderListJs};
 
 List<Plugin> reminderPlugins() => [
-  ...itemPlugins(reminderPluginPrefix, reminderKinds, ReminderKind.values, open: (k) => !privateReminders.contains(k)),
+  ...itemPlugins(
+    reminderPluginPrefix,
+    reminderKinds,
+    // Remi 主动发来的那一类由 Remi Ally 自己放进来。
+    [for (final k in ReminderKind.values) if (k != ReminderKind.remi) k],
+    open: (k) => !privateReminders.contains(k),
+  ),
   _ReminderListPlugin(),
 ];
 

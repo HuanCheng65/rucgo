@@ -36,6 +36,7 @@ import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
 import 'package:rucgo/plugins/builtin/one_chat/reports.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/ui.dart';
+import 'package:rucgo/reminders/reminder_plan.dart' show ReminderKind;
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/ally_back.dart';
@@ -46,6 +47,7 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
+import 'package:rucgo/state/reminders.dart' show shownReminderKindsProvider;
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
@@ -213,6 +215,7 @@ void main() {
     test('没见过面、没开保存记录时不收；没启用 Ally 时照旧', () async {
       expect(await report(taskReport('已约下')), false);
       expect(models.reports.requests, isEmpty);
+      expect(container.read(shownReminderKindsProvider), contains(ReminderKind.remi));
     });
 
     test('前后脚的几件合成一条，由 Remi 看着最近的对话写；同一件说过就不再说', () async {
@@ -248,6 +251,7 @@ void main() {
     await met();
     expect(await report(taskReport('已约下')), false);
     expect(await posted(), isEmpty);
+    expect(container.read(shownReminderKindsProvider), isNot(contains(ReminderKind.remi)));
   });
 
   Future<void> settle(WidgetTester tester, [int n = 40]) async {

@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../mail/mail_account.dart';
 import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
+import '../../state/plugins.dart' show optionalPluginsProvider;
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/mail.dart';
@@ -18,7 +19,6 @@ import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
-import 'ally/ally_page.dart';
 import 'external_tools_page.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'remi_mail_page.dart';
@@ -72,7 +72,8 @@ class _Groups extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsHighlight(searchKey: l10n.oneChatTitle, child: const AllyEntry()),
+        for (final o in ref.watch(optionalPluginsProvider))
+          if (o.settings case final settings?) SettingsHighlight(searchKey: settings.title(l10n), child: settings.entry),
         SettingsGroup(
           label: l10n.assistantSettingsConversation,
           children: [

@@ -32,7 +32,9 @@ import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/dependencies.dart';
 import '../../state/model_usage.dart';
-import '../../state/proactive.dart' show allyOnProvider;
+import '../../state/conversations.dart' show conversationContinuous;
+import '../../plugins/optional.dart' show OptionalSettings;
+import '../../state/plugins.dart';
 import '../../state/reminders.dart' show notificationsAllowedProvider;
 import '../../state/tasks.dart';
 import '../async_view.dart';
@@ -40,7 +42,6 @@ import '../browser/browser_actions.dart' show openInSystemBrowser;
 import '../mail/mail_prefs_page.dart';
 import '../settings/settings_widgets.dart';
 import '../today/tiles/tile_specs.dart' show TodayNav;
-import 'ally/ally_page.dart';
 import 'assistant_model_page.dart' show SettingsInputRow;
 import 'assistant_page.dart';
 import 'assistant_settings_page.dart' show ThinkingPage;
@@ -706,7 +707,7 @@ class UsageSourcePage extends ConsumerWidget {
             month: month,
             builder: (all, prices) {
               final records = [for (final r in all) if (r.seconds == 0 && UsageSource.of(r.use) == source) r];
-              final link = _link(context, l10n);
+              final link = _link(context, ref, l10n);
               final listed = switch (source) {
                 UsageSource.chat || UsageSource.build || UsageSource.apps || UsageSource.task => true,
                 _ => false,
@@ -739,9 +740,17 @@ class UsageSourcePage extends ConsumerWidget {
   }
 
   /// 能改变这一项用量的设置。
-  (String, Widget)? _link(BuildContext context, L10n l10n) => switch (source) {
+  (String, Widget)? _link(BuildContext context, WidgetRef ref, L10n l10n) {
+    for (final o in ref.watch(optionalPluginsProvider)) {
+      if (o.settings case OptionalSettings(:final usage?, :final page) when usage.sources.contains(source)) {
+        return (usage.row(l10n), page());
+      }
+    }
+    return _appLink(l10n);
+  }
+
+  (String, Widget)? _appLink(L10n l10n) => switch (source) {
     UsageSource.chat => (l10n.assistantSettingsThinking, const ThinkingPage()),
-    UsageSource.briefing || UsageSource.changes => (l10n.allyLevel, const AllyPage()),
     UsageSource.task => (l10n.tasksTitle, const TasksPage()),
     UsageSource.apps => (l10n.usageAppsPermission, const PermissionAppsPage(permission: AppPermission.ai)),
     UsageSource.mail => (l10n.mailListTasks, const MailPrefsPage()),
@@ -803,8 +812,7 @@ class UsageSourcePage extends ConsumerWidget {
   }
 
   VoidCallback? _open(BuildContext context, WidgetRef ref, String id) => switch (source) {
-    // Remi Ally 只有一段一直延续的对话，不单独打开以前的某一段。
-    UsageSource.chat => ref.watch(allyOnProvider) || openRemiTab == null
+    UsageSource.chat => ref.read(pluginKernelProvider).get(conversationContinuous, null) || openRemiTab == null
         ? null
         : () {
             final l10n = L10n.of(context);

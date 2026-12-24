@@ -26,7 +26,6 @@ import '../../state/mail.dart';
 import '../../state/mailbox.dart';
 import '../../state/places.dart';
 import '../../state/plugins.dart';
-import '../../state/proactive.dart' show allyOnProvider;
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/shell_tabs.dart';
@@ -37,7 +36,6 @@ import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../update/update_provider.dart';
 import '../../voice/speech_client.dart';
-import '../assistant/ally/ally_page.dart';
 import '../assistant/amap_settings_page.dart';
 import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
@@ -368,23 +366,17 @@ final builtinSettings = [
     // 这几页要等设置读出来才进得去。
     rows: (l10n, watch) {
       final remi = [l10n.assistantName];
-      final ally = [
-        if (watch(allyOnProvider))
-          ..._page([...remi, l10n.oneChatTitle], AllyPage.new, [
-            l10n.allyLevel,
-            l10n.allyNotices,
-            l10n.allyInterests,
-            l10n.allyQuiet,
-            l10n.allyOff,
-          ]),
+      final optional = [
+        for (final o in watch(enabledOptionalProvider))
+          if (o.settings case final s?) ..._page([...remi, s.title(l10n)], s.page, s.rows(l10n)),
       ];
-      if (watch(assistantConfigProvider).value == null || watch(voiceConfigProvider).value == null) return ally;
+      if (watch(assistantConfigProvider).value == null || watch(voiceConfigProvider).value == null) return optional;
       final mailboxes = _mailboxes(watch);
       final authPages = watch(remiAuthorizationPagesProvider);
       return [
-        ...ally,
+        ...optional,
         ..._page(remi, AssistantSettingsPage.new, [
-          l10n.oneChatTitle,
+          for (final o in watch(optionalPluginsProvider)) ?o.settings?.title(l10n),
           l10n.assistantSettingsThinking,
           l10n.assistantMemoryUse,
           l10n.assistantMemoryListTitle,

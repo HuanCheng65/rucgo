@@ -15,12 +15,10 @@ import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
 import '../plugins/kernel.dart';
-import 'ally_chats.dart';
 import 'assistant.dart';
 import 'chat_history.dart';
 import 'chat_log.dart' show MessagePosted, lastMoved;
 import 'plugins.dart';
-import 'proactive.dart' show allyOnProvider;
 
 /// 要往一段对话里接新的一条时，那段现在的样子。
 class SplitInput {
@@ -41,6 +39,18 @@ class SplitInput {
 /// 该不该另起一段。只由 App 自带的插件定。
 const conversationSplit = SyncMethod<SplitInput, bool>(
   'conversation.split@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
+/// 存着的各段里，哪些能往里接、算在主对话里。只由 App 自带的插件定。
+const conversationOwn = SyncMethod<List<ChatSummary>, List<ChatSummary>>(
+  'conversation.own@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
+/// 主对话是不是一段一直延续的对话：是的话，以前的某一段不单独打开。只由 App 自带的插件定。
+const conversationContinuous = SyncMethod<void, bool>(
+  'conversation.continuous@1',
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
@@ -67,6 +77,8 @@ class KeepConversationPlugin extends Plugin {
   @override
   void setup(PluginScope scope) => scope
     ..provideSync(conversationSplit, (_) => false)
+    ..provideSync(conversationOwn, (all) => all)
+    ..provideSync(conversationContinuous, (_) => false)
     ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[])
     ..provide(childReport, (_) => false);
 }
@@ -196,9 +208,7 @@ class Conversations {
     return chat.conversation == latest.id && chat.absorb(posted);
   }
 
-  /// 能往里接的：启用着 Remi Ally 时只有它自己的那些。
-  List<ChatSummary> _open(List<ChatSummary> all) =>
-      _ref.read(allyOnProvider) ? _ref.read(allyChatsProvider.notifier).of(all) : all;
+  List<ChatSummary> _open(List<ChatSummary> all) => _ref.read(pluginKernelProvider).get(conversationOwn, all);
 
   Future<bool> _split(String id, DateTime now) async {
     final open = _ref.read(assistantChatProvider.notifier).conversation == id;

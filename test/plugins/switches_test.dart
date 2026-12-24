@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/plugins/optional.dart';
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/switches.dart';

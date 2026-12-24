@@ -26,10 +26,11 @@ import '../plugins/conversation_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/memory_plugin.dart';
-import '../plugins/builtin/one_chat/one_chat_plugin.dart';
+import '../plugins/builtin/one_chat/optional.dart';
 import '../plugins/hook_trial.dart' show AskedData;
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
+import '../plugins/optional.dart';
 import '../plugins/points.dart';
 import '../plugins/reminder_services.dart';
 import '../plugins/switches.dart';
@@ -97,19 +98,20 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   return kernel;
 });
 
-/// App 自带、用户能开关的插件（如 Beta）。编号要与 [create] 出来的一致，开关存在
-/// [PluginSwitches]。
-class OptionalPlugin {
-  const OptionalPlugin({required this.id, required this.create, this.byDefault = false});
-
-  final String id;
-  final Plugin Function(Ref ref) create;
-  final bool byDefault;
-}
-
 final optionalPluginsProvider = Provider<List<OptionalPlugin>>(
-  (ref) => const [OptionalPlugin(id: OneChatPlugin.pluginId, create: OneChatPlugin.new)],
+  (ref) => const [oneChatOptional],
+  name: 'optionalPlugins',
 );
+
+/// 哪几个能开关的自带插件开着。
+final enabledOptionalProvider = Provider<List<OptionalPlugin>>((ref) {
+  PluginSwitches.changes.addListener(ref.invalidateSelf);
+  ref.onDispose(() => PluginSwitches.changes.removeListener(ref.invalidateSelf));
+  return [
+    for (final o in ref.watch(optionalPluginsProvider))
+      if (PluginSwitches.isOn(o.id, byDefault: o.byDefault)) o,
+  ];
+}, name: 'enabledOptional');
 
 final _appsOf = Expando<_MiniAppPlugins>();
 
