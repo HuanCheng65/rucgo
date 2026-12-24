@@ -178,10 +178,9 @@ class OneChatPlugin extends Plugin {
     final lines = [
       for (final kind in agentKindsOf(_ref))
         for (final child in kind.active())
-          '- ${kind.id}:${child.id} ${kind.label}「${child.name}」'
-              '${switch (child.since) {
-            final since? => '，${hm(since)} 开始办理${child.step == null ? '' : '，最近一步：${child.step}'}',
-            null => '，等用户回答：${child.question}',
+          '- ${kind.id}:${child.id} ${kind.label}「${child.name}」，${switch (child.since) {
+            final since? => '${hm(since)} 开始办理${child.step == null ? '' : '，最近一步：${child.step}'}',
+            null => '等用户回答：${child.question}',
           }}',
     ];
     return lines.isEmpty ? null : PromptSection('running', '<running>\n${lines.join('\n')}\n</running>');
