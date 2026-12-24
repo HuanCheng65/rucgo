@@ -38,7 +38,7 @@ File? fileInWorkspace(String path, {required String? work, required String? file
 /// 挂载：
 /// - /work：可读写，只属于这段对话。对话存着时在 [workDir]，跟着对话保存、删对话时一起删；
 ///   不存时在临时文件夹里，换对话时删掉。
-/// - /files：用户在这段对话里发来的文件，只读。放在 [filesDir]，存与删同 /work。
+/// - /files：用户在这段对话里发来的文件和 web_fetch 下载的文件，只读。放在 [filesDir]，存与删同 /work。
 /// - /skills：做法说明，只读（见 `skills.dart`）。
 /// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
 /// - /tmp：临时文件夹，用完即弃。
@@ -92,7 +92,7 @@ class ChatWorkspace {
     return (Directory('${_tmp.path}/$name')..createSync()).path;
   }
 
-  /// 用户发来的文件放在磁盘上的哪里（/files）。
+  /// 用户发来的和 web_fetch 下载的文件放在磁盘上的哪里（/files）。
   String get filesPath => filesDir ?? _tmpDir('files');
 
   /// /work 在磁盘上的位置。

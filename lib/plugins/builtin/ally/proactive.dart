@@ -122,7 +122,7 @@ const weekPrompt = '''
 
 $_voice''';
 
-const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan', 'campus_search', 'web_fetch'];
+const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan', 'campus_search', 'web_fetch', 'read'];
 
 /// 简报几点写。通知在第一节课前 1 小时、最晚 [_latest] 发，见 [briefingNoticeAt]。
 const _briefingTime = DailyAt(7);

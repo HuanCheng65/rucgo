@@ -31,10 +31,13 @@ class OpenWeb {
   final bool Function(InternetAddress address) _public;
   final SecurityContext? _trust;
 
-  static const maxBytes = 20 * 1024 * 1024;
+  static const maxBytes = 50 * 1024 * 1024;
   static const maxHops = 5;
   static const _connectTimeout = Duration(seconds: 10);
   static const _timeout = Duration(seconds: 30);
+
+  /// 文件（论文 PDF 常有十几 MB）下载的时限。
+  static const _downloadTimeout = Duration(minutes: 2);
 
   Future<CampusResponse> fetch(Uri url) async {
     final client = HttpClient()
@@ -43,13 +46,22 @@ class OpenWeb {
       ..userAgent = await userAgent()
       ..connectionFactory = _connect;
     try {
-      return await _follow(client, url).timeout(_timeout);
+      final (landed, response) = await _follow(client, url).timeout(_timeout);
+      final type = response.headers.value(HttpHeaders.contentTypeHeader) ?? '';
+      final text = type.isEmpty || type.contains('html') || type.startsWith('text/');
+      return CampusResponse(
+        url: landed,
+        status: response.statusCode,
+        contentType: type,
+        bytes: await _read(landed, response).timeout(text ? _timeout : _downloadTimeout),
+      );
     } finally {
       client.close(force: true);
     }
   }
 
-  Future<CampusResponse> _follow(HttpClient client, Uri start) async {
+  /// 跟完跳转，返回最后的地址与还没读内容的回应。
+  Future<(Uri, HttpClientResponse)> _follow(HttpClient client, Uri start) async {
     var url = start;
     for (var hop = 0; hop <= maxHops; hop++) {
       if (refusal(url) case final String reason) throw WebPageRefused(url, reason);
@@ -65,12 +77,7 @@ class OpenWeb {
         url = url.resolve(location);
         continue;
       }
-      return CampusResponse(
-        url: url,
-        status: response.statusCode,
-        contentType: response.headers.value(HttpHeaders.contentTypeHeader) ?? '',
-        bytes: await _read(url, response),
-      );
+      return (url, response);
     }
     throw WebPageRefused(start, '跳转超过 $maxHops 次');
   }

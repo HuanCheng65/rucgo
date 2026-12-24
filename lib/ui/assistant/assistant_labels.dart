@@ -45,6 +45,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       WebSearchTopic(query: final String q, papers: true) => l10n.assistantStepPaperSearch(q),
       WebSearchTopic(query: final String q) => l10n.assistantStepCampusSearchDone(q),
       WebSearchTopic() => l10n.assistantStepWebSearch,
+      CampusReadTopic(title: final String t, download: true) => l10n.assistantStepDownloadDone(t),
       CampusReadTopic(title: final String t) => l10n.assistantStepCampusReadDone(t),
       CampusReadTopic() => l10n.assistantStepCampusRead,
       CampusImageTopic(title: final String t) => l10n.assistantStepCampusImageDone(t),

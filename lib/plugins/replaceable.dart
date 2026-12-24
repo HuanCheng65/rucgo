@@ -58,7 +58,7 @@ const _tools = {
   'grades_search': ('查成绩', '查成绩与绩点'),
   'campus_search': ('搜学校网站', '搜学校各网站的通知、规章、办事指南'),
   'web_search': ('搜索互联网', '搜索互联网上的网页与学术论文'),
-  'web_fetch': ('读网页', '读网页与附件的正文，campus_search 和 web_search 查到的靠它读'),
+  'web_fetch': ('读网页', '读网页，下载其中的附件和图片，campus_search 和 web_search 查到的靠它读'),
   'card_overview': ('查校园卡', '查校园卡余额、流水与宿舍电量'),
   'place_search': ('查地点', '查校内外的地点与店铺'),
   'route_plan': ('查路线', '查两地之间的路线与用时'),

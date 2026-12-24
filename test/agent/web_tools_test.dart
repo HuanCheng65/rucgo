@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/session.dart';
@@ -9,6 +10,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/web_fetch.dart';
 import 'package:rucgo/agent/tools/web_search.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/web/access.dart';
 import 'package:rucgo/web/engine.dart';
 import 'package:rucgo/web/open_web.dart';
@@ -70,7 +72,14 @@ CampusResponse _html(Uri url, String body, {int status = 200, String type = 'tex
     },
     hosted: hosted,
   );
-  final context = ToolContext(data: FakeData(onWeb: on ? web : null), refs: RefTable(), now: DateTime(2026, 12, 25));
+  final folder = Directory.systemTemp.createTempSync('web-files-');
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final context = ToolContext(
+    data: FakeData(onWeb: on ? web : null),
+    refs: RefTable(),
+    now: DateTime(2026, 12, 25),
+    workspace: ChatWorkspace(shell: () async => '', filesDir: folder.path),
+  );
   context.campus.allow(_page);
   return (
     box: ToolBox([const WebSearchTool(), WebFetchTool(directory: testDirectory)], context: context),
@@ -122,6 +131,19 @@ void main() {
       'cited': 12,
       'pdf': 'f_1',
     });
+  });
+
+  test('论文的 PDF 下载到 /files', () async {
+    final s = _setup(
+      papers: [Paper(title: '数字经济', page: Uri.parse('https://x.org/a'), pdf: Uri.parse('https://x.org/pdf/2406.12345'))],
+      open: (url) => CampusResponse(url: url, status: 200, contentType: 'application/pdf', bytes: ascii.encode('%PDF-1.7')),
+    );
+    await _call(s.box, 'web_search', {'query': '数字经济', 'type': 'paper'});
+    final out = await _call(s.box, 'web_fetch', {'target': 'f_1'});
+    expect((out['id'], out['path']), ('f_1', '/files/数字经济.pdf'));
+    expect(s.context.workspace!.fileAt('/files/数字经济.pdf')!.readAsStringSync(), '%PDF-1.7');
+    // 下载的不经过浏览器。
+    expect(s.steps, ['open https://x.org/pdf/2406.12345']);
   });
 
   test('搜了没有结果写在 note，搜不了写在 error', () async {
