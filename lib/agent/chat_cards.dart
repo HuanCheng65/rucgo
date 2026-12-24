@@ -105,7 +105,7 @@ List<CardSnapshot> _snapshot(AssistantCard card, String tool) {
         (record: MailRecord(MailDraftData.of(draft, version: version)), outcome: null),
       ],
     TaskConfirmCard() => throw StateError('主对话里不该有任务待确认卡'),
-    CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || AppBuildCard() => const [],
+    CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || ChildCard() => const [],
   };
 }
 

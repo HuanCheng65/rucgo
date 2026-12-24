@@ -34,8 +34,9 @@ void main() {
     final model = _Checker(['否', '理由：用户只要看成绩\n改法：别点退课\n结论：否']);
     final jobs = BuildJobs(
       CapabilityRegistry(const []),
-      (project, appId) => throw UnimplementedError(),
-      authorization: () async => AuthSession(
+      (project, appId, thread) => throw UnimplementedError(),
+      authorization: (record) async => AuthSession(
+        record: record,
         store: MemoryAuthStore(),
         connect: (_) => model, defaultModel: () => 'm', scene: CheckScene.builder,
         now: DateTime.now,

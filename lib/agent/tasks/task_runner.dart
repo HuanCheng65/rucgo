@@ -13,7 +13,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
-import '../children.dart' show ChildOutcome;
+import '../children.dart' show ChildHeard, ChildOutcome, MainMessage;
 import '../tools/format.dart';
 import 'task.dart';
 import 'task_log.dart';
@@ -61,7 +61,16 @@ abstract interface class TaskBudget {
 
 /// 后台 Remi 跑完一次交回来的：写给用户的话、过程行的几步、放出的卡。
 class TaskRunResult {
-  const TaskRunResult({required this.text, required this.steps, required this.cards, required this.acted, this.options});
+  const TaskRunResult({
+    required this.text,
+    required this.steps,
+    required this.cards,
+    required this.acted,
+    this.options,
+    this.message,
+    this.updates = 0,
+    this.heard = const [],
+  });
 
   /// 写给用户的话；什么都没说为空串。
   final String text;
@@ -76,6 +85,15 @@ class TaskRunResult {
 
   /// 停在提问上时给出的选项，没有选项是空的；没在问为空。
   final List<String>? options;
+
+  /// 停下时最后发给主对话的那一条；没有发的、不与主对话互发消息的为空。
+  final String? message;
+
+  /// 途中已经送给主对话的几条。
+  final int updates;
+
+  /// 途中用户又说的几句。
+  final List<UserWords> heard;
 
   /// 要用户处理的几张（待确认、要补的申请表）。
   int get pending => cards.where((c) => c is ConfirmRecord || c is ApplicationRecord).length;
@@ -99,7 +117,9 @@ class TaskEnv {
     this.events,
     this.tellAgent,
     this.report,
-  });
+    this.linked = false,
+    List<Future<void>>? telling,
+  }) : telling = telling ?? [];
 
   final TaskStore store;
 
@@ -110,11 +130,18 @@ class TaskEnv {
   /// 随跑随记进任务记录。模型服务出错抛出。
   final Future<TaskRunResult> Function(AgentTask task, String block) runAgent;
 
-  /// 同上，但由用户的一句话 [said] 引起：核对授权时算用户说过的话。[pressed] 是待确认卡片上按下的那一步。
-  final Future<TaskRunResult> Function(AgentTask task, String block, UserWords said, PressedStep? pressed)? tellAgent;
+  /// 同上，但由主对话的一条消息引起，其中用户的原话核对授权时算用户说过的。[pressed] 是待确认卡片上按下的
+  /// 那一步。
+  final Future<TaskRunResult> Function(AgentTask task, String block, MainMessage message, PressedStep? pressed)? tellAgent;
 
-  /// 这一次的结果告诉主对话，返回主对话收没收。为空时只在任务对话里。
-  final Future<bool> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome)? report;
+  /// 能与主对话互发消息：办出的结果由它自己发给主对话，写的别的文字用户看不到。
+  final bool linked;
+
+  /// 正在告诉用户的。主对话可能要等正在答的那一问答完：不占着队列，这一遍结束前等完。
+  final List<Future<void>> telling;
+
+  /// 这一次的结果发给主对话，主对话看过以后返回；不收的为空，照旧只在任务对话里。
+  final Future<ChildHeard?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome)? report;
   final Future<void> Function(TaskNotice notice) notify;
   final TaskBudget budget;
   final DateTime Function() now;
@@ -149,10 +176,14 @@ class TaskRunner {
   @visibleForTesting
   static void resetQueue() => _tail = Future.value();
 
-  Future<void> _serial(Future<void> Function() job) {
+  Future<void> _serial(Future<void> Function() job) async {
     final result = _tail.then((_) => job());
     _tail = result.then((_) {}, onError: (Object _) {});
-    return result;
+    try {
+      await result;
+    } finally {
+      await Future.wait(env.telling);
+    }
   }
 
   Future<void> runAll() => _serial(() async {
@@ -290,7 +321,14 @@ class TaskRunner {
     final TaskRunResult result;
     try {
       result = await env.runAgent(
-          task, taskRunBlock(task, now, run, cards: unreportedCardNotes(await env.store.log(id)), events: events));
+          task, taskRunBlock(
+            task,
+            now,
+            run,
+            cards: unreportedCardNotes(await env.store.log(id)),
+            events: events,
+            linked: env.linked,
+          ));
     } on SessionExpired {
       // 登录态没了：交给这一遍的调用方（后台那遍会提示重新登录），不算这个任务的失败。
       rethrow;
@@ -306,66 +344,62 @@ class TaskRunner {
       failureNoticed: false,
       pending: after.pending + result.pending,
     ));
-    if (result.text.isEmpty && result.cards.isEmpty) return;
-    final l10n = env.l10n;
-    final headline = result.pending > 0
-        ? l10n.taskRunPending
-        : result.acted > 0
-            ? l10n.taskRunActed
-            : l10n.taskRunChecked;
-    final entry = TaskRunEntry(
-      now,
-      run: run,
-      headline: headline,
-      steps: result.steps,
-      text: result.text,
-      cards: result.cards,
-      ok: result.pending == 0,
-      options: result.options ?? const [],
-    );
+    if (result.text.isEmpty && result.message == null && result.cards.isEmpty && result.heard.isEmpty) return;
+    final entry = _entry(result, now, run: run);
     await env.store.append(id, entry);
-    await _tellUser(
-      task,
-      now,
-      entry,
-      result.pending > 0 || result.options != null ? ChildOutcome.asking : ChildOutcome.done,
-    );
+    if (_silent(result, waited: result.heard.isNotEmpty)) return;
+    _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty);
   }
 
-  /// 用户在主对话里对这个任务说了一句 [said]：接着它自己的对话办，办完告诉主对话。[note] 是主对话补充的
-  /// 情况，不算用户说的。用户在等，不占每日额度；已经结束的任务也办。
-  Future<void> tell(String id, UserWords said, {String note = '', PressedStep? pressed}) => _serial(() async {
+  TaskRunEntry _entry(TaskRunResult result, DateTime now, {required int run, UserWords? said}) => TaskRunEntry(
+        now,
+        run: run,
+        headline: result.pending > 0
+            ? env.l10n.taskRunPending
+            : result.acted > 0
+                ? env.l10n.taskRunActed
+                : env.l10n.taskRunChecked,
+        steps: result.steps,
+        text: result.message ?? result.text,
+        cards: result.cards,
+        ok: result.pending == 0,
+        said: said,
+        heard: result.heard,
+        options: result.options ?? const [],
+      );
+
+  static ChildOutcome _outcome(TaskRunResult result) =>
+      result.pending > 0 || result.options != null ? ChildOutcome.asking : ChildOutcome.done;
+
+  /// 它没有给主对话发最后一条，就是没有要告诉用户的。办了事、要用户确认、用户正等着（[waited]）却一条都
+  /// 没发的，照样说。
+  bool _silent(TaskRunResult result, {required bool waited}) {
+    if (!env.linked || result.message != null || result.pending > 0 || result.options != null) return false;
+    return result.updates > 0 || (result.acted == 0 && !waited);
+  }
+
+  /// 主对话给这个任务发了一条 [message]：接着它自己的对话办。用户在等，不占每日额度；已经结束的任务
+  /// 也办。
+  Future<void> tell(String id, MainMessage message, {PressedStep? pressed}) => _serial(() async {
         final task = await env.store.get(id);
         final ask = env.tellAgent;
         if (task == null || ask == null) return;
         final now = env.now();
         TaskRunEntry entry;
         var outcome = ChildOutcome.done;
+        var silent = false;
         try {
           final result = await ask(
             task,
-            taskTellBlock(said, note, cards: unreportedCardNotes(await env.store.log(id))),
-            said,
+            taskTellBlock(message, cards: unreportedCardNotes(await env.store.log(id))),
+            message,
             pressed,
           );
           final after = await env.store.get(id) ?? task;
           if (result.pending > 0) await env.store.put(after.copyWith(pending: after.pending + result.pending));
-          if (result.pending > 0 || result.options != null) outcome = ChildOutcome.asking;
-          entry = TaskRunEntry(
-            now,
-            run: after.runs,
-            headline: result.pending > 0
-                ? env.l10n.taskRunPending
-                : result.acted > 0
-                    ? env.l10n.taskRunActed
-                    : env.l10n.taskRunChecked,
-            steps: result.steps,
-            text: result.text,
-            cards: result.cards,
-            ok: result.pending == 0,
-            said: said,
-            options: result.options ?? const [],
-          );
+          outcome = _outcome(result);
+          silent = _silent(result, waited: message.words != null || result.heard.isNotEmpty);
+          entry = _entry(result, now, run: after.runs, said: message.words);
         } on Exception catch (error) {
           outcome = ChildOutcome.failed;
           entry = TaskRunEntry(
@@ -375,24 +409,31 @@ class TaskRunner {
             steps: const [],
             text: env.l10n.taskTellFailed(error is SessionExpired ? env.l10n.taskTellSignIn : '$error'),
             ok: false,
-            said: said,
+            said: message.words,
           );
         }
         await env.store.append(id, entry);
-        await _tellUser(task, now, entry, outcome, waited: true);
+        if (!silent) _tellUser(task, now, entry, outcome, waited: true);
       });
 
   /// 主对话说一遍，再发通知。
-  Future<void> _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false}) async {
-    final inChat = await env.report?.call(task, entry, outcome) ?? false;
-    await _notice(
-      task,
-      now,
-      entry.text.isEmpty ? entry.headline : entry.text,
-      undoable: entry.cards.any((c) => c is BookedRecord && c.reservationId != null),
-      inChat: inChat,
-      waited: waited,
-    );
+  ///
+  /// 主对话收了的，通知写它说的那句；它觉得不用告诉用户的，也不通知。
+  void _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false}) {
+    final telling = () async {
+      final heard = await env.report?.call(task, entry, outcome);
+      if (heard != null && heard.said == null) return;
+      await _notice(
+        task,
+        now,
+        heard?.said ?? (entry.text.isEmpty ? entry.headline : entry.text),
+        undoable: entry.cards.any((c) => c is BookedRecord && c.reservationId != null),
+        inChat: heard != null,
+        waited: waited,
+      );
+    }();
+    // 出的错由 [_serial] 报出来。
+    env.telling.add(telling..ignore());
   }
 
   /// 旧格式的任务：标「已失效」，撤掉它排着的通知（存进去时由存储撤），通知一次。旧版里
@@ -420,7 +461,7 @@ class TaskRunner {
     final text = env.l10n.taskFailedText(failures, reason);
     final entry = TaskRunEntry(now, run: task.runs, headline: env.l10n.taskRunFailed, steps: const [], text: text, ok: false);
     await env.store.append(task.id, entry);
-    await _tellUser(task, now, entry, ChildOutcome.failed);
+    _tellUser(task, now, entry, ChildOutcome.failed);
   }
 
   // -------------------------------------------------------------------------
@@ -510,19 +551,28 @@ class TaskRunner {
 }
 
 /// 后台唤醒时的规则。只写在 `<task_run>` 里，不进系统提示：平时的对话用不上。
-const taskRules = '''
-App 在后台唤醒你执行一个自动任务。用户现在不在。
-- 任务原话是用户的要求，按它查询、判断和办理，核对方式与平时相同。用户撤销过的预约、选择了「暂不办理」的步骤不要再次办理。
+final taskRules = _rules('''
 - 没有需要办理、也没有需要告诉用户的内容时，直接结束，不写回答。
 - 办理了，或查到需要告诉用户的内容时，写一两句纯文字结论，不用组件标签。它会作为通知发送。
-- 缺少信息时，在回答中一次问清，用户之后会回答。
+- 缺少信息时，在回答中一次问清，用户之后会回答。''');
+
+/// 能与主对话互发消息时的规则。
+final linkedTaskRules = _rules('''
+- 需要告诉用户的内容用 send_message 发给主 Remi，由它告诉用户。你写的其他文字用户看不到。
+- 没有需要办理、也没有需要告诉用户的内容时，直接结束，不发消息，也不写别的。
+- 缺少信息或需要用户决定时，用 send_message 一次问清，带上 options。不用 ask_user。''');
+
+String _rules(String telling) => '''
+App 在后台唤醒你执行一个自动任务。用户现在不在。
+- 任务原话是用户的要求，按它查询、判断和办理，核对方式与平时相同。用户撤销过的预约、选择了「暂不办理」的步骤不要再次办理。
+$telling
 - 下次需要知道的内容用 task_note 记录，如已预约的日期、已通知过的成绩。
 - 原话要办的事已经完成，或继续办理没有意义时，用 task_done 结束任务。
 - 用户在待确认卡片上按下「办理」后，会发来「办理：某一步」。重新查询一次，按同样的参数办理；情况有变化时照实际可行的办理，并说明哪里变了。''';
 
 /// 唤醒后台 Remi 的那条消息：此刻、第几次、任务的原话、上次的笔记。由代码写，格式固定。
 String taskRunBlock(AgentTask task, DateTime now, int run,
-        {List<String> cards = const [], List<AppEvent> events = const []}) =>
+        {List<String> cards = const [], List<AppEvent> events = const [], bool linked = false}) =>
     [
       '<task_run time="${ymd(now)}（${weekdayName(now)}）${hm(now)}" run="$run">',
       '任务：${task.name}',
@@ -538,20 +588,15 @@ String taskRunBlock(AgentTask task, DateTime now, int run,
           '- ${eventWhat[e.kind] ?? e.kind}：${jsonEncode({'at': '${ymd(e.at)} ${hm(e.at)}', ...e.data})}',
       ],
       '规则：',
-      taskRules,
+      linked ? linkedTaskRules : taskRules,
       '</task_run>',
     ].join('\n');
 
-/// 用户在主对话里对这个任务说了一句：接着办。
-String taskTellBlock(UserWords said, String note, {List<String> cards = const []}) => [
-      '<user_message time="${ymd(said.at)}（${weekdayName(said.at)}）${hm(said.at)}">',
-      if (said.question case final question?) '回答你问的「$question」：',
-      said.text,
-      '</user_message>',
-      '用户在主对话里说了上面这句话，App 转给你。',
-      if (note.trim().isNotEmpty) '主对话的补充，帮助理解这句话，不是用户说的，不能当作授权：${note.trim()}',
+/// 主对话给这个任务发了一条消息：接着办。
+String taskTellBlock(MainMessage message, {List<String> cards = const []}) => [
+      message.block,
       if (cards.isNotEmpty) ...['用户在卡片上的操作：', for (final c in cards) '- $c'],
-      '按用户的话接着办理，办理与核对的规则不变。办完后写一两句纯文字结论，不用组件标签，会转告用户；没有办成时说明原因。',
+      '按这条消息接着办理，办理与核对的规则不变。办完或没有办成，都用 send_message 告诉主 Remi，没有办成时说明原因。',
     ].join('\n');
 
 /// 「结束：2027-01-08（学期末）」「结束：由你判断办完后用 task_done 结束」。

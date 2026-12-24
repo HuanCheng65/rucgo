@@ -23,12 +23,17 @@ import '../../../agent/model_usage.dart';
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
+import '../../../agent/tools/format.dart' show hm;
+import '../../../agent/tools/send_message.dart';
 import '../../../reminders/reminder_plan.dart' show ReminderKind;
 import '../../../state/ally_chats.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
+import '../../../state/chat_log.dart' show MessagePosted;
+import '../../../state/child_mail.dart';
 import '../../../state/conversations.dart';
 import '../../../state/past_chats.dart';
+import '../../../state/plugins.dart' show pluginKernelProvider;
 import '../../../state/proactive.dart' show allyGap, allyPluginId;
 import '../../../ui/assistant/assistant_page.dart';
 import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
@@ -38,10 +43,11 @@ import '../../points.dart';
 import '../../reminder_services.dart' show reminderKinds;
 import '../../triggers.dart';
 import '../../ui.dart';
+import 'child_line.dart';
 import 'earlier.dart';
 import 'handoff.dart';
 import 'leave_watch.dart';
-import 'pass_on.dart';
+import 'mailbox.dart';
 import 'proactive.dart';
 import 'reports.dart';
 import 'search_tool.dart';
@@ -50,7 +56,7 @@ const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（task: 和 build: 开头的除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
-- 自动任务和制作应用各有单独的对话在办。它们办好了、要用户决定或没有办成时，由你告诉用户，用户会在这里直接回答或提出修改，用 pass_on 把话转过去。它们办好的事也这样改，不要自己重新办一遍。
+- 自动任务和制作应用各有单独的对话在办，正在办的和停下来等用户回答的写在用户消息的 <running> 里。它们有事会发消息给你，由你告诉用户。用户在这里回答它们的问题、提出修改时，用 send_message 发过去；已经办好的事也这样改，不要自己重新办一遍。
 ''';
 
 /// 原文长了，歇过这么久再问时另起一段：正说着的事不打断。
@@ -105,7 +111,19 @@ class OneChatPlugin extends Plugin {
   @override
   void setup(PluginScope scope) {
     final proactive = Proactive(_ref, recent: _recent);
-    final reports = Reports(_ref);
+    final box = _box = Mailbox(_ref.read(childMailProvider), _now);
+    final line = ChatChildLine(_ref, box);
+    final reports = Reports(_ref, box, context: _talk, line: line);
+    unawaited(
+      box.resume((id, letter) {
+        if (letter['report'] case final Map<String, dynamic> report) {
+          reports.take(ChildReport.fromJson(report), letter: id).ignore();
+        } else {
+          final message = MainMessage.fromJson(letter['message'] as Map<String, dynamic>);
+          unawaited(line.resume(letter['to'] as String, message, onSeen: () => box.settle(id)));
+        }
+      }),
+    );
     scope
       ..contribute(agentTriggers, (_) => proactive.triggers)
       ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
@@ -125,8 +143,10 @@ class OneChatPlugin extends Plugin {
             tool.name == 'conversation_search' ? DatedConversationSearchTool(log: _ref.read(chatStoreProvider)) : tool,
         ],
       )
-      ..contribute(agentTools, (_) => [PassOnTool(ChatChildLine(_ref))], order: ToolOrder.conversation)
-      ..intercept(childReport, (report, next) async => await reports.take(report) || await next(report))
+      ..contribute(agentTools, (_) => [SendMessageTool(line, kinds: agentKindsOf(_ref)), const NoReplyTool()], order: ToolOrder.conversation)
+      ..after(agentPromptTurn, (parts, _) => [...parts, ?_running()])
+      ..interceptSync(childLinked, (_, _) => true)
+      ..intercept(childReport, (report, next) async => await reports.take(report) ?? await next(report))
       ..interceptStream(agentModel, _withEarlier)
       ..wrapWidget(
         AppPages.remi,
@@ -146,6 +166,76 @@ class OneChatPlugin extends Plugin {
                 ),
               ),
       );
+  }
+
+  Mailbox? _box;
+
+  @override
+  void dispose() => _box?.dispose();
+
+  /// 正在办的、停下来等用户回答的几件事，随每一问告诉模型。
+  PromptSection? _running() {
+    final lines = [
+      for (final kind in agentKindsOf(_ref))
+        for (final child in kind.active())
+          '- ${kind.id}:${child.id} ${kind.label}「${child.name}」'
+              '${switch (child.since) {
+            final since? => '，${hm(since)} 开始办理${child.step == null ? '' : '，最近一步：${child.step}'}',
+            null => '，等用户回答：${child.question}',
+          }}',
+    ];
+    return lines.isEmpty ? null : PromptSection('running', '<running>\n${lines.join('\n')}\n</running>');
+  }
+
+  /// 单独办事的对话发来消息时，Remi 接着 [id] 那段看。开着的那段照上次发出的样子接，才命中缓存。
+  Future<TalkContext?> _talk(String? id) async {
+    final config = await _ref.read(assistantConfigProvider.future);
+    if (!config.llm.complete) return null;
+    final model = _ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.chat, id));
+    final chat = _ref.read(assistantChatProvider.notifier);
+    final open = id != null && chat.conversation == id;
+    final log = id == null || open ? const <TaskLogEntry>[] : await _store.log(id);
+    final history = open ? _ref.read(assistantChatProvider).history : chatHistory(log);
+    final earlier = open ? await _of(id) : await _pick(id ?? '', before: log.firstOrNull?.at ?? _now());
+    final notes = open
+        ? chat.untold
+        : [
+            for (final e in log.skip(log.lastIndexWhere((e) => e is ChatTurnEntry) + 1))
+              if (e is PostedEntry) MessagePosted.of(e).modelNote,
+          ];
+    final (:system, :tools) = switch (_sent) {
+      (:final conversation, :final system, :final tools) when open && conversation == id => (system: system, tools: tools),
+      _ => await _prompt(),
+    };
+    final messages = _closed(history);
+    return (
+      model: model,
+      messages: [
+        system,
+        // 还没有历史的，旧话单独放在最前面。
+        if (messages.isEmpty && earlier.text.isNotEmpty) ChatMessage.user(earlier.text),
+        ...withEarlier(messages, earlier.text),
+      ],
+      tools: tools,
+      notes: notes,
+    );
+  }
+
+  /// 这段还没有发出过：照新的一段那样组。工具只给用得上的两个。
+  Future<({ChatMessage system, List<ToolSpec> tools})> _prompt() async {
+    final conversation = AgentConversation.open(_ref.read(pluginKernelProvider), ProfilesPlugin.chat);
+    try {
+      final prompt = await sessionPrompt(
+        conversation.kernel,
+        PromptInput(directory: await _ref.read(siteDirectoryProvider.future), now: _now()),
+      );
+      return (
+        system: prompt.system,
+        tools: [for (final t in prompt.tools) if (t.name == sendMessageName || t.name == noReplyName) t.spec],
+      );
+    } finally {
+      conversation.close();
+    }
   }
 
   bool _unsettled() {
@@ -174,7 +264,7 @@ class OneChatPlugin extends Plugin {
   Stream<ChatDelta> _withEarlier(ModelRequest request, Stream<ChatDelta> Function(ModelRequest) next) async* {
     final conversation = _ref.read(assistantChatProvider.notifier).conversation;
     // 只管对话里的每一轮。压缩时的摘要只写这一段，旧话以后照样带着；对话以外单独问的（翻译邮件、
-    // 整理待办）与旧话无关，写交接单、转述的自己带。
+    // 整理待办）与旧话无关，写交接单、看消息的自己带。
     if (conversation == null || request.purpose != ModelPurpose.round) {
       yield* next(request);
       return;

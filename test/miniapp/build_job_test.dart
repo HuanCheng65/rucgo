@@ -136,8 +136,8 @@ void main() {
       ]),
     ]);
     AppBuilder? opened;
-    final jobs = BuildJobs(registry, (project, appId) async {
-      final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+    final jobs = BuildJobs(registry, (project, appId, thread) async {
+      final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
       addTearDown(b.dispose);
       return opened = b;
     });
@@ -203,8 +203,8 @@ void main() {
       // 重开以后：用户回答。
       ('好的', const []),
     ]);
-    BuildJobs jobs() => BuildJobs(registry, (project, appId) async {
-          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+    BuildJobs jobs() => BuildJobs(registry, (project, appId, thread) async {
+          final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
           addTearDown(b.dispose);
           return b;
         });
@@ -239,8 +239,8 @@ void main() {
   });
 
   test('第一次回复前就出错：重开后说「继续」，用户原来的要求还在', () async {
-    BuildJobs jobs(ChatModel model) => BuildJobs(registry, (project, appId) async {
-          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+    BuildJobs jobs(ChatModel model) => BuildJobs(registry, (project, appId, thread) async {
+          final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
           addTearDown(b.dispose);
           return b;
         });
@@ -264,8 +264,8 @@ void main() {
         ('write', {'path': 'app.json', 'content': _json}),
       ]),
     ]), hang.future);
-    BuildJobs jobs() => BuildJobs(registry, (project, appId) async {
-          final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+    BuildJobs jobs() => BuildJobs(registry, (project, appId, thread) async {
+          final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
           addTearDown(b.dispose);
           return b;
         });

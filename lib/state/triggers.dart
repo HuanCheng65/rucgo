@@ -12,8 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/agent_loop.dart';
-import '../agent/agent_run.dart';
-import '../agent/agent_session.dart';
 import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
 import '../agent/authorization.dart' show Consequence;
@@ -26,10 +24,9 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
 import '../plugins/agent_services.dart';
 import '../plugins/triggers.dart';
-import 'agent_log.dart';
+import 'agent_thread.dart';
 import 'assistant.dart';
 import 'chat_log.dart';
-import 'chat_recorder.dart';
 import 'conversations.dart';
 import 'dependencies.dart';
 import 'hall_history.dart';
@@ -150,22 +147,11 @@ bool _readOnly(AgentTool t) =>
 Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n, {String? from}) async {
   final directory = await c.read(siteDirectoryProvider.future);
   final clock = c.read(assistantClockProvider);
-  late final ChatRecorder recorder;
-  late final AgentConversation conversation;
-  recorder = ChatRecorder(
-    now: clock,
-    onAdded: (event) => unawaited(conversation.kernel.emit(agentLogAdded, event)),
-  );
-  conversation = AgentConversation.open(
-    c.read(pluginKernelProvider),
-    ProfilesPlugin.background,
-    maxRounds: ask.maxRounds,
-    extra: [ConversationLogPlugin(AgentLog(log: () => recorder.log, add: recorder.add, now: clock))],
-  );
+  final thread = AgentThread(now: clock)..open(c.read(pluginKernelProvider), ProfilesPlugin.background, maxRounds: ask.maxRounds);
   try {
-    return await _ask(c, ask, l10n, directory, conversation, recorder, from);
+    return await _ask(c, ask, l10n, directory, thread, from);
   } finally {
-    conversation.close();
+    thread.close();
   }
 }
 
@@ -174,11 +160,10 @@ Future<String> _ask(
   BackgroundAsk ask,
   L10n l10n,
   SiteDirectory directory,
-  AgentConversation conversation,
-  ChatRecorder recorder,
+  AgentThread thread,
   String? from,
 ) async {
-  final kernel = conversation.kernel;
+  final kernel = thread.kernel!;
   // 从这种对话的名单里挑（被代替的、停用的不在里面）；外接的、用户应用的、要工作目录的都不在。
   final list = ToolsInput(directory);
   final known = {for (final t in [...kernel.get(agentTools, list), ...kernel.get(agentDeferredTools, list)]) t.name: t};
@@ -214,15 +199,13 @@ Future<String> _ask(
     ),
   );
   final system = ChatMessage.system(ask.system);
-  recorder
-    ..prompt(system, box.specs)
+  thread
+    ..add(WokenUp(now))
     ..add(QuestionPosted(now, ChatMessage.user(ask.opening)));
-  await for (final event in AgentSession().run(
-    conversation: conversation,
+  await for (final event in thread.run(
     model: c.read(chatModelFactoryProvider)(llm),
     system: system,
     tools: box,
-    history: recorder.log.of(historyView),
     cancelled: Completer<void>().future,
     withReasoning: llm.echoesReasoning,
     images: images,
@@ -231,9 +214,9 @@ Future<String> _ask(
     if (event case StepFinished(:final run)) {
       if (run.error case final SessionExpired expired) throw expired;
     }
-    recorder.apply(event, retryable: box.retryable);
+    thread.apply(event, retryable: box.retryable);
   }
   // 查到一半说的话不要，只要最后写的那段。
-  final last = recorder.log.of(historyView).lastWhere((m) => m.role == ChatRole.assistant);
+  final last = thread.history.lastWhere((m) => m.role == ChatRole.assistant);
   return stripCites(last.content).trim();
 }

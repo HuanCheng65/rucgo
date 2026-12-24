@@ -15,7 +15,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/tasks/task.dart' show ClassWake, EventWake, UserWords;
+import '../agent/children.dart' show MainMessage;
+import '../agent/tasks/task.dart' show ClassWake, EventWake;
 import '../agent/tasks/task_runner.dart' show PressedStep;
 import '../auth/topology.dart';
 import '../events/arrivals.dart';
@@ -383,10 +384,10 @@ final triggerWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) =
 /// App 此刻在屏幕上：用户看得到，不用再通知。
 bool appVisible() => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
-/// 用户在主对话里对任务 [id] 说了一句：接着它自己的对话办，办完由主对话告诉用户。
-Future<void> tellTaskFromChat(ProviderContainer c, String id, UserWords said, {String note = '', PressedStep? pressed}) {
+/// 主对话给任务 [id] 发了一条消息：接着它自己的对话办。[onSeen] 在它看到以后调。
+Future<void> tellTaskFromChat(ProviderContainer c, String id, MainMessage message, {PressedStep? pressed, void Function()? onSeen}) {
   final scheduler = c.read(reminderSchedulerProvider);
-  return tellTask(c, id, said, note: note, pressed: pressed, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
+  return tellTask(c, id, message, pressed: pressed, onSeen: onSeen, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
 
 TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(

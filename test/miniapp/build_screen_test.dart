@@ -126,7 +126,7 @@ void main() {
     final tmp = Directory.systemTemp.createTempSync('buildnokey');
     addTearDown(() => tmp.deleteSync(recursive: true));
     UserApps.useRoot(Directory('${tmp.path}/miniapps'));
-    final jobs = BuildJobs(CapabilityRegistry([]), (_, _) => throw StateError('不该开始制作'));
+    final jobs = BuildJobs(CapabilityRegistry([]), (_, _, _) => throw StateError('不该开始制作'));
     final job = await tester.runAsync(() => jobs.create());
     await tester.pumpWidget(ProviderScope(
       overrides: [
@@ -216,8 +216,8 @@ void main() {
           ('finish', {'summary': '已完成，现在可以：\n\n- **每小时**检查一次宿舍电量\n- 低于 `20 kWh` 时发通知'}),
         ]),
       ]);
-      final jobs = BuildJobs(registry, (project, appId) async {
-        final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+      final jobs = BuildJobs(registry, (project, appId, thread) async {
+        final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
         addTearDown(b.dispose);
         return b;
       });

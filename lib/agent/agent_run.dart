@@ -34,6 +34,7 @@ class AgentRun {
     this.output,
     this.maxRounds = 100,
     this.closingNote,
+    this.incoming,
     AgentMemory? memory,
   }) : memory = memory ?? AgentMemory();
 
@@ -71,6 +72,10 @@ class AgentRun {
 
   /// 收尾轮附在请求末尾的那句话，不给用 Remi 的说法（回答用户的问题）。
   final String Function(AgentLimit limit, String reason)? closingNote;
+
+  /// 取走跑的途中送到的消息（每条是写好了给模型看的样子）：每轮工具做完、准备停下时各取一次，接在历史后面
+  /// 接着跑。为空是不收。
+  final List<String> Function()? incoming;
 
   /// 这段对话里一问与一问之间要记的。
   final AgentMemory memory;

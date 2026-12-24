@@ -56,7 +56,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             ].join('\n'),
             question: (conversation: id, question: at),
           ));
-        case PostedEntry(:final at, :final text, :final children) when _within(at, from, before):
+        case PostedEntry(:final at, :final text, :final children) when text.isNotEmpty && _within(at, from, before):
           said.add((
             at: at,
             chat: id,

@@ -25,6 +25,8 @@ import '../plugins/calendar_services.dart';
 import '../plugins/conversation_services.dart';
 import '../plugins/data_services.dart';
 import '../plugins/miniapp_plugin.dart';
+import '../plugins/builtin/agents/build_agent.dart';
+import '../plugins/builtin/agents/task_agent.dart';
 import '../plugins/builtin/memory_plugin.dart';
 import '../plugins/builtin/one_chat/optional.dart';
 import '../plugins/hook_trial.dart' show AskedData;
@@ -65,6 +67,10 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));
   unawaited(kernel.install(SchoolActionsPlugin()));
   unawaited(kernel.install(BuiltinAgendaPlugin(asked: ref.read(askedDataProvider))));
+  // 主对话能交办的几种 Agent。加一种就在这里多装一个。
+  for (final p in [TaskAgentPlugin(ref), BuildAgentPlugin(ref)]) {
+    unawaited(kernel.install(p));
+  }
   // 装着的迷你应用：磁贴与服务页入口当场换好，同一帧里就找得到。
   final entries = _AppEntries(kernel);
   for (final changes in [UserApps.changes, PluginSwitches.changes]) {

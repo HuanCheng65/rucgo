@@ -317,7 +317,7 @@ void main() {
             acted: 1,
           );
       await env.store.put(_task());
-      await env.runner().run('1');
+      await env.runner().runAll();
       final entry = (await env.store.log('1')).single as TaskRunEntry;
       expect(entry.headline, '已办理');
       expect(entry.ok, true);
@@ -351,7 +351,7 @@ void main() {
         ..classEnd = DateTime(2026, 12, 1, 9, 35);
       env.agent = (_, _) async => const TaskRunResult(text: '成绩出了一门。', steps: [], cards: [], acted: 0);
       await env.store.put(_task());
-      await env.runner().run('1');
+      await env.runner().runAll();
       expect(env.notices.single.at, DateTime(2026, 12, 1, 9, 35));
       expect((await env.store.log('1')).single.at, _firstWake);
     });

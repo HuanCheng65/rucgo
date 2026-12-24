@@ -58,7 +58,7 @@ TaskCardRecord? recordOf(AssistantCard card, {required String tool}) => switch (
       MailDraftCard() => throw StateError('后台放出了邮件草稿：自动任务里没有邮箱的工具'),
       RepairFillCard() => throw StateError('后台放出了报修单：报修不在自动任务里办'),
       TaskConfirmCard() => throw StateError('后台放出了任务待确认卡：它只由记录重建'),
-      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || AppBuildCard() => null,
+      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || ChildCard() => null,
     };
 
 /// 由一条记录重建卡片。[of] 与 [index] 认出这张卡（结局记回记录时用），[outcome] 是它
@@ -190,8 +190,10 @@ CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
     switch (e) {
       case TaskAskEntry(:final question, :final at):
         record.userSaid(question, at: at);
-      case TaskRunEntry(:final said?):
-        recordUserWords(record, said);
+      case TaskRunEntry(:final said, :final heard):
+        for (final w in [?said, ...heard]) {
+          recordUserWords(record, w);
+        }
       case TaskDoneEntry(:final intent) when kept.contains(e):
         record.done(intent);
       case _:

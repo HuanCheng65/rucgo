@@ -80,7 +80,8 @@ class KeepConversationPlugin extends Plugin {
     ..provideSync(conversationOwn, (all) => all)
     ..provideSync(conversationContinuous, (_) => false)
     ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[])
-    ..provide(childReport, (_) => false);
+    ..provideSync(childLinked, (_) => false)
+    ..provide(childReport, (_) => null);
 }
 
 /// 对话的编号：开始的时刻。
@@ -130,7 +131,8 @@ class Conversations {
   /// [source] 是谁放的（插件编号），[key] 是它自己的编号：同一处的同一条只放一次。[to] 是放进
   /// 哪一段，不给就接在最近那段后面（该另起一段时另起）。那段正在回答时，等答完再接上。
   ///
-  /// [children] 是这一条说的几件单独办的事，[options] 是其中要用户回答的选项。
+  /// [children] 是这一条说的几件单独办的事，[options] 是其中要用户回答的选项，[received] 是 Remi 收到
+  /// 什么才说了这一条。[text] 为空的只让模型记得 [received]，界面上不显示，也不为它另起一段。
   ///
   /// 返回放进了哪一段。用户关了「保存对话记录」、又没有开着的对话时没有地方放，为空。
   Future<String?> post({
@@ -140,10 +142,19 @@ class Conversations {
     String? to,
     List<ChildPart> children = const [],
     List<String> options = const [],
+    String received = '',
   }) {
     // 一条一条来：两处同时放时，查重与另起一段都要看到前一条。
     final result = _tail.then((_) => _post(
-          (at) => MessagePosted(at, source: source, key: key, text: text, children: children, options: options),
+          (at) => MessagePosted(
+                at,
+                source: source,
+                key: key,
+                text: text,
+                children: children,
+                options: options,
+                received: received,
+              ),
           source,
           key,
           to,
@@ -162,11 +173,13 @@ class Conversations {
     if (to != null && to != chat.conversation && !all.any((c) => c.id == to)) throw StateError('没有编号为 $to 的对话');
 
     final now = _ref.read(assistantClockProvider)();
+    final message = write(now);
+    final silent = message.text.isEmpty;
     final latest = to ?? chat.conversation ?? _open(all).firstOrNull?.id;
     var target = latest;
-    if (to == null && latest != null && await _split(latest, now)) target = null;
+    if (to == null && !silent && latest != null && await _split(latest, now)) target = null;
+    if (silent && target == null) return null;
 
-    final message = write(now);
     // 上面等的时候用户可能打开、换掉了对话：以现在开着的为准。
     if (target != null && target == chat.conversation) {
       chat.post(message);
@@ -188,10 +201,18 @@ class Conversations {
       text: message.text,
       children: message.children,
       options: message.options,
+      received: message.received,
     ));
+    if (silent) return target;
     _ref.invalidate(chatListProvider);
     if (!_arrivals.isClosed) _arrivals.add(target);
     return target;
+  }
+
+  /// 现在放一条进来会接在哪一段后面；要另起一段、还没有对话的为空。
+  Future<String?> next() async {
+    final latest = _ref.read(assistantChatProvider.notifier).conversation ?? _open(await _store.all()).firstOrNull?.id;
+    return latest == null || await _split(latest, _ref.read(assistantClockProvider)()) ? null : latest;
   }
 
   /// 后台的 isolate 往里放过东西，这边不知道：放进了开着的那段就补上，放进了别的就报出来，开着的

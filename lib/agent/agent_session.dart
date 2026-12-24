@@ -91,6 +91,8 @@ class AgentSession {
   ///
   /// [window] 是模型的上下文窗口，只在估出来超过默认窗口的预算时才去取（取一次可能要请求
   /// 模型清单）。不给就不主动压，只在服务端以超长拒绝时压。
+  ///
+  /// [incoming] 见 [AgentRun.incoming]。
   Stream<AgentEvent> run({
     required AgentConversation conversation,
     required ChatModel model,
@@ -102,6 +104,7 @@ class AgentSession {
     Future<int> Function()? window,
     bool withReasoning = true,
     ImageSupport? images,
+    List<String> Function()? incoming,
   }) async* {
     final run = AgentRun(
       kernel: conversation.kernel,
@@ -116,6 +119,7 @@ class AgentSession {
       images: images,
       maxRounds: conversation.profile.maxRounds,
       closingNote: conversation.profile.closingNote,
+      incoming: incoming,
       memory: _memory,
     );
     var length = history.length;

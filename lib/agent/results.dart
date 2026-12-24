@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import '../systems/booking/booking.dart';
 import 'actions.dart';
+import 'children.dart';
 import 'places/amap_route.dart' show TravelMode;
 import 'views.dart';
 import 'mail_draft.dart';
@@ -111,6 +112,7 @@ sealed class StepTopic {
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
       'passOn' => const PassOnTopic(),
+      'tellMain' => const TellMainTopic(),
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
@@ -366,6 +368,14 @@ class PassOnTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'passOn'};
+}
+
+/// 单独在办的事给主对话发一条消息。
+class TellMainTopic extends StepTopic {
+  const TellMainTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'tellMain'};
 }
 
 /// 工作区里的文件：读、写、改，或跑一条命令。
@@ -662,6 +672,7 @@ class ToolOutput {
     this.images = const [],
     this.location,
     this.told = const {},
+    this.ends = false,
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -688,6 +699,9 @@ class ToolOutput {
   /// 这一步改了对话开头资料（见 opening.dart）里的哪几项：标签与键对新的内容，删掉的为空。模型自己改的，
   /// 已经知道，不再当成变化告诉它。
   final Map<(String tag, String key), OpeningFact?> told;
+
+  /// 做完这一步这一问就结束，见 `ToolRun.ends`。
+  final bool ends;
 }
 
 /// 一步怎么用的位置。
@@ -748,7 +762,9 @@ abstract interface class DisplayCard {
           ),
         'balance' => BalanceCard(balance: j['balance'] as int?, dorm: j['dorm'] as String?, kwh: (j['kwh'] as num?)?.toDouble()),
         'locationOff' => const LocationOffCard(),
-        'appBuild' => AppBuildCard(project: j['project'] as String, name: j['name'] as String? ?? ''),
+        'child' => ChildCard(kind: j['kind'] as String, id: j['id'] as String, name: j['name'] as String),
+        // 以前只有做应用。
+        'appBuild' => ChildCard(kind: 'build', id: j['project'] as String, name: j['name'] as String? ?? ''),
         _ => null,
       };
 }
@@ -866,16 +882,21 @@ class LocationOffCard extends AssistantCard implements DisplayCard {
   Map<String, Object?> toJson() => {'type': 'locationOff'};
 }
 
-/// 交给写应用的模型做的那个应用：名字、制作到哪了、「打开」进制作页。进度看的是制作本身
-/// （App 开着期间一直在），记录里只存项目与名字。
-class AppBuildCard extends AssistantCard implements DisplayCard {
-  const AppBuildCard({required this.project, required this.name});
+/// 主对话交办的一件单独在办的事（见 `children.dart`）：名字、办到哪了。进度看的是那件事本身，记录里只存
+/// 是哪一件与名字。
+class ChildCard extends AssistantCard implements DisplayCard {
+  const ChildCard({required this.kind, required this.id, required this.name});
 
-  final String project;
+  /// 同 `ChildPart.kind`。
+  final String kind;
+  final String id;
   final String name;
 
+  /// 刚交办时的样子。
+  ChildPart get part => ChildPart(kind: kind, id: id, name: name, outcome: ChildOutcome.update);
+
   @override
-  Map<String, Object?> toJson() => {'type': 'appBuild', 'project': project, 'name': name};
+  Map<String, Object?> toJson() => {'type': 'child', 'kind': kind, 'id': id, 'name': name};
 }
 
 /// 助手刚约下的一段空间，卡上能撤销。

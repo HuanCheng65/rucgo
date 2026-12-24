@@ -23,6 +23,7 @@ import 'campus/session.dart';
 import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
+import 'children.dart' show ToMain;
 import 'code_mode.dart';
 import 'hall_filling.dart';
 import 'loop_plugins.dart' show loopKernel;
@@ -143,6 +144,7 @@ class ToolContext {
     this.places,
     this.locator,
     this.builds,
+    this.toMain,
     this.workspace,
     this.mail,
     this.drafts,
@@ -210,6 +212,9 @@ class ToolContext {
 
   /// 开始做应用（build_app）。只有前台的主对话有。
   final AppBuildStarter? builds;
+
+  /// 单独办事的对话给主对话发消息的口子。用户正看着这段对话时为空：直接说就行。
+  final ToMain? toMain;
 
   final AmapClient Function(String key) _amapClient;
 
@@ -778,7 +783,7 @@ class ToolBox implements ToolHost {
     try {
       if (tool is WriteTool) return await _queue.run(tool.sites, () => _write(tool, args, cancelled));
       final output = await _queue.run(tool.sites, () => tool.run(args, context));
-      return ToolRun(content: encodeToolResult(output.data), output: output);
+      return ToolRun(content: encodeToolResult(output.data), output: output, ends: output.ends);
     } on ToolArgumentError catch (error) {
       return _failed('参数有误：${error.message}');
     } on ToolUnavailable catch (error) {

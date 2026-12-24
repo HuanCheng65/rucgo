@@ -1,40 +1,28 @@
-/// 主对话里，单独办的事（自动任务、做应用）的那一条怎么画：上面一行、选项与卡片。卡片就是任务对话与
-/// 制作里的那一张，在哪边按都一样。
+/// 主对话里，单独在办的事发来的那一条怎么画：上面一行、选项与卡片。各种事自己的样子见
+/// `child_looks.dart`。
 library;
-
-import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/actions.dart' show TaskConfirm;
 import '../../agent/children.dart';
-import '../../agent/results.dart';
-import '../../agent/tasks/task.dart' show UserWords;
+import '../../agent/results.dart' show ChildCard;
 import '../../agent/tools/format.dart' show hm;
-import '../../background/refresh.dart' show tellTaskFromChat;
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../miniapp/builder/app_build_card.dart';
-import '../../miniapp/builder/build_job.dart';
-import '../../miniapp/builder/build_screen.dart';
 import '../../state/assistant.dart';
-import '../../state/tasks.dart';
-import 'action_cards.dart' show ConfirmScope;
-import 'child_open.dart';
+import 'child_looks.dart';
 import 'remi.dart';
-import 'result_cards.dart';
 
-/// 每个应用最后在第几条里说到：卡片只跟着那一条。
-Map<String, int> lastBuilds(List<ChatTurn> turns) => {
+/// 每件事最后在第几条里说到，按 [ChildPart.address]：只留一张的卡片跟着那一条（[ChildLook.latestOnly]）。
+Map<String, int> lastTold(List<ChatTurn> turns) => {
       for (final (i, turn) in turns.indexed)
         if (turn is ReplyTurn) ...{
-          for (final c in turn.children)
-            if (c.kind == ChildKind.build) c.id: i,
+          for (final part in turn.children) part.address: i,
           if (turn.trace.isNotEmpty)
             for (final card in turn.cards)
-              if (card is AppBuildCard) card.project: i,
+              if (card is ChildCard) card.part.address: i,
         },
     };
 
@@ -51,15 +39,15 @@ class ChildHeader extends ConsumerWidget {
     final c = context.colors;
     final time = at == null ? '' : hm(at!);
     final one = parts.length == 1 ? parts.single : null;
+    final look = one == null ? null : childLookOf(ref, one.kind);
     final label = switch (one) {
-      ChildPart(kind: ChildKind.task, :final name) => l10n.childTask(name, time),
-      ChildPart(kind: ChildKind.build, :final name) => l10n.childBuild(name, time),
+      final part? => look?.header(l10n, part.name, time) ?? part.name,
       null => parts.every((p) => p.outcome == ChildOutcome.done)
           ? l10n.childrenDone(parts.length, time)
           : l10n.childrenMixed(parts.length, time),
     };
     return InkWell(
-      onTap: one == null ? null : () => _open(context, ref, one),
+      onTap: look == null ? null : () => look.open(context, ref, one!),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs, vertical: Gap.xs),
         child: Row(
@@ -74,17 +62,12 @@ class ChildHeader extends ConsumerWidget {
                 style: context.type.rowMeta.copyWith(color: c.textSecondary),
               ),
             ),
-            if (one != null) Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+            if (look != null) Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
           ],
         ),
       ),
     );
   }
-
-  static void _open(BuildContext context, WidgetRef ref, ChildPart part) => switch (part.kind) {
-        ChildKind.task => ChildOpen.of(context)?.call(part.id),
-        ChildKind.build => unawaited(BuildScreen.open(context, ref, part.id)),
-      };
 }
 
 /// 问题下面的选项：还在等回答时显示，回答了就收起。
@@ -101,102 +84,43 @@ class ChildAsk extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final part = parts.lastWhere((p) => p.outcome == ChildOutcome.asking);
-    final job = part.kind == ChildKind.build ? ref.watch(buildJobsProvider).find(part.id) : null;
-    // 制作还停在这个问题上时，中间聊过别的也还能点。
-    if (job == null) return RucExpand(open: shown && answerable, builder: builder);
+    final asking = childLookOf(ref, part.kind)?.asking?.call(ref, part.id);
+    if (asking == null) return RucExpand(open: shown && answerable, builder: builder);
+    // 它自己知道还停不停在这个问题上：中间聊过别的也还能点。
     return ListenableBuilder(
-      listenable: job,
-      builder: (context, _) => RucExpand(open: shown && job.phase == BuildPhase.asking, builder: builder),
+      listenable: asking.changes,
+      builder: (context, _) => RucExpand(open: shown && asking.open(), builder: builder),
     );
   }
 }
 
-class ChildCards extends StatelessWidget {
-  const ChildCards({super.key, required this.parts, required this.showBuild});
+/// 这一条说到的几件事的卡片。
+class ChildCards extends ConsumerWidget {
+  const ChildCards({super.key, required this.parts, required this.isLatest});
 
   final List<ChildPart> parts;
-  final bool Function(String project) showBuild;
+
+  /// 编号为这个的事，最后说到它的是不是这一条。
+  final bool Function(String address) isLatest;
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final p in parts)
-            switch (p.kind) {
-              ChildKind.task => _TaskCards(key: ValueKey(p.address), part: p),
-              ChildKind.build when showBuild(p.id) => Padding(
-                  key: ValueKey(p.address),
-                  padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                  child: AppBuildView(project: p.id, name: p.name, inChat: true),
-                ),
-              ChildKind.build => const SizedBox.shrink(),
-            },
+          for (final part in parts)
+            if (childLookOf(ref, part.kind) case final look? when !look.latestOnly || isLatest(part.address))
+              KeyedSubtree(key: ValueKey(part.address), child: look.card(part)),
         ],
       );
 }
 
-/// 任务那一次放出的卡片，从任务自己的对话里取。
-class _TaskCards extends ConsumerStatefulWidget {
-  const _TaskCards({super.key, required this.part});
+/// 不与主对话互发消息时，回答里放的那一张（[ChildLook.link]）。
+class ChildLink extends ConsumerWidget {
+  const ChildLink(this.part, {super.key});
 
   final ChildPart part;
 
   @override
-  ConsumerState<_TaskCards> createState() => _TaskCardsState();
-}
-
-class _TaskCardsState extends ConsumerState<_TaskCards> {
-  bool _asked = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_asked) return;
-    _asked = true;
-    final l10n = L10n.of(context);
-    // 改提供者的状态不能在建页面的途中。
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      if (!mounted) return;
-      // 任务删掉了：没有卡片可放。
-      if (await ref.read(taskStoreProvider).get(widget.part.id) == null || !mounted) return;
-      final notifier = ref.read(taskChatProvider(widget.part.id).notifier)..mainCampus = l10n.campusMain;
-      await notifier.loadTask(l10n);
-    });
-  }
-
-  /// 按「办理」：等于用户在主对话里说「办理：那一步」，任务办完由主对话告诉用户。
-  bool _press(TaskConfirm confirm) {
-    unawaited(
-      tellTaskFromChat(
-        ProviderScope.containerOf(context, listen: false),
-        widget.part.id,
-        UserWords(text: '办理：${confirm.intent}', at: ref.read(assistantClockProvider)()),
-        pressed: (tool: confirm.tool, intent: confirm.intent),
-      ),
-    );
-    return true;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final turns = ref.watch(taskChatProvider(widget.part.id).select((s) => s.turns));
-    final runs = turns.whereType<TaskRunTurn>().toList();
-    final at = runs.indexWhere((t) => t.entry.at == widget.part.run);
-    if (at < 0) return const SizedBox.shrink();
-    // 后来照用户的话改办过，这一次的已经不算了。
-    if (runs.skip(at + 1).any((t) => t.entry.said != null && t.cards.isNotEmpty)) return const SizedBox.shrink();
-    return ConfirmScope(
-      onPress: _press,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final card in runs[at].cards)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-              child: ResultCard(card: card),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) =>
+      childLookOf(ref, part.kind)?.link?.call(part) ?? const SizedBox.shrink();
 }

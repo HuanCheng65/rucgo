@@ -10,7 +10,9 @@ import '../../agent/tool.dart' show ImageSupport;
 import '../../capabilities/permissions.dart';
 import '../../capabilities/capability.dart';
 import '../../capabilities/registry.dart';
+import '../../plugins/agent_services.dart' show builtinAgentKernel;
 import '../../plugins/kernel.dart' show Kernel;
+import '../../state/agent_thread.dart';
 import '../../workspace/workspace.dart';
 import '../studio/project.dart';
 import '../studio/sandbox.dart';
@@ -30,6 +32,7 @@ class AppBuilder {
   /// [sources] 是装上的应用的源码，挂在 `/apps/<id>` 下给模型参考（见 [UserApps.sourceMounts]）。
   static Future<AppBuilder> open({
     Kernel? kernel,
+    AgentThread? thread,
     required AssetBundle assets,
     required AppProject project,
     required CapabilityRegistry registry,
@@ -81,7 +84,8 @@ class AppBuilder {
     final system = await assets.loadString('assets/miniapp/builder-prompt.md');
     return AppBuilder._(
       BuildSession(
-        kernel: kernel,
+        kernel: kernel ?? builtinAgentKernel(),
+        thread: thread ?? AgentThread(now: DateTime.now),
         model: model,
         tools: tools,
         system: system,
@@ -101,7 +105,7 @@ class AppBuilder {
   }
 
   void dispose() {
-    session.close();
+    session.thread.close();
     workspace.studio.dispose();
   }
 }

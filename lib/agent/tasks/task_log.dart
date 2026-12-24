@@ -51,6 +51,7 @@ sealed class TaskLogEntry {
             final Map<String, dynamic> said => UserWords.fromJson(said),
             _ => null,
           },
+          heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
         ),
       'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String),
@@ -92,6 +93,7 @@ sealed class TaskLogEntry {
           text: json['text'] as String,
           children: [for (final c in json['children'] as List? ?? const []) ChildPart.fromJson(c as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
+          received: json['received'] as String? ?? '',
         ),
       'plugin' => PluginEntry(
           at,
@@ -164,6 +166,7 @@ class TaskRunEntry extends TaskLogEntry {
     this.cards = const [],
     this.ok = true,
     this.said,
+    this.heard = const [],
     this.options = const [],
   });
 
@@ -187,6 +190,9 @@ class TaskRunEntry extends TaskLogEntry {
   /// 这一次是用户在主对话里说了一句才办的：那句原话。到点自己醒的为空。
   final UserWords? said;
 
+  /// 办的途中用户又说的几句，见 `RunningTask`。
+  final List<UserWords> heard;
+
   /// 停在提问上时的选项。
   final List<String> options;
 
@@ -200,6 +206,7 @@ class TaskRunEntry extends TaskLogEntry {
         'cards': [for (final c in cards) c.toJson()],
         if (!ok) 'ok': false,
         'said': ?said?.toJson(),
+        if (heard.isNotEmpty) 'heard': [for (final w in heard) w.toJson()],
         if (options.isNotEmpty) 'options': options,
       };
 }
@@ -373,10 +380,13 @@ class PostedEntry extends TaskLogEntry {
     required this.text,
     this.children = const [],
     this.options = const [],
+    this.received = '',
   });
 
   final String source;
   final String key;
+
+  /// 空的是没有告诉用户：界面上不显示，只让模型记得 [received]。
   final String text;
 
   /// 说的是哪几件单独办的事，见 [ChildPart]。
@@ -384,6 +394,9 @@ class PostedEntry extends TaskLogEntry {
 
   /// 其中要用户回答的，给出的选项。
   final List<String> options;
+
+  /// Remi 收到什么消息才说了这一条，写给模型看的。
+  final String received;
 
   @override
   Map<String, Object?> body() => {
@@ -393,6 +406,7 @@ class PostedEntry extends TaskLogEntry {
         'text': text,
         if (children.isNotEmpty) 'children': [for (final c in children) c.toJson()],
         if (options.isNotEmpty) 'options': options,
+        if (received.isNotEmpty) 'received': received,
       };
 }
 

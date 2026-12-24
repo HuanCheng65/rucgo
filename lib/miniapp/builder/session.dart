@@ -11,18 +11,22 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../agent/agent_loop.dart';
-import '../../agent/agent_run.dart';
-import '../../agent/agent_session.dart';
+import '../../agent/agent_session.dart' show Compaction;
 import '../../agent/loop_plugins.dart' show CompactionPlugin;
-import '../../plugins/agent_services.dart' show ProfilesPlugin, builtinAgentKernel;
+import '../../plugins/agent_services.dart' show ProfilesPlugin;
 import '../../plugins/kernel.dart' show Kernel;
-import '../../state/agent_log.dart';
+import '../../state/agent_thread.dart';
+import '../../state/assistant_models.dart' show ReplyStatus;
 import '../../agent/chat.dart';
+import '../../agent/child_run.dart';
+import '../../agent/children.dart' show ToMain;
 import '../../agent/llm_client.dart';
 import '../../agent/results.dart' show StepTopic, ToolImage, ToolOutput, UnknownTopic;
 import '../../agent/sse.dart';
 import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
 import '../../state/chat_log.dart';
+import '../../agent/tool.dart' show ToolArgs, ToolArgumentError, ToolUnavailable;
+import '../../agent/tools/send_message.dart' show TellMainTool, sendMessageName, tellMain;
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -107,20 +111,20 @@ class BuildSession {
     required this.model,
     required this.tools,
     required String system,
-    Kernel? kernel,
+    required this.thread,
+    required Kernel kernel,
     this.window,
     this.withReasoning = true,
     this.images,
   }) : _system = ChatMessage.system(system) {
-    _conversation = AgentConversation.open(
-      kernel ?? builtinAgentKernel(),
+    thread.open(
+      kernel,
       ProfilesPlugin.build,
-      extra: [
+      plugins: () => [
         CompactionPlugin(
           id: 'remi.compaction.build',
           compaction: Compaction(prompt: buildSummaryPrompt, appendix: () async => _state()),
         ),
-        ConversationLogPlugin(AgentLog(log: () => log, add: _add, now: DateTime.now)),
       ],
     );
   }
@@ -164,74 +168,68 @@ class BuildSession {
   /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentSession.run]）。
   final Future<int> Function()? window;
 
+  /// 能与主对话互发消息。定下来就不再改，工具列表整场不变。
+  bool linked = false;
+
+  List<ToolSpec> get _specs => [...BuildTools.specs, if (linked) const TellMainTool.build().spec];
+
   /// 模型能不能看图（与 Remi 共用同一份记录）：带图被拒时去掉图重发并记下。
   final ImageSupport? images;
 
-  /// 与 Remi 共用的会话层。
-  final _session = AgentSession();
+  /// 这段对话。停在提问上的，下一句话当作回答。
+  final AgentThread thread;
 
-  /// 这次制作的内核：App 装的都看得见，另有写应用自己的压缩办法。
-  late final AgentConversation _conversation;
-  Kernel get kernel => _conversation.kernel;
-
-  /// 制作页关掉后不再用。
-  void close() => _conversation.close();
+  Kernel get kernel => thread.kernel!;
 
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
   final bool withReasoning;
 
   final ChatMessage _system;
 
-  /// 这段对话发生过的事，发给模型的历史由它算（见 `state/chat_log.dart`）。重开项目时换成
-  /// 由存下的记录建的那份；停在提问上的，下一句话当作回答。
-  ChatLog log = ChatLog();
-
-  /// 日志里添了一件事。
-  void Function(ChatEvent event)? onAdded;
-
-  void _add(ChatEvent event) {
-    log.add(event);
-    onAdded?.call(event);
-    unawaited(kernel.emit(agentLogAdded, event));
-  }
-
   List<BuildTodo> todos = const [];
 
   /// 到目前为止的对话（含系统提示词）。
-  List<ChatMessage> get history => [_system, ...log.of(historyView)];
+  List<ChatMessage> get history => [_system, ...thread.history];
 
   /// 用户说一句话（或回答 ask），跑到模型停下为止。
   /// [pictures] 是用户附的图（data URL）：跟在这句话里一起发；回答提问时附在回答后面一条。
-  Stream<BuildEvent> send(String text, {required Future<void> cancelled, List<String> pictures = const []}) async* {
+  ///
+  /// [run] 是与主对话收发消息的那一头，[toMain] 问此刻能不能发（用户正看着制作页时不用）。
+  Stream<BuildEvent> send(
+    String text, {
+    required Future<void> cancelled,
+    List<String> pictures = const [],
+    ChildRun? run,
+    ToMain? Function()? toMain,
+  }) async* {
     // 停在提问上：这句话就是回答。
-    final ask = AgentSession.pendingAsk(log.of(historyView), BuildTools.askName);
+    final ask = thread.pendingAsk(BuildTools.askName);
     final parts = [for (final url in pictures) ImagePart(url)];
-    final events = log.of(pendingNotesView);
+    final events = thread.log.of(pendingNotesView);
     if (events.isNotEmpty) text = '（${events.join('')}）\n\n$text';
     final at = DateTime.now();
     if (ask != null) {
       final answer = '用户回答：$text${parts.isEmpty ? '' : '（另附了 ${parts.length} 张图）'}';
-      _add(QuestionPosted(at, ChatMessage.tool(callId: ask, content: answer), answers: ask, reported: events.length));
-      if (parts.isNotEmpty) _add(MessagesCommitted(at, [ChatMessage.attached(parts)]));
+      thread.add(QuestionPosted(at, ChatMessage.tool(callId: ask, content: answer), answers: ask, reported: events.length));
+      if (parts.isNotEmpty) thread.add(MessagesCommitted(at, [ChatMessage.attached(parts)]));
     } else {
       final message = parts.isEmpty ? ChatMessage.user(text) : ChatMessage.attached([TextPart(text), ...parts]);
-      _add(QuestionPosted(at, message, reported: events.length));
+      thread.add(QuestionPosted(at, message, reported: events.length));
     }
-    if (log.of(promptView) == null) _add(PromptSet(at, _system, BuildTools.specs));
-    final host = _BuildHost(tools, cancelled);
+    final host = _BuildHost(tools, cancelled, specs: _specs, toMain: linked ? toMain ?? () => null : null);
     try {
-      await for (final e in _session.run(
-        conversation: _conversation,
+      await for (final e in thread.run(
         model: model,
         system: _system,
         tools: host,
-        history: log.of(historyView),
         cancelled: cancelled,
         newQuestion: ask == null,
         window: window,
         withReasoning: withReasoning,
         images: images,
+        incoming: run?.take,
       )) {
+        thread.apply(e);
         switch (e) {
           case AgentText(:final text):
             yield BuildText(text);
@@ -243,6 +241,9 @@ class BuildSession {
             yield BuildRetrying(attempt, delay);
           case StepStarted(:final call):
             final args = _args(call.arguments);
+            run
+              ?..onStep(call.name)
+              ..step = stepTitle(call.name, args);
             yield BuildStepStarted(call.id, call.name, stepTitle(call.name, args), args ?? const {});
           case StepFinished(:final callId):
             final result = host.results.remove(callId) ?? const BuildToolResult('没有执行。', ok: false);
@@ -252,11 +253,9 @@ class BuildSession {
             }
             yield BuildStepFinished(callId, result);
             if (result.finished case final v?) yield BuildDelivered(v.number, v.note);
-          case AgentCommitted(:final messages):
-            _add(MessagesCommitted(DateTime.now(), messages));
+          case AgentCommitted():
             yield const BuildCommitted();
-          case AgentCompacted(:final history):
-            _add(HistoryReplaced(DateTime.now(), history));
+          case AgentCompacted():
             yield const BuildCompacted();
           case AgentAsked(:final question, :final options):
             yield BuildAsked(question, options);
@@ -264,7 +263,9 @@ class BuildSession {
             yield BuildIdle(stopped: stopped);
         }
       }
-    } on LlmError catch (e) {
+    } on Object catch (e) {
+      thread.end(ReplyStatus.failed, error: e);
+      if (e is! LlmError) rethrow;
       yield BuildIdle(error: e.message);
     }
   }
@@ -326,6 +327,7 @@ class BuildSession {
       },
       BuildTools.todoName => '更新步骤',
       BuildTools.finishName => '交付',
+      sendMessageName => '告诉主对话',
       _ => tool,
     };
   }
@@ -334,7 +336,7 @@ class BuildSession {
 /// 写应用的工具接到 [AgentLoop] 上。同一轮里的调用按顺序一个个执行（先写文件再检查），
 /// 执行结果留在 [results] 里交给 [BuildSession] 转成界面事件。
 class _BuildHost implements ToolHost {
-  _BuildHost(this.tools, Future<void> cancelled) {
+  _BuildHost(this.tools, Future<void> cancelled, {required this.specs, this.toMain}) {
     unawaited(cancelled.then((_) => _stopped = true));
   }
 
@@ -344,7 +346,10 @@ class _BuildHost implements ToolHost {
   Future<void> _tail = Future.value();
 
   @override
-  List<ToolSpec> get specs => BuildTools.specs;
+  final List<ToolSpec> specs;
+
+  /// 不能与主对话互发消息的为空；有的，问一次给出此刻的口子（见 [tellMain]）。
+  final ToMain? Function()? toMain;
 
   @override
   bool readOnly(ToolCall call) => call.name == BuildTools.readName;
@@ -388,6 +393,17 @@ class _BuildHost implements ToolHost {
       result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
     } else if (call.name == BuildTools.askName) {
       result = const BuildToolResult('ask 要单独一轮调用，带 question（一句话）和 options（2 到 4 个选项）；这一轮的其余调用照常执行了。', ok: false);
+    } else if ((call.name, toMain) case (sendMessageName, final toMain?)) {
+      try {
+        final given = ToolArgs(args);
+        if (given.strings('options')?.isNotEmpty ?? false) throw const ToolArgumentError('需要用户决定时用 ask');
+        tellMain(given, toMain());
+        result = const BuildToolResult('已发给主 Remi。');
+      } on ToolArgumentError catch (e) {
+        result = BuildToolResult('没有发出：${e.message}', ok: false);
+      } on ToolUnavailable catch (e) {
+        result = BuildToolResult(e.message);
+      }
     } else {
       try {
         result = await tools.run(call.name, args);

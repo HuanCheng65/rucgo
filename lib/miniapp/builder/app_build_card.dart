@@ -6,16 +6,46 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/children.dart';
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
+import '../../l10n/l10n.dart';
 import '../../state/assistant.dart' show assistantChatProvider;
+import '../../ui/assistant/child_looks.dart';
 import '../apps.dart';
 import '../user_apps.dart';
 import 'app_look.dart';
 import 'build_job.dart';
 import 'build_screen.dart';
+
+const buildLook = ChildLook(
+  kind: buildKind,
+  header: _header,
+  open: _open,
+  card: _card,
+  latestOnly: true,
+  link: _link,
+  asking: _asking,
+);
+
+String _header(L10n l10n, String name, String time) => l10n.childBuild(name, time);
+
+void _open(BuildContext context, WidgetRef ref, ChildPart part) => unawaited(BuildScreen.open(context, ref, part.id));
+
+Widget _card(ChildPart part) => Padding(
+  padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+  child: AppBuildView(project: part.id, name: part.name, inChat: true),
+);
+
+Widget _link(ChildPart part) => AppBuildView(project: part.id, name: part.name);
+
+({Listenable changes, bool Function() open})? _asking(WidgetRef ref, String id) =>
+    switch (ref.watch(buildJobsProvider).find(id)) {
+      final job? => (changes: job, open: () => job.phase == BuildPhase.asking),
+      null => null,
+    };
 
 class AppBuildView extends ConsumerStatefulWidget {
   const AppBuildView({super.key, required this.project, required this.name, this.inChat = false});
@@ -72,8 +102,6 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
     return ListenableBuilder(
       listenable: Listenable.merge([?job, UserApps.changes]),
       builder: (context, _) {
-        final c = context.colors;
-        final t = context.type;
         final installed = UserApps.byProject(project);
         final phase = job?.phase;
         final stopped = phase == BuildPhase.idle && (job!.error != null || job.items.isNotEmpty);
@@ -85,7 +113,6 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
           BuildPhase.idle => job?.error == null || widget.inChat ? '已停止' : '出错',
           null => installed == null ? '未完成' : '已添加',
         };
-        final title = job?.name ?? installed?.name ?? widget.name;
         void open([String? action]) {
           // 已添加且没在改：打开应用本身；其余进制作页。
           if (installed != null && (job == null || job.phase == BuildPhase.installed)) {
@@ -95,87 +122,34 @@ class _AppBuildViewState extends ConsumerState<AppBuildView> {
           }
         }
 
-        final style = t.rowMeta.copyWith(color: status == '已添加' && widget.inChat ? c.positive : null);
-        return Material(
-          color: c.surface,
-          shape: rucShape(Radii.card),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              InkWell(
-                onTap: open,
-                child: Padding(
-                  padding: const EdgeInsets.all(Gap.m + 2),
-                  child: Row(
-                    spacing: Gap.m,
-                    children: [
-                      MiniAppIcon(id: installed?.id ?? job?.iconId ?? project, icon: job?.iconName ?? installed?.iconName),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          spacing: 2,
-                          children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.rowTitle.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            RucSwitcher(
-                              fast: true,
-                              alignment: Alignment.centerLeft,
-                              child: widget.inChat && phase == BuildPhase.working
-                                  ? RucShimmerText(
-                                      key: ValueKey(status),
-                                      status,
-                                      style: t.rowMeta,
-                                      base: c.textTertiary,
-                                      highlight: c.textPrimary,
-                                    )
-                                  : Text(status, key: ValueKey(status), style: style),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!widget.inChat) MiniPillButton(label: '打开', height: 36, onTap: open),
-                    ],
-                  ),
-                ),
+        return ChildProgressCard(
+          icon: MiniAppIcon(id: installed?.id ?? job?.iconId ?? project, icon: job?.iconName ?? installed?.iconName),
+          name: job?.name ?? installed?.name ?? widget.name,
+          status: status,
+          working: widget.inChat && phase == BuildPhase.working,
+          done: widget.inChat && status == '已添加',
+          onTap: open,
+          trailing: widget.inChat ? null : MiniPillButton(label: '打开', height: 36, onTap: open),
+          actions: [
+            if (widget.inChat && stopped)
+              RucButton(
+                label: '继续',
+                primary: true,
+                onPressed: () {
+                  final now = DateTime.now();
+                  unawaited(job.deliver(MainMessage(at: now, words: UserWords(text: '继续', at: now)), onSeen: () {}));
+                },
+              )
+            else if (widget.inChat && phase == BuildPhase.ready) ...[
+              RucButton(label: '预览', muted: true, onPressed: () => open('preview')),
+              RucButton(
+                label: installed == null ? '添加' : '更新',
+                primary: true,
+                busy: _adding,
+                onPressed: _adding ? null : () => unawaited(_add(job!)),
               ),
-              if (widget.inChat)
-                RucExpand(
-                  open: phase == BuildPhase.ready || stopped,
-                  builder: (context) => Padding(
-                    padding: const EdgeInsets.fromLTRB(Gap.m + 2, 0, Gap.m + 2, Gap.m + 2),
-                    child: Row(
-                      spacing: Gap.s,
-                      children: stopped
-                          ? [
-                              Expanded(
-                                child: RucButton(
-                                  label: '继续',
-                                  primary: true,
-                                  onPressed: () => unawaited(job.tell(UserWords(text: '继续', at: DateTime.now()))),
-                                ),
-                              ),
-                            ]
-                          : [
-                              Expanded(child: RucButton(label: '预览', muted: true, onPressed: () => open('preview'))),
-                              Expanded(
-                                child: RucButton(
-                                  label: installed == null ? '添加' : '更新',
-                                  primary: true,
-                                  busy: _adding,
-                                  onPressed: _adding || job == null ? null : () => unawaited(_add(job)),
-                                ),
-                              ),
-                            ],
-                    ),
-                  ),
-                ),
             ],
-          ),
+          ],
         );
       },
     );

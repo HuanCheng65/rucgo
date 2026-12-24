@@ -39,7 +39,6 @@ import '../../agent/tasks/task.dart' show AgentTask;
 import '../../state/ally_chats.dart';
 import '../../state/past_chats.dart';
 import '../../state/tasks.dart';
-import '../../miniapp/builder/app_build_card.dart' show AppBuildView;
 import '../failure.dart';
 import '../settings/settings_widgets.dart' show SettingsSpotlight;
 import '../../state/identity.dart';
@@ -780,7 +779,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       breaks.remove(0);
     }
 
-    final builds = widget.continuous ? lastBuilds(chat.turns) : null;
+    final told = widget.continuous ? lastTold(chat.turns) : null;
     final children = <Widget>[
       if (config case AsyncError(:final error))
         RucFailure(error: error, onRetry: () => ref.invalidate(assistantConfigProvider))
@@ -819,7 +818,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
                     revealIntro: welcome?.stage == WelcomeStage.looking,
-                    showBuild: builds == null ? null : (project) => builds[project] == i,
+                    isLatest: told == null ? null : (address) => told[address] == i,
                     answerable: i >= chat.turns.lastIndexWhere((t) => t is UserTurn),
                   ),
               }),
@@ -1226,11 +1225,11 @@ class _PastView extends ConsumerWidget {
     final features = {
       for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id,
     };
-    // 开着的那段里又说到了的应用，卡片在那边。只认这几个编号，不跟着逐字更新重建。
+    // 开着的那段里又说到了的事，只留一张的卡片在那边。只认这几个编号，不跟着逐字更新重建。
     final live = only != null
         ? const <String>{}
-        : {...ref.watch(assistantChatProvider.select((s) => lastBuilds(s.turns).keys.join('|'))).split('|')};
-    final builds = lastBuilds([for (final chat in chats) ...chat.turns]);
+        : {...ref.watch(assistantChatProvider.select((s) => lastTold(s.turns).keys.join('|'))).split('|')};
+    final told = lastTold([for (final chat in chats) ...chat.turns]);
     var index = -1;
     final children = <Widget>[];
     final taken = <DateTime>{};
@@ -1258,7 +1257,7 @@ class _PastView extends ConsumerWidget {
                   onRetry: null,
                   onAnswer: (_) {},
                   onOther: () {},
-                  showBuild: only != null ? null : (project) => builds[project] == at && !live.contains(project),
+                  isLatest: only != null ? null : (address) => told[address] == at && !live.contains(address),
                 ),
               _ => const SizedBox.shrink(),
             }),
@@ -1574,13 +1573,13 @@ class _Reply extends StatelessWidget {
     required this.onAnswer,
     required this.onOther,
     this.revealIntro = false,
-    this.showBuild,
+    this.isLatest,
     this.answerable = false,
   });
 
-  /// 一段式对话里，同一个应用只显示一张卡，跟着最新说到它的那一条：这一条要不要显示。别的对话为空，
-  /// 每一条都照旧显示。
-  final bool Function(String project)? showBuild;
+  /// 一段式对话里，单独在办的事只留一张卡的，跟着最后说到它的那一条：这一条是不是。别的对话为空，每一条
+  /// 都照旧显示。
+  final bool Function(String address)? isLatest;
 
   /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
   final bool answerable;
@@ -1732,16 +1731,16 @@ class _Reply extends StatelessWidget {
         if (!running)
           for (final (i, card) in cards
               .where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)))
-              .where((c) => c is! AppBuildCard || (showBuild?.call(c.project) ?? true))
+              .where((c) => c is! ChildCard || (isLatest?.call(c.part.address) ?? true))
               .indexed)
             _Appear(
               key: ValueKey('card$i'),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                child: card is AppBuildCard && showBuild != null
-                    ? AppBuildView(project: card.project, name: card.name, inChat: true)
-                    : ResultCard(card: card),
-              ),
+              child: card is ChildCard && isLatest != null
+                  ? ChildCards(parts: [card.part], isLatest: isLatest!)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                      child: ResultCard(card: card),
+                    ),
             ),
         // 答完才出来：进行中号还在长，点开的面板会缺几条。
         if (!running && !citations.isEmpty)
@@ -1783,7 +1782,7 @@ class _Reply extends StatelessWidget {
             ),
             shown: reply.options.isNotEmpty,
           ),
-        ChildCards(parts: reply.children, showBuild: showBuild ?? (_) => true),
+        ChildCards(parts: reply.children, isLatest: isLatest ?? (_) => true),
       ],
     );
   }
@@ -1952,7 +1951,7 @@ bool _readOnly(AssistantCard card) => card is CoursesCard || card is GradesCard 
 /// 组件，没摆进去的由 trailing 接上；只有旧记录重开时（没有组件数据，见 reply_archive）
 /// 才直接画卡。
 bool _standalone(AssistantCard card) => switch (card) {
-      LocationOffCard() || AppBuildCard() => true,
+      LocationOffCard() || ChildCard() => true,
       TaskConfirmCard() ||
       CoursesCard() ||
       GradesCard() ||

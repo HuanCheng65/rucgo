@@ -48,7 +48,7 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/reminders.dart' show shownReminderKindsProvider;
-import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
+import 'package:rucgo/state/tasks.dart' show taskKind, taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
@@ -76,8 +76,8 @@ class _Models implements ChatModel {
   final build = ScriptedModel([]);
 
   ScriptedModel _of(List<ChatMessage> messages) {
-    if (messages.first.content == reportPrompt) return reports;
-    return messages.any((m) => m.role == ChatRole.user && m.content.startsWith('<user_message')) ? task : chat;
+    if (messages.any((m) => m.content.contains(reportRules))) return reports;
+    return messages.any((m) => m.role == ChatRole.user && (m.content.startsWith('<message from="main"') || m.content.startsWith('<task_run'))) ? task : chat;
   }
 
   @override
@@ -180,16 +180,17 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    jobs = BuildJobs(CapabilityRegistry(const []), (_, _) => throw StateError('这里不该开始制作'));
+    jobs = BuildJobs(CapabilityRegistry(const []), (_, _, _) => throw StateError('这里不该开始制作'));
   });
 
-  Future<bool> report(ChildReport r) => container.read(pluginKernelProvider).call(childReport, r);
+  Future<ChildHeard?> report(ChildReport r) => container.read(pluginKernelProvider).call(childReport, r);
 
   ChildReport taskReport(String text, {String id = '1766452200000', String name = '周四研讨室', DateTime? run, ChildOutcome outcome = ChildOutcome.done, List<String> options = const []}) =>
       ChildReport(
-        part: ChildPart(kind: ChildKind.task, id: id, name: name, outcome: outcome, run: run ?? now),
+        part: ChildPart(kind: taskKind, id: id, name: name, outcome: outcome, run: run ?? now),
         key: '$id@${(run ?? now).toIso8601String()}',
         text: text,
+        at: now,
         options: options,
       );
 
@@ -213,7 +214,7 @@ void main() {
     setUp(() async => container.read(pluginKernelProvider).install(container.read(_plugin)));
 
     test('没见过面、没开保存记录时不收；没启用 Ally 时照旧', () async {
-      expect(await report(taskReport('已约下')), false);
+      expect(await report(taskReport('已约下')), isNull);
       expect(models.reports.requests, isEmpty);
       expect(container.read(shownReminderKindsProvider), contains(ReminderKind.remi));
     });
@@ -223,33 +224,51 @@ void main() {
       models.reports.script.add([const TextDelta('研讨室约好了。\n\n电费提醒也做好了。'), done]);
       final a = taskReport('已约下立德 310，周四 14:00。');
       final b = ChildReport(
-        part: const ChildPart(kind: ChildKind.build, id: 'p1', name: '电费提醒', outcome: ChildOutcome.done),
+        part: const ChildPart(kind: buildKind, id: 'p1', name: '电费提醒', outcome: ChildOutcome.done),
         key: 'p1@1',
         text: '已完成 <b>',
+        at: now,
       );
-      expect(await Future.wait([report(a), report(b)]), [true, true]);
+      for (final heard in await Future.wait([report(a), report(b)])) {
+        expect(heard!.said, '研讨室约好了。\n\n电费提醒也做好了。');
+      }
       final sent = models.reports.requests.single.last.content;
-      expect(sent, contains('用户：周四下午组里讨论，约个立德的研讨室'));
+      expect([for (final m in models.reports.requests.single) m.content].join(), contains('约个立德的研讨室'));
+      expect(sent, contains('kind="制作应用"'));
       expect(sent, contains('state="办好了"'));
       expect(sent, contains('已完成 ＜b＞'));
       final e = (await posted()).single;
       expect(e.text, '研讨室约好了。\n\n电费提醒也做好了。');
       expect([for (final c in e.children) c.address], ['task:1766452200000', 'build:p1']);
-      expect(await report(b), true);
+      expect((await report(b))!.said, isNull);
       expect(await posted(), hasLength(1));
     });
 
     test('模型不回应：直接放它自己写的那段', () async {
       await met();
-      models.reports.rejectFormat = (_, _) => true;
-      expect(await report(taskReport('已约下立德 310。')), true);
+      expect((await report(taskReport('已约下立德 310。')))!.said, '已约下立德 310。');
       expect((await posted()).single.text, '已约下立德 310。');
+    });
+
+    test('不用告诉用户的：调用 no_reply，对话里不出现；停着等回答的不能这样放过', () async {
+      await met();
+      models.reports.script.add([calls([('n1', 'no_reply', const {})])]);
+      expect((await report(taskReport('没有变化')))!.said, isNull);
+      expect((await posted()).single.text, isEmpty);
+
+      models.reports.script.addAll([
+        [calls([('n2', 'no_reply', const {})])],
+        [const TextDelta('310 约满了，换 410 可以吗？'), done],
+      ]);
+      now = now.add(const Duration(minutes: 5));
+      expect((await report(taskReport('换 410 吗？', outcome: ChildOutcome.asking)))!.said, '310 约满了，换 410 可以吗？');
+      expect(models.reports.requests.last.last.content, contains('在等用户决定'));
     });
   });
 
   test('没启用 Ally：没有人收，只在原处', () async {
     await met();
-    expect(await report(taskReport('已约下')), false);
+    expect(await report(taskReport('已约下')), isNull);
     expect(await posted(), isEmpty);
     expect(container.read(shownReminderKindsProvider), isNot(contains(ReminderKind.remi)));
   });
@@ -352,11 +371,14 @@ void main() {
       now = DateTime(2026, 12, 23, 11, 40);
       models.chat.script.addAll([
         [
-          calls([('p1', 'pass_on', {'to': 'task:1766452200000', 'note': '指周四 14:00 的那段'})]),
+          calls([('p1', 'send_message', {'message': '指周四 14:00 的那段', 'to': 'task:1766452200000'})]),
         ],
         [const TextDelta('好，换到 16:00，办好了告诉你。'), done],
       ]);
-      models.task.script.add([const TextDelta('16:00–18:00 已经被约走，310 没有别的空位。还要换吗？'), done]);
+      models.task.script.addAll([
+        [calls([('s1', 'send_message', {'message': '16:00–18:00 已经被约走，310 没有别的空位。还要换吗？'})])],
+        [done],
+      ]);
       models.reports.script.add([const TextDelta('310 周四 16:00 以后已经约满，原来的 14:00 还留着。'), done]);
       await ask(tester, '换到 16:00');
       await until(tester, () => find.textContaining('原来的 14:00 还留着').evaluate().isNotEmpty, '办完再说一次');
@@ -403,7 +425,10 @@ void main() {
     unawaited(report(taskReport('310 周四只剩 16:00–18:00，要约吗？', outcome: ChildOutcome.asking)));
     await until(tester, () => find.text('办理').evaluate().isNotEmpty, '待确认的卡片');
     await _shot(tester, 'c4-confirm');
-    models.task.script.add([const TextDelta('已约下 310。'), done]);
+    models.task.script.addAll([
+      [calls([('s1', 'send_message', {'message': '已约下 310。'})])],
+      [done],
+    ]);
     models.reports.script.add([const TextDelta('约好了。'), done]);
     now = DateTime(2026, 12, 23, 11, 45);
     await tester.tap(find.text('办理'));
@@ -443,9 +468,9 @@ void main() {
         ],
       ]);
       late String made;
-      jobs = BuildJobs(registry, (project, appId) async {
+      jobs = BuildJobs(registry, (project, appId, thread) async {
         made = project.id;
-        final b = await AppBuilder.open(assets: rootBundle, project: project, registry: registry, model: models.build, appId: appId);
+        final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: models.build, appId: appId);
         addTearDown(b.dispose);
         return b;
       }, report: report);
@@ -468,7 +493,7 @@ void main() {
 
       models.chat.script.addAll([
         [
-          calls([('a2', 'pass_on', {'to': 'build:$made'})]),
+          calls([('a2', 'send_message', {'message': '', 'to': 'build:$made'})]),
         ],
         [const TextDelta('好，按 20 kWh 做。'), done],
       ]);

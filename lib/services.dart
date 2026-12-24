@@ -37,6 +37,7 @@ import 'background/mail_watch.dart' show scheduleMailWatch;
 import 'plugins/builtin/memory_plugin.dart' show MemoryPlugin;
 import 'state/assistant_config.dart' show AssistantKeys;
 import 'state/plugins.dart' show pluginStorageProvider;
+import 'state/child_mail.dart';
 import 'state/chat_history.dart' show ChatHistorySettings, chatStoreProvider;
 import 'state/authorization.dart';
 import 'state/hall_history.dart';
@@ -278,6 +279,7 @@ class AppServices {
         localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
         pluginStorageProvider.overrideWithValue(plugins),
         chatStoreProvider.overrideWithValue(chats),
+        childMailProvider.overrideWithValue(FileChildMail(Directory('$support/assistant/mail'))),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
         taskStoreProvider.overrideWithValue(NoticeCancellingTaskStore(

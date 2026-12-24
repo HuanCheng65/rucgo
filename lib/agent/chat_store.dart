@@ -64,24 +64,26 @@ enum ChatResult {
 ChatSummary? summarize(String id, List<TaskLogEntry> log) {
   final turns = [for (final e in log) if (e is ChatTurnEntry) e];
   final posted = [for (final e in log) if (e is PostedEntry) e];
-  if (turns.isEmpty && posted.isEmpty) return null;
+  // 没有告诉用户的不显示，也不算有了进展。
+  final shown = [for (final e in posted) if (e.text.isNotEmpty) e];
+  if (turns.isEmpty && shown.isEmpty) return null;
   final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ??
       turns.firstOrNull?.question ??
-      posted.first.text.trim().split('\n').first;
+      shown.first.text.trim().split('\n').first;
   final cards = latestCards(log);
   final last = [for (final t in turns) ...cards[t.at]!].lastOrNull;
   return ChatSummary(
     id: id,
     title: title,
-    started: log.firstWhere((e) => e is ChatTurnEntry || e is PostedEntry).at,
+    started: log.firstWhere((e) => e is ChatTurnEntry || (e is PostedEntry && e.text.isNotEmpty)).at,
     // 改名、插件自己记的事不算对话有了新进展。
-    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry).at,
+    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry && !(e is PostedEntry && e.text.isEmpty)).at,
     result: last == null ? null : resultOf(last),
     text: [
       for (final e in log)
         if (e is ChatTurnEntry)
           '${e.question}\n${hideComponentTags(e.answer)}'
-        else if (e is PostedEntry)
+        else if (e is PostedEntry && e.text.isNotEmpty)
           hideComponentTags(e.text),
     ].join('\n'),
     posted: {for (final e in posted) (source: e.source, key: e.key)},
@@ -125,7 +127,7 @@ Future<List<Exchange>> exchangesIn(ChatStore store) async => [
         for (final e in await store.log(chat.id))
           if (e is ChatTurnEntry)
             (chat: chat.id, at: e.at, user: e.question, answer: hideComponentTags(e.answer))
-          else if (e is PostedEntry)
+          else if (e is PostedEntry && e.text.isNotEmpty)
             (chat: chat.id, at: e.at, user: null, answer: hideComponentTags(e.text)),
     ];
 

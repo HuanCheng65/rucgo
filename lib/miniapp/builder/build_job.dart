@@ -10,11 +10,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/agent_run.dart' show AuthorizeRequest, agentAuthorize;
-import '../../agent/agent_session.dart' show AgentSession;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
 import '../../agent/intent_check.dart';
 import '../../agent/model_usage.dart';
+import '../../agent/child_run.dart';
 import '../../agent/children.dart';
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../agent/tasks/task_log.dart';
@@ -28,6 +28,7 @@ import '../../plugins/hook_trial.dart' show HookCase;
 import '../../plugins/kernel.dart' show Kernel;
 import '../../state/page_trial.dart' show pageTrialContainer;
 import '../../plugins/kernel.dart' show Blocked;
+import '../../state/agent_thread.dart';
 import '../../state/assistant.dart';
 import '../../state/authorization.dart' show ProviderAuthStore, authLogProvider;
 import '../../state/capabilities.dart';
@@ -184,7 +185,10 @@ class WebConfirm {
   }
 }
 
-class BuildJob extends ChangeNotifier implements WebGate {
+/// 做应用在 [agentKinds] 里的编号。
+const buildKind = 'build';
+
+class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
   BuildJob._(this._jobs, this.projectName, this.project, {this.hint}) {
     // 浏览器开关、换页：对话里的网页卡片跟着变。
     web
@@ -230,8 +234,8 @@ class BuildJob extends ChangeNotifier implements WebGate {
   AppBuilder? _builder;
   Future<AppBuilder>? _opening;
 
-  /// 这次制作发生过的事：给模型的消息、用户说过的话、还没告诉模型的事都由它算。
-  final _log = ChatLog();
+  /// 这次制作的对话：给模型的消息、用户说过的话、还没告诉模型的事都由它算。
+  late final _thread = AgentThread(now: DateTime.now, onAdded: _added);
 
   /// 给模型的消息里还没存的几条。
   final _unsaved = <TaskLogEntry>[];
@@ -251,15 +255,12 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   bool get running => _stop != null;
 
-  /// 这次制作里与授权有关的事实：核对记录只收用户在制作页说的话。第一次说话时建。
-  AuthSession? _auth;
-
   /// 网页上等用户确认的那一步；没有为空。
   WebConfirm? confirming;
 
   @override
   Future<String?> allow(WebAction action) async {
-    final auth = _auth ??= await _openAuth();
+    final auth = await _auth();
     if (auth == null) return null;
     Verdict verdict;
     try {
@@ -299,7 +300,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
   }
 
   @override
-  void done(WebAction action) => _auth?.executed(action.intent);
+  void done(WebAction action) => _thread.auth?.executed(action.intent);
 
   static Never _never([Object? _]) => throw StateError('网页上的一步由浏览器命令自己做');
 
@@ -311,6 +312,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     null => const {},
   };
 
+  @override
   String get name => switch (appJson['name']) {
     final String n when n.trim().isNotEmpty => n.trim(),
     _ => installed?.name ?? hint ?? '新应用',
@@ -339,11 +341,10 @@ class BuildJob extends ChangeNotifier implements WebGate {
   Future<void> fix(String error) => send('应用运行时出错：\n$error\n\n请找出原因并修复。');
 
   Future<AppBuilder> _ensure() => _opening ??= () async {
-    final b = await _jobs.openBuilder(project, installed?.id ?? 'draft');
+    final b = await _jobs.openBuilder(project, installed?.id ?? 'draft', _thread);
     b.session
-      ..log = _log
       ..todos = todos
-      ..onAdded = (event) => _writer.write(_log, event);
+      ..linked = _jobs.linked();
     b.workspace.studio.devtool = MiniDevtool(preview, open: _openDraft, gate: this)
       ..hookInput = _jobs.hookInput
       ..pages = _jobs.pages;
@@ -357,34 +358,74 @@ class BuildJob extends ChangeNotifier implements WebGate {
     return b;
   }();
 
-  /// 由主对话交办的：停下时向主对话交代一次。
+  /// 由主对话交办的：停下时告诉主对话。
   bool _reports = false;
 
   /// 有几处正打开着制作页：用户在看，停下时不用再到主对话里说。
   int watchers = 0;
 
-  /// 正在做的时候，主对话又转来的几句，这一轮做完接着说。
-  final _queued = <({UserWords words, String note})>[];
+  /// 停下来、或途中发消息时，要不要告诉主对话。
+  bool get _toMainNow => _reports && watchers == 0;
 
-  /// 主对话转来的一句：[words] 是用户的原话，[note] 是主对话补充的情况，不算用户说的。
-  Future<void> tell(UserWords words, {String note = ''}) async {
+  /// 正在做的这一轮，停着为空。
+  ChildRun? _run;
+
+  /// 正在写的那段话。
+  BuildReply? _reply;
+
+  @override
+  String get id => projectName;
+
+  @override
+  DateTime? get since => _run?.since;
+
+  @override
+  String? get step => _run?.step;
+
+  @override
+  String? get question => running ? null : asked?.question;
+
+  @override
+  Future<void> deliver(MainMessage message, {required void Function() onSeen}) async {
     _reports = true;
-    if (running) {
-      _queued.add((words: words, note: note));
-      return;
+    // 正在做的当场看到；没赶上这一轮的，停稳了接着说。
+    for (var run = _run; run != null; run = _run) {
+      if (await run.offer(message, onSeen: onSeen)) return;
     }
-    return send(
-      words.text,
-      words: [words],
-      message: note.trim().isEmpty ? null : '${words.text}\n\n（主对话的补充，不是用户说的：${note.trim()}）',
-    );
+    await send(message.words?.text ?? message.text, words: [?message.words], message: message.block, onStored: onSeen);
+  }
+
+  void _added(ChatEvent event) {
+    _writer.write(_thread.log, event);
+    // 主对话途中发来的，对话里也看得到。
+    if (event case MessageHeard(:final message)) {
+      _reply = null;
+      items.add(BuildSaid(message.words?.text ?? message.text, const [], [?message.words]));
+    }
+  }
+
+  Future<void> _toMain(ChildOutcome outcome, String text, {required String key, List<String> options = const []}) async {
+    try {
+      await _jobs.report?.call(
+        ChildReport(
+          part: ChildPart(kind: buildKind, id: projectName, name: name, outcome: outcome),
+          key: '$projectName@$key',
+          text: text,
+          at: DateTime.now(),
+          options: options,
+        ),
+      );
+    } on Object catch (e, stack) {
+      Zone.current.handleUncaughtError(e, stack);
+    }
   }
 
   /// 停下来了：告诉主对话。用户自己停的、正看着制作页的不说。
-  Future<void> _report({required DateTime at, required int? before, required bool stopped}) async {
-    if (!_reports || stopped || watchers > 0) return;
+  Future<void> _report(ChildRun run, {required int? before, required bool stopped}) async {
+    if (!_toMainNow || stopped) return;
     final ask = asked;
-    final said = items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
+    // 停下前最后发的那条就是结论；没发的，照它停下时写的话说。
+    final said = run.last()?.text ?? items.whereType<BuildReply>().lastOrNull?.text.toString().trim() ?? '';
     final (outcome, text) = switch (error) {
       final failure? => (ChildOutcome.failed, failure),
       null when ask != null => (ChildOutcome.asking, ask.question),
@@ -395,38 +436,41 @@ class BuildJob extends ChangeNotifier implements WebGate {
       null => (ChildOutcome.asking, said),
     };
     if (text.isEmpty) return;
-    try {
-      await _jobs.report?.call(
-        ChildReport(
-          part: ChildPart(kind: ChildKind.build, id: projectName, name: name, outcome: outcome),
-          key: '$projectName@${at.toIso8601String()}',
-          text: text,
-          options: ask?.options ?? const [],
-        ),
-      );
-    } on Object catch (e, stack) {
-      Zone.current.handleUncaughtError(e, stack);
-    }
+    await _toMain(outcome, text, key: run.since.toIso8601String(), options: ask?.options ?? const []);
   }
 
   /// 用户说一句话（或回答问题）。跑到模型停下为止。
   ///
-  /// 从主对话来的，[words] 是其中用户的原话，[message] 是连同补充发给模型的样子。
+  /// 从主对话来的，[words] 是其中用户的原话，[message] 是连同补充发给模型的样子，[onStored] 在它存进记录
+  /// 以后调。
   Future<void> send(
     String text, {
     List<String> pictures = const [],
     List<UserWords>? words,
     String? message,
+    void Function()? onStored,
   }) async {
     text = text.trim();
     if ((text.isEmpty && pictures.isEmpty) || running) return;
     if (text.isEmpty) text = '看图。';
     final roundAt = DateTime.now();
+    final run = _run = ChildRun(
+      since: roundAt,
+      bookkeeping: const {BuildTools.todoName},
+      onUpdate: (text, nth) => unawaited(_toMain(ChildOutcome.update, text, key: '${roundAt.toIso8601String()}#$nth')),
+    );
+    // 把到这里为止的存下，这时起主对话那边不用再送。
+    Future<void> store() async {
+      if (!await _record(roundAt)) return;
+      onStored?.call();
+      run.stored();
+    }
+
     _savedItems = items.length;
     items.add(BuildSaid(text, pictures, words));
     final before = delivered;
     var stoppedHere = false;
-    _said(roundAt, items.last as BuildSaid);
+    _wordsOf(roundAt, items.last as BuildSaid).forEach(_thread.add);
     asked = null;
     error = null;
     final stop = _stop = Completer<void>();
@@ -435,31 +479,37 @@ class BuildJob extends ChangeNotifier implements WebGate {
     notifyListeners();
     try {
       final builder = await _ensure();
-      _auth ??= await _openAuth();
-      final first = _log.of(historyView).isEmpty;
+      await _auth();
+      final first = _thread.history.isEmpty;
       final sent = message ?? text;
       final opening = first ? AppBuilder.opening(sent, await project.draft()) : sent;
-      BuildReply? reply;
-      await for (final e in builder.session.send(opening, cancelled: stop.future, pictures: pictures)) {
+      _reply = null;
+      await for (final e in builder.session.send(
+        opening,
+        cancelled: stop.future,
+        pictures: pictures,
+        run: run,
+        toMain: () => _toMainNow ? run : null,
+      )) {
         switch (e) {
           case BuildText(:final text):
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
-            if (reply == null) items.add(reply = BuildReply());
-            reply.text.write(text);
+            if (_reply == null) items.add(_reply = BuildReply());
+            _reply!.text.write(text);
           case BuildThinking() || BuildCompacted():
             break;
           case BuildCommitted():
             // 一回合做完就存：App 在一轮中途被关掉，做过的这些也还在。
-            await _record(roundAt);
+            await store();
           case BuildRetrying(:final attempt, :final delay):
             // 这一轮的话作废，重发后重新写。
-            if (reply != null) items.remove(reply);
-            reply = null;
+            if (_reply != null) items.remove(_reply);
+            _reply = null;
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
             items.add(BuildNote('连接中断，${delay.inSeconds} 秒后第 $attempt 次重试', retry: true));
           case BuildStepStarted(:final id, :final tool, :final title, :final args):
             if (items.lastOrNull case BuildNote(:final retry) when retry) items.removeLast();
-            reply = null;
+            _reply = null;
             items.add(BuildStep(id, tool, title, web: isWebCommand(tool, args)));
           case BuildStepFinished(:final id, :final result):
             // 检查通过时预览已经换成新的一版（rucgo check 自己换，见 MiniStudio）。
@@ -495,14 +545,13 @@ class BuildJob extends ChangeNotifier implements WebGate {
       if (asked == null) unawaited(web.close());
       notifyListeners();
       _writer.flush(roundAt);
-      await _record(roundAt);
+      await store();
+      _run = null;
     }
-    if (stoppedHere) _queued.clear();
-    if (_queued.isNotEmpty) {
-      final next = _queued.removeAt(0);
-      return tell(next.words, note: next.note);
-    }
-    await _report(at: roundAt, before: before, stopped: stoppedHere);
+    // 停下时还没看到的，由送来的那一处接着说（见 [deliver]），这时不算停下；用户叫停的不再办。
+    final more = run.waiting && !stoppedHere;
+    run.close(ok: true, dropped: stoppedHere);
+    more ? run.flush() : await _report(run, before: before, stopped: stoppedHere);
   }
 
   /// 界面上的项存到第几个了。
@@ -510,7 +559,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
 
   /// 把上次存过以后的消息和界面上添的几项记进项目的对话记录，重开 App 后接着用。一轮里
   /// 每做完一回合存一次，一轮结束再存一次。
-  Future<void> _record(DateTime at) async {
+  ///
+  /// 返回存成了没有。
+  Future<bool> _record(DateTime at) async {
     try {
       final messages = [..._unsaved];
       final ask = asked;
@@ -530,16 +581,10 @@ class BuildJob extends ChangeNotifier implements WebGate {
       _savedItems = items.length;
       await project.setName(name);
       UserApps.changes.value++;
+      return true;
     } on Object catch (e) {
       debugPrint('存制作对话失败：$e');
-    }
-  }
-
-  /// 用户说了一句话。授权关还没建的，建的时候由日志补进核对记录。
-  void _said(DateTime at, BuildSaid said) {
-    for (final event in _wordsOf(at, said)) {
-      _log.add(event);
-      if (_auth case final auth?) recordWords(auth.record, event);
+      return false;
     }
   }
 
@@ -549,14 +594,9 @@ class BuildJob extends ChangeNotifier implements WebGate {
     final words => [for (final w in words) QuestionSent(w.at, w.text, asked: w.question)],
   };
 
-  Future<AuthSession?> _openAuth() async {
-    final auth = await _jobs.authorization?.call();
-    if (auth == null) return null;
-    for (final e in _log.events) {
-      recordWords(auth.record, e);
-    }
-    return auth;
-  }
+  /// 这次制作里与授权有关的事实：核对记录只收用户说的话。第一次要用时建，不拦的（测试）为空。
+  Future<AuthSession?> _auth() async =>
+      _thread.auth ??= await _jobs.authorization?.call(checkRecordOf(_thread.log));
 
   void stop() => _stop?.complete();
 
@@ -599,11 +639,11 @@ class BuildJob extends ChangeNotifier implements WebGate {
     for (final e in log) {
       switch (e) {
         case TaskMessagesEntry(:final at, :final messages):
-          _log.add(MessagesCommitted(at, messages));
+          _thread.restore([MessagesCommitted(at, messages)]);
         case TaskCompactedEntry(:final at, :final messages):
-          _log.add(HistoryReplaced(at, messages));
+          _thread.restore([HistoryReplaced(at, messages)]);
         case PluginEntry():
-          pluginEvents([e]).forEach(_log.add);
+          _thread.restore(pluginEvents([e]));
         case _:
           break;
       }
@@ -613,7 +653,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
         if (item == null) continue;
         items.add(item);
         // 上一轮停在提问上：这句话是回答它的。
-        if (item is BuildSaid) _wordsOf(e.at, item).forEach(_log.add);
+        if (item is BuildSaid) _thread.restore(_wordsOf(e.at, item));
       }
       todos = [for (final t in e.todos) BuildTodo(t['text'] as String, t['status'] as String)];
       asked = switch (e.ask) {
@@ -622,7 +662,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
       };
     }
     // 存下的停在提问上、给模型的消息却没停在那里（那一轮存了一半）：不再当作在等回答。
-    if (AgentSession.pendingAsk(_log.of(historyView), BuildTools.askName) == null) asked = null;
+    if (_thread.pendingAsk(BuildTools.askName) == null) asked = null;
     files = await project.draft();
     versions = await project.versions();
     delivered = versions.lastOrNull?.number;
@@ -708,7 +748,7 @@ class BuildJob extends ChangeNotifier implements WebGate {
     await builder.session.tools.reload();
     files = await project.draft();
     delivered = n;
-    _log.add(ModelNoteAdded(DateTime.now(), '用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。'));
+    _thread.add(ModelNoteAdded(DateTime.now(), '用户把应用恢复到了第 $n 版，/app 里现在是那一版的文件。'));
     final app = await install(await plan(version: n));
     await refreshPreview();
     return app;
@@ -788,10 +828,16 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput, this.pages, this.report});
+  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput, this.pages, this.report, bool Function()? linked})
+      : linked = linked ?? _alone;
 
-  /// 主对话交办的停下时，向主对话交代一次。为空不说（测试）。
-  final Future<bool> Function(ChildReport report)? report;
+  static bool _alone() => false;
+
+  /// 能不能在制作途中给主对话发消息。
+  final bool Function() linked;
+
+  /// 主对话交办的，要告诉主对话的由它送去。为空不说（测试）。
+  final Future<ChildHeard?> Function(ChildReport report)? report;
 
   /// 在后台试画 App 页面用的那份状态，见 state/page_trial.dart。
   final ProviderContainer Function(Kernel kernel)? pages;
@@ -799,13 +845,14 @@ class BuildJobs {
   /// 试跑 after / provide 用的真实数据（见 state/hook_inputs.dart）。为空时说没有数据。
   final Future<HookCase?> Function(String service)? hookInput;
 
-  /// 每个制作一个授权关（网页上可能改东西的操作过它）。为空不拦（测试）。
-  final Future<AuthSession> Function()? authorization;
+  /// 每个制作一个授权关（网页上可能改东西的操作过它），接着已经说过的话。为空不拦（测试）。
+  final Future<AuthSession> Function(CheckRecord record)? authorization;
 
   final CapabilityRegistry registry;
 
   /// 为 [project] 开一个制作会话（模型、命令环境、类型检查）。[appId] 是试跑时的调用方编号。
-  final Future<AppBuilder> Function(AppProject project, String appId) openBuilder;
+  /// [thread] 是它的对话。
+  final Future<AppBuilder> Function(AppProject project, String appId, AgentThread thread) openBuilder;
 
   final _jobs = <String, BuildJob>{};
 
@@ -818,6 +865,8 @@ class BuildJobs {
   }
 
   BuildJob? find(String project) => _jobs[project];
+
+  Iterable<BuildJob> get all => _jobs.values;
 
   /// 新做一个应用。
   Future<BuildJob> create({String? hint}) async {
@@ -864,7 +913,13 @@ class JobsStarter implements AppBuildStarter {
     final project = installed?.project ?? (throw ToolArgumentError('没有装着的应用「$app」：app 填 /apps 下的文件夹名'));
     final job = await jobs.open(project);
     // 正在做的那段不打断：要求发不进去，让用户在制作页里接着说。
-    if (job.running) throw ToolUnavailable('「${installed!.name}」正在制作中，请用户打开制作页接着说');
+    if (job.running) {
+      throw ToolUnavailable(
+        jobs.linked()
+            ? '「${installed!.name}」正在制作中，用 send_message 把要求发给 build:$project'
+            : '「${installed!.name}」正在制作中，请用户打开制作页接着说',
+      );
+    }
     job._reports = true;
     unawaited(job.send(request, words: words));
     return (project: project, name: installed!.name);
@@ -875,10 +930,11 @@ class JobsStarter implements AppBuildStarter {
 String buildErrorText(Object error) => error is StateError ? error.message : '$error';
 
 final buildJobsProvider = Provider<BuildJobs>((ref) {
-  final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId) async {
+  final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId, thread) async {
     final config = await ref.read(assistantConfigProvider.future);
     if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › 模型」里填写模型服务的 API Key');
     return AppBuilder.open(
+      thread: thread,
       kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,
       project: project,
@@ -891,11 +947,12 @@ final buildJobsProvider = Provider<BuildJobs>((ref) {
       withReasoning: config.llm.echoesReasoning,
       images: ref.read(imageInputStoreProvider).support(config.llm),
     );
-  }, hookInput: (service) => realHookInput(ref.container, service), pages: (kernel) => pageTrialContainer(ref.container, kernel), report: (report) => ref.read(pluginKernelProvider).call(childReport, report), authorization: () async {
+  }, hookInput: (service) => realHookInput(ref.container, service), pages: (kernel) => pageTrialContainer(ref.container, kernel), report: (report) => ref.read(pluginKernelProvider).call(childReport, report), linked: () => ref.read(pluginKernelProvider).get(childLinked, null), authorization: (record) async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm.forUse(ModelUseKind.build);
     return AuthSession(
       store: ProviderAuthStore(ref),
       scene: CheckScene.builder,
+      record: record,
       connect: (model) => ref.read(checkModelFactoryProvider)(
         model == null ? llm : llm.withModel(model),
       ),

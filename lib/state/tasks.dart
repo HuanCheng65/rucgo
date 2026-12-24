@@ -13,11 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../agent/model_usage.dart';
 import '../events/event_log.dart';
 import '../agent/agent_loop.dart';
-import '../agent/agent_run.dart';
-import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
+import '../agent/child_run.dart';
 import '../agent/children.dart';
 import '../agent/citations.dart';
 import '../agent/context_budget.dart';
@@ -40,11 +39,10 @@ import '../net/http_client.dart' show SessionExpired;
 import '../reminders/reminder_plan.dart' show classEndAt, classSpans, scheduleClassCategory;
 // 过程行每一步的字与助手主对话同一处取（后台记下的过程与前台一样）。
 import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
-import 'agent_log.dart';
+import 'agent_thread.dart';
 import 'assistant.dart';
 import 'chat_log.dart';
 import 'chat_log_writer.dart';
-import 'chat_recorder.dart';
 import 'authorization.dart' show authLogProvider, authStoreProvider;
 import 'hall_history.dart';
 import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
@@ -190,46 +188,77 @@ Future<void> planTaskNotices(ProviderContainer container, {required TaskOutlet o
   container.invalidate(tasksProvider);
 }
 
-/// 用户在主对话里对任务 [id] 说了一句，见 [TaskRunner.tell]。
+/// 主对话给任务 [id] 发了一条消息，见 [TaskRunner.tell]。
 Future<void> tellTask(
   ProviderContainer container,
   String id,
-  UserWords said, {
-  String note = '',
+  MainMessage message, {
   PressedStep? pressed,
+  void Function()? onSeen,
   required TaskOutlet outlet,
   required L10n l10n,
 }) async {
-  await TaskRunner(await _env(container, outlet, l10n)).tell(id, said, note: note, pressed: pressed);
+  await TaskRunner(await _env(container, outlet, l10n, onSeen: onSeen)).tell(id, message, pressed: pressed);
   container.invalidate(tasksProvider);
 }
 
+/// 自动任务在 [agentKinds] 里的编号。
+const taskKind = 'task';
+
+typedef RunningTask = ({String name, ChildRun run});
+
+/// 正在后台办的几件，按任务编号。
+final runningTasksProvider = Provider<Map<String, RunningTask>>((ref) => {}, name: 'runningTasks');
+
 /// 主对话里说的是哪一次：编号由任务与那一刻定。
-Future<bool> _report(ProviderContainer c, AgentTask task, TaskRunEntry entry, ChildOutcome outcome) async {
+Future<ChildHeard?> _report(ProviderContainer c, AgentTask task, TaskRunEntry entry, ChildOutcome outcome) => _toMain(
+  c,
+  ChildReport(
+    part: ChildPart(kind: taskKind, id: task.id, name: task.name, outcome: outcome, run: entry.at),
+    key: '${task.id}@${entry.at.toIso8601String()}',
+    text: entry.text.isEmpty ? entry.headline : entry.text,
+    at: c.read(assistantClockProvider)(),
+    options: entry.options,
+  ),
+);
+
+/// 途中发来的一条：主对话告诉用户的，也发通知。
+Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, String text, {required String key, required bool waited}) async {
+  final heard = await _toMain(
+    c,
+    ChildReport(
+      part: ChildPart(kind: taskKind, id: task.id, name: task.name, outcome: ChildOutcome.update),
+      key: key,
+      text: text,
+      at: c.read(assistantClockProvider)(),
+    ),
+  );
+  if (heard != null && heard.said == null) return;
+  await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? text, inChat: heard != null, waited: waited));
+}
+
+Future<ChildHeard?> _toMain(ProviderContainer c, ChildReport report) async {
   try {
-    return await c.read(pluginKernelProvider).call(
-      childReport,
-      ChildReport(
-        part: ChildPart(kind: ChildKind.task, id: task.id, name: task.name, outcome: outcome, run: entry.at),
-        key: '${task.id}@${entry.at.toIso8601String()}',
-        text: entry.text.isEmpty ? entry.headline : entry.text,
-        options: entry.options,
-      ),
-    );
+    return await c.read(pluginKernelProvider).call(childReport, report);
   } on Object catch (error, stack) {
     // 主对话没放成不能挡住通知。
     Zone.current.handleUncaughtError(error, stack);
-    return false;
+    return null;
   }
 }
 
-Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) async {
+/// [onSeen] 在主对话发来的那条写进任务记录以后调。
+Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n, {void Function()? onSeen}) async {
   final prefs = container.read(preferencesProvider);
   final clock = container.read(assistantClockProvider);
+  final telling = <Future<void>>[];
   return TaskEnv(
     store: container.read(taskStoreProvider),
-    runAgent: (task, block) => _runAgent(container, task, block, l10n),
-    tellAgent: (task, block, said, pressed) => _runAgent(container, task, block, l10n, said: said, pressed: pressed),
+    runAgent: (task, block) => _runAgent(container, outlet, telling, task, block, l10n),
+    tellAgent: (task, block, message, pressed) =>
+        _runAgent(container, outlet, telling, task, block, l10n, message: message, pressed: pressed, onSeen: onSeen),
+    linked: container.read(pluginKernelProvider).get(childLinked, null),
+    telling: telling,
     report: (task, entry, outcome) => _report(container, task, entry, outcome),
     notify: outlet.notify,
     budget: PrefsTaskBudget(prefs),
@@ -267,11 +296,9 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   return outlook == null ? null : classEndAt(classSpans(outlook.days), at);
 }
 
-/// 开一段任务对话。前台与后台的 [app] 都是全 App 的内核（`pluginKernelProvider`），装的是同一份
-/// 清单，能进任务对话的由插件自己说（[Plugin.conversations]）。
-/// [extra] 是另外要装的（前台那份在压缩后补回开头的资料）。
-AgentConversation openTask(Kernel app, AgentLog log, {List<Plugin> extra = const []}) =>
-    AgentConversation.open(app, ProfilesPlugin.task, extra: [ConversationLogPlugin(log), ...extra]);
+/// 任务对话另外要装的：能与主对话互发消息时，多一个发消息的工具。前台后台装的一样，前缀缓存才接得上；
+/// [run] 只有后台正在办的那份有。
+List<Plugin> taskPlugins(Kernel app, {ChildRun? run}) => [if (app.get(childLinked, null)) TellMainPlugin(run)];
 
 /// 任务对话的系统提示与工具（[sessionPrompt]）按这份输入组：后台与前台一字不差，同一段对话的前缀
 /// 缓存才命中。所以只带两边都一样的，服务页的功能不写。
@@ -302,14 +329,57 @@ AuthSession taskAuthSession({
 /// 后台唤醒一次：在任务自己的对话里发 [block]，后台 Remi 照原话查、判断、办理。消息
 /// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthSession]）。
 ///
-/// [said] 是引起这一次的那句用户原话（到点自己醒的为空），[pressed] 是待确认卡片上按下的那一步。
+/// [message] 是引起这一次的主对话的消息（到点自己醒的为空），[pressed] 是待确认卡片上按下的那一步。
+///
+/// 办的时候登记在 [runningTasksProvider]：主对话又发来的，下一步就看到。
 Future<TaskRunResult> _runAgent(
   ProviderContainer c,
+  TaskOutlet outlet,
+  List<Future<void>> telling,
   AgentTask task,
   String block,
   L10n l10n, {
+  MainMessage? message,
+  PressedStep? pressed,
+  void Function()? onSeen,
+}) async {
+  final all = c.read(runningTasksProvider);
+  final since = c.read(assistantClockProvider)();
+  final run = ChildRun(
+    since: since,
+    bookkeeping: const {'task_note', 'task_done'},
+    onUpdate: (text, nth) => telling.add(
+      _update(
+        c,
+        outlet,
+        task,
+        text,
+        key: '${task.id}@${since.toIso8601String()}#$nth',
+        waited: message != null,
+      )..ignore(),
+    ),
+  );
+  all[task.id] = (name: task.name, run: run);
+  var ok = false;
+  try {
+    final result = await _run(c, task, block, l10n, run, said: message?.words, pressed: pressed, onSeen: onSeen);
+    ok = true;
+    return result;
+  } finally {
+    if (identical(all[task.id]?.run, run)) all.remove(task.id);
+    run.close(ok: ok);
+  }
+}
+
+Future<TaskRunResult> _run(
+  ProviderContainer c,
+  AgentTask task,
+  String block,
+  L10n l10n,
+  ChildRun run, {
   UserWords? said,
   PressedStep? pressed,
+  void Function()? onSeen,
 }) async {
   final settings = await c.read(assistantConfigProvider.future);
   final llm = settings.llm.forUse(ModelUseKind.task, task.id);
@@ -318,7 +388,6 @@ Future<TaskRunResult> _runAgent(
   final clock = c.read(assistantClockProvider);
   final now = clock();
   final log = await store.log(task.id);
-  final model = c.read(chatModelFactoryProvider)(llm);
   final directory = await c.read(siteDirectoryProvider.future);
   // 写完一批再往下走：写不进去，这一遍就算失败。
   final writes = <Future<void>>[];
@@ -332,36 +401,22 @@ Future<TaskRunResult> _runAgent(
     kind: LoggedChat.messagesOnly,
     append: (entry) => writes.add(store.append(task.id, entry)),
   );
+  late final AgentThread thread;
+  thread = AgentThread(now: clock, onAdded: (event) => writer.write(thread.log, event));
   final app = c.read(pluginKernelProvider);
-  late final ChatRecorder recorder;
-  late final AgentConversation conversation;
-  recorder = ChatRecorder(
-    now: clock,
-    onAdded: (event) {
-      writer.write(recorder.log, event);
-      unawaited(conversation.kernel.emit(agentLogAdded, event));
-    },
-  );
-  conversation = openTask(app, AgentLog(log: () => recorder.log, add: recorder.add, now: clock));
-  final kernel = conversation.kernel;
+  final kernel = thread.open(app, ProfilesPlugin.task, plugins: () => taskPlugins(app, run: run));
   await warmHooks(app, agentPromptSession);
   final prompt = await sessionPrompt(kernel, taskPromptInput(directory, now));
-  final system = prompt.system;
-  for (final e in [...pluginEvents(log), HistoryReplaced(now, taskHistory(log))]) {
-    recorder.log.add(e);
-  }
-  final history = recorder.log.of(historyView);
+  thread.restore([...pluginEvents(log), HistoryReplaced(now, taskHistory(log))]);
   // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
   // 结果的回复后面接不了这一条。
-  final last = history.lastOrNull;
+  final last = thread.history.lastOrNull;
   final closing = [
     if (last != null && last.role == ChatRole.assistant)
       for (final call in last.toolCalls)
         ChatMessage.tool(callId: call.id, content: encodeToolResult({'answer': null, 'note': '用户没有回答，这次是后台唤醒。'})),
   ];
-  final message = ChatMessage.user(block);
-  final never = Completer<void>().future;
-  final authSession = taskAuthSession(
+  final auth = thread.auth = taskAuthSession(
     task: task,
     log: log,
     llm: llm,
@@ -371,8 +426,11 @@ Future<TaskRunResult> _runAgent(
     tasks: store,
     now: clock,
   );
-  if (said != null) recordUserWords(authSession.record, said);
-  if (pressed != null) authSession.confirmOnce(tool: pressed.tool, intent: pressed.intent);
+  if (said != null) recordUserWords(auth.record, said);
+  if (pressed != null) auth.confirmOnce(tool: pressed.tool, intent: pressed.intent);
+  final heard = <UserWords>[];
+  final words = [...task.instruction, ?said];
+  final texts = [for (final w in words) w.text];
   final images = c.read(imageInputStoreProvider).support(llm);
   // 任务自己的 /work：后台每一遍与任务对话共用，这一遍跑完就关。
   final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts, skills: prompt.skills);
@@ -380,7 +438,7 @@ Future<TaskRunResult> _runAgent(
     prompt.tools,
     deferred: prompt.deferred,
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
-    authorization: authSession,
+    authorization: auth,
     codeRuntime: loadCodeRuntime,
     kernel: kernel,
     context: ToolContext(
@@ -388,10 +446,11 @@ Future<TaskRunResult> _runAgent(
       refs: RefTable(),
       now: now,
       tasks: store,
-      auth: authSession.store,
+      auth: auth.store,
       history: c.read(hallHistoryProvider),
-      said: [for (final w in task.instruction) w.text, ?said?.text],
-      words: [...task.instruction, ?said],
+      said: texts,
+      words: words,
+      toMain: run,
       taskId: task.id,
       images: images,
       places: c.read(placeSourceProvider),
@@ -399,55 +458,48 @@ Future<TaskRunResult> _runAgent(
       workspace: workspace,
     ),
   );
-
-  // 上几次攒下的太长就先换短，再接上这一次的。
-  final shorter = await kernel.call(
-    agentHistory,
-    HistoryRequest(
-      run: AgentRun(
-        kernel: kernel,
-        model: model,
-        tools: box,
-        system: system,
-        history: history,
-        cancelled: never,
-        window: () async => presetWindow(llm.model) ?? defaultContextWindow,
-        withReasoning: llm.echoesReasoning,
-        images: images,
-      ),
-      moment: HistoryMoment.question,
-      history: [...history, ...closing],
-      next: [message],
-    ),
-  );
-  recorder
+  thread
     ..add(WokenUp(now))
-    ..prompt(system, box.specs);
-  // 压缩了的，收尾的那几条已在压缩后的历史里。
-  if (shorter != null) recorder.add(HistoryReplaced(now, shorter));
-  recorder.add(QuestionPosted(now, message, before: shorter == null ? closing : const []));
-  await written();
+    ..add(QuestionPosted(now, ChatMessage.user(block), before: closing));
 
-  // 后台这一遍只有一问：不主动压缩，超长被拒时由循环压。
+  // 主对话途中发来的：用户的原话，之后的工具也看得到。
+  List<MainMessage> incoming() {
+    final messages = run.take();
+    for (final m in messages) {
+      if (m.words case final said?) {
+        heard.add(said);
+        words.add(said);
+        texts.add(said.text);
+      }
+    }
+    return messages;
+  }
+
   try {
-    await for (final event in AgentSession().run(
-      conversation: conversation,
-      model: model,
-      system: system,
+    await for (final event in thread.run(
+      model: c.read(chatModelFactoryProvider)(llm),
+      system: prompt.system,
       tools: box,
-      history: recorder.log.of(historyView),
-      cancelled: never,
+      cancelled: Completer<void>().future,
+      window: () async => presetWindow(llm.model) ?? defaultContextWindow,
+      withReasoning: llm.echoesReasoning,
       images: images,
+      incoming: incoming,
     )) {
       // 登录态没了：后台这一遍到此为止，交给调用方提示重新登录（见 [TaskRunner.run]），
       // 不让 Remi 把「请重新登录」写成这次的结论。
       if (event case StepFinished(:final run)) {
         if (run.error case final SessionExpired expired) throw expired;
       }
-      recorder.apply(event, retryable: box.retryable);
+      if (event case StepStarted(:final call, :final topic)) {
+        run
+          ..onStep(call.name)
+          ..step = stepDone(l10n, topic);
+      }
+      thread.apply(event, retryable: box.retryable);
       if (event case AgentAsked(:final callId)) {
         // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
-        recorder.add(MessagesCommitted(clock(), [
+        thread.add(MessagesCommitted(clock(), [
           ChatMessage.tool(
             callId: callId,
             content: encodeToolResult({'answer': null, 'note': '后台运行，用户不在。这个问题已作为这次的话通知用户，等用户在任务对话里回答。'}),
@@ -455,13 +507,19 @@ Future<TaskRunResult> _runAgent(
         ]));
       }
       await written();
+      // 到这里，引起这一次的那条与途中取走的都存下了。
+      if (event is AgentCommitted) {
+        onSeen?.call();
+        run.stored();
+      }
     }
   } finally {
     workspace.dispose();
-    conversation.close();
+    thread.close();
   }
-  final reply = recorder.log.of(turnsView).last as ReplyTurn;
+  final reply = thread.turns.last as ReplyTurn;
   final records = [for (final (card, tool) in reply.toolCards) ?recordOf(card, tool: tool)];
+  final toMain = run.last();
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
     text: stripCites(reply.text).trim(),
@@ -472,6 +530,9 @@ Future<TaskRunResult> _runAgent(
     ],
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
-    options: reply.ask?.options,
+    options: toMain?.options ?? reply.ask?.options,
+    message: toMain?.text,
+    updates: run.updates,
+    heard: heard,
   );
 }

@@ -56,6 +56,14 @@ class QuestionPosted extends ChatEvent {
   final int reported;
 }
 
+/// 这一问正跑着时，主对话送来的一条被看到了：其中用户的原话从这时起算数。写给模型的那条随
+/// [MessagesCommitted] 接进历史，这里不重复。
+class MessageHeard extends ChatEvent {
+  const MessageHeard(super.at, this.message);
+
+  final MainMessage message;
+}
+
 /// 发给模型的几条消息定下来了，接在历史后面。
 class MessagesCommitted extends ChatEvent {
   const MessagesCommitted(super.at, this.messages);
@@ -169,29 +177,41 @@ class MessagePosted extends ChatEvent {
     required this.text,
     this.children = const [],
     this.options = const [],
+    this.received = '',
   });
 
-  factory MessagePosted.of(PostedEntry e) =>
-      MessagePosted(e.at, source: e.source, key: e.key, text: e.text, children: e.children, options: e.options);
+  factory MessagePosted.of(PostedEntry e) => MessagePosted(
+        e.at,
+        source: e.source,
+        key: e.key,
+        text: e.text,
+        children: e.children,
+        options: e.options,
+        received: e.received,
+      );
 
   final String source;
   final String key;
   final String text;
   final List<ChildPart> children;
   final List<String> options;
+  final String received;
 
   String get modelNote => [
-        '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text',
-        if (options.isNotEmpty) '给出的选项：${options.join('、')}',
-        for (final c in children)
-          '说的是${switch (c.kind) {
-            ChildKind.task => '自动任务',
-            ChildKind.build => '正在制作的应用',
-          }}「${c.name}」（${c.address}）${switch (c.outcome) {
-            ChildOutcome.done => '',
-            ChildOutcome.asking => '，在等用户回答或确认',
-            ChildOutcome.failed => '，没有办成',
-          }}。',
+        if (received.isNotEmpty) received,
+        if (text.isEmpty)
+          '${ymd(at)} ${hm(at)} 你看了上面的消息，没有告诉用户。'
+        else ...[
+          '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text',
+          if (options.isNotEmpty) '给出的选项：${options.join('、')}',
+          for (final c in children)
+            '说的是「${c.name}」（${c.address}）${switch (c.outcome) {
+              ChildOutcome.done => '',
+              ChildOutcome.update => '，还在办',
+              ChildOutcome.asking => '，在等用户回答或确认',
+              ChildOutcome.failed => '，没有办成',
+            }}。',
+        ],
       ].join('\n');
 }
 
@@ -263,7 +283,8 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
 }
 
 /// 最后一件事的时刻。插件自己记的不算：对话没有往前走。
-DateTime? lastMoved(List<ChatEvent> events) => events.where((e) => e is! PluginRecorded).lastOrNull?.at;
+DateTime? lastMoved(List<ChatEvent> events) =>
+    events.where((e) => e is! PluginRecorded && !(e is MessagePosted && e.text.isEmpty)).lastOrNull?.at;
 
 /// 记录里插件记的那些事。
 List<PluginRecorded> pluginEvents(List<TaskLogEntry> log) => [
@@ -342,6 +363,7 @@ class _WordsView implements ChatView<List<UserWords>> {
         QuestionSent(:final at, :final question, :final asked) ||
         TurnRestored(:final at, :final question, :final asked) =>
           [...state, UserWords(text: question, at: at, question: asked)],
+        MessageHeard(message: MainMessage(:final words?)) => [...state, words],
         _ => state,
       };
 }
@@ -460,6 +482,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
       case TurnRestored(:final question, :final reply):
         return [...state, UserTurn(question), reply];
       case MessagePosted(:final at, :final source, :final text, :final children, :final options):
+        if (text.isEmpty) return state;
         return [
           ...state,
           ReplyTurn(
@@ -478,6 +501,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
             HistoryReplaced() ||
             IntentDone() ||
             ModelNoteAdded() ||
+            MessageHeard() ||
             PromptSet() ||
             PluginRecorded():
         return state;
@@ -631,5 +655,5 @@ CardAction? actionOf(AssistantCard card) => switch (card) {
       DeclarationCard(:final declaration) => declaration,
       TaskConfirmCard(:final confirm) => confirm,
       MailDraftCard(:final draft) => draft,
-      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
+      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || ChildCard() => null,
     };

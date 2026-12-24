@@ -36,8 +36,8 @@ void main() {
     final starter = _Starter();
     final out = await const BuildAppTool().run(ToolArgs({'request': '低于 20 元也提醒', 'app': 'u_power'}), context(starter));
     expect(starter.calls, ['edit u_power: 低于 20 元也提醒']);
-    final card = out.cards.single as AppBuildCard;
-    expect((card.project, card.name), ('p_old', '电费提醒'));
+    final card = out.cards.single as ChildCard;
+    expect((card.id, card.name), ('p_old', '电费提醒'));
   });
 
   test('不填 app 照旧做新的，name 必填', () async {
@@ -48,7 +48,7 @@ void main() {
     );
     final out = await const BuildAppTool().run(ToolArgs({'request': '记账', 'name': '记账本'}), context(starter));
     expect(starter.calls, ['start 记账本: 记账']);
-    expect((out.cards.single as AppBuildCard).project, 'p_new');
+    expect((out.cards.single as ChildCard).id, 'p_new');
   });
 
   test('改的步骤标题写「修改应用」', () {
@@ -58,7 +58,7 @@ void main() {
   });
 
   test('没装这个应用就报参数错，不开制作', () async {
-    final jobs = BuildJobs(CapabilityRegistry(const []), (_, _) => throw StateError('不该开制作'));
+    final jobs = BuildJobs(CapabilityRegistry(const []), (_, _, _) => throw StateError('不该开制作'));
     final starter = JobsStarter(jobs, find: (_) => null);
     await expectLater(starter.edit(app: 'u_gone', request: 'x'), throwsA(isA<ToolArgumentError>()));
   });

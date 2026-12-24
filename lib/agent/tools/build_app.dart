@@ -74,7 +74,7 @@ class BuildAppTool extends AgentTool {
       final edit = await builds.edit(app: app, request: request, words: context.words);
       return ToolOutput(
         data: {'editing': edit.name, 'to': 'build:${edit.project}', 'note': '已在原应用上开始修改，用户可以点卡片打开制作页。改好后由用户自己点「更新」。'},
-        cards: [AppBuildCard(project: edit.project, name: edit.name)],
+        cards: [ChildCard(kind: 'build', id: edit.project, name: edit.name)],
       );
     }
     final name = args.string('name')?.trim() ?? '';
@@ -82,7 +82,7 @@ class BuildAppTool extends AgentTool {
     final project = await builds.start(request: request, name: name, words: context.words);
     return ToolOutput(
       data: {'started': name, 'to': 'build:$project', 'note': '制作已开始，用户可以点卡片打开制作页。做好后由用户自己添加。'},
-      cards: [AppBuildCard(project: project, name: name)],
+      cards: [ChildCard(kind: 'build', id: project, name: name)],
     );
   }
 }

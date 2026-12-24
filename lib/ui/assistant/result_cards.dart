@@ -8,7 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../mail/mail_draft_card.dart';
 import '../card/card_format.dart';
-import '../../miniapp/builder/app_build_card.dart';
+import 'child_views.dart' show ChildLink;
 import 'action_cards.dart';
 
 /// 助手回复下方的原生卡片：课程、成绩、校园卡与电量，以及预约、取消、填表这几步的卡片；其余用文字答。
@@ -34,7 +34,7 @@ class ResultCard extends StatelessWidget {
         final HallFillCard card => HallFillView(card),
         final MailDraftCard card => MailDraftView(card),
         LocationOffCard() => const LocationOffView(),
-        final AppBuildCard card => AppBuildView(project: card.project, name: card.name),
+        final ChildCard card => ChildLink(card.part),
       };
 }
 

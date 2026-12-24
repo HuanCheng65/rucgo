@@ -74,7 +74,7 @@ Object? _cardKey(AssistantCard card) => switch (card) {
       TaskConfirmCard(:final confirm) => confirm,
       DeclarationCard(:final declaration) => declaration,
       MailDraftCard(:final draft) => draft,
-      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || AppBuildCard() => null,
+      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || ChildCard() => null,
     };
 
 /// 把一问记下。[cards] 是这一问的 [ReplyTurn.toolCards] 里的卡，按快照分组记在别处，

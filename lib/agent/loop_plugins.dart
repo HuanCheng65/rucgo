@@ -613,6 +613,15 @@ class DriverPlugin extends _Builtin {
       // 是回答。
       final calls = closing != null ? const <ToolCall>[] : turn.toolCalls;
       if (calls.isEmpty) {
+        // 正要停下时又有消息到了：看过再停。
+        final heard = closing == null && round < run.maxRounds ? _incoming(run) : null;
+        if (heard != null) {
+          final committed = [said(), heard];
+          working.addAll(committed);
+          yield const AgentRoundSkipped();
+          yield AgentCommitted(committed, usage: turn.usage);
+          continue;
+        }
         final next = closing != null ? const Proceed() : await kernel.call(agentNext, Answered(run, round, '$text'));
         if (next case KeepGoing(:final note) when round < run.maxRounds) {
           final committed = [said(), ChatMessage.user(note)];
@@ -677,6 +686,8 @@ class DriverPlugin extends _Builtin {
         said(calls),
         for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[sameAs[call.id] ?? call.id]!.content),
         if (shots.isNotEmpty) ChatMessage.attached(imageParts(shots)),
+        // 到此为止的不取：没看到的留给发消息的那一边再送。
+        if (!runs.values.any((r) => r.ends)) ?_incoming(run),
       ];
       final before = working.length;
       working.addAll(committed);
@@ -714,6 +725,12 @@ class DriverPlugin extends _Builtin {
       }
     }
   }
+
+  /// 途中送到的消息，合成一条；没有为空。
+  static ChatMessage? _incoming(AgentRun run) => switch (run.incoming?.call()) {
+    final List<String> heard when heard.isNotEmpty => ChatMessage.user(heard.join('\n\n')),
+    _ => null,
+  };
 
   /// 同一个只读工具、参数规范化后一样的几次调用只执行第一次，其余的复用它的结果（编号 →
   /// 第一次的编号）：模型拿不准参数的写法时会换着写各调一次。每个调用编号照样有结果发回去，
