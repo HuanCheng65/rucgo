@@ -1,0 +1,214 @@
+/// 各家搜索引擎的适配。选择器按 2026-12-25 在电脑上打开的结果页写。
+library;
+
+import 'package:html/dom.dart';
+
+import '../agent/campus/outline.dart' show clean;
+import 'engine.dart';
+
+const webEngines = <WebEngine>[BingEngine(), BaiduEngine(), GoogleEngine(), So360Engine()];
+
+/// 必应。官网、论文和英文技术文档靠前。
+class BingEngine extends WebEngine {
+  const BingEngine();
+
+  @override
+  String get id => 'bing';
+
+  @override
+  String get name => '必应';
+
+  @override
+  double weight(WebQuery query) => 1;
+
+  @override
+  Uri address(WebQuery query, DateTime today) => Uri.https('www.bing.com', '/search', {
+    'q': query.words,
+    'mkt': 'zh-CN',
+    if (query.since case final DateTime since) 'filters': 'ex1:"ez5_${_days(since)}_${_days(today)}"',
+  });
+
+  /// 时间范围用 1970 年以来的天数表示。
+  static int _days(DateTime day) =>
+      DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+
+  @override
+  Iterable<WebHit?> read(Document page, Uri at) sync* {
+    for (final box in page.querySelectorAll('li.b_algo')) {
+      final link = box.querySelector('h2 a');
+      yield hitOf(title: link, url: webAddress(link?.attributes['href']), snippet: box.querySelector('p'));
+    }
+  }
+
+  @override
+  bool asksToVerify(Document page, Uri at) =>
+      page.querySelector('li.b_algo') == null && page.querySelector('#b_captcha, .captcha, iframe[src*="challenge"]') != null;
+}
+
+/// 百度。各校官网的中文通知多，英文技术问题差。
+class BaiduEngine extends WebEngine {
+  const BaiduEngine();
+
+  @override
+  String get id => 'baidu';
+
+  @override
+  String get name => '百度';
+
+  @override
+  double weight(WebQuery query) => hasChinese(query.text) ? 0.9 : 0.3;
+
+  @override
+  Uri address(WebQuery query, DateTime today) => Uri.https('www.baidu.com', '/s', {
+    'wd': query.words,
+    if (query.since case final DateTime since)
+      'gpc': 'stf=${_seconds(since)},${_seconds(today.add(const Duration(days: 1)))}|stftype=1',
+  });
+
+  static int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
+
+  /// 百度自己的占位、推荐与小程序，不是网页。
+  static const _own = {'nourl.ubs.baidu.com', 'ikan.baidu.com', 'lightapp.baidu.com', 'www.baidu.com', 'm.baidu.com'};
+
+  @override
+  Iterable<WebHit?> read(Document page, Uri at) sync* {
+    for (final box in page.querySelectorAll('#content_left .c-container[mu]')) {
+      final url = webAddress(box.attributes['mu']);
+      if (url == null || _own.contains(url.host) || url.host.endsWith('.recommend_list.baidu.com')) continue;
+      final title = box.querySelector('h3');
+      final name = clean(title?.text ?? '');
+      // 摘要的类名每次改版都变，取整块文字，再去掉开头的标题。
+      final text = clean(box.text);
+      if (name.isEmpty) continue;
+      yield WebHit(
+        url: url,
+        title: name,
+        site: url.host.toLowerCase(),
+        snippet: (text.startsWith(name) ? text.substring(name.length) : text).trim(),
+      );
+    }
+  }
+
+  @override
+  bool asksToVerify(Document page, Uri at) =>
+      at.host.startsWith('wappass.') || at.host.startsWith('seccaptcha') || _title(page).contains('安全验证');
+}
+
+/// Google。结果好，但手机的网络不一定连得上。
+class GoogleEngine extends WebEngine {
+  const GoogleEngine();
+
+  @override
+  String get id => 'google';
+
+  @override
+  String get name => 'Google';
+
+  @override
+  double weight(WebQuery query) => 1;
+
+  @override
+  Uri address(WebQuery query, DateTime today) => Uri.https('www.google.com', '/search', {
+    'q': query.words,
+    'hl': 'zh-CN',
+    if (query.since case final DateTime since) 'tbs': 'cdr:1,cd_min:${since.month}/${since.day}/${since.year}',
+  });
+
+  @override
+  Iterable<WebHit?> read(Document page, Uri at) sync* {
+    for (final link in page.querySelectorAll('a[href]')) {
+      final title = link.querySelector('h3');
+      if (title == null) continue;
+      final url = _target(webAddress(at.resolve(link.attributes['href']!).toString()));
+      if (url == null) continue;
+      final hit = hitOf(title: title, url: url, snippet: null, site: _site(link, url));
+      if (hit == null) continue;
+      yield WebHit(url: hit.url, title: hit.title, site: hit.site, snippet: _snippet(link, title));
+    }
+  }
+
+  static bool _isGoogle(Uri url) => url.host == 'google.com' || url.host.endsWith('.google.com');
+
+  /// 结果的地址有三种：直接是原网址；`/url?q=原网址`；`/goto?url=编码`，编码解不开，
+  /// 留着，读这一页时跟着跳转走。Google 自己的其他链接不是结果。
+  static Uri? _target(Uri? url) {
+    if (url == null || !_isGoogle(url)) return url;
+    if (url.path == '/url') return webAddress(url.queryParameters['q'] ?? url.queryParameters['url']);
+    return url.path == '/goto' ? url : null;
+  }
+
+  /// 地址是跳转时，从标题下面写的网址（`https://cet.neea.edu.cn › html1`）取网站。
+  static String? _site(Element link, Uri url) {
+    if (!_isGoogle(url)) return null;
+    final shown = clean(link.querySelector('cite')?.text ?? '').split(RegExp(r'[\s›]')).first;
+    return webAddress(shown)?.host ?? webAddress('https://$shown')?.host;
+  }
+
+  /// 摘要没有稳定的类名：从标题往外找到只含这一条结果的最大一块，取标题链接以外的文字。
+  static String _snippet(Element link, Element title) {
+    Element box = link;
+    for (var i = 0; i < 8; i++) {
+      final parent = box.parent;
+      if (parent == null || parent.localName == 'body' || parent.querySelectorAll('a h3').length != 1) break;
+      box = parent;
+    }
+    final copy = box.clone(true);
+    for (final e in copy.querySelectorAll('a, h1, h2, h3, cite')) {
+      e.remove();
+    }
+    return clean(copy.text);
+  }
+
+  @override
+  bool asksToVerify(Document page, Uri at) =>
+      at.host == 'sorry.google.com' || at.path.startsWith('/sorry') || page.querySelector('#captcha-form') != null;
+}
+
+/// 360 搜索。商业网站和转载多，只作备用。
+class So360Engine extends WebEngine {
+  const So360Engine();
+
+  @override
+  String get id => 'so360';
+
+  @override
+  String get name => '360 搜索';
+
+  @override
+  bool get spare => true;
+
+  @override
+  double weight(WebQuery query) => 0.4;
+
+  /// 时间范围只有一天、一周、一月、一年几档，取能盖住 [WebQuery.since] 的最小一档。
+  @override
+  Uri address(WebQuery query, DateTime today) => Uri.https('www.so.com', '/s', {
+    'q': query.words,
+    if (query.since case final DateTime since)
+      'adv_t': ?switch (today.difference(since).inDays) {
+        <= 1 => 'd',
+        <= 7 => 'w',
+        <= 30 => 'm',
+        <= 365 => 'y',
+        _ => null,
+      },
+  });
+
+  @override
+  Iterable<WebHit?> read(Document page, Uri at) sync* {
+    for (final box in page.querySelectorAll('li.res-list')) {
+      final link = box.querySelector('h3 a');
+      // `href` 是 360 的跳转地址，原网址在 `data-mdurl`；没有这一项的是图片、问答等推荐。
+      yield hitOf(
+        title: link,
+        url: webAddress(link?.attributes['data-mdurl']),
+        snippet: box.querySelector('.res-desc, .res-list-summary'),
+      );
+    }
+  }
+
+  @override
+  bool asksToVerify(Document page, Uri at) => at.host.startsWith('qcaptcha.') || _title(page).contains('验证');
+}
+
+String _title(Document page) => page.querySelector('title')?.text ?? '';

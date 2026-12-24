@@ -16,6 +16,7 @@ Future<({Uri url, String html})> renderPage(
   Duration timeout = const Duration(seconds: 20),
   Duration settle = const Duration(seconds: 8),
   String? userAgent,
+  bool Function(Uri url)? allow,
 }) async {
   final loaded = Completer<void>();
   final headless = HeadlessInAppWebView(
@@ -25,7 +26,19 @@ Future<({Uri url, String html})> renderPage(
       blockNetworkImage: true,
       mediaPlaybackRequiresUserGesture: true,
       userAgent: userAgent,
+      thirdPartyCookiesEnabled: allow == null,
+      useShouldOverrideUrlLoading: allow != null,
     ),
+    shouldOverrideUrlLoading: allow == null
+        ? null
+        : (_, action) async {
+            final next = action.request.url?.uriValue;
+            if (next == null || next.scheme == 'about' || allow(next)) return NavigationActionPolicy.ALLOW;
+            if (action.isForMainFrame && !loaded.isCompleted) {
+              loaded.completeError(StateError('$url 要跳去 ${next.host}，不打开'));
+            }
+            return NavigationActionPolicy.CANCEL;
+          },
     onLoadStop: (_, _) {
       if (!loaded.isCompleted) loaded.complete();
     },
