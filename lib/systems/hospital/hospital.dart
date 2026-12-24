@@ -399,18 +399,23 @@ HospitalForm parseForm(HospitalSession session, String page) {
   );
 }
 
+/// 网页上的一条条记录。几条都在同一个 `.block12` 里，各占一个小块，一行一个 `.block12d`，所以按这些行的
+/// 上一层来分。
+Iterable<Element> _entries(Document doc) =>
+    {for (final line in doc.querySelectorAll('.block12 .block12d')) ?line.parent};
+
 /// 预约记录，近的在前。
 List<HospitalBooking> parseBookings(String page) {
   final doc = html.parse(page);
   if (doc.querySelector('[name=startday]') == null) throw const FormatException('不是校医院的预约记录页');
   return [
-    for (final block in doc.querySelectorAll('.block12'))
-      if (_text(block).contains('建议候诊时间')) _booking(block),
+    for (final entry in _entries(doc))
+      if (_text(entry).contains('建议候诊时间')) _booking(entry),
   ]..sort((a, b) => b.start.compareTo(a.start));
 }
 
-HospitalBooking _booking(Element block) {
-  final lines = [for (final e in block.querySelectorAll('.block12d')) _text(e)];
+HospitalBooking _booking(Element entry) {
+  final lines = [for (final e in entry.querySelectorAll('.block12d')) _text(e)];
   String? after(String label) {
     for (final line in lines) {
       final m = RegExp('$label[：:]\\s*(\\S+(?: \\d{1,2}:\\d{2})?)').firstMatch(line);
@@ -426,7 +431,7 @@ HospitalBooking _booking(Element block) {
   if (place == null) throw const FormatException('校医院预约记录里没有科室');
   final split = place.indexOf(' - ');
   final cancel = [
-    for (final e in block.querySelectorAll('[onclick]'))
+    for (final e in entry.querySelectorAll('[onclick]'))
       RegExp(r"cancel\(\s*'([^']*)'\s*,\s*'([^']*)'\s*,\s*'([^']*)'").firstMatch(e.attributes['onclick']!),
   ].nonNulls.firstOrNull;
   return HospitalBooking(
@@ -484,9 +489,9 @@ List<HospitalCheckup> parseCheckups(String page) {
   final doc = html.parse(page);
   if (!page.contains('体检')) throw const FormatException('不是校医院的体检报告页');
   return [
-    for (final block in doc.querySelectorAll('.block12'))
-      if (RegExp(r'检测编号[：:]\s*(\S+)').firstMatch(_text(block)) case final m?)
-        (id: m[1]!, date: _date(RegExp(r'报告日期[：:]\s*(\S+)').firstMatch(_text(block))?[1] ?? '')),
+    for (final entry in _entries(doc))
+      if (RegExp(r'检测编号[：:]\s*(\S+)').firstMatch(_text(entry)) case final m?)
+        (id: m[1]!, date: _date(RegExp(r'报告日期[：:]\s*(\S+)').firstMatch(_text(entry))?[1] ?? '')),
   ];
 }
 
