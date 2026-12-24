@@ -128,8 +128,8 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
 
       expect(find.byType(WelcomePage), findsOneWidget);
-      expect(find.bySemanticsLabel('你好，人大。'), findsOneWidget);
-      expect(find.text('人大的日常，触手可及。'), findsOneWidget);
+      expect(find.bySemanticsLabel('在人大的每一天'), findsOneWidget);
+      expect(find.text('上课、自习、办事，都在 RUCGo'), findsOneWidget);
       expect(find.text('数智人大登录'), findsOneWidget);
       semantics.dispose();
 
