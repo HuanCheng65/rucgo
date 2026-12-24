@@ -285,6 +285,7 @@ String nowKindName(L10n l10n, NowKind kind) => switch (kind) {
       NowKind.money => l10n.todayNowKindMoney,
       NowKind.visitors => l10n.todayNowKindVisitors,
       NowKind.repairs => l10n.todayNowKindRepairs,
+      NowKind.library => l10n.todayNowKindLibrary,
       NowKind.hospital => l10n.todayNowKindHospital,
     };
 

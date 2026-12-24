@@ -106,11 +106,14 @@ Future<T?> showRucQuestion<T>(
 /// 的（退出登录、清理、挂失、取消预约）不出黑键：两键都是浅灰底，确认键的字用人大
 /// 红。红色只占文字这一小块，不做填充。
 ///
+/// [content] 接在正文下面，给要对照着看的（续借前后的日期）。
+///
 /// [scrollable] 给正文可能很长的（迷你应用要提交的内容），同 [showRucDialog]。
 Future<bool> showRucConfirm(
   BuildContext context, {
   String? title,
   required String body,
+  Widget? content,
   required String confirm,
   required String dismiss,
   bool destructive = false,
@@ -120,6 +123,7 @@ Future<bool> showRucConfirm(
       context,
       title: title,
       body: body,
+      content: content,
       confirm: confirm,
       dismiss: dismiss,
       destructive: destructive,
@@ -132,6 +136,7 @@ Route<bool> rucConfirmRoute(
   BuildContext context, {
   String? title,
   required String body,
+  Widget? content,
   required String confirm,
   required String dismiss,
   bool destructive = false,
@@ -143,6 +148,7 @@ Route<bool> rucConfirmRoute(
       builder: (dialog) => _RucDialog(
         title: title,
         body: body,
+        content: content,
         scrollable: scrollable,
         vertical: false,
         actions: [
@@ -261,7 +267,7 @@ class _RucDialog extends StatelessWidget {
   /// 标题上面的图标。
   final Widget? leading;
 
-  /// 正文不是一段字时用它。
+  /// 正文不是一段字时用它；[body] 也给了的接在它下面。
   final Widget? content;
 
   final String? title;
@@ -278,7 +284,15 @@ class _RucDialog extends StatelessWidget {
     final t = context.type;
     final title = this.title;
     final body = this.body;
-    final text = content ?? (body == null ? null : Text(body, style: t.body));
+    final words = body == null ? null : Text(body, style: t.body);
+    final text = switch ((words, content)) {
+      (final words?, final content?) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [words, const SizedBox(height: Gap.l), content],
+        ),
+      (final words, final content) => words ?? content,
+    };
 
     // 安全区由 DialogRoute 让出。
     return Center(

@@ -759,7 +759,7 @@ export interface AppColors {
 /** 「此刻」里的一张卡。 */
 export interface NowCard {
   id: string;
-  kind: "classes" | "reservations" | "exams" | "evaluation" | "applications" | "money" | "visitors" | "repairs" | "hospital" | "app";
+  kind: "classes" | "reservations" | "exams" | "evaluation" | "applications" | "money" | "visitors" | "repairs" | "library" | "hospital" | "app";
   /** 是什么，两到四个字，如「上课」「取快递」 */
   label: string;
   /** 主要内容，如「网络与通信 · 立德807」；只有课、预约、考试、评教带着，写了就换掉原来的 */
@@ -968,6 +968,8 @@ export interface WrapPoints {
   'page.visitor@1': null;
   /** 校医院页：挂号与就诊记录。 */
   'page.hospital@1': null;
+  /** 图书馆页：在借的书、续借与检索。 */
+  'page.library@1': null;
   /** 缴费页。 */
   'page.fees@1': null;
   /** 收入发放页。 */
@@ -1200,7 +1202,7 @@ export interface Services {
   }, AgendaEvent[]];
   /** App 要发的一类提醒，发之前过一遍。能去掉、换时刻、改标题和正文，不能加新的。classes 上课、reservations 预约、activities 活动、exams 考试、events 自己添加的日程、todos 待办是排好的一串，改了数据会重新来一遍；balance 余额、power 电量、grades 新成绩、applications 申请、homework 作业、courseware 课件是正要发的一条。要整类换成自己的，用 replace('reminders.…')。 */
   'reminders.list@1': [{
-    kind: "classes" | "reservations" | "activities" | "balance" | "power" | "grades" | "applications" | "exams" | "events" | "todos" | "homework" | "courseware";
+    kind: "classes" | "reservations" | "activities" | "balance" | "power" | "grades" | "applications" | "exams" | "events" | "todos" | "homework" | "courseware" | "library";
   }, ReminderItem[]];
   /** 要写进手机系统日历的一类日程，写之前过一遍：courses 课，exams 考试，personal 自己添加的和应用列的。能去掉、换时间、改标题、地点和备注，不能加新的；要加新的用 provide('agenda.events@1')。只影响系统日历里的样子。 */
   'calendar.events@1': [{
@@ -1412,6 +1414,8 @@ export interface Replaceable {
   'services.grades': true;
   /** 服务页的图标「考试安排」。 */
   'services.exams': true;
+  /** 服务页的图标「图书馆」。 */
+  'services.library': true;
   /** 服务页的图标「评教」。 */
   'services.evaluation': true;
   /** 服务页的图标「课程查询」。 */
@@ -1544,6 +1548,8 @@ export interface Replaceable {
   'today.now.visitors': true;
   /** 今天页「此刻」里的报修进度。代替以后用 provide('today.now@1') 说自己的。 */
   'today.now.repairs': true;
+  /** 今天页「此刻」里的图书到期。代替以后用 provide('today.now@1') 说自己的。 */
+  'today.now.library': true;
   /** 今天页「此刻」里的校医院的挂号。代替以后用 provide('today.now@1') 说自己的。 */
   'today.now.hospital': true;
   /** 上课提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
@@ -1570,4 +1576,6 @@ export interface Replaceable {
   'reminders.homework': true;
   /** 新课件提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
   'reminders.courseware': true;
+  /** 图书到期提醒：代替以后 App 不再发，由应用用 notify 自己发。 */
+  'reminders.library': true;
 }

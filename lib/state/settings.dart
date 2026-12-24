@@ -26,6 +26,7 @@ import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
 import 'today_settings.dart' show TodaySettingsKeys;
 import 'usage_log.dart' show UsageKeys;
+import 'library.dart' show LibraryKeys;
 import 'hospital.dart' show HospitalKeys;
 import 'visitor.dart' show visitorUsedKey;
 import 'voice.dart' show VoiceKeys;
@@ -141,6 +142,7 @@ abstract final class SettingKeys {
     triggersKey,
     ...ModelUsageKeys.all,
     visitorUsedKey,
+    ...LibraryKeys.all,
     ...HospitalKeys.all,
     ...UsageKeys.all,
     ...TodaySettingsKeys.all,

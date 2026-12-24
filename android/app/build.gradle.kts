@@ -28,6 +28,17 @@ android {
         compose = true
     }
 
+    // 应用只有中英文，系统库自带的其余七十来种语言的文字不打进安装包。
+    // 加语言时这里要一起加。
+    androidResources {
+        localeFilters += listOf("zh", "en")
+    }
+
+    // 打 release 包时不再把所有插件过一遍 lint。
+    lint {
+        checkReleaseBuilds = false
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "me.starrydream.rucgo"

@@ -35,6 +35,7 @@ const pageTargets = {
   'hall': '办事大厅',
   'applications': '我的申请',
   'visitor': '访客预约',
+  'library': '图书馆',
   'hospital': '校医院（挂号与就诊记录）',
   'fees': '缴费',
   'income': '收入发放',

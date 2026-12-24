@@ -472,6 +472,8 @@ class _AppShellState extends ConsumerState<AppShell>
         feature('applications');
       case OpenRepairs():
         feature('repair');
+      case OpenLibrary():
+        feature('library');
       case OpenTopUp():
         _nav.openCard();
         unawaited(TopUpSheet.open(context));

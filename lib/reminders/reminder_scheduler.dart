@@ -11,6 +11,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
+import '../systems/library/library.dart';
 import '../agenda/agenda.dart';
 import '../l10n/l10n.dart';
 import '../systems/activities/activity.dart';
@@ -223,6 +224,13 @@ class ReminderScheduler {
     _latest[ReminderKind.todos] =
         (l10n, lead, now) => planTodos(l10n: l10n, todos: todos, lead: lead, now: now);
     return _replan(ReminderKind.todos);
+  }
+
+  /// 取到在借的书时。
+  Future<void> syncLoans(List<LibraryLoan> loans) {
+    _latest[ReminderKind.library] =
+        (l10n, lead, now) => planLoans(l10n: l10n, loans: loans, lead: lead, now: now);
+    return _replan(ReminderKind.library);
   }
 
   /// 取到余额时。[below] 为 null 是磁贴上关了提醒。

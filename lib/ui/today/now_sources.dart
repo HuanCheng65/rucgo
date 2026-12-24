@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import '../../systems/library/library.dart';
+import '../../state/library.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
 import '../../state/booking.dart';
@@ -280,6 +282,7 @@ final builtinNowSources = [
   const NowSource(NowKind.money, _money),
   const NowSource(NowKind.visitors, _visitors),
   const NowSource(NowKind.repairs, _repairs),
+  const NowSource(NowKind.library, _library),
   const NowSource(NowKind.hospital, _hospital),
 ];
 
@@ -555,4 +558,31 @@ List<NowItem> _repairs(NowScope s) {
     }
   }
   return items;
+}
+
+/// 今天、明天到期和已经逾期的书：只对用过图书馆的人去取。同一天的几本合成一张。
+List<NowItem> _library(NowScope s) {
+  final NowScope(:ref, :l10n) = s;
+  if (!ref.watch(libraryUsedProvider)) return const [];
+  final byDay = <DateTime, List<LibraryLoan>>{};
+  for (final loan in ref.watch(libraryLoansProvider).value?.loans ?? const <LibraryLoan>[]) {
+    if (loan.due case final due? when !due.isAfter(s.tomorrow)) (byDay[due] ??= []).add(loan);
+  }
+  return [
+    for (final MapEntry(key: due, value: books) in byDay.entries)
+      NowItem(
+        key: 'library:${due.toIso8601String()}',
+        kind: NowKind.library,
+        icon: Icons.local_library_rounded,
+        label: l10n.nowReturnBook,
+        when: due == s.tomorrow
+            ? l10n.agendaTomorrow
+            : due == s.today
+                ? l10n.agendaToday
+                : l10n.libraryOverdue,
+        title: books.length == 1 ? books.single.title : l10n.nowReturnBooks(books.first.title, books.length),
+        open: _feature('library'),
+        refresh: TileRefresh([libraryLoansProvider]),
+      ),
+  ];
 }

@@ -216,6 +216,7 @@ const changeNames = {
   'page.hall@1': '办事大厅',
   'page.applications@1': '我的申请',
   'page.visitor@1': '访客预约',
+  'page.library@1': '图书馆',
   'page.hospital@1': '校医院',
   'page.fees@1': '缴费',
   'page.income@1': '收入发放',

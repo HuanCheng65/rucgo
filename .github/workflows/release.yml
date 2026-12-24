@@ -82,6 +82,8 @@ jobs:
             fi
             mv "$apk" "build/app/outputs/flutter-apk/app-$abi-release.apk"
           done
+          gh run download "$CI_RUN" --pattern "symbols-rucgo-$version+$sha-*" --dir ci-symbols
+          (cd ci-symbols && zip -qr "../rucgo-$version-symbols.zip" .)
 
       - name: 核对签名证书
         run: |
@@ -149,6 +151,7 @@ jobs:
             mv "build/app/outputs/flutter-apk/app-$abi-release.apk" "rucgo-$version-$abi.apk"
             files+=("rucgo-$version-$abi.apk")
           done
+          files+=("rucgo-$version-symbols.zip")
           prerelease=()
           [[ "$version" == *-* ]] && prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" "${files[@]}" \

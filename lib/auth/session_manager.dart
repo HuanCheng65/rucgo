@@ -71,7 +71,7 @@ class SessionManager {
       return http.fetch(
         signed?.url ?? url,
         system,
-        headers: {...credential, ...?signed?.headers},
+        headers: {...system.headers, ...credential, ...?signed?.headers},
         hops: hops,
       );
     });
@@ -83,23 +83,33 @@ class SessionManager {
   /// 的人就看不到本来谁都能看的东西。
   Future<Response<dynamic>> getPublic(RemoteSystem system, Uri url) {
     final signed = system.signer?.call(url, null);
-    return http.fetch(signed?.url ?? url, system, headers: {...?signed?.headers});
+    return http.fetch(signed?.url ?? url, system, headers: {...system.headers, ...?signed?.headers});
+  }
+
+  /// 同 [getPublic]，参数放在 JSON 体里（图书馆的检索与馆藏）。
+  Future<Response<dynamic>> postPublic(RemoteSystem system, Uri url, Object body) {
+    final signed = _signBody(system, url, body);
+    return http.postJson(signed?.url ?? url, signed?.body ?? body, system,
+        headers: {...system.headers, ...?signed?.headers});
   }
 
   /// 同 [get]，但参数放在 JSON 体里。
-  Future<Response<dynamic>> post(
+  Future<Response<dynamic>> post(RemoteSystem system, Uri url, Object body) => _post(system, url, body);
+
+  Future<Response<dynamic>> _post(
     RemoteSystem system,
     Uri url,
-    Object body,
-  ) async {
+    Object body, {
+    bool refresh = true,
+  }) async {
     await _seed(system);
-    return _refreshOnce(system, (credential) async {
+    return _refreshOnce(system, refresh: refresh, (credential) async {
       final signed = _signBody(system, url, body);
       return http.postJson(
         signed?.url ?? url,
         signed?.body ?? body,
         system,
-        headers: {...credential, ...?signed?.headers},
+        headers: {...system.headers, ...credential, ...?signed?.headers},
       );
     });
   }
@@ -120,7 +130,7 @@ class SessionManager {
     }
     await _seed(system);
     return _refreshOnce(system, (credential) async {
-      return http.postForm(url, fields, system, headers: credential);
+      return http.postForm(url, fields, system, headers: {...system.headers, ...credential});
     });
   }
 
@@ -135,7 +145,7 @@ class SessionManager {
     }
     await _seed(system);
     return _refreshOnce(system, (credential) async {
-      return http.postMultipart(url, body, system, headers: credential);
+      return http.postMultipart(url, body, system, headers: {...system.headers, ...credential});
     });
   }
 
@@ -167,8 +177,16 @@ class SessionManager {
     bool credential = true,
     bool refresh = true,
   }) async {
+    // 令牌要靠 WebView 走一遍才拿到的系统：刚走过、停在了登录页，再走一遍还是那样。
+    var walkedToLogin = false;
     Future<T> attempt() async {
-      final used = credential ? await _headersFor(system) : const <String, String>{};
+      final Map<String, String> used;
+      try {
+        used = credential ? await _headersFor(system) : const {};
+      } on SessionExpired {
+        walkedToLogin = system.credential is LandingTokenTransport;
+        rethrow;
+      }
       try {
         return await send(used);
       } on SessionExpired catch (expired) {
@@ -182,6 +200,7 @@ class SessionManager {
     try {
       return await attempt();
     } on SessionExpired catch (expired) {
+      if (walkedToLogin) rethrow;
       // 采集的是**失效的那一方**，不一定是本系统的认证方：微人大在校外先要过
       // WebVPN 网关，网关靠的是 CAS。只采微人大的，CAS 那份旧会话补不回来。
       await _harvest(expired.provider);
@@ -230,10 +249,10 @@ class SessionManager {
   /// - Cookie 凭据的系统与 WebVPN 网关：WebView 走完入口链，把 CAS 与这个系统根路径
   ///   上的 Cookie 搬过来。
   ///
-  /// WebView 自己也停在登录页，才是真的要用户登录，返回 false。本科教务不走这里，它
-  /// 的凭据本来就是从 WebView 读的，见 [readWebStorage]。
+  /// WebView 自己也停在登录页，才是真的要用户登录，返回 false。本科教务与图书馆不走这里，
+  /// 它们的凭据本来就是从 WebView 取的，见 [readWebStorage] 与 [_land]。
   Future<bool> _rescue(RemoteSystem target) {
-    if (!webView || loginFormOpen || target.credential is StorageTokenTransport) {
+    if (!webView || loginFormOpen || vaultedHeader(target.credential) != null) {
       return Future.value(false);
     }
     final running = _rescues[target.id];
@@ -277,7 +296,7 @@ class SessionManager {
         // 只搬根路径上的：WebView 给的是不带路径的裸键值对，深路径上的同名 Cookie
         // 写到根上会盖掉别的模块那份，见 [SessionStore.harvest]。
         await store.harvest([Uri.parse('${target.cookiePaths.first.origin}/')]);
-      case StorageTokenTransport():
+      case StorageTokenTransport() || LandingTokenTransport():
         return false;
     }
     return generation == _generation;
@@ -303,7 +322,7 @@ class SessionManager {
   ) async {
     if (expired.system.id != system.id) return;
     if (identical(_headers[system.id], used)) _headers.remove(system.id);
-    if (system.credential case StorageTokenTransport(:final headerName)) {
+    if (vaultedHeader(system.credential) case final headerName?) {
       final token = used[headerName];
       if (token == null) return;
       _rejected[system.id] = token;
@@ -335,7 +354,10 @@ class SessionManager {
   /// 一个 WebView，再开一个只会和它抢着换票。
   Future<Response<dynamic>> probe(RemoteSystem system,
           {List<String>? hops, bool refresh = true}) =>
-      get(system, system.probe, hops: hops, refresh: refresh);
+      switch (system.probeBody) {
+        final body? => _post(system, system.probe, body, refresh: refresh),
+        null => get(system, system.probe, hops: hops, refresh: refresh),
+      };
 
   /// 单独走一遍模块初始化地址。
   ///
@@ -364,6 +386,9 @@ class SessionManager {
         return '${transport.storageKey} 长度 ${raw.length}，'
             '首字符编码 ${raw.codeUnitAt(0)}，'
             '形如 JWT ${raw.startsWith('eyJ')}';
+      case LandingTokenTransport():
+        final token = await _land(system, transport);
+        return '登录链终点取得令牌，长度 ${token.length}';
       case HandshakeTokenTransport():
         final token = await _handshake(system, transport);
         return '握手换得令牌，长度 ${token.length}，'
@@ -443,7 +468,7 @@ class SessionManager {
         throw StateError('取 ${system.id.name} 凭据途中换了身份');
       }
       _headers[system.id] = headers;
-      if (system.credential case StorageTokenTransport(:final headerName)) {
+      if (vaultedHeader(system.credential) case final headerName?) {
         await tokens.write(system.id, headers[headerName]!);
       }
       return headers;
@@ -490,11 +515,34 @@ class SessionManager {
           ...transport.extraHeaders,
         };
         return headers;
+      case LandingTokenTransport():
+        final saved = await tokens.read(system.id);
+        if (saved != null && saved != _rejected[system.id] && !jwtExpired(saved)) {
+          return {transport.headerName: saved};
+        }
+        return {transport.headerName: await _land(system, transport)};
       case HandshakeTokenTransport():
         return {transport.headerName: await _handshake(system, transport)};
       case OAuthTicketTransport():
         return {transport.headerName: await _oauthHandshake(system, transport)};
     }
+  }
+
+  /// 让 WebView 走一遍登录链，从落地页的地址里取令牌，见 [LandingTokenTransport]。
+  ///
+  /// 后台没有 WebView，登录页正开着时也不能走（见 [loginFormOpen]），都当作需要登录。
+  Future<String> _land(RemoteSystem system, LandingTokenTransport transport) async {
+    if (!webView || loginFormOpen) throw SessionExpired(system, transport.entry, transport.entry);
+    // 先由原生取一下入口：WebView 只会说没走到，断网、超时要在这里照实抛出来，
+    // 不能说成没登录。
+    await http.trace(transport.entry);
+    final landed = await walkWeb(
+      transport.entry,
+      intercept: (page) => transport.tokenIn(page) != null,
+      atLogin: atLoginPage,
+    );
+    if (landed == null) throw SessionExpired(system, transport.entry, transport.entry);
+    return transport.tokenIn(landed)!;
   }
 
   /// 跑一遍 OAuth2 授权码握手，换回会话令牌。
@@ -634,6 +682,7 @@ class SessionManager {
   static Uri webEntry(RemoteSystem system) => switch (system.credential) {
         HandshakeTokenTransport(:final entry) => entry,
         OAuthTicketTransport(:final entry) => entry,
+        LandingTokenTransport(:final entry) => entry,
         _ => system.loginEntry ?? system.probe,
       };
 
