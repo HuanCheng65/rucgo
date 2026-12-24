@@ -28,12 +28,22 @@ List<Object> _shape(List<AnswerSegment> segments) => [
         switch (s) {
           TextSegment(:final text) => text,
           TagSegment(:final tag) => (tag.layout, tag.title, tag.refs.join(' ')),
+          FileSegment(:final path) => ('file', path),
           OpenSegment(:final tag) => ('open', tag.refs.join(' '), tag.to, tag.week),
         },
     ];
 
 void main() {
   group('拆标签', () {
+    test('做好的文件：写路径，同一个文件只放一次，没写路径的丢掉', () {
+      const text = '写好了。\n<file path="/work/实习 报告.docx"/>\n<file/>\n<file path="/work/实习 报告.docx"/>';
+      expect(_shape(splitAnswer(text)), ['写好了。', ('file', '/work/实习 报告.docx'), ('file', '/work/实习 报告.docx')]);
+      final layout = layoutAnswer(text, lookup: (_) => null, own: const []);
+      expect(layout.parts.whereType<FilePart>().map((p) => p.path), ['/work/实习 报告.docx']);
+      expect(layout.fallback, false);
+      expect(_shape(splitAnswer('写好了。\n<file path="/wo', streaming: true)), ['写好了。']);
+    });
+
     test('一整行是标签才算；与 Markdown 文字按先后排开', () {
       const text = '明天有 **2 节课**：\n<timeline title="12月1日 周二" refs="c_1 c_2  bk_3"/>\n另外两件事：\n- 作业周三截止';
       expect(_shape(splitAnswer(text)), [

@@ -97,6 +97,7 @@ class ChatMessages extends ConsumerWidget {
             reply: reply,
             earlier: seen,
             features: features,
+            fileAt: ref.read(chat.notifier).fileAt,
             nav: nav,
             onRetry: state.busy ? null : (id) => ref.read(chat.notifier).retry(id),
             onAnswer: onAnswer,

@@ -13,6 +13,25 @@ import 'skills.dart';
 /// 外壳脚本，工作区与建应用共用。
 Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 
+/// 工作区路径 [path]（/work、/files 下的）对应磁盘上的哪个文件，相对路径从 /work 算。不在这两个
+/// 文件夹里，或文件不存在时为空。[work]、[files] 是它们在磁盘上的位置。
+File? fileInWorkspace(String path, {required String? work, required String? files}) {
+  final segments = <String>[if (!path.startsWith('/')) 'work'];
+  for (final s in path.split('/')) {
+    if (s == '..') {
+      if (segments.isNotEmpty) segments.removeLast();
+    } else if (s.isNotEmpty && s != '.') {
+      segments.add(s);
+    }
+  }
+  final folder = switch (segments.firstOrNull) { 'work' => work, 'files' => files, _ => null };
+  if (folder == null) return null;
+  final file = File([folder, ...segments.skip(1)].join('/'));
+  if (!file.existsSync()) return null;
+  // 代码能在 /work 里建符号链接，指到外面的不认。
+  return file.resolveSymbolicLinksSync().startsWith('${Directory(folder).resolveSymbolicLinksSync()}/') ? file : null;
+}
+
 /// 一段对话（或一个自动任务）的工作区：read、write、edit、bash 四件工具在里面干活，
 /// 太长的工具结果也存在这里（见 `ToolBox.run`）。
 ///
@@ -63,6 +82,12 @@ class ChatWorkspace {
   /// 用户发来的文件放在磁盘上的哪里（/files）。
   String get filesPath => filesDir ?? _tmpDir('files');
 
+  /// /work 在磁盘上的位置。
+  late final String _workPath = workDir ?? _tmpDir('work');
+
+  /// 工作区里的一个文件，见 [fileInWorkspace]。
+  File? fileAt(String path) => fileInWorkspace(path, work: _workPath, files: filesPath);
+
   Future<FileTools>? _files;
   Workspace? _ws;
   bool _disposed = false;
@@ -86,7 +111,7 @@ class ChatWorkspace {
       await file.writeAsString(content);
     }
     final mounts = [
-      DirMount('/work', workDir ?? _tmpDir('work'), limits: limits),
+      DirMount('/work', _workPath, limits: limits),
       DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
       DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
       DirMount('/skills', skillsDir, readOnly: true),

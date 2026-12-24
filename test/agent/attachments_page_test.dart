@@ -25,6 +25,7 @@ import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/assistant_prefill.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/conversations.dart' show conversationName;
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/shared.dart';
@@ -34,7 +35,9 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/attachments.dart';
+import 'package:rucgo/ui/assistant/chat/made_file.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
+import 'package:rucgo/ui/photo_view.dart' show PhotoButton;
 import 'package:rucgo/ui/repair/repair_photos.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
@@ -209,6 +212,39 @@ void main() {
       await add(tester, ['mixed.pdf']);
       expect(find.text('照片和文件会发送至你设置的模型服务'), findsNothing);
       expect(find.text('4 页'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('做好的文件：文件卡能保存、分享，图片直接显示，点开大图（${brightness.name}）', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final work = Directory('${tmp.path}/chats/${conversationName(DateTime(2026, 12, 1, 11, 30))}.work')..createSync(recursive: true);
+      File('test/fixtures/documents/report.docx').copySync('${work.path}/实习报告.docx');
+      final chart = Platform.environment['SHOTS_CHART'];
+      File('${work.path}/绩点.png').writeAsBytesSync(chart == null ? numberImage(1) : File(chart).readAsBytesSync());
+      await show(tester, brightness: brightness, replies: [
+        [
+          const TextDelta('写好了，正文约 2400 字。\n<file path="/work/实习报告.docx"/>\n<file path="/work/没有.docx"/>\n'
+              '四个学期的绩点一直在上升。\n<file path="绩点.png"/>'),
+          done,
+        ],
+      ]);
+      await add(tester, ['report.docx']);
+      await tester.tap(send());
+      await settle(tester);
+      expect(find.byType(MadeFile), findsNWidgets(2));
+      expect(find.text('实习报告.docx'), findsOneWidget);
+      expect(find.bySemanticsLabel('保存到手机'), findsOneWidget);
+      expect(find.bySemanticsLabel('分享'), findsOneWidget);
+      await _shot(tester, '10-made-${brightness.name}');
+
+      await tester.ensureVisible(find.bySemanticsLabel('查看图片'));
+      await tester.tap(find.bySemanticsLabel('查看图片'));
+      await settle(tester);
+      expect(find.byType(PhotoButton), findsNWidgets(3));
+      await _shot(tester, '11-made-photo-${brightness.name}');
       expect(tester.takeException(), isNull);
       semantics.dispose();
     });

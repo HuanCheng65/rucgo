@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert' show jsonDecode;
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show DioException;
@@ -492,6 +493,9 @@ class AssistantChat extends Notifier<ChatState> {
         },
         apps: UserApps.sourceMounts,
       );
+
+  /// 工作区里的一个文件，见 [fileInWorkspace]。
+  File? fileAt(String path) => _workspaceNow().fileAt(path);
 
   /// 记过程行、卡片用的界面语言：对话记录里存的是写好的文字。主对话随每一问给。
   L10n? _l10n;
