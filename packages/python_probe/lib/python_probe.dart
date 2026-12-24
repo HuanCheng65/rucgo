@@ -11,5 +11,8 @@ Future<Map<String, String>> probeNative() => _ask('native');
 /// 系统隔离的进程里能做什么。
 Future<Map<String, String>> probeIsolated() => _ask('isolated');
 
+/// 在隔离进程里运行整个 Python：每一步的名字和结果。失败时有 `error`。
+Future<Map<String, String>> probeSandbox() => _ask('sandbox');
+
 Future<Map<String, String>> _ask(String method) async =>
     (await _channel.invokeMapMethod<String, String>(method))!;

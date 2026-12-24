@@ -16,7 +16,6 @@ import android.os.Process
 import android.os.SystemClock
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
-import dalvik.system.BaseDexClassLoader
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -42,6 +41,14 @@ class PythonProbePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) = when (call.method) {
         "native" -> ask(PythonService::class.java, result)
         "isolated" -> ask(IsolatedService::class.java, result)
+        "sandbox" -> thread {
+            val answer = try {
+                Sandbox(context).probe()
+            } catch (e: Throwable) {
+                mapOf("error" to e.toString())
+            }
+            Handler(Looper.getMainLooper()).post { result.success(answer) }
+        }.let {}
         else -> result.notImplemented()
     }
 
@@ -144,73 +151,5 @@ class IsolatedService : ProbeService() {
             "能"
         },
         "assets" to attempt { "能，${sample("report.docx").size} 字节" },
-    ) + try {
-        python(request.getLong("started"))
-    } catch (e: Throwable) {
-        mapOf("python" to "不能：${e.message}")
-    }
-
-    /** 在这里从头启动 Python，读写 Office，再装一个没有随 App 带的库。 */
-    private fun python(asked: Long): Map<String, String> {
-        val files = listOf("report.docx", "lecture.pptx", "exams.xlsx").associate { "/files/$it" to sample(it) } +
-            ("/files/markdown.whl" to assets.open("python_sandbox/markdown.whl").use { it.readBytes() })
-        val began = SystemClock.elapsedRealtime()
-        Sandbox.start(this)
-        val started = SystemClock.elapsedRealtime()
-        val text = Sandbox.run(OFFICE, files)
-        val read = SystemClock.elapsedRealtime()
-        Sandbox.run(OFFICE, emptyMap())
-        val again = SystemClock.elapsedRealtime()
-        return mapOf(
-            "python" to "能，$text",
-            "wait" to "${began - asked}",
-            "start" to "${started - began}",
-            "read" to "${read - started}",
-            "again" to "${again - read}",
-            "install" to try { Sandbox.run(INSTALL, emptyMap()) } catch (e: Throwable) { "不能：${e.message}" },
-            "download" to attempt {
-                val library = assets.open("python_sandbox/library.bin").use { it.readBytes() }
-                Sandbox.load(library)?.let { "不能：${it.decodeToString()}" } ?: "能"
-            },
-            "memory" to "${Debug.getPss() / 1024}",
-        )
-    }
-
-    private companion object {
-        const val OFFICE = """
-import docx, rucgo_probe
-names = ('report.docx', 'lecture.pptx', 'exams.xlsx')
-result = rucgo_probe.read(*[open('/files/' + name, 'rb').read() for name in names])
-docx.Document('/files/report.docx').save('/work/副本.docx')
-result += f"，另存 Word {len(open('/work/副本.docx', 'rb').read())} 字节"
-"""
-        const val INSTALL = """
-import zipfile
-zipfile.ZipFile('/files/markdown.whl').extractall('/packages')
-import markdown
-result = '能，' + markdown.markdown('# 期末')
-"""
-    }
-}
-
-/** 完全在内存里的 Python，见 cxx/sandbox.c。一个进程只启动一次。 */
-private object Sandbox {
-    fun start(context: Context) {
-        System.loadLibrary("sandbox")
-        fun asset(name: String) = context.assets.open("python_sandbox/$name").use { it.readBytes() }
-        // 动态库可能在安装时解开的文件夹里，也可能还在安装包里，由系统说在哪。
-        val here = (context.classLoader as BaseDexClassLoader).findLibrary("sandbox")!!
-        start(asset("bootstrap.py") + 0, asset("bundle.bin"), here.substringBeforeLast('/'))
-            ?.let { throw IllegalStateException(it.decodeToString()) }
-    }
-
-    fun run(code: String, files: Map<String, ByteArray>) =
-        run(code.encodeToByteArray() + 0, files.keys.toTypedArray(), files.values.toTypedArray()).decodeToString()
-
-    /** 从内存装载一个动态库，失败时返回原因。 */
-    external fun load(library: ByteArray): ByteArray?
-
-    private external fun start(bootstrap: ByteArray, bundle: ByteArray, native: String): ByteArray?
-
-    private external fun run(code: ByteArray, names: Array<String>, contents: Array<ByteArray>): ByteArray
+    )
 }

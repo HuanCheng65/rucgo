@@ -22,13 +22,14 @@ class _PythonProbePageState extends State<PythonProbePage> {
   /// 每种跑过的几次，第一次与之后的差别也要看。
   final _runs = <String, List<Map<String, String>>>{'原生 Python': [], 'Pyodide': []};
   Map<String, String>? _isolated;
+  Map<String, String>? _sandbox;
   String? _running;
 
   Future<void> _run(String name, Future<Map<String, String>> Function() probe, void Function(Map<String, String>) keep) async {
     setState(() => _running = name);
     Map<String, String> got;
     try {
-      got = await probe().timeout(const Duration(minutes: 2));
+      got = await probe().timeout(const Duration(minutes: 8));
     } on Object catch (error) {
       got = {'error': '$error'};
     }
@@ -75,13 +76,15 @@ class _PythonProbePageState extends State<PythonProbePage> {
           '内存 ${run['memory']} MB';
 
   static String _isolatedText(Map<String, String> got) => got['error'] ??
-      '读 App 的文件：${got['files']}\n联网：${got['network']}\n装载 Python：${got['library']}\n读安装包里的资源：${got['assets']}\n运行 Python：${got['python']}'
-      '${got['start'] == null ? '' : '\n启动 ${_seconds(got['start'])}（开进程 ${_seconds(got['wait'])}），第一次读 Office ${_seconds(got['read'])}，再读一次 ${_seconds(got['again'])}，内存 ${got['memory']} MB\n现装一个库：${got['install']}\n从内存装载动态库：${got['download']}'}';
+      '读 App 的文件：${got['files']}\n联网：${got['network']}\n装载 Python：${got['library']}\n读安装包里的资源：${got['assets']}';
+
+  static String _sandboxText(Map<String, String> got) => [for (final MapEntry(:key, :value) in got.entries) '$key：$value'].join('\n');
 
   String get _report => [
         for (final MapEntry(:key, :value) in _runs.entries)
           for (final (i, run) in value.indexed) '$key 第 ${i + 1} 次：${_line(run)}',
         if (_isolated case final got?) '隔离进程\n${_isolatedText(got)}',
+        if (_sandbox case final got?) '隔离进程里的 Python\n${_sandboxText(got)}',
       ].join('\n');
 
   @override
@@ -105,6 +108,11 @@ class _PythonProbePageState extends State<PythonProbePage> {
                   title: _running == '隔离' ? '隔离进程正在运行' : '测隔离进程',
                   subtitle: _isolated == null ? null : _isolatedText(_isolated!),
                   onTap: _running != null ? null : () => _run('隔离', probeIsolated, (got) => _isolated = got),
+                ),
+                SettingsTile(
+                  title: _running == '沙盒' ? '正在运行，约一分钟' : '在隔离进程里运行 Python',
+                  subtitle: _sandbox == null ? null : _sandboxText(_sandbox!),
+                  onTap: _running != null ? null : () => _run('沙盒', probeSandbox, (got) => _sandbox = got),
                 ),
               ],
             ),

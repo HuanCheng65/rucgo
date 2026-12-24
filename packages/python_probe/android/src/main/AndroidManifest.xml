@@ -4,5 +4,6 @@
         <service android:name=".PythonService" android:exported="false" android:process=":python"/>
         <!-- 系统隔离的进程：看它读不读得到 App 的文件、连不连得上网、装不装得上 Python 的库。 -->
         <service android:name=".IsolatedService" android:exported="false" android:isolatedProcess="true"/>
+        <service android:name=".SandboxService" android:exported="false" android:isolatedProcess="true"/>
     </application>
 </manifest>
