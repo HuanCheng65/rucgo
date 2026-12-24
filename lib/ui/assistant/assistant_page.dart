@@ -166,6 +166,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         : ref.watch(tasksProvider).value?.where((t) => t.id == widget.task).firstOrNull?.name ?? '';
     final last = state.turns.lastOrNull;
     return ChildOpen(
+      nav: widget.nav,
       openTask: (id) => unawaited(AssistantPage.openTask(context, widget.nav, id)),
       child: TaskEditScope(
         onEdit: _editTask,
@@ -234,6 +235,11 @@ List<String> suggestionsAfter(ChatTurn? last) => switch (last) {
 /// 输入框里的提示：接着重新打开的对话说、改刚起草的邮件时各有一句，平常的为空。
 String? composerHint(L10n l10n, ChatState chat) {
   if (chat.turns.any((t) => t is ReplyTurn && t.restored != null)) return l10n.assistantContinueHint;
+  return mailHint(l10n, chat);
+}
+
+/// 改刚起草的邮件时输入框里的提示，别的时候为空。
+String? mailHint(L10n l10n, ChatState chat) {
   // 最近这一问放着一份没发出的邮件草稿：接着说的多半是怎么改它。
   return switch (chat.turns.lastOrNull) {
     ReplyTurn(:final cards) when cards.any((card) => card is MailDraftCard && card.draft.editable) =>

@@ -6,6 +6,7 @@ import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/attachments.dart';
 import '../agent/chat.dart';
 import '../agent/agents.dart';
+import '../agent/quoted.dart';
 import '../agent/results.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';
@@ -125,12 +126,15 @@ sealed class ChatTurn {
 }
 
 class UserTurn extends ChatTurn {
-  const UserTurn(this.text, {this.sent});
+  const UserTurn(this.text, {this.sent, this.quoted});
 
   final String text;
 
   /// 随它发来的文件。
   final Sent? sent;
+
+  /// 它回复的是哪一条。
+  final QuotedMessage? quoted;
 }
 
 enum ReplyStatus { running, done, stopped, failed }

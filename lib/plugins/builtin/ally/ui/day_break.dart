@@ -55,6 +55,17 @@ class DayLabel extends StatelessWidget {
       );
 }
 
+/// 日期与上下两条之间多空一点：它隔开的是两天。
+class DaySpace extends StatelessWidget {
+  const DaySpace({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsets.only(top: Gap.m, bottom: Gap.xs), child: child);
+}
+
 /// 一段式对话里两天之间的日期。点了可以删掉那天的对话。
 class DayBreak extends ConsumerWidget {
   const DayBreak({super.key, required this.day});

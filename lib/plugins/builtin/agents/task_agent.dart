@@ -3,12 +3,15 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../agent/agent_line.dart';
 import '../../../agent/agents.dart';
+import '../../../agent/attachments.dart' show freshFile;
 import '../../../agent/tasks/task.dart';
+import '../../../agent/tool.dart' show ToolUnavailable;
 import '../../../background/refresh.dart' show tellTaskFromChat;
 import '../../../state/assistant.dart' show assistantClockProvider;
 import '../../../state/tasks.dart';
@@ -16,8 +19,9 @@ import '../../../ui/assistant/child_looks.dart';
 import '../../../ui/assistant/task_child.dart';
 import '../../kernel.dart';
 
-const _generalUse = '办理需要很多步骤的事，能用的工具和你一样。适用于要翻阅大量内容、用户只需要结论的事，'
-    '如找出这学期所有和报销有关的邮件。几步就能办完的自己办。';
+const _generalUse = '单独办理一件需要较长时间的事，能用的工具和你一样。适用于：统计、整理用户发来的文件；'
+    '写报告、做演示文稿；翻阅大量邮件、通知或网页后给出结论。'
+    '查询、预约、提交、记待办，以及一条消息就能答完的问题，自己办。';
 
 class TaskAgentPlugin extends Plugin {
   TaskAgentPlugin(this._ref);
@@ -43,6 +47,7 @@ class TaskAgentPlugin extends Plugin {
           active: () => _active(generalKind),
           prepare: _prepare,
           run: _run,
+          accept: _accept,
         ),
       ],
       // general 排在各种专门的 Agent 后面。
@@ -52,6 +57,9 @@ class TaskAgentPlugin extends Plugin {
 
   DateTime _now() => _ref.read(assistantClockProvider)();
 
+  /// 刚准备好、还没启动的那几件收到的文件。
+  final _given = <String, List<String>>{};
+
   Future<String> _prepare(AgentRequest request) async {
     final store = _ref.read(taskStoreProvider);
     final now = _now();
@@ -60,6 +68,8 @@ class TaskAgentPlugin extends Plugin {
     while (await store.get('$id') != null) {
       id++;
     }
+    // 文件交不过去时不启动。
+    _given['$id'] = await _accept('$id', request.files);
     await store.put(
       AgentTask(
         id: '$id',
@@ -84,9 +94,20 @@ class TaskAgentPlugin extends Plugin {
         at: record.at,
         text: request.prompt,
         words: request.words.lastOrNull,
+        files: _given.remove(record.subject) ?? const [],
       ),
     ),
   );
+
+  /// 复制进它自己的 /files：原来那份还在主对话里。
+  Future<List<String>> _accept(String subject, List<File> files) async {
+    if (files.isEmpty) return const [];
+    final folder = _ref.read(taskStoreProvider).filesDir(subject) ?? (throw const ToolUnavailable('现在不能交给它文件'));
+    return [
+      for (final file in files)
+        '/files/${(await file.copy(freshFile(folder, file.uri.pathSegments.last).path)).uri.pathSegments.last}',
+    ];
+  }
 
   Future<RunningAgent?> _find(String id) async {
     final task = await _ref.read(taskStoreProvider).get(id);
@@ -111,7 +132,7 @@ class _TaskAgent implements RunningAgent {
   @override
   String get name => _task.name;
 
-  AgentLine? get _line => _ref.read(runningTasksProvider).line(subject);
+  AgentLine? get _line => _ref.read(runningTasksProvider).find(subject)?.line;
 
   @override
   DateTime? get since => _line?.since;

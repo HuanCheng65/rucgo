@@ -17,7 +17,6 @@ import '../../../design/components.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
-import '../../../plugins/ui.dart';
 import '../../../state/assistant.dart';
 import '../../../state/web_access.dart' show blockedSitesProvider;
 import '../../../web/search.dart' show BlockedSite, WebSearchUnavailable;
@@ -35,11 +34,6 @@ import '../view_components.dart';
 import 'attachments.dart';
 import 'chat_motion.dart';
 import 'made_file.dart';
-
-/// Remi 说的一条。只给 App 自带的插件包：里面是用户的对话，不交给应用。
-const chatMessage = WrapPoint<ReplyTurn>('conversation.message@1', toJson: _private);
-
-Object? _private(ReplyTurn _) => null;
 
 /// 哪几条是一问的开头：第几条 → 问的时刻。时刻相同的只认先出现的，[taken] 是认过的。
 Map<int, DateTime> questionStarts(List<ChatTurn> turns, Set<DateTime> taken) => {
@@ -64,13 +58,17 @@ Widget spotlit(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifie
 
 /// 用户的话：右侧一块白底。
 class UserBubble extends StatelessWidget {
-  const UserBubble(this.text, {super.key, this.sent});
+  const UserBubble(this.text, {super.key, this.sent, this.color, this.radius = Radii.control});
 
   /// 只发了文件时是空串。
   final String text;
 
   /// 随这句话发的照片和文件，排在话的上面。
   final Sent? sent;
+
+  /// 底色，默认同卡片。
+  final Color? color;
+  final double radius;
 
   @override
   Widget build(BuildContext context) {
@@ -91,7 +89,7 @@ class UserBubble extends StatelessWidget {
                 if (text.isNotEmpty)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
-                    decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
+                    decoration: ShapeDecoration(color: color ?? c.surface, shape: rucShape(radius)),
                     child: SelectableText(text, style: context.type.rowTitle),
                   ),
               ],
@@ -116,13 +114,8 @@ class ChatReply extends StatelessWidget {
     required this.onRetry,
     required this.onAnswer,
     required this.onOther,
-    this.isLatest,
     this.answerable = false,
   });
-
-  /// 一段式对话里，单独在办的事只留一张卡的，跟着最后说到它的那一条：这一条是不是。别的对话为空，每一条
-  /// 都照旧显示。
-  final bool Function(String subject)? isLatest;
 
   /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
   final bool answerable;
@@ -150,11 +143,7 @@ class ChatReply extends StatelessWidget {
   final Future<void> Function(String stepId)? onRetry;
 
   @override
-  Widget build(BuildContext context) => PluginWrap(
-        point: chatMessage,
-        data: reply,
-        child: Builder(builder: reply.children.isEmpty ? _reply : _child),
-      );
+  Widget build(BuildContext context) => reply.children.isEmpty ? _reply(context) : _child(context);
 
   Widget _reply(BuildContext context) {
     final l10n = L10n.of(context);
@@ -165,16 +154,7 @@ class ChatReply extends StatelessWidget {
     final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
-    final status = switch (reply.status) {
-      ReplyStatus.failed => chatFailure(l10n, reply.error!),
-      ReplyStatus.done => switch (reply.limit) {
-          AgentLimit.rounds => l10n.assistantRoundLimit,
-          AgentLimit.repeated => l10n.assistantRepeatLimit,
-          AgentLimit.checks => l10n.assistantCheckLimit,
-          null => null,
-        },
-      ReplyStatus.running || ReplyStatus.stopped => null,
-    };
+    final status = replyStatus(l10n, reply);
     final text = running ? visibleAnswer(reply.text) : reply.text;
     final own = reply.items;
     final known = mergeItems(earlier, own);
@@ -190,8 +170,7 @@ class ChatReply extends StatelessWidget {
     // 一个组件都没有时文字连成整段（入口仍排在写它的地方）。有组件时文字与组件按模型
     // 写的先后排，组件一写完就出来。带操作而没摆进去的都接在最后，等答完再出来。连成
     // 整段时也用拆过的文字：流式里还没写完的半截标签行不露出来。
-    final parts = layout.fallback ? _joinText(layout.parts) : layout.parts;
-    final lastText = parts.lastIndexWhere((p) => p is TextPart);
+    final parts = layout.fallback ? joinText(layout.parts) : layout.parts;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -208,44 +187,14 @@ class ChatReply extends StatelessWidget {
               onRetry: onRetry,
             ),
           ),
-        for (final (i, part) in parts.indexed)
-          switch (part) {
-            // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
-            TextPart(:final text) => Padding(
-                key: ValueKey('text$i'),
-                padding: inset.copyWith(top: i == 0 ? (trace ? Gap.s : 0) : Gap.m),
-                child: ChatAnswer(
-                  text: text.trim(),
-                  streaming: running && i == lastText,
-                  citations: citations,
-                  onCite: (n) => showSources(context, citations, focus: n),
-                ),
-              ),
-            LinksPart(:final links) => ChatAppear(
-                key: ValueKey('links$i'),
-                child: Padding(
-                  padding: EdgeInsets.only(top: i == 0 && !trace ? 0 : Gap.m),
-                  child: AppLinks(links: links, nav: nav),
-                ),
-              ),
-            FilePart(:final path) => switch (fileAt(path)) {
-                final file? => ChatAppear(
-                    key: ValueKey('file$i'),
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(pageInset, i == 0 && !trace ? 0 : Gap.m, pageInset, 0),
-                      child: MadeFile(file),
-                    ),
-                  ),
-                null => const SizedBox.shrink(),
-              },
-            final ComponentPart component => ChatAppear(
-                key: ValueKey('part$i'),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(pageInset, i == 0 && !trace ? 0 : Gap.m, pageInset, 0),
-                  child: ViewComponent(part: component, openTimetable: nav.openTimetable),
-                ),
-              ),
-          },
+        AnswerParts(
+          parts: parts,
+          top: trace ? Gap.s : 0,
+          streaming: running,
+          citations: citations,
+          fileAt: fileAt,
+          nav: nav,
+        ),
         if (!running)
           for (final (i, item) in layout.trailing.indexed)
             ChatAppear(
@@ -274,18 +223,13 @@ class ChatReply extends StatelessWidget {
         // 只读的结果卡不再自动接在下面，放什么由模型用组件决定。没有对应组件、又带按钮的
         // 卡（位置权限，旧记录里的办理结果）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
         if (!running)
-          for (final (i, card) in cards
-              .where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)))
-              .where((c) => c is! ChildCard || (isLatest?.call(c.part.subject) ?? true))
-              .indexed)
+          for (final (i, card) in looseCards(cards, own: own).indexed)
             ChatAppear(
               key: ValueKey('card$i'),
-              child: card is ChildCard && isLatest != null
-                  ? ChildCards(parts: [card.part], isLatest: isLatest!)
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                      child: ResultCard(card: card),
-                    ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: ResultCard(card: card),
+              ),
             ),
         // 答完才出来：进行中号还在长，点开的面板会缺几条。
         if (!running && !citations.isEmpty)
@@ -327,7 +271,7 @@ class ChatReply extends StatelessWidget {
             ),
             shown: reply.options.isNotEmpty,
           ),
-        ChildCards(parts: reply.children, isLatest: isLatest ?? (_) => true),
+        ChildCards(parts: reply.children, isLatest: (_) => true),
       ],
     );
   }
@@ -361,10 +305,81 @@ class _VerifyButton extends ConsumerWidget {
           },
         ),
       );
+/// 答完以后写在末尾的状态：出错的原因、碰到了哪种上限。没有的为空。
+String? replyStatus(L10n l10n, ReplyTurn reply) => switch (reply.status) {
+      ReplyStatus.failed => chatFailure(l10n, reply.error!),
+      ReplyStatus.done => switch (reply.limit) {
+          AgentLimit.rounds => l10n.assistantRoundLimit,
+          AgentLimit.repeated => l10n.assistantRepeatLimit,
+          AgentLimit.checks => l10n.assistantCheckLimit,
+          null => null,
+        },
+      ReplyStatus.running || ReplyStatus.stopped => null,
+    };
+
+/// 正文的各部分，照模型写的先后排：文字、入口、文件、组件。
+class AnswerParts extends StatelessWidget {
+  const AnswerParts({
+    super.key,
+    required this.parts,
+    required this.streaming,
+    required this.citations,
+    required this.fileAt,
+    required this.nav,
+    this.top = 0,
+  });
+
+  final List<AnswerPart> parts;
+  final bool streaming;
+  final Citations citations;
+  final File? Function(String path) fileAt;
+  final TodayNav nav;
+
+  /// 与上面隔多远。0 是上面没有东西。
+  final double top;
+
+  @override
+  Widget build(BuildContext context) {
+    final lastText = parts.lastIndexWhere((p) => p is TextPart);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, part) in parts.indexed)
+          if (part case TextPart(:final text))
+            // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
+            Padding(
+              key: ValueKey('text$i'),
+              padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, i == 0 ? top : Gap.m, pageInset + Gap.xs, 0),
+              child: ChatAnswer(
+                text: text.trim(),
+                streaming: streaming && i == lastText,
+                citations: citations,
+                onCite: (n) => showSources(context, citations, focus: n),
+              ),
+            )
+          else if (answerPart(part, fileAt: fileAt, nav: nav) case final widget?)
+            ChatAppear(
+              key: ValueKey('part$i'),
+              child: Padding(padding: EdgeInsets.only(top: i == 0 && top == 0 ? 0 : Gap.m), child: widget),
+            ),
+      ],
+    );
+  }
+}
+
+/// 文字以外的一部分，左右的边已经留好。文件不在了、文字为空。
+Widget? answerPart(AnswerPart part, {required File? Function(String path) fileAt, required TodayNav nav}) {
+  Widget inset(Widget child) => Padding(padding: const EdgeInsets.symmetric(horizontal: pageInset), child: child);
+  return switch (part) {
+    TextPart() => null,
+    LinksPart(:final links) => AppLinks(links: links, nav: nav),
+    FilePart(:final path) => switch (fileAt(path)) { final file? => inset(MadeFile(file)), null => null },
+    final ComponentPart component => inset(ViewComponent(part: component, openTimetable: nav.openTimetable)),
+  };
 }
 
 /// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。
-List<AnswerPart> _joinText(List<AnswerPart> parts) {
+List<AnswerPart> joinText(List<AnswerPart> parts) {
   final out = <AnswerPart>[];
   final text = <String>[];
   void flush() {
@@ -387,13 +402,16 @@ List<AnswerPart> _joinText(List<AnswerPart> parts) {
   return out;
 }
 
-/// 问题下面的一排选项：40 高，最后一个是描边的「其他」。
+/// 问题下面的一排选项，最后一个是描边的「其他」。
 class AskOptions extends StatelessWidget {
-  const AskOptions({super.key, required this.ask, required this.onAnswer, required this.onOther});
+  const AskOptions({super.key, required this.ask, required this.onAnswer, required this.onOther, this.height = 40});
 
   final AskView ask;
   final ValueChanged<String> onAnswer;
   final VoidCallback onOther;
+
+  /// 比筛选标签高一档，是这一问里要点的主角。
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -403,25 +421,34 @@ class AskOptions extends StatelessWidget {
       runSpacing: Gap.s,
       children: [
         for (final (i, o) in ask.options.indexed)
-          Staggered(index: i, child: _OptionChip(label: o, onTap: () => onAnswer(o))),
+          Staggered(index: i, child: ChatOption(label: o, height: height, onTap: () => onAnswer(o))),
         Staggered(
           index: ask.options.length,
-          child: _OptionChip(label: l10n.assistantAskOther, outlined: true, onTap: onOther),
+          child: ChatOption(label: l10n.assistantAskOther, height: height, outlined: true, onTap: onOther),
         ),
       ],
     );
   }
 }
 
-class _OptionChip extends StatelessWidget {
-  const _OptionChip({required this.label, required this.onTap, this.outlined = false});
+/// 对话里要点的一枚：一个选项，或 [primary] 的「继续」。
+class ChatOption extends StatelessWidget {
+  const ChatOption({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.height = 40,
+    this.outlined = false,
+    this.primary = false,
+  });
 
   final String label;
   final VoidCallback onTap;
+  final double height;
   final bool outlined;
 
-  /// 选项的高度：比筛选标签高一档，是这一问里要点的主角。
-  static const height = 40.0;
+  /// 只有这一件要做：深底。
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
@@ -429,7 +456,7 @@ class _OptionChip extends StatelessWidget {
     final t = context.type;
     return RucPressScale(
       child: Material(
-        color: outlined ? Colors.transparent : c.surface,
+        color: primary ? c.textPrimary : outlined ? Colors.transparent : c.surface,
         shape: StadiumBorder(side: outlined ? BorderSide(color: c.border) : BorderSide.none),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -440,7 +467,12 @@ class _OptionChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: Gap.l),
               child: Center(
                 widthFactor: 1,
-                child: Text(label, style: t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary)),
+                child: Text(
+                  label,
+                  style: primary
+                      ? t.button.copyWith(color: c.background)
+                      : t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary),
+                ),
               ),
             ),
           ),
@@ -495,6 +527,10 @@ class _AnswerState extends State<ChatAnswer> {
     );
   }
 }
+
+/// 答完接在最后的卡：没有对应组件的，与旧记录重开时（没有组件数据 [own]）带按钮的。
+Iterable<AssistantCard> looseCards(List<AssistantCard> cards, {required Map<String, ViewItem> own}) =>
+    cards.where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)));
 
 /// 只读的结果卡：放不放由模型用组件决定，不再自动接在回答下面。
 bool _readOnly(AssistantCard card) => card is DisplayCard && !card.standalone;

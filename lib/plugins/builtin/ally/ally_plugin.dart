@@ -36,7 +36,6 @@ import '../../../state/conversations.dart';
 import 'past_chats.dart';
 import '../../../state/plugins.dart' show pluginKernelProvider;
 import 'settings.dart' show allyGap, allyPluginId;
-import '../../../ui/assistant/chat/chat_reply.dart' show chatMessage;
 import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../../agent_services.dart';
 import '../../kernel.dart';
@@ -51,14 +50,26 @@ import 'proactive.dart';
 import 'reports.dart';
 import 'search_tool.dart';
 import 'ui/ally_chat_page.dart';
-import 'ui/ally_message.dart';
 
 const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（Agent 的编号除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
 - <running>：对话开始时还没有办完的 Agent，每行开头是编号。
+- <replying_to>：用户这条消息回复的是对话中的哪一条，内容是那条的原文。带有 agent 编号的是单独办理的事：用户要更改或继续时，用 send_message 发给这个编号；只是提问、你已经知道答案的，直接回答。
+- 没有 <replying_to> 时，按内容判断用户说的是哪件事。有两件以上都说得通时，用 ask_user 问一次。
 - 自动任务和 spawn_agent 启动的 Agent 在后台运行，有结果或需要用户决定时会发消息给你。用户看不到这些消息，由你告诉用户。用户回答了它的问题，或要更改要求时，用 send_message 转达，不加用户没有说过的要求。
+''';
+
+/// 对话里几件事交替着说时的写法，接在 `<response_style>` 后面。
+const _chatStyle = '''
+
+<chat_style>
+这段对话会一直延续，用户会交替说几件互不相关的事。
+- 每条消息只回应用户当前说的这件事，不顺带提起其他事。
+- 像发消息一样回答：先说结果，一般不超过三句，每句说一件事，换一层意思时另起一段。
+- 用户需要完整的长内容时，如复习安排、对比分析，照实写完，第一行单独写标题并加粗。App 会收成一张卡片，用户点开阅读。
+</chat_style>
 ''';
 
 /// 原文长了，歇过这么久再问时另起一段：正说着的事不打断。
@@ -129,7 +140,11 @@ class AllyPlugin extends Plugin {
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])
       ..after(
         agentPromptSession,
-        (parts, _) => parts.insertAfter('input_head', const PromptSection('earlier_input', _earlierSection)),
+        (parts, _) => parts
+            // 界面上不放接着问的建议。
+            .without(const {'suggestions'})
+            .insertAfter('input_head', const PromptSection('earlier_input', _earlierSection))
+            .insertAfter('style_end', const PromptSection('chat_style', _chatStyle)),
       )
       ..interceptSync(
         agentTools,
@@ -160,7 +175,6 @@ class AllyPlugin extends Plugin {
             message.to == AgentAddress.main ? await reports.take(message) ?? await next(message) : await next(message),
       )
       ..interceptStream(agentModel, _withEarlier)
-      ..wrapWidget(chatMessage, (_, reply, original) => AllyMessage(reply: reply, original: original))
       ..wrapWidget(
         AppPages.remi,
         (context, props, original) => props.task != null

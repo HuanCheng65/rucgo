@@ -38,6 +38,7 @@ import '../agent/places/saved_places.dart' show savedPlacesFacts;
 import '../agent/opening.dart';
 import '../agent/prompt.dart';
 import '../agent/repair_filling.dart';
+import '../agent/quoted.dart';
 import '../agent/results.dart';
 import '../agent/sse.dart';
 import '../agent/tasks/task.dart';
@@ -518,10 +519,12 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   /// 问一句。[features] 是服务页登记的功能，见 [systemPrompt]；[mainCampus] 见
-  /// [assistantDataProvider]。[files] 是随这一问发的文件。
+  /// [assistantDataProvider]。[files] 是随这一问发的文件，[quoted] 是
+  /// 用户点了「回复」的那一条。
   void send(
     String text, {
     List<PickedFile> files = const [],
+    QuotedMessage? quoted,
     required Map<String, String> features,
     required String mainCampus,
     required L10n l10n,
@@ -538,12 +541,13 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _pressed = null;
     _l10n = l10n;
-    _send(text, files: files, features: features, mainCampus: mainCampus);
+    _send(text, files: files, quoted: quoted, features: features, mainCampus: mainCampus);
   }
 
   void _send(
     String text, {
     List<PickedFile> files = const [],
+    QuotedMessage? quoted,
     required Map<String, String> features,
     required String mainCampus,
   }) {
@@ -559,9 +563,9 @@ class AssistantChat extends Notifier<ChatState> {
       _openingUnsaved = _openedBy != null;
     }
     final sent = files.isEmpty ? null : storeFiles(files, _workspaceNow().filesPath);
-    _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending), sent: sent));
+    _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending), sent: sent, quoted: quoted));
     final cancel = _cancel = Completer<void>();
-    _run = _ask(question, sent, pending, features, mainCampus, cancel.future, _log).listen(
+    _run = _ask(question, sent, quoted, pending, features, mainCampus, cancel.future, _log).listen(
       _apply,
       onError: (Object error) => _end(ReplyStatus.failed, error: error),
       cancelOnError: true,
@@ -651,6 +655,7 @@ class AssistantChat extends Notifier<ChatState> {
   Stream<AgentEvent> _ask(
     String question,
     Sent? sent,
+    QuotedMessage? quoted,
     String? answering,
     Map<String, String> features,
     String mainCampus,
@@ -802,6 +807,7 @@ class AssistantChat extends Notifier<ChatState> {
       message = ChatMessage.tool(
         callId: answering,
         content: encodeToolResult({
+          'replying_to': ?quoted?.block,
           'answer': question,
           'attachments': ?attached?.block,
           'now': nowText(now, week: term?.week),
@@ -817,7 +823,7 @@ class AssistantChat extends Notifier<ChatState> {
         week: term?.week,
         opening: opening,
         updates: updates,
-        blocks: [for (final b in turnBlocks) b.text],
+        blocks: [for (final b in turnBlocks) b.text, ?quoted?.block],
         events: events,
         text: question,
         attachments: attached?.block,

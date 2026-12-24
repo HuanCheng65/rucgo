@@ -1,7 +1,9 @@
 /// 互发消息的工具：主对话与各种 Agent 用同一份，谁在什么时候发写在各自的系统提示里。
 library;
 
-import '../agents.dart' show AgentOutbox;
+import 'dart:io' show File;
+
+import '../agents.dart' show AgentOutbox, HandedFile;
 import '../results.dart';
 import '../tasks/task.dart' show UserWords;
 import '../tool.dart';
@@ -28,6 +30,11 @@ class SendMessageTool extends AgentTool {
         'properties': {
           'message': {'type': 'string', 'description': '要说的内容，纯文字'},
           'to': {'type': 'string', 'description': '发给谁：Agent 的编号；主对话写 main'},
+          'files': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': '随消息交给对方的文件，写路径，如 ["/work/分析报告.docx"]。发给主对话的文件会直接显示给用户，只放做好的，不放中间结果',
+          },
         },
         'required': ['message', 'to'],
       };
@@ -44,18 +51,31 @@ class SendMessageTool extends AgentTool {
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async => ToolOutput(
-        data: {'note': await sendWith(context.outbox, args, words: context.words.lastOrNull)},
+        data: {
+          'note': await sendWith(
+            context.outbox,
+            args,
+            words: context.words.lastOrNull,
+            fileAt: context.workspace?.fileAt,
+          ),
+        },
       );
 }
 
+/// `files` 里写的几个文件。没有的抛 `ToolArgumentError`。
+List<HandedFile> handedFiles(ToolArgs args, File? Function(String path)? fileAt) => [
+      for (final path in args.strings('files') ?? const <String>[])
+        (path: path, file: fileAt?.call(path) ?? (throw ToolArgumentError('没有找到文件 $path'))),
+    ];
+
 /// 把 [args] 里的那条从 [outbox] 发出去，返回告诉模型的一句话。[outbox] 为空是用户正看着这段对话。
-Future<String> sendWith(AgentOutbox? outbox, ToolArgs args, {UserWords? words}) {
+Future<String> sendWith(AgentOutbox? outbox, ToolArgs args, {UserWords? words, File? Function(String path)? fileAt}) {
   if (outbox == null) throw const ToolUnavailable('用户正在看这段对话，直接写出来就能看到，不用发消息');
   final message = args.string('message')?.trim() ?? '';
   if (message.isEmpty) throw const ToolArgumentError('message 不能为空');
   final to = args.string('to')?.trim() ?? '';
   if (to.isEmpty) throw const ToolArgumentError('to 必填：Agent 的编号，或 main');
-  return outbox.send(to, message, words: words);
+  return outbox.send(to, message, words: words, files: handedFiles(args, fileAt));
 }
 
 /// 主对话收到 Agent 的消息、不用告诉用户时调。

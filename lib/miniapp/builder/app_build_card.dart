@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
@@ -13,6 +14,7 @@ import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart' show assistantChatProvider;
+import '../../state/child_now.dart';
 import '../../ui/assistant/child_looks.dart';
 import '../apps.dart';
 import '../user_apps.dart';
@@ -27,7 +29,7 @@ const buildLook = ChildLook(
   card: _card,
   latestOnly: true,
   link: _link,
-  asking: _asking,
+  now: _now,
 );
 
 String _header(L10n l10n, String name, String time) => l10n.childBuild(name, time);
@@ -41,11 +43,21 @@ Widget _card(ChildPart part) => Padding(
 
 Widget _link(ChildPart part) => AppBuildView(project: part.id, name: part.name);
 
-({Listenable changes, bool Function() open})? _asking(WidgetRef ref, String id) =>
-    switch (ref.watch(buildJobsProvider).find(id)) {
-      final job? => (changes: job, open: () => job.phase == BuildPhase.asking),
-      null => null,
-    };
+ProviderListenable<ChildNow?> _now(String id) => _nowProvider(id);
+
+final _nowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, id) {
+  final job = ref.watch(buildJobsProvider).find(id);
+  if (job == null) return null;
+  void changed() => ref.invalidateSelf();
+  job.addListener(changed);
+  ref.onDispose(() => job.removeListener(changed));
+  return switch (job.phase) {
+    BuildPhase.working => const ChildNow(ChildStage.working),
+    BuildPhase.asking => const ChildNow(ChildStage.asking),
+    BuildPhase.ready || BuildPhase.installed => const ChildNow(ChildStage.done),
+    BuildPhase.idle => ChildNow(job.error == null ? ChildStage.stopped : ChildStage.failed),
+  };
+}, name: 'buildNow');
 
 class AppBuildView extends ConsumerStatefulWidget {
   const AppBuildView({super.key, required this.project, required this.name, this.inChat = false});

@@ -1,13 +1,15 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/agent_session.dart' show AgentSession;
+import '../../../../agent/quoted.dart';
 import '../../../../agent/tools/ask_user.dart' show AskUserTool;
+import '../../../../design/menu.dart' show RucMenuFocus;
 import '../../../../design/motion_kit.dart';
 import '../../../../design/motion.dart';
 import '../../../../design/page.dart';
@@ -21,12 +23,13 @@ import '../../../../ui/assistant/action_cards.dart' show TaskEditScope;
 import '../../../../ui/assistant/assistant_page.dart';
 import '../../../../ui/assistant/assistant_settings_page.dart';
 import '../../../../ui/assistant/chat/chat_frame.dart';
+import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_messages.dart';
 import '../../../../ui/assistant/chat/chat_page_parts.dart';
 import '../../../../ui/assistant/chat/chat_remi.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/child_open.dart';
-import '../../../../ui/assistant/child_views.dart' show lastTold;
+import '../../../../ui/assistant/child_views.dart' show lastTold, toldChildren;
 import '../../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../back.dart';
 import '../chats.dart';
@@ -36,11 +39,13 @@ import '../welcome.dart';
 import 'ally_back_view.dart';
 import 'ally_bar_name.dart';
 import 'ally_intro.dart' show AllyRise;
+import 'ally_item.dart';
 import 'chat_search_page.dart';
 import 'day_break.dart';
 import 'old_chat_page.dart';
 import 'past_view.dart';
 import 'sliver_prepend.dart';
+import 'working_jobs.dart';
 
 /// 离最上面还有这么远时，读更早的对话。
 const _loadAhead = 800.0;
@@ -71,7 +76,28 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   final _found = ValueNotifier<DateTime?>(null);
 
   /// 以前的各段：开着的这段逐字更新时它不跟着重建，所以留着同一个。
-  late final _pastView = PastView(nav: widget.nav, placeKey: _placeKey, found: _found, onSettled: scroll.wake);
+  late final _pastView = PastView(
+    nav: widget.nav,
+    placeKey: _placeKey,
+    found: _found,
+    onSettled: scroll.wake,
+    jobKey: _jobKey,
+    onQuote: _quote,
+  );
+
+  /// 正在回复的那一条，跟着下一句发出去。
+  QuotedMessage? _quoted;
+
+  /// 从第几条起是页面开着时新来的，出现时有动画。
+  int _fresh = 1 << 30;
+
+  /// 开着的是哪一段，换了就从头算。
+  String? _conversation;
+
+  /// 单独办的事的卡片在哪，与其中滑出视线的。
+  final _jobKeys = <String, GlobalKey>{};
+  GlobalKey _jobKey(String subject) => _jobKeys[subject] ??= GlobalKey();
+  Set<String> _away = const {};
 
   /// 隔久了再打开：停在新的一屏，见 [AllyBackView]。问出一句就收起。
   bool _back = false;
@@ -88,8 +114,9 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   /// 顶栏里的 Remi，从那一屏飞到这里。
   final _barRemiKey = GlobalKey();
 
-  /// 停在没看过的那一条（简报、变化提醒、办好的事）上：第几条，它排到顶上来。
-  int? _atPost;
+  /// 排到顶上来的是第几条：没看过的那一条（简报、变化提醒、办好的事），或从新的一屏问的那一句。平时最新的
+  /// 在最下面，为空。
+  int? _pinned;
 
   /// 第一次见面：大 Remi 先打个招呼，过一会儿飞进标题、开始介绍自己。
   Timer? _meeting;
@@ -116,9 +143,9 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   @override
   ValueListenable<int>? get listenRequests => widget.listenRequests;
 
-  /// 顶栏一直在，也要让开它下面那段渐隐。
+  /// 顶栏一直在，也要让开它下面那段渐隐。接在新的一屏后面时，与那一屏的「今天」同高。
   @override
-  double get topLine => MediaQuery.paddingOf(context).top + barHeight + Gap.xl + Gap.s;
+  double get topLine => AllyBackView.topOf(MediaQuery.of(context)) + (_gap ? 0 : Gap.s);
 
   @override
   void initState() {
@@ -196,13 +223,13 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     unawaited(looked.mark());
     final waits = hasOpenCards(state.turns) || AgentSession.pendingAsk(state.history, AskUserTool.toolName) != null;
     final back = !missed && !waits && ref.read(assistantClockProvider)().difference(at) >= allyGap;
-    if (back == _back && missed == (_atPost != null)) return;
+    if (back == _back && missed == (_pinned != null)) return;
     scroll.release();
     _backAway.value = false;
     setState(() {
       _back = back;
       _backLeaving = false;
-      _atPost = missed ? math.max(0, from) : null;
+      _pinned = missed ? math.max(0, from) : null;
       _gap = missed && from <= 0;
     });
     scroll.toEnd();
@@ -211,7 +238,16 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   /// 对话又往下走了：那一屏让出来，新的一问就接在它原来的地方，看着的位置不动。
   void _onChat(ChatState? before, ChatState now) {
     scroll.wake();
-    if (now.busy) _atPost = null;
+    final conversation = ref.read(chat.notifier).conversation;
+    final asked = now.turns.lastIndexWhere((t) => t is UserTurn);
+    if (conversation != _conversation) {
+      // 问了一句另起的一段，里面都是新的；重新打开的不是。
+      if (_conversation != null || !now.busy) _fresh = now.busy ? 0 : 1 << 30;
+      if (!_back) _pinned = null;
+      _conversation = conversation;
+    } else if (now.turns.length > (before?.turns.length ?? 0)) {
+      _fresh = before?.turns.length ?? 0;
+    }
     if (!_back || (!now.busy && now.turns.length == before?.turns.length)) return;
     if (!now.busy && now.turns.lastOrNull is! ReplyTurn) return;
     scroll.spacer.value = AllyBackView.heightOf(MediaQuery.of(context), bottom: scroll.reserved);
@@ -219,6 +255,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
       _back = false;
       _backLeaving = false;
       _gap = now.busy;
+      _pinned = now.busy ? asked : null;
     });
     // 别处发来的一条：滚过去看它。
     if (!now.busy) scroll.toEnd();
@@ -229,10 +266,41 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     if (_back && !_backLeaving) {
       _backAway.value = position.maxScrollExtent - position.pixels > 160 && position.pixels > barHeight;
     }
+    _measureJobs();
     // 往上翻到头了：再读一批。
     if (position.pixels < _loadAhead && ref.read(pastChatsProvider).more.isNotEmpty) {
       unawaited(ref.read(pastChatsProvider.notifier).loadMore());
     }
+  }
+
+  /// 哪几张单独办的事的卡片不在视线里：被顶栏、输入条盖住一半以上的也算。
+  void _measureJobs() {
+    final media = MediaQuery.of(context);
+    final top = AllyBackView.topOf(media);
+    final bottom = media.size.height - scroll.reserved;
+    final away = <String>{};
+    for (final MapEntry(:key, :value) in _jobKeys.entries) {
+      final box = value.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize || box.size.isEmpty) {
+        away.add(key);
+        continue;
+      }
+      final middle = box.localToGlobal(box.size.centerLeft(Offset.zero)).dy;
+      if (middle < top || middle > bottom) away.add(key);
+    }
+    if (setEquals(away, _away)) return;
+    _away = away;
+    // 量的时候可能正在排版，下一帧再重建。
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) => mounted ? setState(() {}) : null)
+      ..ensureVisualUpdate();
+  }
+
+  void _quote(QuotedMessage message) {
+    // 引用条占了地方：本来停在最下面的，跟着让上去。
+    if (!scroll.behind.value) scroll.follow();
+    setState(() => _quoted = message);
+    input.focus.requestFocus();
   }
 
   void _meet(bool due) {
@@ -294,9 +362,11 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
       if (!Motion.reduced(context)) await Future<void>.delayed(Motion.exit);
       if (!mounted) return;
     }
-    // 第一问不往上推：大标题留在原处，大 Remi 飞进去。往后各问推到顶上。
-    scroll.follow(anchor: !first && !back);
-    ask(text);
+    // 最新的一直在最下面，写长了跟着往下走。
+    scroll.follow();
+    final quoted = _quoted;
+    setState(() => _quoted = null);
+    ask(text, quoted: quoted);
   }
 
   Widget _remi(GlobalKey key, double size, int greetings) =>
@@ -332,12 +402,16 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     if (introduced && past.shown.isEmpty && DateUtils.isSameDay(breaks[0], now)) breaks.remove(0);
     final starts = questionStarts(turns, {});
     final told = lastTold(turns);
+    final above = past.shown.lastOrNull?.turns.lastOrNull;
+    final working = workingAmong(ref, toldChildren([for (final c in past.shown) ...c.turns, ...turns]).values);
+    final hidden = [for (final part in working) if (_away.contains(part.subject)) part];
 
     return ChildOpen(
+      nav: widget.nav,
       openTask: (id) => unawaited(AssistantPage.openTask(context, widget.nav, id)),
       child: TaskEditScope(
         onEdit: (task) => input.write(l10n.taskEditPrefill(task.name)),
-        child: ChatFrame(
+        child: RucMenuFocus(child: ChatFrame(
           scroll: scroll,
           input: input,
           remi: remi,
@@ -361,10 +435,17 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
           suggestions: switch (last) {
             _ when back != null => _backLeaving ? const [] : back.asks,
             ReplyTurn(source: welcomeSource || weekSource) => welcome.suggestions,
-            _ => suggestionsAfter(last),
+            // 平常不给接着问的建议：几件事混着聊，替用户挑一件接着说会打岔。
+            _ => const [],
           },
           suggestionsKey: back != null ? 'back' : turns.length,
-          hint: composerHint(l10n, state),
+          hint: mailHint(l10n, state),
+          latestAside: true,
+          dock: hidden.isEmpty ? null : WorkingDock(parts: working.length > 1 ? working : hidden),
+          quoted: switch (_quoted) {
+            final quoted? => (label: quoteLabel(quoted), onCancel: () => setState(() => _quoted = null)),
+            null => null,
+          },
           onSend: _send,
           onStop: () => ref.read(chat.notifier).stop(),
           actions: [
@@ -385,15 +466,31 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
                 nav: widget.nav,
                 onAnswer: _send,
                 onOther: input.focus.requestFocus,
-                anchor: _atPost,
-                isLatest: (subject, i) => told[subject] == i,
-                before: {for (final MapEntry(:key, :value) in breaks.entries) key: DayBreak(day: value)},
+                anchor: _pinned,
+                style: ChatItemStyle(
+                  gap: (i) => itemGap(turns, i, before: above, breaks: breaks.keys.toSet()),
+                  build: (item) => AllyItem(
+                    item: item,
+                    before: item.index == 0 ? above : turns[item.index - 1],
+                    isLatest: (subject) => told[subject] == item.index,
+                    jobKey: _jobKey,
+                    onQuote: _quote,
+                    chat: chat,
+                    fresh: item.index >= _fresh,
+                  ),
+                ),
+                before: {
+                  for (final MapEntry(:key, :value) in breaks.entries)
+                    // 排在顶上的那一条，日期就在新的一屏写「今天」的地方。
+                    key: _gap && key == _pinned ? DayBreak(day: value) : DaySpace(child: DayBreak(day: value)),
+                },
                 wrap: (i, message) => spotlit(starts[i], _placeKey, _found, message),
-                spacer: back == null,
+                spacer: back == null && _pinned != null,
                 head: [
                   if (_gap && back == null && turns.isNotEmpty) SizedBox(height: AllyBackView.topOf(media)),
                 ],
                 tail: [
+                  if (back == null) const SizedBox(height: Gap.l),
                   if (ready && welcome.stage == WelcomeStage.looking && last is ReplyTurn && last.source == welcomeSource)
                     const Padding(padding: EdgeInsets.only(bottom: Gap.l), child: _Looking()),
                   if (back != null)
@@ -414,7 +511,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
               ),
             ),
           ],
-        ),
+        )),
       ),
     );
   }

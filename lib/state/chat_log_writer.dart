@@ -148,6 +148,7 @@ class ChatLogWriter {
       question: _question!.question,
       asked: _question!.asked,
       files: _question!.sent?.files ?? const [],
+      quoted: _question!.quoted,
       answer: stripCites(reply.text).trim(),
       headline: traceHeadline(l10n, steps),
       steps: [for (final s in steps) stepDone(l10n, s.topic)],

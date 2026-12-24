@@ -12,13 +12,16 @@ import 'tasks/task.dart' show UserWords;
 import 'tool.dart';
 import 'tools/send_message.dart';
 
+/// 发给上级的一条，与随它交出的文件（自己工作区里的路径）。
+typedef ToldMessage = ({String text, List<String> files});
+
 class AgentLine implements AgentOutbox {
   AgentLine({required this.since, required this.onUpdate, this.bookkeeping = const {}});
 
   final DateTime since;
 
   /// 途中发的一条，[nth] 从 1 数。
-  final void Function(String text, int nth) onUpdate;
+  final void Function(ToldMessage message, int nth) onUpdate;
 
   /// 只记自己的事、不算接着办的工具：发完消息再调它们，那条消息仍是最后的结论。
   final Set<String> bookkeeping;
@@ -29,7 +32,7 @@ class AgentLine implements AgentOutbox {
 
   final _inbox = <_Incoming>[];
   final _taken = <_Incoming>[];
-  final _held = <String>[];
+  final _held = <ToldMessage>[];
   var _closed = false;
   var _reminded = false;
 
@@ -58,9 +61,9 @@ class AgentLine implements AgentOutbox {
   }
 
   @override
-  Future<String> send(String to, String message, {UserWords? words}) async {
+  Future<String> send(String to, String message, {UserWords? words, List<HandedFile> files = const []}) async {
     if (to != AgentAddress.main) throw const ToolArgumentError('目前只能发给 main');
-    _held.add(message);
+    _held.add((text: message, files: [for (final f in files) f.path]));
     return '已发给 main。';
   }
 
@@ -78,7 +81,7 @@ class AgentLine implements AgentOutbox {
   }
 
   /// 停下时最后发的那一条；更早的照途中的送。
-  String? last() {
+  ToldMessage? last() {
     if (_held.isEmpty) return null;
     _flush(_held.length - 1);
     return _held.removeLast();
@@ -126,13 +129,14 @@ class _Incoming {
   }
 }
 
-const _unsent = '（应用提示，不是用户说的）你刚才写的内容，用户看不到。需要告诉用户的，用 send_message 发给 main；不需要的，直接停下，不用再写。';
+const _unsent = '（应用提示，不是用户说的）你刚才写的内容没有发给主对话。需要告诉用户的，用 send_message 发给 main；不需要的，直接停下，不用再写。';
 
 /// 所有有上级的 Agent 共用的一段系统提示。
 const agentSection = PromptSection('agent', '''
 <agent>
-你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话看不到你写的文字，只能收到你用 send_message 发给 main 的消息。
-- 办完或没有办成时，把结果发给 main，然后停下。写一两句，说清结论、时间、地点和数字；没有办成的说明原因。
+你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话只能收到你用 send_message 发给 main 的消息；你写的回答显示在这件事自己的页面上，用户点开才能看到。
+- 办完或没有办成时，先把结果发给 main。写一两句，说清结论、时间、地点和数字；没有办成的说明原因。做好的文件填在 files 中。
+- 发完以后，内容多、一两句说不完的，再把完整的结果写成回答，然后停下。
 - 办理途中，只在要换做法或用户需要早点知道时发，发完继续办理。
 - 需要用户决定时用 ask_user。
 - 没有需要告诉用户的内容时，直接结束。
@@ -141,7 +145,7 @@ const agentSection = PromptSection('agent', '''
 ''');
 
 /// 只有当面回答用户时才用得上的几段，有上级的不带。
-const _spoken = {'components', 'citations', 'style'};
+const _spoken = {'components', 'citations', 'style', 'suggestions', 'style_end'};
 
 /// 有上级的 Agent 都装它：说明处境的那段提示、发消息的工具。前台后台装的一样，系统提示才一字不差；
 /// [line] 只有后台正在办的那份有。
@@ -162,11 +166,7 @@ class AgentReportsPlugin extends Plugin {
       ..contribute(agentTools, (_) => const [SendMessageTool()], order: ToolOrder.conversation)
       ..after(
         agentPromptSession,
-        (parts, _) => PromptParts(
-          system: [for (final s in parts.system) if (!_spoken.contains(s.id)) s],
-          tools: parts.tools,
-          turn: parts.turn,
-        ).insertAfter('role', agentSection),
+        (parts, _) => parts.without(_spoken).insertAfter('role', agentSection),
       );
     final line = this.line;
     if (line == null) return;

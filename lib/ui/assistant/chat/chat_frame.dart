@@ -26,7 +26,7 @@ class ChatFrame extends ConsumerStatefulWidget {
     super.key,
     required this.scroll,
     required this.input,
-    required this.remi,
+    this.remi,
     required this.title,
     required this.actions,
     required this.slivers,
@@ -43,11 +43,16 @@ class ChatFrame extends ConsumerStatefulWidget {
     this.suggestions = const [],
     this.suggestionsKey,
     this.hint,
+    this.dock,
+    this.latestAside = false,
+    this.quoted,
   });
 
   final ChatScroll scroll;
   final ChatInput input;
-  final ChatRemi remi;
+
+  /// 标题前与空页上的 Remi。为空时这一页没有。
+  final ChatRemi? remi;
 
   /// 顶栏里的名字；[largeTitle] 是内容最上面的大标题，不给就是同一个。
   final String title;
@@ -78,6 +83,15 @@ class ChatFrame extends ConsumerStatefulWidget {
 
   /// 输入框里的提示，不给就是平常那句。
   final String? hint;
+
+  /// 浮在输入条上方靠左的一枚（`ChatDockItem`），没有时收起。
+  final Widget? dock;
+
+  /// 「回到最新」放在右边，不居中。
+  final bool latestAside;
+
+  /// 正在回复的那一条：写什么，点叉调什么。
+  final ({String label, VoidCallback onCancel})? quoted;
   final ValueChanged<String> onSend;
   final VoidCallback onStop;
 
@@ -85,7 +99,7 @@ class ChatFrame extends ConsumerStatefulWidget {
   ConsumerState<ChatFrame> createState() => _ChatFrameState();
 }
 
-class _ChatFrameState extends ConsumerState<ChatFrame> {
+class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProviderStateMixin {
   /// 空页大 Remi 的边长。
   static const _heroSize = 88.0;
 
@@ -95,17 +109,81 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
   /// 空页上示例那一块有多高：大 Remi 在顶栏与它之间居中。
   final _chipsHeight = ValueNotifier<double>(0);
 
+  /// 给 [ChatFrame.dock] 让出多少：它出现、收起时内容跟着慢慢让位，不一下子跳。
+  late final _dockRoom = AnimationController(
+    vsync: this,
+    duration: Motion.enter,
+    value: widget.dock == null ? 0 : 1,
+  );
+
+  @override
+  void didUpdateWidget(ChatFrame old) {
+    super.didUpdateWidget(old);
+    if ((widget.dock == null) == (old.dock == null)) return;
+    final to = widget.dock == null ? 0.0 : 1.0;
+    Motion.reduced(context) ? _dockRoom.value = to : _dockRoom.animateTo(to, curve: Motion.enterCurve);
+    widget.scroll.wake();
+  }
+
+  /// 左边是 [ChatFrame.dock]，右边是「回到最新」。
+  Widget _aside(ChatScroll scroll) => Padding(
+        padding: const EdgeInsets.only(bottom: Gap.xs),
+        child: Row(
+          children: [
+            Expanded(
+              child: RucSwitcher(
+                glass: true,
+                scale: true,
+                alignment: Alignment.bottomLeft,
+                child: Align(
+                  key: ValueKey(widget.dock == null),
+                  alignment: AlignmentDirectional.centerStart,
+                  child: widget.dock ?? const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            const SizedBox(width: Gap.s),
+            ValueListenableBuilder(
+              valueListenable: scroll.behind,
+              builder: (context, behind, _) => RucSwitcher(
+                glass: true,
+                scale: true,
+                alignment: Alignment.center,
+                child: behind
+                    ? BackToLatest(key: const ValueKey(true), size: dockHeight, onTap: scroll.toLatest)
+                    : const SizedBox.square(key: ValueKey(false), dimension: dockHeight),
+              ),
+            ),
+          ],
+        ),
+      );
+
+  /// 输入条里、字上面的几样：正在回复的那一条，选好的照片和文件。
+  Widget? _top(ChatInput input) {
+    final quoted = widget.quoted;
+    if (quoted == null && input.files.isEmpty) return null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (quoted != null) QuotedBar(label: quoted.label, onCancel: quoted.onCancel),
+        if (input.files.isNotEmpty) PendingFilesView(files: input.files),
+      ],
+    );
+  }
+
   @override
   void dispose() {
+    _dockRoom.dispose();
     _composerHeight.dispose();
     _chipsHeight.dispose();
     super.dispose();
   }
 
-  Widget _titleRemi({Key? key}) => VoiceRemi(
+  Widget _titleRemi(ChatRemi remi, {Key? key}) => VoiceRemi(
     key: key,
     size: 24,
-    greetings: widget.remi.titleGreetings,
+    greetings: remi.titleGreetings,
     voice: widget.input.voice,
     meter: widget.input.meter,
   );
@@ -119,11 +197,12 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
     // 输入条跟着它的每一帧走。
     final keyboard = media.viewInsets.bottom;
     final barBottom = (keyboard > 0 ? keyboard : media.padding.bottom) + floatGap;
-    return ValueListenableBuilder(
-      valueListenable: _composerHeight,
-      builder: (context, composer, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_composerHeight, _dockRoom]),
+      builder: (context, _) {
+        final composer = _composerHeight.value;
         final above = suggestions.isEmpty ? 0.0 : chipHeight + Gap.s;
-        final reserved = scroll.reserved = barBottom + composer + Gap.l + above;
+        final reserved = scroll.reserved = barBottom + composer + Gap.l + above + _dockRoom.value * (dockHeight + Gap.xs);
         return ProgressiveBlurGroup(
           child: Scaffold(
             resizeToAvoidBottomInset: false,
@@ -148,7 +227,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                           child: RucPage(
                             title: widget.title,
                             barChild: widget.barChild,
-                            titleLeading: _titleRemi(),
+                            titleLeading: remi == null ? null : _titleRemi(remi),
                             // 空对话不放大标题：空页的主角是中间的大 Remi。问出第一句，标题淡入，
                             // 大 Remi 飞进来。
                             largeTitle: AnimatedOpacity(
@@ -156,11 +235,13 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                               duration: Motion.enter,
                               child: Row(
                                 children: [
-                                  Opacity(
-                                    opacity: remi.flying ? 0 : 1,
-                                    child: _titleRemi(key: remi.titleKey),
-                                  ),
-                                  const SizedBox(width: Gap.s),
+                                  if (remi != null) ...[
+                                    Opacity(
+                                      opacity: remi.flying ? 0 : 1,
+                                      child: _titleRemi(remi, key: remi.titleKey),
+                                    ),
+                                    const SizedBox(width: Gap.s),
+                                  ],
                                   Flexible(
                                     child: Text(widget.largeTitle ?? widget.title, style: context.type.pageTitle),
                                   ),
@@ -179,7 +260,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                   ),
                   // 空页：大 Remi 与一句招呼，在顶栏与示例之间居中。对话开始后招呼淡出，
                   // Remi 飞进标题（见 [_fly]）。
-                  if (ready && widget.intro)
+                  if (remi != null && ready && widget.intro)
                     Positioned(
                       left: pageInset,
                       right: pageInset,
@@ -236,7 +317,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          ValueListenableBuilder(
+                          if (widget.latestAside) _aside(scroll) else ValueListenableBuilder(
                             valueListenable: scroll.behind,
                             builder: (context, behind, _) => RucSwitcher(
                               glass: true,
@@ -324,7 +405,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                             voice: input.voice,
                             meter: input.meter,
                             leading: AttachButton(files: input.files),
-                            top: input.files.isEmpty ? null : PendingFilesView(files: input.files),
+                            top: _top(input),
                             attached: input.files.isNotEmpty,
                           ),
                         ),

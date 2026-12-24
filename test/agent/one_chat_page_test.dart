@@ -342,7 +342,7 @@ void main() {
                 '最要紧的是把**周五下午的讨论室**订下来，六个人的房间今天不约就来不及了。你说过不想去太远的地方，可以先看立德楼。',
           ));
       await settle(tester);
-      expect(find.text('每日简报 07:04'), findsOneWidget);
+      expect(find.text('每日简报'), findsOneWidget);
       expect(find.text('周五下午六人讨论，帮我记着找地方'), findsOneWidget);
       await _shot(tester, '12-briefing-${brightness.name}');
       expect(tester.takeException(), isNull);

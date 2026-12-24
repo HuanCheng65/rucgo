@@ -33,6 +33,7 @@ import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/ui/working_jobs.dart';
 import 'package:rucgo/plugins/builtin/ally/reports.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/ui.dart';
@@ -53,6 +54,9 @@ import 'package:rucgo/state/tasks.dart' show generalKind, taskKind, taskStorePro
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
+import 'package:rucgo/ui/assistant/spawned_page.dart';
+import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
@@ -75,6 +79,9 @@ class _Models implements ChatModel {
   final chat = ScriptedModel([]);
   final reports = ScriptedModel([]);
   final task = ScriptedModel([]);
+
+  /// 给了就让单独办的那件事停在下一次请求上，等它完成。
+  Completer<void>? gate;
   final build = ScriptedModel([]);
 
   ScriptedModel _of(List<ChatMessage> messages) {
@@ -89,7 +96,15 @@ class _Models implements ChatModel {
     required Future<void> cancelled,
     Object? toolChoice,
     ResponseFormat? format,
-  }) => _of(messages).stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+  }) async* {
+    final model = _of(messages);
+    if (gate case final gate? when identical(model, task)) {
+      var stopped = false;
+      await Future.any([gate.future, cancelled.then((_) => stopped = true)]);
+      if (stopped) throw const ChatCancelled();
+    }
+    yield* model.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+  }
 }
 
 class _NoNotify implements CallerNotifier {
@@ -114,6 +129,17 @@ export default function Home() {
 }
 ''';
 const _json = '{"id": "power", "name": "电费提醒", "icon": "bolt", "description": "电量低时提醒", "api": 2, "scopes": ["store"]}';
+
+/// 有工作区的：能收发文件。
+class _Tasks extends MemoryTaskStore {
+  final _root = Directory.systemTemp.createTempSync('spawned');
+
+  @override
+  String? workDir(String id) => '${_root.path}/$id/work';
+
+  @override
+  String? filesDir(String id) => '${_root.path}/$id/files';
+}
 
 final _shots = Platform.environment['ONE_CHAT_SHOTS'];
 final _plugin = Provider((ref) => AllyPlugin(ref));
@@ -151,7 +177,7 @@ void main() {
 
   setUp(() async {
     store = AllyChatStore();
-    tasks = MemoryTaskStore();
+    tasks = _Tasks();
     notices = FakeNotifications();
     models = _Models();
     now = DateTime(2026, 12, 23, 11, 32);
@@ -166,7 +192,7 @@ void main() {
         chatStoreProvider.overrideWithValue(store),
         preferencesProvider.overrideWithValue(prefs),
         reminderSchedulerProvider.overrideWithValue(
-          ReminderScheduler(port: notices, settings: ReminderSettings(prefs), locale: () => null),
+          ReminderScheduler(port: notices, settings: ReminderSettings(prefs), locale: () => const Locale('zh')),
         ),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
@@ -376,7 +402,7 @@ void main() {
       models.reports.script.add([const TextDelta('周四下午的研讨室约好了，立德公寓 310，14:00 到 16:00。'), done]);
       unawaited(report(taskReport('已约下立德公寓 310，12月24日 14:00–16:00。')));
       await until(tester, () => find.textContaining('研讨室约好了').evaluate().isNotEmpty, 'Remi 说约好了');
-      expect(find.text('自动任务「周四研讨室」11:32'), findsOneWidget);
+      expect(find.text('周四研讨室'), findsOneWidget);
       expect(find.text('撤销'), findsOneWidget);
       await _shot(tester, 'c1-task-${brightness.name}');
 
@@ -402,7 +428,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await _shot(tester, 'c2-task-told-${brightness.name}');
 
-      await tester.tap(find.text('自动任务「周四研讨室」11:40'));
+      await tester.tap(find.text('周四研讨室').last);
       await settle(tester, 60);
       expect(find.text('换到 16:00'), findsWidgets);
       await _shot(tester, 'c3-task-page-${brightness.name}');
@@ -456,6 +482,122 @@ void main() {
     expect(tester.takeException(), isNull);
     await _shot(tester, 'g2-general-done');
   });
+
+  /// 单独办的一件，从头到尾：卡片、小条、自己的页面、停止、继续、交回文件、改过的只留一张。
+  for (final brightness in Brightness.values) {
+    testWidgets('统计问卷：办的途中聊别的，停下再继续，交回文件，回复它接着改（${brightness.name}）', (tester) async {
+      Future<void> shot(String name) => _shot(tester, 'j-$name-${brightness.name}');
+      await met();
+      await show(tester, brightness);
+      final gate = models.gate = Completer<void>();
+      models.chat.script.addAll([
+        [
+          calls([('g1', 'spawn_agent', {'type': 'general', 'description': '统计问卷结果', 'prompt': '统计问卷，写成报告'})]),
+        ],
+        [const TextDelta('好，我来统计，做完告诉你。'), done],
+      ]);
+      models.task.script.add([calls([('d1', 'day_overview', {'from': '2026-12-23'})])]);
+      await ask(tester, '帮我统计和整理一下问卷的结果');
+      await until(tester, () => find.text('进行中').evaluate().isNotEmpty, '进行中的卡片');
+      await shot('1-card');
+      expect(find.byType(WorkingDock), findsNothing);
+
+      // 走到下一步，又停住。
+      models.gate = Completer<void>();
+      gate.complete();
+      await until(tester, () => find.text('进行中').evaluate().isEmpty, '卡片写正在做的一步');
+
+      models.chat.script.addAll([
+        [const TextDelta('14:00，「网络与通信」，在明德楼 0301。上午空着。'), done],
+        [
+          const TextDelta('到 6 月中旬还有 24 周，先练仔细阅读，分值最高。\n\n**六级阅读复习安排**\n'),
+          TextDelta('第 1 到 8 周，仔细阅读。每周两套真题，限时 18 分钟，做完把错题的定位句标出来。\n\n' * 6),
+          done,
+        ],
+        [const TextDelta('可以，周日晚上我提醒你。\n\n第一套用 2025 年 12 月的那份。'), done],
+      ]);
+      await ask(tester, '明天第一节课几点');
+      await ask(tester, '六级阅读怎么准备');
+      expect(find.text('六级阅读复习安排'), findsOneWidget);
+      expect(find.byType(WorkingDock), findsNothing, reason: '卡片还看得见');
+      await ask(tester, '每周提醒我做题');
+      await shot('2-dock');
+      expect(find.byType(WorkingDock), findsOneWidget);
+
+      await tester.tap(find.text('六级阅读复习安排'));
+      await settle(tester);
+      await shot('3-long');
+      await tester.tap(find.byTooltip('返回').last);
+      await settle(tester);
+
+      await tester.tap(find.byType(WorkingDock));
+      await settle(tester);
+      expect(find.byType(SpawnedPage), findsOneWidget);
+      await shot('4-page');
+      await tester.tap(find.text('停止'));
+      await until(tester, () => find.text('继续').evaluate().isNotEmpty, '停下了');
+      await shot('5-stopped');
+      expect(container.read(assistantChatProvider.notifier).events.whereType<ModelNoteAdded>().last.note, contains('停止了「统计问卷结果」'));
+      expect(await posted(), isEmpty, reason: '用户自己叫停的，不再来说一遍');
+
+      final id = (await tasks.all()).single.id;
+      for (final name in ['问卷分析报告.docx', '问卷统计表.xlsx']) {
+        File('${tasks.filesDir(id)}/$name')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(List.filled(48000, 1));
+      }
+      const files = ['/files/问卷分析报告.docx', '/files/问卷统计表.xlsx'];
+      models.gate = null;
+      models.task.script.addAll([
+          [calls([('s1', 'send_message', {'message': '统计完了，44 份里 6 份矛盾，没有计入。', 'to': 'main', 'files': files})])],
+          [const TextDelta('38 份有效问卷，另有 6 份选了「没有玩过」却给了评分，没有计入。\n\n最想要的功能是联机对战，27 人选择，占 71%。'), done],
+        ]);
+      models.reports.script.add([const TextDelta('统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。'), done]);
+      now = now.add(const Duration(minutes: 3));
+      await tester.tap(find.text('继续'));
+      await until(tester, () => find.textContaining('最想要的功能').evaluate().isNotEmpty, '结果全文');
+      expect(find.text('问卷分析报告.docx'), findsOneWidget);
+      await shot('6-page-done');
+      await tester.tap(find.byTooltip('返回').last);
+      await until(tester, () => find.textContaining('大家最想要联机对战').evaluate().isNotEmpty, 'Remi 说结果');
+      expect(find.byType(WorkingDock), findsNothing);
+      expect(find.text('问卷分析报告.docx'), findsOneWidget);
+      await shot('7-told');
+
+      now = now.add(const Duration(minutes: 3));
+      // 回复它：带着是哪件事，转回去接着改。
+      await tester.drag(find.textContaining('大家最想要联机对战'), const Offset(120, 0));
+      await settle(tester);
+      expect(find.byType(QuotedBar), findsOneWidget);
+      await shot('8-quoting');
+      final agent = (await container.read(agentsProvider).all()).single;
+      models.chat.script.addAll([
+        [
+          calls([('g2', 'send_message', {'message': '第 3 题换成饼图', 'to': agent.id})]),
+        ],
+        [const TextDelta('好，正在改。'), done],
+      ]);
+      models.task.script.addAll([
+        [calls([('s2', 'send_message', {'message': '改好了', 'to': 'main', 'files': files})])],
+        [done],
+      ]);
+      models.reports.script.add([const TextDelta('第 3 题换成饼图了，报告和统计表都已更新。'), done]);
+      await ask(tester, '第 3 题换成饼图');
+      expect(find.byType(QuotedBar), findsNothing);
+      await until(tester, () => find.textContaining('都已更新').evaluate().isNotEmpty, '改好了');
+      final asked = models.chat.requests.lastWhere((r) => r.any((m) => m.content.contains('<replying_to')));
+      expect(asked.last.content + asked[asked.length - 1].content + [for (final m in asked) m.content].join(),
+          contains('<replying_to agent="${agent.id}" name="统计问卷结果">'));
+      expect(find.text('问卷分析报告.docx'), findsOneWidget, reason: '改过的文件只留最新的一张');
+      await shot('9-updated');
+
+      await tester.longPress(find.textContaining('都已更新'));
+      await settle(tester);
+      expect(find.text('查看过程'), findsOneWidget);
+      await shot('10-menu');
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('自动任务要确认：在主对话里按「办理」，转给任务，只放行那一步', (tester) async {
     await met();

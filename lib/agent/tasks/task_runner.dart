@@ -71,6 +71,9 @@ class TaskRunResult {
     this.message,
     this.updates = 0,
     this.heard = const [],
+    this.files = const [],
+    this.given = const [],
+    this.stopped = false,
   });
 
   /// 写给用户的话；什么都没说为空串。
@@ -96,6 +99,13 @@ class TaskRunResult {
   /// 途中用户又说的几句。
   final List<UserWords> heard;
 
+  /// 随 [message] 交给用户的、这一次收到的文件，工作区里的路径。
+  final List<String> files;
+  final List<String> given;
+
+  /// 用户叫停的。
+  final bool stopped;
+
   /// 要用户处理的几张（待确认、要补的申请表）。
   int get pending => cards.where((c) => c is ConfirmRecord || c is ApplicationRecord).length;
 }
@@ -120,6 +130,7 @@ class TaskEnv {
     this.report,
     this.start,
     this.agentOf,
+    this.onSettled,
     List<Future<void>>? telling,
   }) : telling = telling ?? [];
 
@@ -141,6 +152,9 @@ class TaskEnv {
 
   /// 最近办这个任务的 Agent。
   final Future<AgentRecord?> Function(AgentTask task)? agentOf;
+
+  /// 主对话让办的一次记完了。
+  final void Function(String id, TaskRunEnd end)? onSettled;
 
   /// 正在告诉用户的。主对话可能要等正在答的那一问答完：不占着队列，这一遍结束前等完。
   final List<Future<void>> telling;
@@ -365,6 +379,8 @@ class TaskRunner {
         run: run,
         headline: result.pending > 0
             ? env.l10n.taskRunPending
+            : result.stopped
+            ? env.l10n.assistantStopped
             : result.acted > 0
                 ? env.l10n.taskRunActed
                 : env.l10n.taskRunChecked,
@@ -375,6 +391,14 @@ class TaskRunner {
         said: said,
         heard: result.heard,
         options: result.options ?? const [],
+        answer: result.message == null || result.options != null ? '' : result.text,
+        files: result.files,
+        given: result.given,
+        end: result.stopped
+            ? TaskRunEnd.stopped
+            : _outcome(result) == ChildOutcome.asking
+            ? TaskRunEnd.asking
+            : TaskRunEnd.done,
       );
 
   static ChildOutcome _outcome(TaskRunResult result) =>
@@ -383,6 +407,7 @@ class TaskRunner {
   /// 它没有给主对话发最后一条，就是没有要告诉用户的。办了事、要用户确认、用户正等着（[waited]）却一条都
   /// 没发的，照样说。
   bool _silent(TaskRunResult result, {required bool linked, required bool waited}) {
+    if (result.stopped) return true;
     if (!linked || result.message != null || result.pending > 0 || result.options != null) return false;
     return result.updates > 0 || (result.acted == 0 && !waited);
   }
@@ -438,9 +463,15 @@ class TaskRunner {
             text: env.l10n.taskTellFailed(error is SessionExpired ? env.l10n.taskTellSignIn : '$error'),
             ok: false,
             said: message.words,
+            given: message.files,
+            end: TaskRunEnd.failed,
           );
         }
-        await env.store.append(id, entry);
+        try {
+          await env.store.append(id, entry);
+        } finally {
+          env.onSettled?.call(id, entry.end);
+        }
         if (!silent) _tellUser(task, now, entry, outcome, waited: true);
   }
 
@@ -487,7 +518,7 @@ class TaskRunner {
     await env.store.put(task.copyWith(failures: failures, failureNoticed: task.failureNoticed || notice));
     if (!notice) return;
     final text = env.l10n.taskFailedText(failures, reason);
-    final entry = TaskRunEntry(now, run: task.runs, headline: env.l10n.taskRunFailed, steps: const [], text: text, ok: false);
+    final entry = TaskRunEntry(now, run: task.runs, headline: env.l10n.taskRunFailed, steps: const [], text: text, ok: false, end: TaskRunEnd.failed);
     await env.store.append(task.id, entry);
     _tellUser(task, now, entry, ChildOutcome.failed);
   }

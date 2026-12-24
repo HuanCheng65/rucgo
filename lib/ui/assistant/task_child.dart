@@ -2,76 +2,73 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/actions.dart' show TaskConfirm;
 import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
+import '../../agent/workspace.dart' show fileInWorkspace;
 import '../../background/refresh.dart' show tellTaskFromChat;
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
+import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import 'action_cards.dart' show ConfirmScope;
 import 'child_looks.dart';
 import 'child_open.dart';
-import 'remi.dart';
 import 'result_cards.dart';
+import 'spawned_page.dart';
 
-const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: _TaskCards.new);
+const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: TaskCards.new);
 
-/// 主对话启动、单独办一件事的：先放一张办到哪了的卡，办出的卡片接在下面。
-const generalLook = ChildLook(kind: generalKind, header: _generalHeader, open: _open, card: _GeneralCard.new);
+/// 主对话启动、单独办一件事的：办到哪了由对话页放（[ChildLook.progress]），有了结果的那一条接着放办出的卡片。
+const generalLook = ChildLook(
+  kind: generalKind,
+  header: _generalHeader,
+  open: _openGeneral,
+  card: _generalCard,
+  now: _generalNow,
+  progress: true,
+  resume: _resume,
+  fileAt: _fileAt,
+);
 
 String _header(L10n l10n, String name, String time) => l10n.childTask(name, time);
 
 String _generalHeader(L10n l10n, String name, String time) => '$name $time'.trim();
 
-void _open(BuildContext context, WidgetRef ref, ChildPart part) => ChildOpen.of(context)?.call(part.id);
+void _open(BuildContext context, WidgetRef ref, ChildPart part) => ChildOpen.of(context)?.openTask(part.id);
 
-class _GeneralCard extends ConsumerWidget {
-  const _GeneralCard(this.part);
+void _openGeneral(BuildContext context, WidgetRef ref, ChildPart part) =>
+    unawaited(SpawnedPage.open(context, part, nav: ChildOpen.of(context)!.nav));
 
-  final ChildPart part;
+Widget _generalCard(ChildPart part) => part.run == null ? const SizedBox.shrink() : TaskCards(part);
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // 办完以后由 Remi 说结果：只有启动时那一条放进度，后面的放办出的卡片。
-    if (part.run != null) return _TaskCards(part);
-    if (part.outcome != ChildOutcome.update) return const SizedBox.shrink();
-    final running = ref.watch(runningTasksProvider);
-    return ListenableBuilder(
-      listenable: running,
-      builder: (context, _) {
-        final working = running.line(part.id) != null;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-          child: ChildProgressCard(
-            icon: Remi(size: 36, mood: working ? RemiMood.thinking : RemiMood.done),
-            name: part.name,
-            status: working ? '正在办理' : '已结束',
-            working: working,
-            onTap: () => _open(context, ref, part),
-          ),
-        );
-      },
-    );
-  }
+ProviderListenable<ChildNow?> _generalNow(String id) => spawnedNowProvider(id);
+
+void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part.id));
+
+File? _fileAt(WidgetRef ref, String id, String path) {
+  final store = ref.read(taskStoreProvider);
+  return fileInWorkspace(path, work: store.workDir(id), files: store.filesDir(id));
 }
 
 /// 任务那一次放出的卡片，从任务自己的对话里取。
-class _TaskCards extends ConsumerStatefulWidget {
-  const _TaskCards(this.part);
+class TaskCards extends ConsumerStatefulWidget {
+  const TaskCards(this.part, {super.key});
 
   final ChildPart part;
 
   @override
-  ConsumerState<_TaskCards> createState() => _TaskCardsState();
+  ConsumerState<TaskCards> createState() => _TaskCardsState();
 }
 
-class _TaskCardsState extends ConsumerState<_TaskCards> {
+class _TaskCardsState extends ConsumerState<TaskCards> {
   bool _asked = false;
 
   @override

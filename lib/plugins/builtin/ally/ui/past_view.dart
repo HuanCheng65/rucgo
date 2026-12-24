@@ -1,21 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../agent/quoted.dart';
 import '../../../../agent/views.dart';
 import '../../../../agent/workspace.dart' show fileInWorkspace;
 import '../../../../design/tokens.dart';
 import '../../../../state/assistant.dart';
 import '../../../../state/chat_history.dart' show chatStoreProvider;
-import '../../../../ui/assistant/chat/chat_messages.dart' show featureIds;
+import '../../../../ui/assistant/chat/chat_messages.dart' show ChatMessages, featureIds;
+import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/child_views.dart' show lastTold;
 import '../../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../past_chats.dart';
+import 'ally_item.dart';
 import 'day_break.dart';
 
 /// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
 class PastView extends ConsumerWidget {
-  const PastView({super.key, required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only});
+  const PastView({super.key, required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only, this.jobKey, this.onQuote});
+
+  /// 见 [AllyItem]。单独看一段时用普通页的画法，不要。
+  final GlobalKey Function(String subject)? jobKey;
+  final ValueChanged<QuotedMessage>? onQuote;
 
   /// 只看这一段，不看接在上面的各段。
   final PastChat? only;
@@ -45,31 +52,45 @@ class PastView extends ConsumerWidget {
     for (final chat in chats) {
       // 单独看一段时标题已经写了日期，点日期删当天对话也不是说它。
       final breaks = only == null ? dayBreaks(chat.turns, after: before) : const <int, DateTime>{};
+      final above = before?.lastOrNull;
       before = chat.turns;
       final places = questionStarts(chat.turns, taken);
       var seen = <String, ViewItem>{};
       for (final (i, turn) in chat.turns.indexed) {
         index++;
         final at = index;
-        if (breaks[i] case final day?) children.add(DayBreak(day: day));
+        final last = i > 0 ? chat.turns[i - 1] : above;
+        if (breaks[i] case final day?) children.add(DaySpace(child: DayBreak(day: day)));
+        final item = ChatItem(
+          turn: turn,
+          index: i,
+          earlier: seen,
+          features: features,
+          fileAt: (path) => fileInWorkspace(path, work: store.workDir(chat.id), files: store.filesDir(chat.id)),
+          nav: nav,
+        );
         children.add(
-          RepaintBoundary(
+          Padding(
             key: ValueKey('${chat.id}/$i'),
-            child: spotlit(places[i], placeKey, found, switch (turn) {
-              UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
-              final ReplyTurn reply => ChatReply(
-                  reply: reply,
-                  earlier: seen,
-                  features: features,
-                  fileAt: (path) => fileInWorkspace(path, work: store.workDir(chat.id), files: store.filesDir(chat.id)),
-                  nav: nav,
-                  onRetry: null,
-                  onAnswer: (_) {},
-                  onOther: () {},
-                  isLatest: only != null ? null : (subject) => told[subject] == at && !live.contains(subject),
-                ),
-              _ => const SizedBox.shrink(),
-            }),
+            padding: only == null
+                ? EdgeInsets.only(top: itemGap(chat.turns, i, before: above, breaks: breaks.keys.toSet()))
+                : const EdgeInsets.only(bottom: Gap.l),
+            child: RepaintBoundary(
+              child: spotlit(
+                places[i],
+                placeKey,
+                found,
+                only == null
+                    ? AllyItem(
+                        item: item,
+                        before: last,
+                        isLatest: (subject) => told[subject] == at && !live.contains(subject),
+                        jobKey: jobKey!,
+                        onQuote: onQuote,
+                      )
+                    : ChatMessages.plain(item),
+              ),
+            ),
           ),
         );
         if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
@@ -77,9 +98,7 @@ class PastView extends ConsumerWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final child in children) Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
-      ],
+      children: children,
     );
   }
 }

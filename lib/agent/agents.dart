@@ -9,6 +9,8 @@
 /// 启动、找回、存盘、补送在 `state/agents.dart`；办的途中怎么收发见 `agent_line.dart`。
 library;
 
+import 'dart:io' show File;
+
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../plugins/kernel.dart';
@@ -33,6 +35,7 @@ class AgentRequest {
     required this.subject,
     this.prompt = '',
     this.words = const [],
+    this.files = const [],
     this.parent,
   });
 
@@ -51,6 +54,9 @@ class AgentRequest {
   /// 用户的原话，核对授权只认它。
   final List<UserWords> words;
 
+  /// 交给它的文件，见 [AgentType.accept]。
+  final List<File> files;
+
   /// 上级是谁；为空的由插件定，没有插件管就是用户。
   final String? parent;
 
@@ -60,6 +66,7 @@ class AgentRequest {
         subject: subject ?? this.subject,
         prompt: prompt,
         words: words,
+        files: files,
         parent: parent ?? this.parent,
       );
 }
@@ -113,7 +120,7 @@ const agentStart = Method<AgentRequest, AgentRecord>(
 /// 一种 Agent。
 @immutable
 class AgentType {
-  const AgentType({required this.id, required this.find, required this.active, this.use, this.prepare, this.run});
+  const AgentType({required this.id, required this.find, required this.active, this.use, this.prepare, this.run, this.accept});
 
   /// 写进记录，定下就不能改。
   final String id;
@@ -126,6 +133,9 @@ class AgentType {
 
   /// 开始办，不等办完。
   final void Function(AgentRecord record, AgentRequest request)? run;
+
+  /// 把几个文件放进 [subject] 那一件自己的工作区，返回它读的时候用的路径。为空的收不了文件。
+  final Future<List<String>> Function(String subject, List<File> files)? accept;
 
   /// [subject] 那一件，停着的、以前的也算；没有为空。
   final Future<RunningAgent?> Function(String subject) find;
@@ -184,6 +194,7 @@ class ChildPart {
     required this.outcome,
     this.agent,
     this.run,
+    this.files = const [],
   });
 
   /// 哪一种，见 [AgentType.id]。
@@ -200,13 +211,23 @@ class ChildPart {
   /// 自动任务的哪一次（`TaskRunEntry.at`）：那一次放出的卡片跟着显示。
   final DateTime? run;
 
+  /// 随这一条交给用户的文件，是它自己工作区里的路径。改过以后还是同一个文件，看到的总是最新的。
+  final List<String> files;
+
   /// 同一件事在界面上的编号，不随办它的 Agent 变。
   String get subject => '$kind:$id';
 
   bool sameChild(ChildPart other) => subject == other.subject;
 
-  Map<String, Object?> toJson() =>
-      {'kind': kind, 'id': id, 'name': name, 'outcome': outcome.name, 'agent': ?agent, 'run': ?run?.toIso8601String()};
+  Map<String, Object?> toJson() => {
+        'kind': kind,
+        'id': id,
+        'name': name,
+        'outcome': outcome.name,
+        'agent': ?agent,
+        'run': ?run?.toIso8601String(),
+        if (files.isNotEmpty) 'files': files,
+      };
 
   factory ChildPart.fromJson(Map<String, dynamic> json) => ChildPart(
         kind: json['kind'] as String,
@@ -218,6 +239,7 @@ class ChildPart {
           final String at => DateTime.parse(at),
           _ => null,
         },
+        files: (json['files'] as List? ?? const []).cast<String>(),
       );
 }
 
@@ -233,6 +255,7 @@ class AgentMessage {
     this.key = '',
     this.part,
     this.options = const [],
+    this.files = const [],
   });
 
   /// Agent 的编号，或 [AgentAddress] 里的。
@@ -255,6 +278,9 @@ class AgentMessage {
   /// 停下来问用户时给出的选项。
   final List<String> options;
 
+  /// 交给收信的一方的文件，是它自己工作区里的路径。交给主对话的在 [ChildPart.files]。
+  final List<String> files;
+
   /// 写给收信的模型看的样子。[limit] 是正文至多多长。
   String block({int? limit}) => [
         '<message ${[
@@ -272,6 +298,7 @@ class AgentMessage {
             limit == null ? _plain(text) : clip(_plain(text), limit),
           ].join(),
         if (options.isNotEmpty) '选项：${options.map(_plain).join('、')}',
+        if (part?.files ?? files case final files when files.isNotEmpty) '附带的文件：${files.map(_plain).join('、')}',
         '</message>',
       ].join('\n');
 
@@ -284,6 +311,7 @@ class AgentMessage {
         'key': key,
         'part': ?part?.toJson(),
         'options': options,
+        if (files.isNotEmpty) 'files': files,
       };
 
   factory AgentMessage.fromJson(Map<String, dynamic> json) => AgentMessage(
@@ -301,6 +329,7 @@ class AgentMessage {
           _ => null,
         },
         options: (json['options'] as List).cast<String>(),
+        files: (json['files'] as List? ?? const []).cast<String>(),
       );
 }
 
@@ -321,9 +350,12 @@ const agentMessage = Method<AgentMessage, MessageReceipt?>(
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
+/// 发的一方工作区里的一个文件：它自己用的路径，与在磁盘上的位置。
+typedef HandedFile = ({String path, File file});
+
 /// 发消息的口子，send_message 用它。
 abstract interface class AgentOutbox {
   /// 返回告诉模型的一句话。[words] 是用户刚说的原话，用不用由收信的一方定。发不出去抛
   /// `ToolArgumentError`、`ToolUnavailable`。
-  Future<String> send(String to, String message, {UserWords? words});
+  Future<String> send(String to, String message, {UserWords? words, List<HandedFile> files = const []});
 }

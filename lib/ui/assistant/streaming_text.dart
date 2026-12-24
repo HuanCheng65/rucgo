@@ -30,6 +30,7 @@ class StreamingText extends StatefulWidget {
     required this.streaming,
     this.citations,
     this.onCite,
+    this.compact = false,
   });
 
   final String text;
@@ -43,6 +44,9 @@ class StreamingText extends StatefulWidget {
 
   /// 点了第几号角标。
   final ValueChanged<int>? onCite;
+
+  /// 放在气泡里：按内容缩窄，段间近一点，长按留给气泡，不能选字。
+  final bool compact;
 
   @override
   State<StreamingText> createState() => _StreamingTextState();
@@ -255,17 +259,21 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
           ));
         }
       }
-      Widget line = Text.rich(TextSpan(style: base, children: spans));
+      Widget line = Text.rich(
+        TextSpan(style: base, children: spans),
+        textWidthBasis: widget.compact ? TextWidthBasis.longestLine : TextWidthBasis.parent,
+      );
       if (block.marker case final String marker) {
         final alpha = done ? 1.0 : _alphaAt(start);
         line = Row(
+          mainAxisSize: widget.compact ? MainAxisSize.min : MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: _markerWidth,
               child: Text(marker, style: base.copyWith(color: color.withValues(alpha: color.a * alpha))),
             ),
-            Expanded(child: line),
+            Flexible(fit: widget.compact ? FlexFit.loose : FlexFit.tight, child: line),
           ],
         );
       }
@@ -273,7 +281,7 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       final previousListy = i > 0 && (_blocks[i - 1].marker != null || _blocks[i - 1].indent > 0);
       final built = Padding(
         padding: EdgeInsets.only(
-          top: i == 0 ? 0 : (listy && previousListy ? Gap.s : Gap.m),
+          top: i == 0 ? 0 : (widget.compact || listy && previousListy ? Gap.s : Gap.m),
           left: block.indent * _markerWidth,
         ),
         child: line,
@@ -281,6 +289,7 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       if (!done && blockEnd <= _settled) _settledBlocks[i] = built;
       children.add(built);
     }
+    if (widget.compact) return Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
     final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
     return done ? SelectionArea(child: column) : column;
   }

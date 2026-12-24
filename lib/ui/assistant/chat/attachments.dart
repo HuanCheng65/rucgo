@@ -557,9 +557,12 @@ class FileKindBadge extends StatelessWidget {
 
 /// 气泡上面，随那句话发的照片与文件。
 class SentFilesView extends StatelessWidget {
-  const SentFilesView(this.sent, {super.key});
+  const SentFilesView(this.sent, {super.key, this.color});
 
   final Sent sent;
+
+  /// 文件那几张的底色，默认同卡片。
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -598,7 +601,7 @@ class SentFilesView extends StatelessWidget {
               info: f,
               width: 264,
               padding: const EdgeInsets.all(Gap.m),
-              color: context.colors.surface,
+              color: color ?? context.colors.surface,
               radius: Radii.control,
             ),
       ],

@@ -117,7 +117,7 @@ abstract final class ToolOrder {
   static const apps = 500;
 }
 
-/// 组好的提示。不可变：插件改要用 [insertAfter] / [withTools] / [withTurn] 生成新的。
+/// 组好的提示。不可变：插件改要用 [insertAfter] / [without] / [withTools] / [withTurn] 生成新的。
 class PromptParts {
   const PromptParts({required this.system, required this.tools, this.turn = const []});
 
@@ -133,6 +133,10 @@ class PromptParts {
     final next = [...system]..insert(i < 0 ? system.length : i + 1, section);
     return PromptParts(system: next, tools: tools, turn: turn);
   }
+
+  /// 去掉名字在 [ids] 里的几段。
+  PromptParts without(Set<String> ids) =>
+      PromptParts(system: [for (final s in system) if (!ids.contains(s.id)) s], tools: tools, turn: turn);
 
   PromptParts withTools(List<AgentTool> more) => PromptParts(system: system, tools: [...tools, ...more], turn: turn);
 

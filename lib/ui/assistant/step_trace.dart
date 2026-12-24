@@ -266,7 +266,7 @@ class _StepTraceState extends State<StepTrace> {
         RucExpand(
           open: open,
           // 撑满整行：展开区外面是一层放宽了约束的对齐，不撑满就缩到中间去了。
-          builder: (context) => _Timeline(trace: trace, running: running, citations: widget.citations, onRetry: widget.onRetry),
+          builder: (context) => StepTimeline(trace: trace, running: running, citations: widget.citations, onRetry: widget.onRetry),
         ),
       ],
     );
@@ -303,8 +303,9 @@ String? _readId(StepView step) => switch (step.run?.output?.data) {
     };
 
 /// 展开后的时间线：左边一列图标串在一条细竖线上，右边是每一条的内容。
-class _Timeline extends StatelessWidget {
-  const _Timeline({required this.trace, required this.running, required this.citations, required this.onRetry});
+/// 过程的时间线，见 [StepTrace]。
+class StepTimeline extends StatelessWidget {
+  const StepTimeline({super.key, required this.trace, required this.running, required this.citations, required this.onRetry});
 
   final List<TraceItem> trace;
   final bool running;

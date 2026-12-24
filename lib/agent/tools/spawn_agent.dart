@@ -1,10 +1,13 @@
 /// 启动一个 Agent 单独办事。能用哪几种由各自的插件登记（`AgentType.use`）。
 library;
 
+import 'dart:io' show File;
+
 import '../agents.dart';
 import '../results.dart';
 import '../tasks/task.dart' show UserWords;
 import '../tool.dart';
+import 'send_message.dart' show handedFiles;
 
 const spawnAgentName = 'spawn_agent';
 
@@ -16,6 +19,7 @@ abstract interface class AgentSpawner {
     required String description,
     required String prompt,
     List<UserWords> words = const [],
+    List<File> files = const [],
   });
 }
 
@@ -38,14 +42,14 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
 用法：
 - 每次调用都启动一个新的 Agent。它看不到这段对话，也不记得以前办过的事，prompt 要写全。
 - 要继续已经启动的 Agent，用 send_message 发给它的编号，它保留着完整的上下文。
-- 启动后告诉用户一声就可以。结果会作为消息发来，收到之前不要猜测结果，也不要自己再办一遍。
+- 启动后用一句话告诉用户，不用说明步骤和用时，App 会在下面显示进度。结果会作为消息发来，收到之前不要猜测结果，也不要自己再办一遍。
 - 用户看不到它发给你的结果，由你告诉用户。''';
 
   @override
   Map<String, Object?> get parameters => {
         'type': 'object',
         'properties': {
-          'description': {'type': 'string', 'description': '用几个字概括这件事，如「制作电费提醒」「调大记账的字号」'},
+          'description': {'type': 'string', 'description': '用几个字概括这件事，会作为标题显示给用户，如「统计问卷结果」「制作电费提醒」'},
           'prompt': {
             'type': 'string',
             'description': '要它办的事。写全用户的要求和对话中说过的细节；修改已有的应用时，写明它在 /apps 下的文件夹。'
@@ -55,6 +59,12 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
             'type': 'string',
             'enum': [for (final t in types) t.id],
             'description': '使用哪一种 Agent',
+          },
+          'files': {
+            'type': 'array',
+            'items': {'type': 'string'},
+            'description': '要交给它的文件，写路径，如 ["/files/问卷.xlsx"]。它在自己的 /files 中读取。'
+                '用户发来的文件与这件事有关时都要填上，它看不到这段对话中的文件',
           },
         },
         'required': ['description', 'prompt', 'type'],
@@ -81,6 +91,7 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
       description: need('description'),
       prompt: need('prompt'),
       words: context.words,
+      files: [for (final f in handedFiles(args, context.workspace?.fileAt)) f.file],
     );
     return ToolOutput(
       data: {'status': 'started', 'agent_id': record.id, 'description': record.name},

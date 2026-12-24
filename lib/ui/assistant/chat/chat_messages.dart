@@ -13,6 +13,7 @@ import '../../today/tiles/tile_specs.dart';
 import '../assistant_model_page.dart' show ModelSettingsPage;
 import '../result_cards.dart';
 import '../task_run_view.dart';
+import 'chat_item.dart';
 import 'chat_motion.dart';
 import 'chat_reply.dart';
 import 'chat_scroll.dart';
@@ -30,7 +31,7 @@ class ChatMessages extends ConsumerWidget {
     required this.onAnswer,
     required this.onOther,
     this.anchor,
-    this.isLatest,
+    this.style,
     this.before = const {},
     this.wrap,
     this.head = const [],
@@ -51,8 +52,8 @@ class ChatMessages extends ConsumerWidget {
   /// 停在顶上的是第几条，不给就是用户最近问的那一句。
   final int? anchor;
 
-  /// 只留一张的卡片，跟着的是不是第 [i] 条，见 [ChatReply.isLatest]。
-  final bool Function(String subject, int i)? isLatest;
+  /// 各条的画法，不给就是普通页的样子。
+  final ChatItemStyle? style;
 
   /// 第几条的上面另有一样东西（日期）。
   final Map<int, Widget> before;
@@ -66,6 +67,30 @@ class ChatMessages extends ConsumerWidget {
 
   /// 末尾补出让最后一问停在顶上的留白。
   final bool spacer;
+
+  /// 普通页的样子。
+  static Widget plain(ChatItem item) => switch (item.turn) {
+        UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
+        TaskHeadTurn(:final card) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: ResultCard(card: card),
+          ),
+        TaskRunTurn(:final entry, :final cards) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset),
+            child: TaskRunView(entry: entry, cards: cards),
+          ),
+        final ReplyTurn reply => ChatReply(
+            reply: reply,
+            earlier: item.earlier,
+            features: item.features,
+            fileAt: item.fileAt,
+            nav: item.nav,
+            onRetry: item.onRetry,
+            onAnswer: item.onAnswer ?? (_) {},
+            onOther: item.onOther ?? () {},
+            answerable: item.answerable,
+          ),
+      };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -83,38 +108,30 @@ class ChatMessages extends ConsumerWidget {
     for (final (i, turn) in turns.indexed) {
       final above = before[i];
       if (above != null) messages.add(i == top && anchor != null ? KeyedSubtree(key: scroll.anchorKey, child: above) : above);
-      final message = switch (turn) {
-        UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
-        TaskHeadTurn(:final card) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: ResultCard(card: card),
-          ),
-        TaskRunTurn(:final entry, :final cards) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: TaskRunView(entry: entry, cards: cards),
-          ),
-        final ReplyTurn reply => ChatReply(
-            reply: reply,
-            earlier: seen,
-            features: features,
-            fileAt: ref.read(chat.notifier).fileAt,
-            nav: nav,
-            onRetry: state.busy ? null : (id) => ref.read(chat.notifier).retry(id),
-            onAnswer: onAnswer,
-            onOther: onOther,
-            isLatest: isLatest == null ? null : (subject) => isLatest!(subject, i),
-            answerable: i >= lastUser,
-          ),
-      };
-      messages.add(ChatAppear(
-        key: ValueKey(i),
-        child: KeyedSubtree(
-          key: i == top && !(anchor != null && above != null) ? scroll.anchorKey : null,
-          child: wrap?.call(i, message) ?? message,
-        ),
-      ));
+      final item = ChatItem(
+        turn: turn,
+        index: i,
+        earlier: seen,
+        features: features,
+        fileAt: ref.read(chat.notifier).fileAt,
+        nav: nav,
+        onRetry: state.busy ? null : (id) => ref.read(chat.notifier).retry(id),
+        onAnswer: onAnswer,
+        onOther: onOther,
+        answerable: i >= lastUser,
+      );
+      final drawn = style?.build(item) ?? plain(item);
+      final message = KeyedSubtree(
+        key: i == top && !(anchor != null && above != null) ? scroll.anchorKey : null,
+        child: wrap?.call(i, drawn) ?? drawn,
+      );
+      messages.add(switch (style) {
+        null => ChatAppear(key: ValueKey(i), child: message),
+        final style => Padding(key: ValueKey(i), padding: EdgeInsets.only(top: style.gap(i)), child: message),
+      });
       if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
     }
+    final unset = !config.hasValue || !config.requireValue.llm.complete;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -131,7 +148,9 @@ class ChatMessages extends ConsumerWidget {
             ],
           _ => messages,
         })
-          RepaintBoundary(child: Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child)),
+          RepaintBoundary(
+            child: Padding(padding: EdgeInsets.only(bottom: style == null || unset ? Gap.l : 0), child: child),
+          ),
         ...tail,
         ValueListenableBuilder(
           valueListenable: scroll.spacer,
