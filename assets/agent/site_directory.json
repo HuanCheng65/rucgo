@@ -63,7 +63,7 @@
    "非全日制研究生教育管理中心"
   ],
   "kind": "管理服务",
-  "home": "http://grs.ruc.edu.cn/",
+  "home": "https://grs.ruc.edu.cn/",
   "does": "研究生招生录取、学籍与培养、学位授予与答辩、导师遴选、研究生奖助管理、同等学力和非全日制。",
   "topics": [
    "研究生招生",
@@ -83,7 +83,7 @@
    "siteIDs": [],
    "note": "博达系统，不在全站搜索；自带搜索有验证码，翻通知列表"
   },
-  "notices": "http://grs.ruc.edu.cn/xxfb/tzkx.htm",
+  "notices": "https://grs.ruc.edu.cn/xxfb/tzkx.htm",
   "columns": [
    "研院概况",
    "招生信息",
@@ -153,7 +153,7 @@
   ],
   "parent": "xsc",
   "kind": "管理服务",
-  "home": "http://zz.ruc.edu.cn/",
+  "home": "https://zz.ruc.edu.cn/",
   "does": "奖学金、助学金、助学贷款、勤工助学、困难补助、绿色通道、家庭经济困难认定。",
   "topics": [
    "奖学金",
@@ -171,7 +171,7 @@
     "220fecd2003646c7890a7cc7649e907c"
    ]
   },
-  "notices": "http://zz.ruc.edu.cn/tzgg/index.htm",
+  "notices": "https://zz.ruc.edu.cn/tzgg/index.htm",
   "columns": [
    "通知公告",
    "资助政策",
@@ -420,7 +420,7 @@
   "id": "marx",
   "name": "马克思主义学院",
   "kind": "院系",
-  "home": "http://marx.ruc.edu.cn/",
+  "home": "https://marx.ruc.edu.cn/",
   "does": "学院本身的事：本院学生的奖励资助、专业招生、学术活动、通知公告、培训项目。",
   "topics": [
    "马院",
@@ -438,7 +438,7 @@
    ],
    "note": "站点 marx"
   },
-  "notices": "http://marx.ruc.edu.cn/sy/tzgg/index.htm",
+  "notices": "https://marx.ruc.edu.cn/sy/tzgg/index.htm",
   "columns": [
    "学院概况",
    "师资队伍",
@@ -451,7 +451,7 @@
    "校友之家"
   ],
   "links": {
-   "学院概况": "http://marx.ruc.edu.cn/xygk/index.htm"
+   "学院概况": "https://marx.ruc.edu.cn/xygk/index.htm"
   }
  },
  {
@@ -494,7 +494,7 @@
   "id": "dis",
   "name": "纪检监察学院",
   "kind": "院系",
-  "home": "http://dis.ruc.edu.cn/",
+  "home": "https://dis.ruc.edu.cn/",
   "does": "学院本身的事：学院公告、学院新闻、团学活动、本硕博培养、招生与招聘信息、学习培训。",
   "topics": [
    "纪检监察",
@@ -512,7 +512,7 @@
    ],
    "note": "站点 dis"
   },
-  "notices": "http://dis.ruc.edu.cn/xydt/xygg/index.htm",
+  "notices": "https://dis.ruc.edu.cn/xydt/xygg/index.htm",
   "columns": [
    "学院概况",
    "学院动态",
@@ -650,7 +650,7 @@
    "徐悲鸿艺术研究院"
   ],
   "kind": "院系",
-  "home": "http://art.ruc.edu.cn/",
+  "home": "https://art.ruc.edu.cn/",
   "does": "学院本身的事：院校新闻与通知公告、本硕博培养、招生信息、奖励资助、在职培训。",
   "topics": [
    "艺术",
@@ -666,7 +666,7 @@
    "siteIDs": [],
    "note": "博达系统（vsb），不在全站搜索"
   },
-  "notices": "http://art.ruc.edu.cn/xwdt/tzgg.htm",
+  "notices": "https://art.ruc.edu.cn/xwdt/tzgg.htm",
   "columns": [
    "学院概况",
    "新闻动态",
@@ -835,7 +835,7 @@
   "id": "ae",
   "name": "应用经济学院",
   "kind": "院系",
-  "home": "http://ae.ruc.edu.cn/",
+  "home": "https://ae.ruc.edu.cn/",
   "does": "学院本身的事：通知公告、学院动态、本硕博和复合型人才培养项目、就业服务、培训中心。",
   "topics": [
    "应用经济",
@@ -854,7 +854,7 @@
    ],
    "note": "站点 ae"
   },
-  "notices": "http://ae.ruc.edu.cn/xwzx/tzgg/index.htm",
+  "notices": "https://ae.ruc.edu.cn/xwzx/tzgg/index.htm",
   "columns": [
    "关于我们",
    "师资队伍",
@@ -870,7 +870,7 @@
   "id": "pd",
   "name": "和平与发展学院",
   "kind": "院系",
-  "home": "http://pd.ruc.edu.cn/",
+  "home": "https://pd.ruc.edu.cn/",
   "does": "学院本身的事：通知公告、学术公告、招生项目、就业服务。",
   "topics": [
    "和平与发展",
@@ -886,7 +886,7 @@
    ],
    "note": "站点 pd"
   },
-  "notices": "http://pd.ruc.edu.cn/xwzx/tzgg/index.htm",
+  "notices": "https://pd.ruc.edu.cn/xwzx/tzgg/index.htm",
   "columns": [
    "关于我们",
    "师资队伍",
@@ -895,7 +895,7 @@
    "新闻中心（学院动态、媒体视点、通知公告、学术公告）"
   ],
   "links": {
-   "学术公告": "http://pd.ruc.edu.cn/xwzx/xsgg/index.htm"
+   "学术公告": "https://pd.ruc.edu.cn/xwzx/xsgg/index.htm"
   },
   "review": "职能介绍缺失，按栏目推断"
  },
@@ -1244,7 +1244,7 @@
   "id": "jcr",
   "name": "新闻学院",
   "kind": "院系",
-  "home": "http://jcr.ruc.edu.cn/",
+  "home": "https://jcr.ruc.edu.cn/",
   "does": "学院本身的事：新闻动态与通知公告、各层次教学项目、论文评审系统、办事指南与下载、党团建设、高端培训。",
   "topics": [
    "新闻学院",
@@ -1265,7 +1265,7 @@
    ],
    "note": "站点 jcr2025、jcr"
   },
-  "notices": "http://jcr.ruc.edu.cn/xwgg/tzgg/index.htm",
+  "notices": "https://jcr.ruc.edu.cn/xwgg/tzgg/index.htm",
   "columns": [
    "学院概况",
    "新闻公告",
@@ -1286,7 +1286,7 @@
    "农发院"
   ],
   "kind": "院系",
-  "home": "http://sard.ruc.edu.cn/",
+  "home": "https://sard.ruc.edu.cn/",
   "does": "学院本身的事：通知公告、本科和研究生教育、学术讲座、学生党建与团学工作、招聘信息。",
   "topics": [
    "农发院",
@@ -1304,7 +1304,7 @@
    ],
    "note": "站点 sard"
   },
-  "notices": "http://sard.ruc.edu.cn/xysy/tzgg/index.htm",
+  "notices": "https://sard.ruc.edu.cn/xysy/tzgg/index.htm",
   "columns": [
    "学院概况",
    "师资力量",
@@ -1544,7 +1544,7 @@
   "id": "stat",
   "name": "统计学院",
   "kind": "院系",
-  "home": "http://stat.ruc.edu.cn/",
+  "home": "https://stat.ruc.edu.cn/",
   "does": "学院本身的事：学士和研究生培养、在职课程培训班、同等学力申请硕士学位、文件专区、党建团学。",
   "topics": [
    "统计学院",
@@ -1612,7 +1612,7 @@
   "id": "info",
   "name": "信息学院",
   "kind": "院系",
-  "home": "http://info.ruc.edu.cn/",
+  "home": "https://info.ruc.edu.cn/",
   "does": "学院本身的事：学院公告、教育公告（培养相关通知）、竞赛信息、本科和硕博培养、同等学力、对外交流办事指南。",
   "topics": [
    "信息学院",
@@ -1633,7 +1633,7 @@
    ],
    "note": "站点 info2025、info"
   },
-  "notices": "http://info.ruc.edu.cn/xwgg/xygg/index.htm",
+  "notices": "https://info.ruc.edu.cn/xwgg/xygg/index.htm",
   "columns": [
    "学院概况",
    "新闻公告",
@@ -1644,7 +1644,7 @@
    "院友之家"
   ],
   "links": {
-   "新闻公告": "http://info.ruc.edu.cn/xwgg/index.htm"
+   "新闻公告": "https://info.ruc.edu.cn/xwgg/index.htm"
   }
  },
  {
@@ -1894,7 +1894,7 @@
   "id": "srs",
   "name": "丝路学院",
   "kind": "院系",
-  "home": "http://srs.ruc.edu.cn/",
+  "home": "https://srs.ruc.edu.cn/",
   "does": "面向中国及“一带一路”沿线国家学生的当代中国研究学历教育；通知公告、招生简章、学生手册、课程设置和学生生活。",
   "topics": [
    "丝路学院",
@@ -1913,7 +1913,7 @@
    ],
    "note": "站点 srs2022、srs"
   },
-  "notices": "http://srs.ruc.edu.cn/tzgg/index.htm",
+  "notices": "https://srs.ruc.edu.cn/tzgg/index.htm",
   "columns": [
    "关于我们",
    "招生",
@@ -1958,7 +1958,7 @@
   "id": "sce",
   "name": "继续教育学院",
   "kind": "院系",
-  "home": "http://sce.ruc.edu.cn/",
+  "home": "https://sce.ruc.edu.cn/",
   "does": "非学历和学历继续教育、在职课程班、网络培训的报名与通知；校友课堂。",
   "topics": [
    "继续教育",
@@ -1976,7 +1976,7 @@
    ],
    "note": "站点 sce"
   },
-  "notices": "http://sce.ruc.edu.cn/xydt/tzgg/index.htm",
+  "notices": "https://sce.ruc.edu.cn/xydt/tzgg/index.htm",
   "columns": [
    "关于我们",
    "学院动态",
@@ -1995,7 +1995,7 @@
   "id": "ang",
   "name": "国家治理工程学院",
   "kind": "院系",
-  "home": "http://ang.ruc.edu.cn/index.htm",
+  "home": "https://ang.ruc.edu.cn/index.htm",
   "does": "教学培训项目（重点培训、特色专题、全球培训、课程模块定制）、研究与案例、通知公告。",
   "topics": [
    "国家治理",
@@ -2012,7 +2012,7 @@
    ],
    "note": "站点 ang"
   },
-  "notices": "http://ang.ruc.edu.cn/xwdt/tzgg/index.htm",
+  "notices": "https://ang.ruc.edu.cn/xwdt/tzgg/index.htm",
   "columns": [
    "教学项目",
    "师资团队",
@@ -2428,7 +2428,7 @@
    "保卫处"
   ],
   "kind": "管理服务",
-  "home": "http://bwb.ruc.edu.cn/",
+  "home": "https://bwb.ruc.edu.cn/",
   "does": "校园安全管理：治安、消防、交通安全、安全教育、户籍、校门管理和大型活动；办事指南和通知公告。",
   "topics": [
    "保卫",
@@ -2449,7 +2449,7 @@
    ],
    "note": "站点 bwb、newbwb"
   },
-  "notices": "http://bwb.ruc.edu.cn/tzgg/index.htm",
+  "notices": "https://bwb.ruc.edu.cn/tzgg/index.htm",
   "columns": [
    "部门概况",
    "办事指南",
@@ -2503,7 +2503,7 @@
    "人事档案室"
   ],
   "kind": "管理服务",
-  "home": "http://hr.ruc.edu.cn/",
+  "home": "https://hr.ruc.edu.cn/",
   "does": "教师和职工的选聘、考评、人事调配、薪酬福利、人事档案；人才招聘与通知公告。",
   "topics": [
    "人事",
@@ -2522,7 +2522,7 @@
    ],
    "note": "站点 2022-hr"
   },
-  "notices": "http://hr.ruc.edu.cn/tzgg/index.htm",
+  "notices": "https://hr.ruc.edu.cn/tzgg/index.htm",
   "columns": [
    "机构设置",
    "通知公告",
@@ -2615,7 +2615,7 @@
    "教材办"
   ],
   "kind": "管理服务",
-  "home": "http://jcb.ruc.edu.cn/",
+  "home": "https://jcb.ruc.edu.cn/",
   "does": "全校教材的研究、规划、建设、审核、使用和评估统筹；教材要闻、国家教材基地动态、规章制度与通知公告。",
   "topics": [
    "教材",
@@ -2632,7 +2632,7 @@
    ],
    "note": "站点 jcb"
   },
-  "notices": "http://jcb.ruc.edu.cn/tzgg/index.htm",
+  "notices": "https://jcb.ruc.edu.cn/tzgg/index.htm",
   "columns": [
    "部门概况",
    "工作动态",
@@ -3034,7 +3034,7 @@
    "教育基金会"
   ],
   "kind": "管理服务",
-  "home": "http://aseds.ruc.edu.cn/",
+  "home": "https://aseds.ruc.edu.cn/",
   "does": "校友会和教育基金会的入口页；首页只有两个链接，没有自身栏目。",
   "topics": [
    "校友会",

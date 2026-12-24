@@ -6,7 +6,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/session_store.dart';
 import 'package:rucgo/auth/topology.dart';
-import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/net/credential_scope.dart';
+import 'package:rucgo/net/http_client.dart' hide OffCampusBlocked;
 
 /// 校外经 WebVPN 网关取数。
 ///
@@ -246,6 +247,74 @@ void main() {
     });
   });
 
+  group('凭证发到哪里', () {
+    List<Cookie> gateway() => [
+          Cookie('HuauAuthName', 'aa01')..domain = '.ruc.edu.cn'..path = '/',
+          Cookie('HuauAuthNameLogin', 'bb02')..domain = '.ruc.edu.cn'..path = '/',
+        ];
+
+    test('公开网站的请求不带网关凭证', () async {
+      const econ = 'http://econ.ruc.edu.cn/', opac = 'https://opac.ruc.edu.cn/';
+      final adapter = _ScriptedAdapter({econ: [_html('econ')], opac: [_html('opac')]});
+      final jar = CookieJar();
+      await jar.saveFromResponse(Uri.parse(signIn), gateway());
+      final http = _client(adapter, jar);
+      await http.trace(Uri.parse(econ));
+      await http.trace(Uri.parse(opac));
+      expect(adapter.cookies, ['', '']);
+    });
+
+    test('被拦过的站点先用手上的凭证重发，不再登录；之后直接带', () async {
+      final adapter = _ScriptedAdapter({zz: [_redirect(gate), _html('zz')]});
+      final jar = CookieJar();
+      await jar.saveFromResponse(Uri.parse(signIn), gateway());
+      final http = _client(adapter, jar);
+      await http.trace(Uri.parse(zz));
+      await http.trace(Uri.parse(zz));
+      expect(adapter.requested, [zz, zz, zz]);
+      expect(adapter.cookies, ['', contains('HuauAuthNameLogin=bb02'), contains('HuauAuthNameLogin=bb02')]);
+    });
+
+    test('支持 https 的网站，http 的地址直接走 https', () async {
+      final adapter = _ScriptedAdapter({zz: [_html('zz')]});
+      final (landed, _) = await _client(adapter).trace(Uri.parse('http://zz.ruc.edu.cn/'));
+      expect('$landed', zz);
+    });
+
+    test('http 的网站被拦：换 https 再读，凭证不走明文', () async {
+      const plain = 'http://new.ruc.edu.cn/a', secure = 'https://new.ruc.edu.cn/a';
+      final adapter = _ScriptedAdapter({plain: [_redirect(gate)], secure: [_redirect(gate), _html('ok')]});
+      final jar = CookieJar();
+      await jar.saveFromResponse(Uri.parse(signIn), gateway());
+      final (landed, response) = await _client(adapter, jar).trace(Uri.parse(plain));
+      expect('$landed', secure);
+      expect(response.data, 'ok');
+      expect(adapter.requested, [plain, secure, secure]);
+      expect(adapter.cookies.first, '');
+    });
+
+    test('http 的网站被拦、https 也连不上：说明要校园网，不登录网关', () async {
+      const plain = 'http://fo.ruc.edu.cn/';
+      final adapter = _ScriptedAdapter({plain: [_redirect(gate)]});
+      await expectLater(_client(adapter).trace(Uri.parse(plain)),
+          throwsA(isA<OffCampusBlocked>().having((e) => '$e', 'text', contains('校园网'))));
+      expect(adapter.requested, isNot(contains(signIn)));
+    });
+
+    test('明文 http 不带 Secure、全校范围和认证方的 Cookie，站点自己的会话照带', () {
+      final all = [
+        Cookie('own', '1'),
+        Cookie('safe', '2')..secure = true,
+        Cookie('wide', '3')..domain = '.ruc.edu.cn',
+      ];
+      List<String> names(String url) =>
+          [for (final c in sendableCookies(Uri.parse(url), all, const {})) c.name];
+      expect(names('http://10.21.2.35/wcsys6.0/'), ['own']);
+      expect(names('https://jw.ruc.edu.cn/'), ['own', 'safe', 'wide']);
+      expect(names('http://cas.ruc.edu.cn/cas/login'), isEmpty);
+    });
+  });
+
   test('没被拦的请求不碰网关', () async {
     final adapter = _ScriptedAdapter({
       zz: [_html('zz')],
@@ -284,11 +353,15 @@ class _ScriptedAdapter implements HttpClientAdapter {
   final Map<String, List<_Reply>> script;
   final requested = <String>[];
 
+  /// 每个请求带的 Cookie 头，没有是空的。
+  final cookies = <String>[];
+
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     final url = options.uri.toString();
     requested.add(url);
+    cookies.add('${options.headers['cookie'] ?? ''}');
     final queue = script[url];
     if (queue == null || queue.isEmpty) {
       throw StateError('测试脚本未准备该地址的响应：$url');

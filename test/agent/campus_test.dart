@@ -236,7 +236,7 @@ void main() {
       final s = _setup();
       final out = await _call(s.box, 'campus_search', {'query': '奖学金', 'site': 'grs'});
       expect(out['note'], contains('不在全站搜索中'));
-      expect(out['read'], 'http://grs.ruc.edu.cn/xxfb/tzkx.htm');
+      expect(out['read'], 'https://grs.ruc.edu.cn/xxfb/tzkx.htm');
       expect(s.fetched, isEmpty);
     });
 
@@ -914,8 +914,8 @@ void main() {
       final s = _setup();
       final out = await _read(s.box, {'target': '目录:zz'});
       final text = out['directory'] as String;
-      expect(text, startsWith('学生资助管理中心 · 管理服务 · http://zz.ruc.edu.cn/'));
-      expect(text, contains('通知列表：http://zz.ruc.edu.cn/tzgg/index.htm'));
+      expect(text, startsWith('学生资助管理中心 · 管理服务 · https://zz.ruc.edu.cn/'));
+      expect(text, contains('通知列表：https://zz.ruc.edu.cn/tzgg/index.htm'));
       expect(text, contains('常用表格：助学金申请表'));
       expect(text, contains('上级单位：xsc 党委学生工作部'));
       final grs = await _read(s.box, {'target': '目录：grs'});

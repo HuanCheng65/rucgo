@@ -43,6 +43,7 @@ class RucFailure extends StatelessWidget {
     final offline = isOffline(error);
     final dropped = !offline && isConnectionDropped(error);
     final slow = error is TimeoutException;
+    final campusOnly = error is OffCampusBlocked;
     // 学校说了现在不办理（如校园卡在缴费时段之外）：照它的原话，配时钟图标。
     // 「重试」照留，过了时段点一下就好。
     if (error case SystemClosed() && final closed) {
@@ -56,14 +57,16 @@ class RucFailure extends StatelessWidget {
       );
     }
     return RucMessage(
-      icon: offline || dropped || slow ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
+      icon: offline || dropped || slow || campusOnly ? Icons.wifi_off_rounded : Icons.error_outline_rounded,
       text: offline
           ? l10n.stateOffline
           : dropped
               ? l10n.stateConnectionDropped
               : slow
                   ? l10n.stateTimedOut
-                  : l10n.stateFailed,
+                  : campusOnly
+                      ? l10n.stateCampusOnly
+                      : l10n.stateFailed,
       actionLabel: onRetry == null ? null : l10n.actionRetry,
       onAction: onRetry,
       secondaryLabel: l10n.actionCopyError,
@@ -94,6 +97,7 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   EmptyQuestionnaire() => l10n.evaluationNoQuestionnaire,
   ActionStopped(:final by, :final reason) => l10n.actionStoppedBy(by, reason),
   SystemClosed() && final closed => closedReason(l10n, closed),
+  OffCampusBlocked() => l10n.stateCampusOnly,
   _ => '$error',
 };
 

@@ -8,7 +8,7 @@ import 'session.dart';
 
 /// 搜索页挂在哪几个站上，前一个取不到就换下一个。本科生院的 https 证书不受信任，用 http。
 final searchHosts = [
-  Uri.parse('http://info.ruc.edu.cn'),
+  Uri.parse('https://info.ruc.edu.cn'),
   Uri.parse('http://jiaowu.ruc.edu.cn'),
   Uri.parse('http://econ.ruc.edu.cn'),
 ];
