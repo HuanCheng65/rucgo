@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../debug/proxy_log.dart';
 import '../webvpn_pass.dart';
 import 'browser_actions.dart';
 import 'tabs.dart';
@@ -139,6 +140,7 @@ class _TabViewState extends ConsumerState<TabView> {
           await _syncHistory(controller);
           if (!mounted || tab.disposed) return;
           await controller.evaluateJavascript(source: _unlockZoom);
+          if (url != null) await noteProxyPage(controller, Uri.parse('$url'));
         },
         onReceivedError: (controller, request, error) {
           if (request.isForMainFrame != true) return;
@@ -189,12 +191,15 @@ class _TabViewState extends ConsumerState<TabView> {
           }
         },
         onDownloadStarting: (controller, request) async {
+          final referer = await _downloadReferer(controller, request.url);
+          if (!context.mounted) return null;
           await downloadFile(
             context,
             ref,
             Uri.parse(request.url.toString()),
             request.suggestedFilename,
             mimeType: request.mimeType,
+            referer: referer,
           );
           return null;
         },
@@ -203,6 +208,14 @@ class _TabViewState extends ConsumerState<TabView> {
       ),
     );
   }
+}
+
+/// 点下载的那一页。下载在新窗口里打开时，那个窗口自己还没有页面，用它记着的来源页。
+Future<Uri?> _downloadReferer(InAppWebViewController controller, WebUri download) async {
+  final page = await controller.evaluateJavascript(source: 'location.href');
+  if (page is String && page.startsWith('http') && page != '$download') return Uri.tryParse(page);
+  final opener = await controller.evaluateJavascript(source: 'document.referrer');
+  return opener is String && opener.isNotEmpty ? Uri.tryParse(opener) : null;
 }
 
 /// 留在 WebView 里自己处理的地址类型。其余的（支付宝、微信、电话）交给系统。

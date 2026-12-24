@@ -159,6 +159,14 @@ String connectFailure(Object error) {
   return (cause is SocketException ? cause.message : error.message) ?? '$cause';
 }
 
+/// 从 [page] 去 [target] 时该带的来源页，照浏览器的默认规则：同一个网站给完整地址，去别的
+/// 网站只给网站名，从 https 去 http 不给。
+String? refererFor(Uri? page, Uri target) {
+  if (page == null || !page.isScheme('http') && !page.isScheme('https')) return null;
+  if (page.isScheme('https') && !target.isScheme('https')) return null;
+  return page.origin == target.origin ? '${page.removeFragment()}' : '${page.origin}/';
+}
+
 class RucHttp {
   RucHttp({
     required this.jar,
@@ -441,13 +449,19 @@ class RucHttp {
   /// 必须自己检查状态码与内容类型：本客户端的 `validateStatus` 放行 4xx（3xx 与
   /// 4xx 都是要读取的信息），而 dio 的下载会把错误页原样写进目标文件——不检查的
   /// 话，用户点开的会是一个后缀为 .docx 的 HTML 登录页。
+  ///
+  /// [referer] 是点下载的那一页。有的网站不认没有来源页的下载；每一跳按浏览器的默认规则带，
+  /// 见 [refererFor]。
   Future<void> download(Uri url, String savePath,
-      {ProgressCallback? onProgress}) async {
+      {ProgressCallback? onProgress, Uri? referer}) async {
     var current = preferHttps(url);
     Response<dynamic>? response;
     for (var hop = 0; hop < _maxHops; hop++) {
       final (landed, res) = await _securely(
-          current, (u) => _dio.downloadUri(u, savePath, onReceiveProgress: onProgress));
+          current,
+          (u) => _dio.downloadUri(u, savePath,
+              onReceiveProgress: onProgress,
+              options: Options(headers: {'Referer': ?refererFor(referer, u)})));
       current = landed;
       final status = res.statusCode!;
       if (status >= 300 && status < 400) {

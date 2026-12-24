@@ -10,6 +10,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../debug/proxy_log.dart';
 import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
@@ -132,6 +133,7 @@ Future<void> downloadFile(
   Uri url,
   String? suggestedName, {
   String? mimeType,
+  Uri? referer,
 }) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -173,6 +175,7 @@ Future<void> downloadFile(
         .fetch(
           url,
           name: Downloads.diskNameFor(url, suggestedName),
+          referer: referer,
           onProgress: (received, total) => progress.value = (received, total),
         );
     // 先下进应用自己的目录（取文件要带登录态），再复制进「下载」，复制成功就删掉
@@ -199,9 +202,11 @@ Future<void> downloadFile(
     );
   } on DioException catch (error) {
     messenger.showRucSnackBar(l10n.attachmentFailed(maskProxy('${error.message}')));
+    if (isProxied(url)) noteProxy('浏览器下载失败：${error.message}');
   } on StateError catch (error) {
     // RucHttp.download 在服务端返回网页或非 200 时这样报。
     messenger.showRucSnackBar(l10n.attachmentFailed(maskProxy(error.message)));
+    if (isProxied(url)) noteProxy('浏览器下载失败：${error.message.replaceAll(RegExp(r'\?\S*'), '')}');
   } finally {
     bar.close();
     progress.dispose();

@@ -6,6 +6,8 @@
 /// 显示给人看之前都要先过 [maskProxy]。
 library;
 
+import 'package:html/parser.dart' as html;
+
 const _proxyHost = 'libproxy.ruc.edu.cn';
 
 /// 入口要先过统一身份认证，登录过就直接转到数据库的首页。
@@ -47,6 +49,14 @@ Uri? wanfangAddress(Uri page, String site, String path) {
     return Uri(scheme: 'https', host: host, path: path);
   }
   return null;
+}
+
+/// 万方点「下载」后先到一页中间页，真正的文件由那一页里的框架去取，地址每次现给。
+///
+/// [page] 是中间页的地址，[body] 是它的内容；没有那个框架（没有全文、要付费）就返回 null。
+Uri? wanfangFile(Uri page, String body) {
+  final src = html.parse(body).querySelector('iframe#downloadIframe')?.attributes['src'];
+  return src == null || src.isEmpty ? null : page.resolve(src);
 }
 
 final _proxied = RegExp(r'[a-z0-9-]+\.libproxy\.ruc\.edu\.cn', caseSensitive: false);

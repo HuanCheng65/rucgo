@@ -1,16 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show ResponseType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:html/parser.dart' as html;
 import 'package:path_provider/path_provider.dart';
 
 import '../auth/session_manager.dart';
 import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
+import '../net/http_client.dart' show refererFor;
 import '../state/dependencies.dart';
 import '../systems/library/library_proxy.dart';
 import '../systems/public_downloads.dart';
@@ -18,6 +22,7 @@ import '../ui/browser/browser.dart';
 import '../ui/browser/browser_actions.dart' show browserDownloadsProvider;
 import '../ui/settings/settings_widgets.dart';
 import '../ui/webvpn_pass.dart';
+import 'proxy_log.dart';
 
 /// 测试用，不进正式版：看手机上能不能用 App 的登录，经图书馆从万方、知网各下载一篇论文。
 ///
@@ -54,6 +59,7 @@ class _PaperProbePageState extends ConsumerState<PaperProbePage> {
     setState(() {
       _running = true;
       _lines.clear();
+      proxyLog.value = const [];
       _saved = null;
     });
     try {
@@ -76,21 +82,47 @@ class _PaperProbePageState extends ConsumerState<PaperProbePage> {
     final cookies = await manager.store.harvest([url]);
     _note('下载网站的 Cookie：$cookies 个');
 
-    final file = File('${(await getTemporaryDirectory()).path}/paper-probe.pdf');
+    final http = manager.http;
+    final article = wanfangAddress(landed, WanfangSites.article, '/periodical/$_articleId')!;
+    final (page, middle) = await http.trace(url, headers: {'Referer': ?refererFor(article, url)});
+    final source = wanfangFile(page, '${middle.data}');
+    if (source == null) return _note('中间页里没有文件地址：${_summary('${middle.data}')}');
+    _note('中间页：已取到文件地址');
+
     final watch = Stopwatch()..start();
+    final (_, response) = await http.trace(source,
+        headers: {'Referer': ?refererFor(page, source)}, responseType: ResponseType.bytes);
+    final bytes = response.data as List<int>;
+    final pdf = String.fromCharCodes(bytes.take(5)) == '%PDF-';
+    _note('文件：HTTP ${response.statusCode}，${response.headers.value('content-type')}，'
+        '${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，${bytes.length ~/ 1024} KB，${pdf ? '是 PDF' : '不是 PDF'}');
+    if (!pdf) return _note(_summary(utf8.decode(bytes, allowMalformed: true)));
+    final file = File('${(await getTemporaryDirectory()).path}/paper-probe.pdf');
     try {
-      await manager.http.download(url, file.path);
-      final size = await file.length();
-      final head = await file.openRead(0, 5).expand((b) => b).toList();
-      final pdf = String.fromCharCodes(head) == '%PDF-';
-      _note('下载：${(watch.elapsedMilliseconds / 1000).toStringAsFixed(1)} 秒，${size ~/ 1024} KB，${pdf ? '是 PDF' : '不是 PDF'}');
-      if (!pdf) return;
+      await file.writeAsBytes(bytes);
       final saved = await PublicDownloads.save(file, name: '$_articleTitle.pdf', mime: 'application/pdf');
       _note(saved == null ? '没能保存到「下载」' : '已保存到「下载」');
       if (mounted) setState(() => _saved = saved);
     } finally {
       if (await file.exists()) await file.delete();
     }
+  }
+
+  /// 网页的标题和开头一段文字，看得出网站说了什么。
+  static String _summary(String body) {
+    final page = html.parse(body);
+    page.querySelectorAll('script,style').forEach((e) => e.remove());
+    final text = (page.body?.text ?? '').replaceAll(RegExp(r'\s+'), ' ').trim();
+    return '${page.querySelector('title')?.text.trim() ?? ''}｜${text.length > 200 ? text.substring(0, 200) : text}';
+  }
+
+  Future<void> _openCnki() async {
+    try {
+      _note('浏览器请求头：${await browserHeaders()}');
+    } on Object catch (error) {
+      _note('没取到浏览器请求头：$error');
+    }
+    if (mounted) unawaited(openInApp(context, LibraryDatabase.cnki.entry, '知网'));
   }
 
   Future<void> _openArticle() async {
@@ -101,10 +133,16 @@ class _PaperProbePageState extends ConsumerState<PaperProbePage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: proxyLog,
+    builder: (context, log, _) => _page(context, log),
+  );
+
+  Widget _page(BuildContext context, List<String> log) {
     final downloaded = ref.watch(browserDownloadsProvider);
     final report = [
       ..._lines,
+      ...log,
       for (final f in downloaded) '浏览器下载：${f.name}',
     ].join('\n');
     return Scaffold(
@@ -135,7 +173,7 @@ class _PaperProbePageState extends ConsumerState<PaperProbePage> {
                 title: '打开知网',
                 onTap: _running
                     ? null
-                    : () => openInApp(context, LibraryDatabase.cnki.entry, '知网'),
+                    : () => _run(_openCnki),
               ),
             ],
           ),

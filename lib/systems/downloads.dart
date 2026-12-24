@@ -18,9 +18,12 @@ class Downloads {
   /// [name] 由调用方给定且必须是安全的磁盘文件名——服务端给的显示名里常有全角
   /// 冒号、斜杠一类不能做文件名的字符，那种名字只用于界面显示。
   ///
+  /// [referer] 是点下载的那一页，见 [RucHttp.download]。
+  ///
   /// [onProgress] 收到已下载与总共的字节数；服务端没给长度时总数为 -1。
   Future<File> fetch(Uri url,
       {required String name,
+      Uri? referer,
       void Function(int received, int total)? onProgress}) async {
     final dir = await _dir();
     await dir.create(recursive: true);
@@ -28,7 +31,7 @@ class Downloads {
     final target = File('${dir.path}/$name');
     if (await target.exists()) return target;
 
-    await _http.download(url, target.path, onProgress: onProgress);
+    await _http.download(url, target.path, onProgress: onProgress, referer: referer);
     return target;
   }
 
