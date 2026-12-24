@@ -454,3 +454,12 @@ Future<void> setMailTasks(BuildContext context, WidgetRef ref, bool on) async {
   ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(todo: on));
   if (!on) await ref.read(mailTasksProvider.notifier).forget();
 }
+
+/// 开关自动翻译。模型还没设置时先去设置。
+Future<void> setMailTranslate(BuildContext context, WidgetRef ref, bool on) async {
+  if (on && !(ref.read(assistantConfigProvider).value?.llm.complete ?? false)) {
+    unawaited(ModelSettingsPage.open(context));
+    return;
+  }
+  ref.read(mailPrefsProvider.notifier).change((p) => p.copyWith(translate: on));
+}

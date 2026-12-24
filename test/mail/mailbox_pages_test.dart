@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +26,7 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/handin.dart';
 import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/mail_tasks.dart';
+import 'package:rucgo/state/mail_translation.dart';
 import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/voice.dart';
@@ -32,6 +34,7 @@ import 'package:rucgo/ui/mail/mail_people_field.dart';
 import 'package:rucgo/ui/mail/mail_task_cards.dart';
 import 'package:rucgo/ui/mail/mail_task_kinds.dart';
 import 'package:rucgo/ui/mail/mail_tile.dart';
+import 'package:rucgo/ui/mail/mail_prefs_page.dart';
 import 'package:rucgo/ui/mail/mailbox_page.dart';
 
 import '../agent/scripted_model.dart';
@@ -228,7 +231,68 @@ class _Reader implements ChatModel {
   }
 }
 
-Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail], Future<void> Function(Uri link)? post}) async {
+const _chairs = MailPerson('chairs@conf27.example', "Conf '27 Program Chairs");
+
+final _notice = _mail(41, 'ruc', _chairs, "[Conf '27] Presenter information due January 25", DateTime(2026, 12, 22, 9, 20), '''
+Dear authors,
+Congratulations again on having your paper accepted to Conf '27! As we finalize the program, we need to know who will be presenting each paper.
+Please fill out the form at https://conf27.example/presenter by Monday, January 25, 2027, 11:59 PM AoE.
+Papers for which no author has registered by the deadline will be removed from the program.
+Best regards,
+Conf '27 Program Chairs''');
+const _noticeZh = [
+  "[Conf '27] 1月25日前提交报告人信息",
+  '各位作者：',
+  "再次祝贺论文被 Conf '27 录用！会议日程即将确定，我们需要知道每篇论文由谁报告。",
+  '请在 2027年1月25日（周一）23:59 AoE 前填写表格：<x1/>',
+  '截止日期前，每篇论文至少要有一位作者完成注册，否则论文将从会议日程中撤下。',
+  '祝好',
+  "Conf '27 程序委员会主席",
+];
+
+final _weekly = _mail(42, 'ruc', const MailPerson('news@weekly.example', 'Systems Weekly'), 'Your December reading list', DateTime(2026, 12, 22, 9, 10), 'Your December reading list',
+    html: '<html><body style="margin:0"><table width="100%" cellpadding="0" cellspacing="0"><tr><td bgcolor="#1d3b53" style="padding:20px 18px;color:#fff;font-size:19px;font-weight:700">Your December reading list</td></tr>'
+        '<tr><td style="padding:16px 18px;font-size:14px"><p>Here are the three posts our readers <b>saved most often</b> this month.</p>'
+        '<p>Two of them come with code; see the <a href="https://weekly.example/code">companion repository</a>.</p>'
+        '<table width="100%"><tr><td bgcolor="#fff4dd" style="padding:12px 14px">Reader survey closes on Friday.</td></tr></table>'
+        '<p style="font-size:12px;color:#777">You are receiving this because you subscribed.</p></td></tr></table></body></html>');
+const _weeklyZh = [
+  '十二月阅读清单',
+  '十二月阅读清单',
+  '以下是本月读者<x1>收藏最多</x1>的三篇文章。',
+  '其中两篇附有代码，见<x1>配套仓库</x1>。',
+  '读者调查周五截止。',
+  '你订阅了本刊，因此收到这封邮件。',
+];
+
+/// 一段一段译。[cut] 时译到第 3 段断网。
+class _Translator implements ChatModel {
+  _Translator(this.answer);
+
+  final List<String> answer;
+  bool cut = false;
+  final asked = <String>[];
+
+  @override
+  Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
+      {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
+    final said = messages.last.content.toString();
+    asked.add(said);
+    var stopped = false;
+    unawaited(cancelled.then((_) => stopped = true));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    for (final (i, text) in answer.indexed) {
+      if (!said.contains('<p id="$i">')) continue;
+      if (stopped) throw const ChatCancelled();
+      if (cut && i == 3) throw DioException.connectionError(requestOptions: RequestOptions(), reason: '');
+      yield TextDelta('<p id="$i">$text</p>\n');
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    yield done;
+  }
+}
+
+Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail], Future<void> Function(Uri link)? post, MailStore? store}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -248,6 +312,8 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       voiceRecorderProvider.overrideWithValue(FakeRecorder()),
       chatModelFactoryProvider.overrideWithValue((_) => model ?? _Reader()),
       assistantClockProvider.overrideWithValue(() => mailNow),
+      languageDetectorProvider.overrideWithValue((text) async => RegExp(r'[\u4e00-\u9fff]').hasMatch(text) ? 'zh' : 'en'),
+      if (store != null) mailStoreProvider.overrideWithValue(store),
       mailClientProvider.overrideWithValue(mail),
       if (post != null) unsubscribePostProvider.overrideWithValue(post),
       mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
@@ -773,6 +839,138 @@ void main() {
     expect(find.text('个人邮箱：授权码已失效'), findsOneWidget);
     expect(find.text('小组作业分工'), findsOneWidget);
     await _shot(tester, 'box-failed');
+    await _end(tester);
+  });
+
+  for (final brightness in Brightness.values) {
+    final dark = brightness == Brightness.dark ? '-dark' : '';
+    testWidgets('翻译：逐段出现，译文、对照、原文，再打开直接显示$dark', (tester) async {
+      final model = _Translator(_noticeZh);
+      final store = MemoryMailStore();
+      Future<void> show() => _show(tester, client: _client([_notice]), model: model, store: store, brightness: brightness, prefs: const MailPrefs(todo: false));
+      await show();
+      await tester.tap(find.text(_notice.summary.subject));
+      await _read(tester);
+      expect(_web.text, contains('翻译'));
+      expect(model.asked, isEmpty, reason: '没点之前不发给模型');
+      await _shotPage(tester, 'translate-before$dark');
+
+      _web.tap('翻译');
+      await _settle(tester, 700);
+      expect(_web.text, allOf(contains('译文'), contains('各位作者'), contains('Papers for which')));
+      await _shotPage(tester, 'translate-running$dark');
+      await _settle(tester, 2500);
+      expect(_web.text, allOf(contains('否则论文将从会议日程中撤下'), isNot(contains('Papers for which'))));
+      expect(_web.document.querySelector('h1')!.text, _noticeZh.first);
+      expect(_web.document.querySelector('a')!.attributes['href'], 'https://conf27.example/presenter');
+      expect(model.asked.single, allOf(contains('发件人：Conf'), contains('<p id="3">Please fill out the form at <x1/> by')));
+      await _shotPage(tester, 'translate-done$dark');
+
+      _web.tap('对照');
+      await _settle(tester);
+      expect(_web.text, allOf(contains('各位作者'), contains('Dear authors')));
+      await _shotPage(tester, 'translate-both$dark');
+      _web.tap('原文');
+      await _settle(tester);
+      expect(_web.text, isNot(contains('各位作者')));
+      expect(_web.document.querySelector('h1')!.text, _notice.summary.subject);
+      _web.tap('译文');
+      await _settle(tester);
+
+      await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+      await _settle(tester);
+      expect(find.text('重新翻译'), findsOneWidget);
+      await _shotPage(tester, 'translate-menu$dark');
+      await tester.tapAt(const Offset(20, 400));
+      await _settle(tester);
+      expect(model.asked, hasLength(1), reason: '切换不再问模型');
+      await _end(tester);
+
+      await show();
+      await tester.tap(find.text(_notice.summary.subject));
+      await _read(tester);
+      expect(_web.text, contains('各位作者'));
+      expect(model.asked, hasLength(1), reason: '译文存在本机');
+      await _end(tester);
+    });
+
+    testWidgets('翻译有版式的信；断网时留着译好的，接着译$dark', (tester) async {
+      final model = _Translator(_weeklyZh)..cut = true;
+      await _show(tester, client: _client([_weekly]), model: model, brightness: brightness, prefs: const MailPrefs(todo: false));
+      await tester.tap(find.text(_weekly.summary.subject).first);
+      await _read(tester);
+      _web.tap('翻译');
+      await _settle(tester, 2000);
+      expect(_web.text, allOf(contains('无法连接模型服务'), contains('继续翻译')));
+      await _shotPage(tester, 'translate-cut$dark');
+      model.cut = false;
+      _web.tap('继续翻译');
+      await _settle(tester, 2000);
+      expect(_web.text, isNot(contains('无法连接模型服务')));
+      expect(model.asked.last, allOf(contains('<p id="3">'), isNot(contains('<p id="2">'))));
+      await _shotPage(tester, 'translate-styled$dark');
+      _web.tap('对照');
+      await _settle(tester);
+      await _shotPage(tester, 'translate-styled-both$dark');
+      await _end(tester);
+    });
+  }
+
+  testWidgets('中文邮件不给翻译；自动翻译只译外文，跳过不让 Remi 查看的发件人', (tester) async {
+    final model = _Translator(_noticeZh);
+    await _show(tester, client: _client([..._all(), _notice]), model: model, prefs: const MailPrefs(todo: false, translate: true));
+    await tester.tap(find.text('期末论文提交要求'));
+    await _read(tester);
+    expect(_web.text, isNot(contains('翻译')));
+    expect(model.asked, isEmpty);
+    await _back(tester);
+    await _settle(tester);
+    await tester.tap(find.text(_notice.summary.subject));
+    await _read(tester);
+    await _settle(tester, 2500);
+    expect(_web.text, contains('各位作者'));
+    await _end(tester);
+
+    await _show(tester,
+        client: _client([_notice]), model: model, accounts: [rucMail.copyWith(blocked: [_chairs])], prefs: const MailPrefs(todo: false, translate: true));
+    await tester.tap(find.text(_notice.summary.subject));
+    await _read(tester);
+    await _settle(tester, 2500);
+    expect(model.asked, hasLength(1));
+    expect(_web.text, contains('翻译'), reason: '自己点仍可以');
+    await _end(tester);
+  });
+
+  testWidgets('译到一半离开，译好的留着，下次接着译', (tester) async {
+    final model = _Translator(_noticeZh);
+    await _show(tester, client: _client([_notice]), model: model, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.text(_notice.summary.subject));
+    await _read(tester);
+    _web.tap('翻译');
+    await _settle(tester, 800);
+    await _back(tester);
+    await _settle(tester, 2000);
+    await tester.tap(find.text(_notice.summary.subject));
+    await _read(tester);
+    await _settle(tester, 2500);
+    expect(model.asked, hasLength(2));
+    expect(model.asked.last, isNot(contains('<p id="0">')));
+    expect(_web.text, contains('祝好'));
+    await _end(tester);
+  });
+
+  testWidgets('设置：自动翻译默认关，开了记下', (tester) async {
+    final container = await _show(tester, prefs: const MailPrefs(todo: false));
+    unawaited(MailPrefsPage.open(tester.element(find.byType(MailboxPage))));
+    await _settle(tester);
+    await tester.scrollUntilVisible(find.text('自动翻译外文邮件'), 200, scrollable: find.byType(Scrollable).last);
+    await _settle(tester);
+    expect(container.read(mailPrefsProvider).translate, isFalse);
+    await tester.tap(find.text('自动翻译外文邮件'));
+    await _settle(tester);
+    expect(container.read(mailPrefsProvider).translate, isTrue);
+    expect(MailPrefs.decode(container.read(mailPrefsProvider).encode()).translate, isTrue);
+    await _shot(tester, 'translate-settings');
     await _end(tester);
   });
 }

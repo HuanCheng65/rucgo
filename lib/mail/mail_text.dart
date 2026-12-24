@@ -128,3 +128,13 @@ final _quoteStart = RegExp(
   final before = lines.take(at).join('\n').trimRight();
   return before.trim().isEmpty ? (text: text, quoted: '') : (text: before, quoted: lines.skip(at).join('\n').trim());
 }
+
+final _url = RegExp(r'https?://[A-Za-z0-9\-._~:/?#\[\]@!$&()*+,;=%]+');
+
+/// [text] 里的网址各在哪里。句末的标点不算。
+Iterable<({int start, int end})> mailUrls(String text) sync* {
+  for (final m in _url.allMatches(text)) {
+    final link = m[0]!.replaceFirst(RegExp(r'[.,;:!?)\]]+$'), '');
+    if (Uri.tryParse(link)?.host.isNotEmpty ?? false) yield (start: m.start, end: m.start + link.length);
+  }
+}

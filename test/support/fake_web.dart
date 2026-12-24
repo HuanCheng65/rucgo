@@ -11,7 +11,8 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 /// 没有网页内核的替身：记下创建用的设置、网页的内容与执行过的脚本，加载完与滚动由测试来。
 ///
-/// 看信那一页的 `update({slots, tasks, open})` 会照着改 [document]，好对着内容断言。
+/// 看信那一页的 `update({slots, tasks, open, title, translate})` 会照着改 [document]，好对着内容断言。
+/// 有版式的信在它自己的 iframe 里，这里不管。
 class FakeWeb extends InAppWebViewPlatform {
   FakeWeb({this.picture});
 
@@ -31,6 +32,8 @@ class FakeWeb extends InAppWebViewPlatform {
   late VoidCallback loaded;
   late void Function(double y) scroll;
   final scripts = <String>[];
+  final _parts = <String, Map<String, dynamic>>{};
+  final _sources = Expando<String>();
 
   /// 看得到的字，收起来的不算。
   String get text {
@@ -63,6 +66,17 @@ class FakeWeb extends InAppWebViewPlatform {
       value as bool ? card.classes.add('open') : card.classes.remove('open');
       value ? card.children.last.attributes.remove('hidden') : card.children.last.attributes['hidden'] = '';
     }
+    final {'translate': Map<String, dynamic> translate} = jsonDecode(change) as Map<String, dynamic>;
+    for (final MapEntry(:key, :value) in translate.entries) {
+      final body = document.getElementById('body$key')!;
+      final parts = _parts[key] = {if (value['clear'] != true) ...?_parts[key], ...value['parts'] as Map<String, dynamic>};
+      for (final e in body.querySelectorAll('[data-t]')) {
+        final source = _sources[e] ??= e.innerHtml;
+        final part = value['view'] == 'original' ? null : parts[e.attributes['data-t']] as String?;
+        e.innerHtml = part == null ? source : '$part${value['view'] == 'both' ? '<span class="t-source">$source</span>' : ''}';
+      }
+    }
+    if ((jsonDecode(change) as Map)['title'] case final String title) document.querySelector('h1')!.text = title;
     if ((jsonDecode(change) as Map)['tasks'] case final List<dynamic> tasks) {
       document.getElementById('tasks')!.innerHtml = [for (final t in tasks) (t as List)[1]].join();
     }
@@ -111,7 +125,8 @@ class _BodyState extends State<_Body> {
       ..page = params.initialData!.data
       ..document = html.parse(params.initialData!.data)
       ..handlers.clear()
-      ..scripts.clear();
+      ..scripts.clear()
+      .._parts.clear();
     final controller = _Controller(web);
     final outer = params.controllerFromPlatform?.call(controller) ?? controller;
     params.onWebViewCreated?.call(outer);
