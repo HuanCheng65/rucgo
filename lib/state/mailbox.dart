@@ -39,6 +39,7 @@ class MailPrefs {
     this.todo,
     this.fold = true,
     this.waiting = true,
+    this.translate = false,
     this.notify = const {},
     this.searches = const [],
     this.kept = const [],
@@ -54,6 +55,7 @@ class MailPrefs {
       todo: json['todo'] as bool?,
       fold: json['fold'] as bool? ?? true,
       waiting: json['waiting'] as bool? ?? true,
+      translate: json['translate'] as bool? ?? false,
       notify: (json['notify'] as Map<String, dynamic>? ?? const {}).cast<String, bool>(),
       searches: (json['searches'] as List? ?? const []).cast<String>(),
       kept: (json['kept'] as List? ?? const []).cast<String>(),
@@ -74,6 +76,9 @@ class MailPrefs {
   /// 标出还没有回复的。
   final bool waiting;
 
+  /// 打开外文邮件就翻译。要把正文发给模型，默认关。
+  final bool translate;
+
   /// 用户动过开关的邮箱。没动过的见 [notifies]。
   final Map<String, bool> notify;
 
@@ -92,13 +97,14 @@ class MailPrefs {
   /// 新邮件要不要通知：默认只有学校邮箱要。
   bool notifies(MailAccount account) => notify[account.id] ?? account.kind == MailKind.ruc;
 
-  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, Map<String, bool>? notify, List<String>? searches, List<String>? kept, Map<String, DateTime>? left}) =>
+  MailPrefs copyWith({String? sender, String? signature, bool? todo, bool? fold, bool? waiting, bool? translate, Map<String, bool>? notify, List<String>? searches, List<String>? kept, Map<String, DateTime>? left}) =>
       MailPrefs(
         sender: sender ?? this.sender,
         signature: signature ?? this.signature,
         todo: todo ?? this.todo,
         fold: fold ?? this.fold,
         waiting: waiting ?? this.waiting,
+        translate: translate ?? this.translate,
         notify: notify ?? this.notify,
         searches: searches ?? this.searches,
         kept: kept ?? this.kept,
@@ -111,6 +117,7 @@ class MailPrefs {
         'todo': ?todo,
         'fold': fold,
         'waiting': waiting,
+        'translate': translate,
         'notify': notify,
         'searches': searches,
         'kept': kept,

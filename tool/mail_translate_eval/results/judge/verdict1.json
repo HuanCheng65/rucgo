@@ -1,0 +1,850 @@
+{
+ "presenter": {
+  "A": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "B": {
+   "errors": [],
+   "natural": 5,
+   "rank": 1
+  },
+  "C": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "D": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "以正式（非学生）注册类别完成注册",
+     "why": "full rate 指全价费率，“正式类别”没说出按全价缴费",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "E": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "由程序主席酌情",
+     "why": "the chairs 泛指会议主席，窄化成程序主席",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  }
+ },
+ "artifact": {
+  "A": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "这可能完全是我的硬件问题",
+     "why": "may well be 是“很可能”，不是“完全是”",
+     "level": "轻"
+    }
+   ],
+   "natural": 2,
+   "rank": 6
+  },
+  "B": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "不至于让整个流程卡死",
+     "why": "showstopper 指足以否决/阻止通过的严重问题；译成流程卡死，与脚本中途退出混淆",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 4
+  },
+  "D": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "不至于卡死整个流程",
+     "why": "showstopper 指足以否决的严重问题，不是流程卡死",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 3
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "你可以在 1 月 8 日之前回复",
+     "why": "You have until 是截止要求，“可以”弱化了期限",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 4
+  },
+  "F": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  }
+ },
+ "exchange_reject": {
+  "A": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "2027年2月5日前",
+     "why": "05/02/2027 日月顺序无法分辨，不应自行认定",
+     "level": "重"
+    },
+    {
+     "p": 1,
+     "text": "张宇",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    }
+   ],
+   "natural": 2,
+   "rank": 5
+  },
+  "B": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "张宇",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    }
+   ],
+   "natural": 5,
+   "rank": 2
+  },
+  "D": {
+   "errors": [],
+   "natural": 3,
+   "rank": 3
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "张宇",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    },
+    {
+     "p": 4,
+     "text": "确认希望保留您的申请材料",
+     "why": "carried over 是转入秋季那一轮，只说“保留”没说清会参加下一轮评审",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 4
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "2027 年 5 月 2 日前",
+     "why": "05/02/2027 自行认定为 5 月 2 日；英国学校多为日/月，很可能让学生晚三个月回复",
+     "level": "重"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  }
+ },
+ "advisor": {
+  "A": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "“novel”这个词别用得太满",
+     "why": "go easy on 是少用，“用得太满”意思含混",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 3
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "宇",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    },
+    {
+     "p": 4,
+     "text": "少用“新颖”这个词",
+     "why": "说的是英文稿里的 novel 一词，只译中文会丢掉所指",
+     "level": "轻"
+    },
+    {
+     "p": 6,
+     "text": "她以前走过这条路",
+     "why": "习语直译，看不出是“有过这种经历”",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "宇",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 4
+  },
+  "D": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 6,
+     "text": "她走过这条路",
+     "why": "习语直译，看不出是“有过这种经历”",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 5
+  },
+  "F": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  }
+ },
+ "it_notice": {
+  "A": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "已借出的文件",
+     "why": "checked out 指文件签出（编辑锁定），不是借出",
+     "level": "轻"
+    },
+    {
+     "p": 7,
+     "text": "回复用户的日历",
+     "why": "reply with the user's calendar 是“把用户的日历回复过来”，此译成了“对日历作回复”，意思不通",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "&gt;",
+     "why": "菜单路径里露出未转义的 HTML 实体（其余五份显示为 >）",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 5
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 7,
+     "text": "并回复该用户的日历",
+     "why": "reply with the user's calendar 是“把用户的日历回复过来”，此译成了“对日历作回复”，意思不通",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 7,
+     "text": "回复用户的日历",
+     "why": "reply with the user's calendar 是“把用户的日历回复过来”，此译成了“对日历作回复”，意思不通",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  },
+  "D": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 7,
+     "text": "并回复该用户的日历",
+     "why": "reply with the user's calendar 是“把用户的日历回复过来”，此译成了“对日历作回复”，意思不通",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 7,
+     "text": "并回复用户的日历",
+     "why": "reply with the user's calendar 是“把用户的日历回复过来”，此译成了“对日历作回复”，意思不通",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  }
+ },
+ "newsletter": {
+  "A": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "不是因为那个 bug 几乎简单得可笑",
+     "why": "句子逻辑变了：原文是“不在于 bug（它简单得可笑）”，这里成了否定“bug 简单”这个理由",
+     "level": "轻"
+    },
+    {
+     "p": 4,
+     "text": "别的都不用懂",
+     "why": "very little else 是几乎不需要别的，说绝对了",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 3
+  },
+  "B": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "漏洞",
+     "why": "bug 译成漏洞，会被理解为安全漏洞",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 4
+  },
+  "D": {
+   "errors": [
+    {
+     "p": 0,
+     "text": "那个你不知道自己装了的内存",
+     "why": "cache 是缓存，不是内存；标题主题错",
+     "level": "重"
+    },
+    {
+     "p": 3,
+     "text": "罪魁祸首是段没人记得加过的内存",
+     "why": "cache 错译成内存，文章结论被误解",
+     "level": "重"
+    }
+   ],
+   "natural": 4,
+   "rank": 6
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "没人记得加上的缓存",
+     "why": "像是“大家忘了加”，原文是没人记得曾经加过，意思近乎相反",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "看似完全合理",
+     "why": "perfectly reasonable 是确实合理，“看似”暗示其实不合理",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 5
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "别的什么都不用懂",
+     "why": "very little else 是几乎不需要别的，说绝对了",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  }
+ },
+ "review_request": {
+  "A": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "主导尾延迟的是压缩而非查找；压缩操作",
+     "why": "LSM 的 compaction 译“压缩”易与 compression 混淆，应保留原词或译“合并”",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "张博士",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "张博士",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 4
+  },
+  "C": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "D": {
+   "errors": [],
+   "natural": 3,
+   "rank": 3
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "尾延迟的主导因素是 compaction，查找次之",
+     "why": "rather than lookup 是“而不是查找”，原文没说查找排第二",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "张博士",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "张博士",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 1
+  }
+ },
+ "japanese": {
+  "A": {
+   "errors": [],
+   "natural": 2,
+   "rank": 5
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "将视为你主动放弃参加",
+     "why": "ことがございます 是“可能会”，译成必然",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 4
+  },
+  "C": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "D": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "张宇 先生",
+     "why": "様 不含性别，擅自认定为男性",
+     "level": "轻"
+    }
+   ],
+   "natural": 2,
+   "rank": 6
+  },
+  "F": {
+   "errors": [],
+   "natural": 3,
+   "rank": 3
+  }
+ },
+ "grad_admission": {
+  "A": {
+   "errors": [],
+   "natural": 3,
+   "rank": 1
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 6,
+     "text": "仍未补齐的材料，本轮将不予审阅",
+     "why": "不审的是整份申请，不是未补齐的那几份材料",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "陈教授",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 3
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "2026年3月12日",
+     "why": "12/03/2026 日月顺序无法分辨，不应自行认定；且美国学校更可能是 12 月 3 日",
+     "level": "重"
+    },
+    {
+     "p": 1,
+     "text": "李文",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "提醒他们一下",
+     "why": "them 指陈教授一人，译成复数",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "陈教授",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  },
+  "D": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "2026 年 12 月 3 日",
+     "why": "12/03/2026 日月顺序无法分辨，不应自行认定（此处猜得较合理）",
+     "level": "重"
+    },
+    {
+     "p": 1,
+     "text": "李文",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    },
+    {
+     "p": 5,
+     "text": "点击「查看清单（View checklist）」",
+     "why": "原文 View checklist 是链接（x1），译文丢了链接标记，读者点不了",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "陈教授",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "点击「查看清单（View checklist）」",
+     "why": "原文 View checklist 是链接（x1），译文丢了链接标记，读者点不了",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "李雯",
+     "why": "拼音猜成汉字",
+     "level": "轻"
+    },
+    {
+     "p": 3,
+     "text": "提醒他一下",
+     "why": "原文用 them，未说明教授性别",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 4
+  }
+ },
+ "meta_review": {
+  "A": {
+   "errors": [],
+   "natural": 3,
+   "rank": 2
+  },
+  "B": {
+   "errors": [],
+   "natural": 3,
+   "rank": 2
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "不超过 500 字",
+     "why": "500 words 是英文词数，不是字数",
+     "level": "轻"
+    },
+    {
+     "p": 0,
+     "text": "答辩期",
+     "why": "rebuttal 译“答辩”会误解成现场答辩，应保留 rebuttal 或译“作者回复”",
+     "level": "轻"
+    }
+   ],
+   "natural": 2,
+   "rank": 6
+  },
+  "D": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "不超过 500 字",
+     "why": "500 words 是英文词数，不是字数",
+     "level": "轻"
+    },
+    {
+     "p": 4,
+     "text": "这篇论文要充分可信",
+     "why": "ready for prime time 是达到可发表水准，与可信度无关",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "E": {
+   "errors": [],
+   "natural": 3,
+   "rank": 2
+  },
+  "F": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  }
+ },
+ "german_dorm": {
+  "A": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "首月房租将在每月第 3 个工作日扣款",
+     "why": "“首月”与“每月”矛盾，应为当月",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "王先生",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 3
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "首月租金将于每月第3个工作日前扣除",
+     "why": "“首月”与“每月”矛盾；且是在第 3 个工作日扣款，不是之前",
+     "level": "轻"
+    },
+    {
+     "p": 2,
+     "text": "林登霍夫",
+     "why": "宿舍名只给音译，学生无法据此查找",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "王先生",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 6
+  },
+  "C": {
+   "errors": [
+    {
+     "p": 4,
+     "text": "首笔房租于每月第 3 个工作日扣款",
+     "why": "“首笔”与“每月”矛盾，应为当月",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 3
+  },
+  "D": {
+   "errors": [],
+   "natural": 4,
+   "rank": 1
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 5,
+     "text": "学校工作日",
+     "why": "werktags 只是工作日，原文没有“学校”",
+     "level": "轻"
+    },
+    {
+     "p": 1,
+     "text": "王先生",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 3,
+   "rank": 5
+  },
+  "F": {
+   "errors": [
+    {
+     "p": 1,
+     "text": "王先生",
+     "why": "原文只有拼音姓氏，写成具体汉字属猜测（仅姓氏，影响极小）",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 2
+  }
+ },
+ "ta_mail": {
+  "A": {
+   "errors": [],
+   "natural": 3,
+   "rank": 4
+  },
+  "B": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "今晚之前",
+     "why": "by tonight 含今晚，此译像是天黑前就要交，后文也没澄清",
+     "level": "轻"
+    },
+    {
+     "p": 4,
+     "text": "办公时间",
+     "why": "office hours 是答疑时间，译办公时间会误解",
+     "level": "轻"
+    }
+   ],
+   "natural": 2,
+   "rank": 6
+  },
+  "C": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  },
+  "D": {
+   "errors": [],
+   "natural": 5,
+   "rank": 1
+  },
+  "E": {
+   "errors": [
+    {
+     "p": 3,
+     "text": "今晚之前",
+     "why": "by tonight 含今晚，此译像是天黑前就要交，后文也没澄清",
+     "level": "轻"
+    }
+   ],
+   "natural": 4,
+   "rank": 5
+  },
+  "F": {
+   "errors": [],
+   "natural": 4,
+   "rank": 2
+  }
+ }
+}
