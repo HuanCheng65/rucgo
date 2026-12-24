@@ -1618,6 +1618,8 @@
   "attachBroken": "无法打开「{name}」，文件已损坏或设有密码",
   "@attachBroken": {"placeholders": {"name": {"type": "String"}}},
   "attachPickFailed": "无法打开相册或相机，请检查权限后重试",
+  "fileSave": "保存到手机",
+  "fileSaveFailed": "无法保存，请检查存储权限和剩余空间",
   "attachNoApp": "手机上没有能打开这个文件的应用",
   "assistantSend": "发送",
   "assistantStop": "停止",

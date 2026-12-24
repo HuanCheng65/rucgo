@@ -54,6 +54,23 @@ Future<String> _shell() async => File('assets/miniapp/shell.js').readAsStringSyn
 Future<String> _runtime() async => File('assets/miniapp/runtime.js').readAsStringSync();
 
 void main() {
+  test('回答里的路径只认 /work、/files 里存在的文件', () {
+    final root = Directory.systemTemp.createTempSync('made');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final work = Directory('${root.path}/w')..createSync();
+    File('${work.path}/报告 100%.docx').writeAsStringSync('x');
+    File('${root.path}/secret').writeAsStringSync('x');
+    Link('${work.path}/link').createSync('${root.path}/secret');
+    bool found(String path) => fileInWorkspace(path, work: work.path, files: null) != null;
+    expect(found('/work/报告 100%.docx'), true);
+    expect(found('报告 100%.docx'), true);
+    expect(found('/work/没有.docx'), false);
+    expect(found('/work/../secret'), false);
+    expect(found('/work/link'), false);
+    expect(found('/files/a'), false);
+    expect(found('/work'), false);
+  });
+
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('remi-work'));
   tearDown(() => tmp.deleteSync(recursive: true));

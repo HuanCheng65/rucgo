@@ -136,6 +136,113 @@ amount 的单位是分，支出为负数。金额越大，数值越小，所以�
 App 大约每两小时查询一次新记录，本科成绩只在打开 App 时查询。用户期望立即收到通知时，说明这一点。
 ''',
   ),
+  Skill(
+    name: 'office-files',
+    description:
+        '制作和修改 Word、PPT、Excel 文件。用户要写成文档、报告、论文、汇报或表格，或要修改发来的 Office 文件时使用。',
+    body: '''
+# 制作和修改 Word、PPT、Excel
+
+用 python 完成：Word 用 python-docx，PPT 用 python-pptx，Excel 用 openpyxl。文件保存到 /work。
+
+## 步骤
+
+1. **确定格式。** 修改已有文件时，打开 /files 中的原文件，只改用户提到的内容，其余格式不动。新建时，用户发来过模板或格式要求的，以它们为准；没有时用下面的默认格式。
+2. **写入内容，保存到 /work。** 文件名写清是什么，如「实习报告.docx」。
+3. **检查。** 重新打开保存的文件，确认内容完整、每处中文都设置了中文字体。这里看不到排版效果，回答时不说排版已检查。
+
+## 字体
+
+文件里只保存字体的名称，显示时用的是打开文件的电脑上的字体。所以可以使用手机上没有的字体。宋体、黑体、楷体、仿宋和微软雅黑在 Windows 电脑上都有。
+
+中文和西文的字体分开设置。python-docx 和 python-pptx 的 `font.name` 只设置西文字体，中文字体用下面的函数设置。Excel 不分开，`Font(name='宋体')` 就可以。
+
+## Word
+
+python-docx 新建的文件是 Letter 纸，没有中文字体。先设置样式，再写内容：
+
+```python
+from docx import Document
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt, RGBColor
+
+def set_font(target, chinese, western='Times New Roman', size=None):
+    """target 是一个样式或一段 run。"""
+    target.font.name = western
+    fonts = target.element.get_or_add_rPr().rFonts
+    for name in list(fonts.attrib):
+        if name.lower().endswith('theme'):  # 主题字体优先于这里的设置，要去掉
+            del fonts.attrib[name]
+    fonts.set(qn('w:eastAsia'), chinese)
+    if size: target.font.size = Pt(size)
+
+doc = Document()
+page = doc.sections[0]
+page.page_width, page.page_height = Cm(21), Cm(29.7)
+body = doc.styles['Normal']
+set_font(body, '宋体', size=12)
+body.paragraph_format.line_spacing = 1.5
+for level, size in ((1, 16), (2, 14), (3, 12)):
+    heading = doc.styles[f'Heading {level}']
+    set_font(heading, '黑体', size=size)
+    heading.font.color.rgb = RGBColor(0, 0, 0)
+
+doc.add_heading('一、背景', 1)
+doc.add_paragraph('正文').paragraph_format.first_line_indent = Pt(24)  # 首行缩进 2 字
+doc.save('报告.docx')
+```
+
+标题使用 Heading 样式，不要用加粗的正文代替，这样才能生成目录。
+
+## PPT
+
+默认是 4:3，新建时先改成 16:9。中文字体默认用微软雅黑：
+
+```python
+from pptx import Presentation
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
+
+def set_font(run, name='微软雅黑', size=None):
+    run.font.name = name
+    properties = run.font._element
+    chinese = properties.find(qn('a:ea'))
+    if chinese is None:
+        chinese = properties.makeelement(qn('a:ea'), {})
+        properties.find(qn('a:latin')).addnext(chinese)
+    chinese.set('typeface', name)
+    if size: run.font.size = Pt(size)
+
+deck = Presentation()
+deck.slide_width, deck.slide_height = Inches(13.333), Inches(7.5)
+```
+
+自带版式的占位框按 4:3 摆放，改成 16:9 后要重新设置位置，或用空白版式自己放文本框。每页讲一件事，正文不小于 18 磅。文字放不下时拆成两页，不要缩小字号。
+
+## Excel
+
+- 合计、平均等写成公式，不写算好的数。openpyxl 不计算公式，用户打开文件时才会算出来，所以检查时自己用 python 算一遍。
+- 读取用户文件中公式的结果，用 `load_workbook(path, data_only=True)`。修改文件时不能这样打开，否则公式会丢失。
+- 列宽不会自动调整，按内容设置，一个汉字算 2 个字符。
+- 学号、手机号按文本写入，否则会显示成科学计数法或丢掉开头的 0。
+
+## 图片和图表中的文字
+
+图片中的文字使用手机上的字体，默认字体没有中文，会显示成方框。先运行 `python -c "import os; print(os.listdir('/system/fonts'))"` 找中文字体，一般是 NotoSansCJK-Regular.ttc，再指定文件：
+
+```python
+from matplotlib import font_manager, rcParams
+path = '/system/fonts/NotoSansCJK-Regular.ttc'
+font_manager.fontManager.addfont(path)
+rcParams['font.family'] = font_manager.FontProperties(fname=path).get_name()
+rcParams['axes.unicode_minus'] = False
+```
+
+Pillow 用 `ImageFont.truetype(path, 24)`。
+
+PPT 和 Excel 可以插入能编辑的图表，优先用它，不用图片。python-docx 只能插入图片。
+''',
+  ),
 ];
 
 /// 系统提示里的索引：每份一行，名称、描述与路径。

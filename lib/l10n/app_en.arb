@@ -1238,6 +1238,8 @@
   "attachUnsupported": "Can't read “{name}”. Choose an image, PDF, Word, PowerPoint, Excel or text file",
   "attachBroken": "Can't open “{name}”. The file is damaged or password-protected",
   "attachPickFailed": "Can't open the gallery or camera. Check permissions and try again",
+  "fileSave": "Save to phone",
+  "fileSaveFailed": "Couldn't save. Check storage permission and free space",
   "attachNoApp": "No app on this phone can open this file",
   "assistantSend": "Send",
   "assistantStop": "Stop",

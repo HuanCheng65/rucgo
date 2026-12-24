@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/views.dart';
+import '../../../../agent/workspace.dart' show fileInWorkspace;
 import '../../../../design/tokens.dart';
 import '../../../../state/assistant.dart';
+import '../../../../state/chat_history.dart' show chatStoreProvider;
 import '../../../../ui/assistant/chat/chat_messages.dart' show featureIds;
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/child_views.dart' show lastTold;
@@ -30,6 +32,7 @@ class PastView extends ConsumerWidget {
     final chats = switch (only) { final chat? => [chat], null => ref.watch(pastChatsProvider).shown };
     ref.listen(pastChatsProvider, (_, _) => onSettled());
     final features = featureIds(ref);
+    final store = ref.watch(chatStoreProvider);
     // 开着的那段里又说到了的事，只留一张的卡片在那边。只认这几个编号，不跟着逐字更新重建。
     final live = only != null
         ? const <String>{}
@@ -58,6 +61,7 @@ class PastView extends ConsumerWidget {
                   reply: reply,
                   earlier: seen,
                   features: features,
+                  fileAt: (path) => fileInWorkspace(path, work: store.workDir(chat.id), files: store.filesDir(chat.id)),
                   nav: nav,
                   onRetry: null,
                   onAnswer: (_) {},

@@ -14,6 +14,10 @@
 ///
 ///     <open refs="m_2"/>
 ///     <open to="timetable" week="13"/>
+///
+/// 做好的文件用 `<file>` 交给用户，写工作区里的路径：
+///
+///     <file path="/work/实习报告.docx"/>
 library;
 
 import 'dart:convert';
@@ -689,11 +693,18 @@ class OpenSegment extends AnswerSegment {
   final OpenTag tag;
 }
 
+/// 交给用户的一个文件：[path] 是它在工作区里的路径。
+class FileSegment extends AnswerSegment {
+  const FileSegment(this.path);
+
+  final String path;
+}
+
 final _names = {for (final l in ViewLayout.values) l.name: l};
 
-/// 认得的标签名：四种排布、图、入口，以及入口的旧写法 `app_open`（以前是一个工具，模型
+/// 认得的标签名：四种排布、图、文件、入口，以及入口的旧写法 `app_open`（以前是一个工具，模型
 /// 有时照着写成文字）。
-final _known = {..._names.keys, 'figure', 'open', 'app_open'};
+final _known = {..._names.keys, 'figure', 'file', 'open', 'app_open'};
 
 /// 一整行是一个自闭合标签：`<名字 属性…/>`，前后可以有空白。
 final _tagLine = RegExp(r'^\s*<([a-z][a-z_]*)((?:\s+[a-z_]+\s*=\s*"[^"]*")*)\s*/?>\s*$');
@@ -740,6 +751,10 @@ AnswerSegment? _segment(String name, Map<String, String> attributes) {
     final refs = _refList(attributes['refs'] ?? attributes['ref']);
     if (refs.isEmpty) return null;
     return TagSegment(ViewTag(layout: ViewLayout.group, title: title == null || title.isEmpty ? null : title, refs: refs, figure: true));
+  }
+  if (name == 'file') {
+    final path = attributes['path']?.trim() ?? '';
+    return path.isEmpty ? null : FileSegment(path);
   }
   if (name == 'open') {
     final to = attributes['to']?.trim();
@@ -878,6 +893,13 @@ class LinksPart extends AnswerPart {
   final List<AppLink> links;
 }
 
+/// 交给用户的一个文件，见 [FileSegment]。
+class FilePart extends AnswerPart {
+  const FilePart(this.path);
+
+  final String path;
+}
+
 class ComponentPart extends AnswerPart {
   const ComponentPart({required this.layout, required this.title, required this.items});
 
@@ -891,7 +913,7 @@ class AnswerLayout {
   const AnswerLayout({required this.parts, required this.trailing, this.sources = const []});
 
   /// 一个能认出的组件都没有：下方仍放结果卡（回退到组件之前的做法）。入口不算组件。
-  bool get fallback => !parts.any((p) => p is ComponentPart);
+  bool get fallback => !parts.any((p) => p is ComponentPart || p is FilePart);
 
   final List<AnswerPart> parts;
 
@@ -957,10 +979,13 @@ AnswerLayout layoutAnswer(
   final placed = <Object>{};
   final opened = <Object>{};
   final sources = <String>[];
+  final files = <String>{};
   for (final segment in splitAnswer(text, streaming: streaming)) {
     switch (segment) {
       case TextSegment(:final text):
         parts.add(TextPart(text));
+      case FileSegment(:final path):
+        if (files.add(path)) parts.add(FilePart(path));
       case OpenSegment(:final tag):
         final links = <AppLink>[
           if (appPage(tag, features) case final AppLink link) link,

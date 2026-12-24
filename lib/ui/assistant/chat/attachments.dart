@@ -414,7 +414,7 @@ class _Photo extends StatelessWidget {
       label: L10n.of(context).attachViewPhoto,
       child: RucPressScale(
         child: GestureDetector(
-          onTap: () => openPhoto(context, file, tag: tag),
+          onTap: () => openPhoto(context, FileImage(file), tag: tag),
           child: Hero(
             tag: tag,
             child: Container(
@@ -441,6 +441,14 @@ class _Photo extends StatelessWidget {
   }
 }
 
+/// 用手机上的应用打开一个文件。
+Future<void> openWithApp(BuildContext context, File file) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final l10n = L10n.of(context);
+  final result = await OpenFilex.open(file.path);
+  if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachNoApp, replace: true);
+}
+
 /// 一个文件：种类、名字、几页。点了用系统里的应用打开。
 class _FileTile extends StatelessWidget {
   const _FileTile({
@@ -461,13 +469,6 @@ class _FileTile extends StatelessWidget {
   final Color color;
   final double radius;
 
-  Future<void> _open(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final l10n = L10n.of(context);
-    final result = await OpenFilex.open(file.path);
-    if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachNoApp, replace: true);
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
@@ -483,7 +484,7 @@ class _FileTile extends StatelessWidget {
       excludeSemantics: true,
       child: RucPressScale(
         child: GestureDetector(
-          onTap: () => _open(context),
+          onTap: () => openWithApp(context, file),
           child: Container(
             width: width,
             height: height,
@@ -492,7 +493,7 @@ class _FileTile extends StatelessWidget {
             child: Row(
               spacing: 10,
               children: [
-                _Kind(info),
+                FileKindBadge(name: info.name, kind: info.kind),
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -522,19 +523,20 @@ class _FileTile extends StatelessWidget {
 }
 
 /// 文件种类的小标，颜色照大家熟悉的：PDF 红、Word 蓝、PPT 橙、Excel 绿。
-class _Kind extends StatelessWidget {
-  const _Kind(this.info);
+class FileKindBadge extends StatelessWidget {
+  const FileKindBadge({super.key, required this.name, required this.kind});
 
-  final SentFile info;
+  final String name;
+  final SentKind kind;
 
   @override
   Widget build(BuildContext context) {
-    final extension = _extension(info.name);
+    final extension = _extension(name);
     return Container(
       width: 40,
       height: 44,
       decoration: ShapeDecoration(
-        color: switch (info.kind) {
+        color: switch (kind) {
           SentKind.pdf => const Color(0xFFB4442F),
           SentKind.word => const Color(0xFF2F5FA8),
           SentKind.slides => const Color(0xFFB8622A),
