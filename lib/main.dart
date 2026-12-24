@@ -38,10 +38,14 @@ Future<void> main() async {
 
   // 液态玻璃、渐进模糊着色器与设置并行初始化：第一帧之前主题与语言就位、着色器
   // 已在内存，同时缩短冷启动串行等待。
+  //
+  // 玻璃库在安卓上默认不预先加载，第一帧会缺底栏的玻璃和 Remi 圆钮，所以指明要加载。它的
+  // 顾虑是 Flutter 3.50 起部分 OpenGL 驱动上会卡住图片解码（flutter/flutter#193048），
+  // 升级 Flutter 时要重新确认。
   final preferencesFuture = openPreferences();
   await Future.wait<void>([
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge),
-    LiquidGlassWidgets.initialize(),
+    LiquidGlassWidgets.initialize(warmUpMode: GlassWarmUpMode.always),
     ProgressiveBlur.preload(),
     preferencesFuture,
   ]);
