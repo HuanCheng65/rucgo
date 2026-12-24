@@ -105,6 +105,7 @@ void main() {
       shell: () async => File('assets/miniapp/shell.js').readAsStringSync(),
       workDir: '${tmp.path}/work',
       filesDir: '${tmp.path}/files',
+      fontsDir: '${tmp.path}/fonts',
       python: Python(
         process: process,
         bundle: bundle,
@@ -169,6 +170,20 @@ void main() {
     expect(File('${tmp.path}/work/out.bin').readAsBytesSync(), bytes);
     await bash(ws, 'cat out.bin | python x.py');
     expect(process.calls.last.input, bytes);
+  });
+
+  test('手机的字体在 bash 和 python 里都看得到，不能改', () async {
+    File('${tmp.path}/fonts/NotoSansCJK-Regular.ttc')
+      ..parent.createSync()
+      ..writeAsStringSync('字体');
+    final process = FakeProcess((_) => (code: 0, ended: null));
+    final (ws, _) = open(process);
+    expect(await bash(ws, 'ls /system/fonts'), 'NotoSansCJK-Regular.ttc\n');
+    expect(await bash(ws, 'find / -name "*CJK*"'), contains('/system/fonts/NotoSansCJK-Regular.ttc'));
+    await bash(ws, 'rm /system/fonts/*; python -V');
+    expect(File('${tmp.path}/fonts/NotoSansCJK-Regular.ttc').existsSync(), isTrue);
+    final fonts = process.calls.single.mounts.singleWhere((m) => m.at == '/system/fonts');
+    expect((fonts.folder, fonts.writable), ('${tmp.path}/fonts', false));
   });
 
   test('退出码、超时、崩溃', () async {
