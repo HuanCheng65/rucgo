@@ -33,7 +33,7 @@ static void *serve(void *argument) {
 }
 
 // App 里：开始替隔离进程开文件、建连接，返回要交给它的那一头。对方关掉时自己结束。
-JNIEXPORT jint JNICALL Java_me_starrydream_python_1probe_Native_serve(
+JNIEXPORT jint JNICALL Java_me_starrydream_remi_1python_Native_serve(
     JNIEnv *env, jobject self, jobjectArray at, jobjectArray folders, jbooleanArray writable) {
     int ends[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) return -errno;
@@ -49,13 +49,17 @@ JNIEXPORT jint JNICALL Java_me_starrydream_python_1probe_Native_serve(
     return ends[1];
 }
 
-// 隔离进程里：运行一次 python，输出写进 [output]，返回退出码。
-JNIEXPORT jint JNICALL Java_me_starrydream_python_1probe_Native_python(
-    JNIEnv *env, jobject self, jint channel, jint output, jobjectArray arguments) {
+// 隔离进程里：运行一次 python，返回退出码。[environment] 是一条条「名字=值」。
+JNIEXPORT jint JNICALL Java_me_starrydream_remi_1python_Native_python(
+    JNIEnv *env, jobject self, jint channel, jint input, jint output, jint errors, jstring cwd,
+    jobjectArray arguments, jobjectArray environment) {
+    dup2(input, 0);
     dup2(output, 1);
-    dup2(output, 2);
+    dup2(errors, 2);
+    int variables = (*env)->GetArrayLength(env, environment);
+    for (int i = 0; i < variables; i++) putenv(text(env, environment, i));
     int count = (*env)->GetArrayLength(env, arguments);
     char **all = calloc((size_t)count + 1, sizeof *all);
     for (int i = 0; i < count; i++) all[i] = text(env, arguments, i);
-    return sandbox_python(channel, "/work", count, all);
+    return sandbox_python(channel, (*env)->GetStringUTFChars(env, cwd, NULL), count, all);
 }

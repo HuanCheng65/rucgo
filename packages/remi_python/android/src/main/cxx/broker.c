@@ -47,15 +47,28 @@ static int locate(const struct broker *broker, const char *path, int write, char
     return ENOENT;
 }
 
-// 挂载点的上级（只有 /）：能看、能列，里面只有各个挂载点。
-static int is_top(const char *path) { return !strcmp(path, "/"); }
+// 挂载点的上级（如 /、/apps）：能看、能列，里面只有通往各个挂载点的那一层。返回 [at] 在其中的名字，不在的为空。
+static const char *below(const char *path, const char *at) {
+    size_t length = strcmp(path, "/") ? strlen(path) : 0;
+    return !strncmp(at, path, length) && at[length] == '/' ? at + length + 1 : NULL;
+}
+
+static int is_top(const struct broker *broker, const char *path) {
+    int top = 0;
+    for (const struct mount *m = broker->mounts; m->at; m++) {
+        size_t at = strlen(m->at);
+        if (!strncmp(path, m->at, at) && (!path[at] || path[at] == '/')) return 0;
+        if (below(path, m->at)) top = 1;
+    }
+    return top;
+}
 
 static int list(const struct broker *broker, const char *path, int *handle) {
     char real[PATH_MAX];
-    int error = is_top(path) ? 0 : locate(broker, path, 0, real);
+    int top = is_top(broker, path), error = top ? 0 : locate(broker, path, 0, real);
     if (error) return error;
-    DIR *folder = is_top(path) ? NULL : opendir(real);
-    if (!folder && !is_top(path)) return errno;
+    DIR *folder = top ? NULL : opendir(real);
+    if (!folder && !top) return errno;
     int out = (int)syscall(SYS_memfd_create, "list", 1 /* MFD_CLOEXEC */);
     if (out < 0) {
         error = errno;
@@ -71,8 +84,15 @@ static int list(const struct broker *broker, const char *path, int *handle) {
         closedir(folder);
     } else {
         for (const struct mount *m = broker->mounts; m->at; m++) {
-            fputc(DT_DIR, text);
-            fwrite(m->at + 1, 1, strlen(m->at), text);
+            const char *name = below(path, m->at);
+            if (!name) continue;
+            size_t length = strcspn(name, "/");
+            int listed = 0;
+            for (const struct mount *before = broker->mounts; before != m && !listed; before++) {
+                const char *other = below(path, before->at);
+                listed = other && strcspn(other, "/") == length && !strncmp(other, name, length);
+            }
+            if (!listed) fprintf(text, "%c%.*s%c", DT_DIR, (int)length, name, 0);
         }
     }
     fclose(text);
@@ -167,14 +187,14 @@ static int act(struct broker *broker, const struct ask *ask, struct answer *answ
             fcntl(*handle, F_SETFL, ask->flag & O_APPEND);
             return 0;
         case ASK_STAT:
-            if (is_top(ask->path)) {
+            if (is_top(broker, ask->path)) {
                 answer->info = (struct stat){.st_mode = S_IFDIR | 0555, .st_nlink = 1};
                 return 0;
             }
             LOCATE(0);
             DONE(lstat(real, &answer->info));
         case ASK_ACCESS:
-            if (is_top(ask->path)) return ask->flag & W_OK ? EROFS : 0;
+            if (is_top(broker, ask->path)) return ask->flag & W_OK ? EROFS : 0;
             LOCATE(ask->flag & W_OK);
             DONE(access(real, ask->flag & ~X_OK));
         case ASK_LIST: return list(broker, ask->path, handle);

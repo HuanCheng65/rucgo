@@ -1,0 +1,19 @@
+name: remi_python
+description: Remi 的 bash 里的 python 命令。在系统隔离的进程里运行，文件和联网由 App 代办。
+version: 0.0.1
+publish_to: none
+
+environment:
+  sdk: ^3.13.0
+  flutter: ">=3.38.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: me.starrydream.remi_python
+        pluginClass: RemiPythonPlugin

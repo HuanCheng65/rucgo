@@ -1,6 +1,6 @@
 """打包时在电脑上运行：把手机上用的整个 Python 做成一个 zip，装好后就是 /python。
 
-用法：python3.13 pack.py <Chaquopy 的标准库 zip> <解开的运行时> <装好的库> <证书> <输出的 zip>
+由 build.py 调用：<Chaquopy 的标准库 zip> <解开的运行时> <装好的库> <证书> <输出的 zip>。
 运行它的 Python 要与手机上的同一个次版本，字节码才通用。
 """
 
