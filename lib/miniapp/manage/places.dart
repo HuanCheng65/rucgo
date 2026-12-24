@@ -45,15 +45,15 @@ enum PlaceArea {
     study: [
       'courses.', 'grades.', 'exams.', 'rooms.',
       'page.myCourses@', 'page.handin@', 'page.homework@', 'page.grades@', 'page.exams@', 'page.evaluation@',
-      'page.courseSearch@', 'page.freeRooms@', 'page.creditProgress@',
+      'page.courseSearch@', 'page.freeRooms@', 'page.creditProgress@', 'page.library@',
       'data.grades@', 'data.exams@', 'data.credits@', 'data.evaluations@', 'data.vacancies@', 'data.rooms.', 'data.courses@',
       'action.evaluation.',
     ],
     life: [
       'card.', 'repair.', 'canteen.',
-      'page.card@', 'page.trades@', 'page.bill@', 'page.power@', 'page.repair@', 'page.canteen@',
+      'page.card@', 'page.trades@', 'page.bill@', 'page.power@', 'page.repair@', 'page.canteen@', 'page.hospital@',
       'data.card.', 'data.repairs@', 'data.canteens@',
-      'action.card.', 'action.repair.',
+      'action.card.', 'action.repair.', 'action.hospital.',
     ],
     spaces: [
       'bookings.', 'spaces.', 'sports.',

@@ -11,6 +11,7 @@ import '../net/http_client.dart';
 import '../state/campus_actions.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
+import '../systems/hospital/hospital.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/sports/sports.dart';
 import '../systems/evaluation.dart';
@@ -90,6 +91,10 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   SportsRejected(message: '', :final code) => l10n.schoolRefusedNoReason('$code'),
   ReserveRejected(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   CampusRefusal(message: '', :final code) => l10n.schoolRefusedNoReason(code),
+  HospitalRefused(code: 'repeat') => l10n.hospitalRepeat,
+  HospitalRefused(code: 'overrun') => l10n.hospitalOverrun,
+  HospitalRefused() => l10n.hospitalRefused,
+  HospitalNoPatient() => l10n.hospitalNoPatient,
   VisitorFailure(:final message) => message,
   GsappRejected(message: '', :final code) => l10n.schoolRefusedNoReason(code),
   EvaluationSubmitStopped(:final submitted, :final course, :final cause) =>

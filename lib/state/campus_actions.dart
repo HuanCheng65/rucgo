@@ -26,6 +26,7 @@ import '../systems/evaluation.dart';
 import '../systems/hall/hall.dart';
 import '../systems/repair/repair.dart' show RepairKind;
 import '../systems/reserve/reserve.dart';
+import '../systems/hospital/hospital.dart';
 import '../systems/smartcard/smartcard.dart' show CardHolder;
 import '../systems/visitor/visitor.dart';
 import 'activities.dart';
@@ -36,6 +37,7 @@ import 'hall.dart';
 import 'plugins.dart';
 import 'repair.dart';
 import 'reserve.dart';
+import 'hospital.dart';
 import 'smartcard.dart';
 import 'visitor.dart';
 
@@ -227,6 +229,21 @@ class CampusActions {
     booking,
     (b) => _ref.read(visitorRepositoryProvider).cancel(b),
     stale: [visitorBookingsProvider],
+  );
+
+  /// 校医院挂号。
+  Future<void> bookHospital(HospitalOrder order) => _act(
+    hospitalBook,
+    order,
+    (o) => _ref.read(hospitalRepositoryProvider).book(o),
+    stale: [hospitalBookingsProvider, hospitalBoardProvider],
+  );
+
+  Future<void> cancelHospital(HospitalBooking booking) => _act(
+    hospitalCancel,
+    booking,
+    (b) => _ref.read(hospitalRepositoryProvider).cancel(b),
+    stale: [hospitalBookingsProvider, hospitalBoardProvider],
   );
 
   Future<void> reportCardLoss(CardHolder holder) => _act(

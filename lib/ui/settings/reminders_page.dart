@@ -174,6 +174,7 @@ class RemindersPage extends ConsumerWidget {
                   timed(ReminderKind.exams, l10n.reminderExams),
                   timed(ReminderKind.reservations, l10n.reminderReservations),
                   timed(ReminderKind.activities, l10n.reminderActivities),
+                  timed(ReminderKind.library, l10n.reminderLibrary),
                   timed(ReminderKind.events, l10n.reminderEvents),
                   timed(ReminderKind.todos, l10n.reminderTodos),
                 ],

@@ -10,6 +10,7 @@ import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../browser/browser.dart';
+import '../zoom_view.dart';
 
 /// 卡片里图的最高高度。再长的图（通知长图）只露上面这一截，点开看全图。
 const _maxHeight = 420.0;
@@ -104,7 +105,7 @@ class FigureView extends StatelessWidget {
 }
 
 /// 全屏看图：黑底，捏合或双击放大，点空白处不关（放大后拖动容易误触），左上角关闭。
-class _FigureViewer extends StatefulWidget {
+class _FigureViewer extends StatelessWidget {
   const _FigureViewer({required this.item, required this.caption, required this.source});
 
   final FigureItem item;
@@ -112,52 +113,8 @@ class _FigureViewer extends StatefulWidget {
   final String source;
 
   @override
-  State<_FigureViewer> createState() => _FigureViewerState();
-}
-
-class _FigureViewerState extends State<_FigureViewer> with SingleTickerProviderStateMixin {
-  final _transform = TransformationController();
-  late final _zoom = AnimationController(vsync: this, duration: Motion.enter);
-  Animation<Matrix4>? _zoomTo;
-  Offset _tap = Offset.zero;
-
-  @override
-  void initState() {
-    super.initState();
-    _zoom.addListener(() {
-      if (_zoomTo case final a?) _transform.value = a.value;
-    });
-  }
-
-  @override
-  void dispose() {
-    _zoom.dispose();
-    _transform.dispose();
-    super.dispose();
-  }
-
-  /// 双击：没放大就以点的位置放大到 2.5 倍，放大了就还原。
-  void _toggleZoom() {
-    final zoomed = _transform.value.getMaxScaleOnAxis() > 1.01;
-    const scale = 2.5;
-    final target = zoomed
-        ? Matrix4.identity()
-        : (Matrix4.identity()
-          ..translateByDouble(-_tap.dx * (scale - 1), -_tap.dy * (scale - 1), 0, 1)
-          ..scaleByDouble(scale, scale, 1, 1));
-    if (Motion.reduced(context)) {
-      _transform.value = target;
-      return;
-    }
-    _zoomTo = Matrix4Tween(begin: _transform.value, end: target)
-        .animate(CurvedAnimation(parent: _zoom, curve: Motion.enterCurve));
-    _zoom.forward(from: 0);
-  }
-
-  @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final item = widget.item;
     final page = item.image.page ?? (item.image.url.data == null ? item.image.url : null);
     final padding = MediaQuery.paddingOf(context);
     const onDark = Colors.white;
@@ -166,16 +123,10 @@ class _FigureViewerState extends State<_FigureViewer> with SingleTickerProviderS
       child: Stack(
         fit: StackFit.expand,
         children: [
-          GestureDetector(
-            onDoubleTapDown: (d) => _tap = d.localPosition,
-            onDoubleTap: _toggleZoom,
-            child: InteractiveViewer(
-              transformationController: _transform,
-              maxScale: 6,
-              child: Hero(
-                tag: item,
-                child: Image.memory(item.bytes, fit: BoxFit.contain, width: double.infinity, height: double.infinity),
-              ),
+          ZoomView(
+            child: Hero(
+              tag: item,
+              child: Image.memory(item.bytes, fit: BoxFit.contain, width: double.infinity, height: double.infinity),
             ),
           ),
           Positioned(
@@ -205,15 +156,15 @@ class _FigureViewerState extends State<_FigureViewer> with SingleTickerProviderS
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (widget.caption case final String c)
+                if (caption case final String c)
                   Text(c, style: context.type.rowTitle.copyWith(color: onDark)),
-                if (widget.source.isNotEmpty)
-                  Text(widget.source, style: context.type.rowMeta.copyWith(color: onDark.withValues(alpha: .7))),
+                if (source.isNotEmpty)
+                  Text(source, style: context.type.rowMeta.copyWith(color: onDark.withValues(alpha: .7))),
                 if (page != null && (page.scheme == 'http' || page.scheme == 'https')) ...[
                   const SizedBox(height: Gap.m),
                   RucPressScale(
                     child: GestureDetector(
-                      onTap: () => openInApp(context, page, item.image.source ?? widget.caption ?? page.host),
+                      onTap: () => openInApp(context, page, item.image.source ?? caption ?? page.host),
                       child: Container(
                         height: 44,
                         padding: const EdgeInsets.symmetric(horizontal: Gap.l),

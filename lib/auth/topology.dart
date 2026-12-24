@@ -139,6 +139,8 @@ enum SystemId {
   finance,
   visitor,
   easyform,
+  library,
+  hospital,
 }
 
 class RemoteSystem {
@@ -155,6 +157,8 @@ class RemoteSystem {
     this.signer,
     this.loginEntry,
     this.closedNotice,
+    this.headers = const {},
+    this.probeBody,
   });
 
   final SystemId id;
@@ -183,6 +187,12 @@ class RemoteSystem {
 
   /// 判断本系统会话是否可用的接口。
   final Uri probe;
+
+  /// 探针要用 POST 发时的 JSON 体；为 null 就是 GET。
+  final Map<String, Object?>? probeBody;
+
+  /// 每个请求都要带的固定请求头，登没登录都带。
+  final Map<String, String> headers;
 
   /// 凭据随请求发出的方式。默认由 Cookie 罐自动携带。
   final CredentialTransport credential;
@@ -748,6 +758,62 @@ final easyformSystem = RemoteSystem(
   ],
 );
 
+/// 图书馆的书目系统（图星 libsp）：检索、馆藏、借阅记录与续借。
+///
+/// 每个请求都要带 [RemoteSystem.headers] 里的 `groupCode` 和 `Referer`，少一个就回
+/// `{"errCode":9999,"message":"系统访问中断，请稍后再试！"}`（2026-12-24 实测）。检索与馆藏
+/// 不用登录，校外也能直连；借阅要登录，令牌见 [LandingTokenTransport]，有效期 24 小时。
+///
+/// **未登录没有像样的说法。**2026-12-24 不带令牌、带过期令牌实测：在借回的就是上面那句
+/// 9999，历史则是 HTTP 200 加一份空列表。所以探针用在借，历史取到空的要另行核对，见
+/// `LibraryRepository.history`。网页前端另外把 HTTP 401 当作登录过期，照样认。
+final librarySystem = RemoteSystem(
+  id: SystemId.library,
+  provider: casProvider,
+  probe: Uri.parse('https://opac.ruc.edu.cn/find/loanInfo/loanList'),
+  probeBody: libraryLoanQuery(page: 1, rows: 1),
+  headers: const {'groupCode': '800364', 'Accept': 'application/json, text/plain, */*'},
+  credential: LandingTokenTransport(
+    entry: Uri.parse('https://opac.ruc.edu.cn/sso-cas/cas/ruc/init'
+        '?refer=https://opac.ruc.edu.cn/find/sso/login/ruc/0'),
+    headerName: 'jwtOpacAuth',
+  ),
+  isUnauthenticated: (terminal, response) =>
+      response.statusCode == 401 ||
+      (terminal.path.startsWith('/find/loanInfo/') &&
+          response.data is Map &&
+          '${(response.data as Map)['errCode']}' == '9999'),
+  cookiePaths: [Uri.parse('https://opac.ruc.edu.cn/')],
+);
+
+/// 在借与历史的查询，照抄网页的参数。
+Map<String, Object?> libraryLoanQuery({required int page, required int rows}) => {
+      'page': page,
+      'rows': rows,
+      'searchType': 1,
+      'searchContent': '',
+      'sortType': 0,
+      'startDate': null,
+      'endDate': null,
+    };
+
+/// 校医院的「医疗服务」：挂号、门诊与收费记录、体检报告。
+///
+/// 一套微信公众号式的 PHP 网页，公网可达。没带身份的请求 302 到门户的 OAuth 入口
+/// （`m.ruc.edu.cn/uc/api/oauth/index`，与 [smartcardEntry] 同一条），再到 CAS，回来时带一次性
+/// `code`，落地页的每个链接里都带着 `openid`；之后各页只认参数里的 `openid`，见
+/// `HospitalRepository`。探针就是带身份的那一页（个人中心）。
+final hospitalSystem = RemoteSystem(
+  id: SystemId.hospital,
+  provider: casProvider,
+  probe: Uri.parse('https://xyywx.ruc.edu.cn/site/index7.php'),
+  isUnauthenticated: casLoginPage,
+  cookiePaths: [
+    Uri.parse('https://xyywx.ruc.edu.cn/'),
+    Uri.parse('https://m.ruc.edu.cn/'),
+  ],
+);
+
 final systems = [
   portalSystem,
   graduateSystem,
@@ -768,6 +834,8 @@ final systems = [
   financeSystem,
   visitorSystem,
   easyformSystem,
+  librarySystem,
+  hospitalSystem,
 ];
 
 // ---------------------------------------------------------------------------
@@ -802,5 +870,7 @@ extension SystemLabel on RemoteSystem {
         SystemId.finance => l10n.systemFinance,
         SystemId.visitor => l10n.systemVisitor,
         SystemId.easyform => l10n.systemEasyform,
+        SystemId.library => l10n.systemLibrary,
+        SystemId.hospital => l10n.systemHospital,
       };
 }

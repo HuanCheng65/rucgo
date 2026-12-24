@@ -53,8 +53,10 @@ extension ReminderDefaults on ReminderKind {
             Duration(hours: 12),
             Duration(days: 1),
           ],
+        ReminderKind.library => const [Duration(days: 1), Duration(days: 3), Duration(days: 7)],
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
-        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage => const [],
+        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage ||
+        ReminderKind.hospital => const [],
       };
 
   Duration get initialLead => switch (this) {
@@ -64,8 +66,10 @@ extension ReminderDefaults on ReminderKind {
         ReminderKind.exams => const Duration(hours: 1),
         ReminderKind.events => const Duration(minutes: 15),
         ReminderKind.todos => const Duration(hours: 3),
+        ReminderKind.library => const Duration(days: 1),
         ReminderKind.balance || ReminderKind.power || ReminderKind.grades || ReminderKind.applications ||
-        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage =>
+        ReminderKind.homework || ReminderKind.courseware || ReminderKind.remi || ReminderKind.usage ||
+        ReminderKind.hospital =>
           throw StateError('$name 不按时刻提醒，没有提前量'),
       };
 }

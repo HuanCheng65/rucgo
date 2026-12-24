@@ -199,6 +199,7 @@ final builtinSettings = [
         l10n.reminderExams,
         l10n.reminderReservations,
         l10n.reminderActivities,
+        l10n.reminderLibrary,
         l10n.reminderEvents,
         l10n.reminderTodos,
         l10n.reminderBalance,
