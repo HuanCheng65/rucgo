@@ -2,7 +2,6 @@ import 'dart:developer' show log;
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../plugins/record_services.dart';
 import '../calendar/schedule_fill.dart';
@@ -255,20 +254,46 @@ final scheduleCoursesProvider =
   }
 }, name: 'scheduleCourses');
 
+/// 在这里看过的通知（[Notice.id]）。门户那边已经标了已读，手上取过的列表照它把未读
+/// 标记去掉，不必重取。
+final readNoticesProvider = NotifierProvider<ReadNotices, Set<int>>(ReadNotices.new, name: 'readNotices');
+
+class ReadNotices extends Notifier<Set<int>> {
+  @override
+  Set<int> build() {
+    ref.watch(signInEpochProvider);
+    return const {};
+  }
+
+  void add(int id) {
+    if (!state.contains(id)) state = {...state, id};
+  }
+}
+
 /// 「今天」页通知卡片上的那几条。
 final noticePreviewProvider = FutureProvider<NoticePage>(
-  (ref) => ref.plugged(
-    noticesData,
-    (keyword: '', page: 1),
-    ref.source(Sources.notices, () => _repo(ref).notices(rows: 5), plugs: const [noticesData]),
-  ),
+  (ref) async {
+    final read = ref.watch(readNoticesProvider);
+    final page = await ref.plugged(
+      noticesData,
+      (keyword: '', page: 1),
+      ref.source(
+        Sources.notices,
+        () => _repo(ref).notices(rows: 5),
+        plugs: const [noticesData],
+        local: read.length,
+      ),
+    );
+    return page.withRead(read);
+  },
   name: Sources.notices.name,
 );
 
 /// 通知列表每页几条。
 const noticePageSize = 20;
 
-/// 通知列表的一页（从 1 起）。键是页码与筛选条件。
+/// 通知列表的一页（从 1 起）。键是页码与筛选条件。取到以后又看过的，由页面照
+/// [readNoticesProvider] 标成已读。
 final noticePageProvider =
     FutureProvider.autoDispose.family<NoticePage, (int, NoticeQuery)>(
   (ref, key) => ref.plugged(
@@ -294,22 +319,16 @@ final noticeFiltersProvider = FutureProvider<NoticeFilters>(
   name: 'noticeFilters',
 );
 
-/// 一条通知的详情。取的同时就在门户里标成已读了，所以取到之后让列表重取，未读
-/// 标记跟着消掉。
+/// 一条通知的详情。取的同时就在门户里标成已读了，取到之后记进 [readNoticesProvider]，
+/// 列表上的未读标记跟着消掉。
 final noticeDetailProvider = FutureProvider.autoDispose.family<NoticeDetail, int>(
   (ref, id) async {
     final detail = await ref.plugged(noticeDetailData, id, _repo(ref).noticeDetail(id));
-    invalidateNoticeLists(ref.invalidate);
+    if (ref.mounted) ref.read(readNoticesProvider.notifier).add(id);
     return detail;
   },
   name: 'noticeDetail',
 );
-
-/// 让「今天」页的通知卡片与通知列表重取。标过已读之后用。
-void invalidateNoticeLists(void Function(ProviderOrFamily) invalidate) {
-  invalidate(noticePreviewProvider);
-  invalidate(noticePageProvider);
-}
 
 final serviceAppsProvider = FutureProvider<List<ServiceApp>>(
   (ref) => ref.source(Sources.serviceApps, () => _repo(ref).serviceApps()),

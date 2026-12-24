@@ -154,16 +154,19 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
   ///
   /// 第二页起接在后面；没到的那一页停在底部显示它的状态。
   _Loaded _loaded(NoticePage first) {
-    final items = [...first.items];
+    final items = [..._items(first)];
     for (var page = 2; page <= _pages; page++) {
       final next = ref.watch(noticePageProvider((page, _query)));
       if (!next.showsValue) {
         return (items: items, pending: next, pendingPage: page, shown: _pages);
       }
-      items.addAll(next.requireValue.items);
+      items.addAll(_items(next.requireValue));
     }
     return (items: items, pending: null, pendingPage: 0, shown: _pages);
   }
+
+  /// 照这台手机上看过的，把取来的这一页标成已读。
+  List<Notice> _items(NoticePage page) => page.withRead(ref.watch(readNoticesProvider)).items;
 
   void _maybeLoadMore(
       ScrollNotification notification, NoticePage first, _Loaded loaded) {

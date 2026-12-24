@@ -317,6 +317,7 @@ extension SourceRef on Ref {
   ///
   /// 交回的是学校给的原样，插件的改动由调用处接着套（[PluggedRef.plugged]）。[plugs] 写会套哪几个
   /// 服务：那几个的插件变了，这个 provider 重算，但不为此联网，用手上那份原样再套一遍。
+  /// [local] 是本机会改的另一份（看过哪些通知），它变了也一样；要与 [plugs] 一起给。
   Future<T> source<T>(
     Source source,
     Future<T> Function() fetch, {
@@ -325,6 +326,7 @@ extension SourceRef on Ref {
     String? snapshotKey,
     DateTime? Function(T value)? expiresAt,
     List<Service> plugs = const [],
+    Object? local,
   }) async {
     final ledger = read(sourceLedgerProvider.notifier);
     final store = snapshot == null ? null : read(snapshotStoreProvider);
@@ -332,7 +334,7 @@ extension SourceRef on Ref {
     // 读盘的那一趟不调 [fetch]，也就不会 watch 到登录代次：这里替它 watch，重新登录
     // 以后照样重取。
     if (store != null || plugs.isNotEmpty) watch(signInEpochProvider);
-    final revisions = [for (final s in plugs) watch(serviceRevisionProvider(s))].join(',');
+    final revisions = [for (final s in plugs) watch(serviceRevisionProvider(s)), ?local].join(',');
     final entry = ledger._enter(source, argument);
     // 只是插件变了：上一次取到的还新鲜就用它，正在取的等它取完。
     final replug = entry.plugged != null && entry.plugged != revisions;

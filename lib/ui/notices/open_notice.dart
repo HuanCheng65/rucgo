@@ -35,7 +35,7 @@ Future<void> openNotice(BuildContext context, Notice notice) async {
       messenger.showRucSnackBar(failed);
       rethrow;
     }
-    invalidateNoticeLists(container.invalidate);
+    container.read(readNoticesProvider.notifier).add(notice.id);
     return;
   }
   await Navigator.of(context).push(
