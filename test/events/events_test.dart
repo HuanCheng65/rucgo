@@ -108,6 +108,39 @@ void main() {
     expect([for (final p in await log.history(Readings.dormPower)) p.value], [31, 30.5]);
   });
 
+  test('分组记的，每组各有各的起点；没有东西的组也记着，之后的第一条算新的', () async {
+    Future<List<Object?>> add(String group, List<String> keys) async => [
+      for (final e in await log.add(EventKinds.courseware, [for (final k in keys) (key: k, at: now, data: {'name': k})], group: group))
+        e.data['name'],
+    ];
+    expect(await add('甲', ['1']), isEmpty);
+    expect(await add('乙', []), isEmpty);
+    expect(await add('甲', ['1', '2']), ['2']);
+    expect(await add('乙', ['3']), ['3']);
+
+    Future<List<Object?>> homework(Map<String, String> dues) async => [
+      for (final e in await log.changes(
+        EventKinds.homework,
+        [for (final MapEntry(:key, :value) in dues.entries) (key: key, state: value, data: {'title': key, 'due': value})],
+        group: '甲',
+      ))
+        (e.data['title'], e.data['due'], e.data['was']),
+    ];
+    expect(await homework({'a': '1日'}), isEmpty);
+    expect(await homework({'a': '1日', 'b': ''}), [('b', '', null)]);
+    expect(await homework({'a': '3日', 'b': '5日'}), [('a', '3日', '1日'), ('b', '5日', '')]);
+    expect(await homework({'a': '3日', 'b': '5日'}), isEmpty);
+  });
+
+  test('一直列着的，过了 60 天也不会又当成新的', () async {
+    EventDraft pinned() => (key: '1', at: DateTime(2026, 12, 1), data: {'title': '置顶'});
+    await log.add(EventKinds.notice, [pinned()]);
+    for (final days in [40, 40, 100]) {
+      now = now.add(Duration(days: days));
+      expect(await log.add(EventKinds.notice, [pinned()]), isEmpty);
+    }
+  });
+
   test('应用里 on()：从装上起收，只收筛选到的；history() 读电量', () async {
     final caps = CapabilityRegistry([
       ...storeCapabilities(CallerStores(() async => tmp)),

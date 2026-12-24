@@ -6,8 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../l10n/l10n.dart';
+import '../../miniapp/manage/app_page.dart';
+import '../../miniapp/manage/manage_parts.dart' show pushManage;
 import '../../plugins/kernel.dart';
 import '../../state/plugins.dart';
+import 'settings_widgets.dart';
 
 typedef Watch = T Function<T>(ProviderListenable<T> provider);
 
@@ -45,3 +48,14 @@ final remiAuthorizationPagesProvider = Provider<List<PluginSettingsPage>>((ref) 
 });
 
 String _id(PluginSettingsPage p) => p.id;
+
+/// 自带的 [pluginId] 被应用整个代替了时，它的设置换成这一行：写由谁提供，点了去那个应用的管理页。没被代替为空。
+Widget? providedByApp(BuildContext context, WidgetRef ref, String pluginId, String title) =>
+    switch (ref.watch(replacementsProvider)[pluginId]) {
+      final app? => SettingsTile(
+        title: title,
+        value: L10n.of(context).settingsProvidedBy(app.name),
+        onTap: () => pushManage(context, MiniAppManagePage(id: app.id)),
+      ),
+      null => null,
+    };

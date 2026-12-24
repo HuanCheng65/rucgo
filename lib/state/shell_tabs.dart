@@ -12,8 +12,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../miniapp/apps.dart';
-import '../miniapp/user_apps.dart';
+import '../plugins/kernel.dart';
 import 'dependencies.dart' show preferencesProvider;
+import 'plugins.dart' show pluginKernelProvider, serviceRevisionProvider;
 
 const shellTabsKey = 'shell.tabs';
 
@@ -32,15 +33,34 @@ class ShellTabChoice {
   final MiniAppManifest? app;
 }
 
-/// 能放的：底栏原来的两格、资讯订阅，加上装了的迷你应用。
-List<ShellTabChoice> get shellTabChoices => [
-  const ShellTabChoice('timetable', '日程', Icons.calendar_view_week_outlined, Icons.calendar_view_week),
-  const ShellTabChoice('card', '校园卡', Icons.credit_card_outlined, Icons.credit_card),
-  const ShellTabChoice('news', '资讯订阅', Icons.newspaper_outlined, Icons.newspaper),
-  for (final app in allMiniApps) ShellTabChoice(app.caller, app.name, app.icon, app.activeIcon, app: app),
+String _tabId(ShellTabChoice tab) => tab.id;
+
+/// 能放到底栏中间的，App 自带的与装了的迷你应用（lib/ui/entries.dart）。
+const shellTabItems = ListMethod<void, ShellTabChoice>(
+  'shell.tabs@1',
+  id: _tabId,
+  policy: ServicePolicy(provide: Trust.user, userIntercept: InterceptMode.none),
+);
+
+const builtinShellTabs = [
+  ShellTabChoice('timetable', '日程', Icons.calendar_view_week_outlined, Icons.calendar_view_week),
+  ShellTabChoice('card', '校园卡', Icons.credit_card_outlined, Icons.credit_card),
+  ShellTabChoice('news', '资讯订阅', Icons.newspaper_outlined, Icons.newspaper),
 ];
 
-ShellTabChoice? shellTabChoice(String id) => shellTabChoices.where((c) => c.id == id).firstOrNull;
+/// 应用自己的一格。[id] 是代替自带的哪一格时那一格的名字。
+ShellTabChoice appShellTab(MiniAppManifest app, {String? id}) =>
+    ShellTabChoice(id ?? app.caller, app.name, app.icon, app.activeIcon, app: app);
+
+/// 此刻能放的几格，跟着装、删、停用的应用变。
+final shellTabChoicesProvider = Provider<List<ShellTabChoice>>((ref) {
+  ref.watch(serviceRevisionProvider(shellTabItems));
+  return ref.watch(pluginKernelProvider).get(shellTabItems, null);
+}, name: 'shellTabChoices');
+
+extension ShellTabLookup on List<ShellTabChoice> {
+  ShellTabChoice? named(String id) => where((c) => c.id == id).firstOrNull;
+}
 
 const defaultShellTabs = ['timetable', 'card'];
 
@@ -50,13 +70,14 @@ class ShellTabsNotifier extends Notifier<List<String>> {
   @override
   List<String> build() {
     final saved = ref.watch(preferencesProvider).getString(shellTabsKey);
+    final choices = ref.watch(shellTabChoicesProvider);
     if (saved == null) return defaultShellTabs;
     final list = jsonDecode(saved);
     if (list is! List) return defaultShellTabs;
     // 卸掉的应用、以后不再能放的项去掉。
     return [
       for (final id in list.whereType<String>())
-        if (shellTabChoice(id) != null) id,
+        if (choices.named(id) != null) id,
     ].take(shellMiddleMax).toList();
   }
 

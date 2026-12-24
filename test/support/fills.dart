@@ -63,6 +63,27 @@ Future<void> installFills(WidgetTester tester, {String? source}) async {
   });
 }
 
+/// 装一个把整页 [point] 换成 [page] 的。
+Future<void> installPage<D>(WidgetTester tester, PagePoint<D> point, Widget Function(D data) page) async {
+  final kernel = _kernel = Kernel();
+  addTearDown(() => _kernel = null);
+  await tester.runAsync(() => kernel.install(_Page<D>(point, page)));
+}
+
+class _Page<D> extends Plugin {
+  _Page(this.point, this.page);
+
+  final PagePoint<D> point;
+  final Widget Function(D data) page;
+
+  @override
+  String get id => 'page';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  void setup(PluginScope scope) => scope.wrap(point.name, (BuildContext _, D data, Widget _) => page(data));
+}
+
 Future<void> shotFills(WidgetTester tester, String name) async {
   if (_shots != null) {
     final box = _boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;

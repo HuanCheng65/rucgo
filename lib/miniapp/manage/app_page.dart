@@ -20,6 +20,7 @@ import '../user_apps.dart';
 import 'app_care.dart';
 import 'manage_parts.dart';
 import 'permission_pages.dart';
+import 'places.dart';
 
 class MiniAppManagePage extends ConsumerStatefulWidget {
   const MiniAppManagePage({super.key, required this.id});
@@ -77,7 +78,7 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
       builder: (context, manifests) {
         final manifest = manifests[app.caller] ?? const <String, Object?>{};
         final needs = appNeeds(app, manifest);
-        final changes = changeLines(manifest);
+        final changes = changesByArea(manifest);
         final background = backgroundLines(manifest);
         final on = PluginSwitches.isOn(app.caller);
         final failure = PluginSwitches.failure(app.caller);
@@ -115,6 +116,12 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
                 value: on,
                 onChanged: (v) => unawaited(setMiniAppEnabled(container, app, v)),
               ),
+              if (hasSettings(manifest))
+                SettingsTile(
+                  title: '设置',
+                  enabled: on,
+                  onTap: () => unawaited(openMiniAppSettings(context, app)),
+                ),
             ],
           ),
           if (needs.isNotEmpty)
@@ -133,7 +140,10 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
           if (changes.isNotEmpty)
             SettingsGroup(
               label: '对 RUCGo 的改动',
-              children: [for (final (icon, text) in changes) ManageLine(icon: icon, text: text)],
+              children: [
+                for (final MapEntry(key: area, value: lines) in changes.entries)
+                  SettingsTile(title: area.label, subtitle: lines.join('\n')),
+              ],
             ),
           if (background.isNotEmpty)
             SettingsGroup(

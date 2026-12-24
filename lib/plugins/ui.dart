@@ -25,10 +25,13 @@ import 'kernel.dart';
 
 /// 一个能被插件包住的界面组件。[toJson] 把数据编给 JS 插件看。
 class WrapPoint<D> {
-  const WrapPoint(this.name, {required this.toJson, this.describe = '', this.type});
+  const WrapPoint(this.name, {required this.toJson, this.describe = '', this.type, this.forApp});
 
   final String name;
   final Object? Function(D data) toJson;
+
+  /// 每个应用各不相同的字段（邮件的编号按应用加了密），接在 [toJson] 后面；null 是这一条不给这个应用看。
+  final Map<String, Object?>? Function(D data, String app)? forApp;
 
   /// 给写应用看的一句话（生成进 SDK 的 WrapPoints，见 plugin_types.dart）。
   final String describe;
@@ -47,6 +50,7 @@ class ItemPoint<D> extends WrapPoint<D> {
     required super.toJson,
     super.describe,
     super.type,
+    super.forApp,
     this.edits = const [],
     this.corner = false,
   });
@@ -173,7 +177,7 @@ class PluginItem<D> {
 /// 详情（名字以 `.detail@1` 结尾）只能往里加：要加的写在 `<Original>…</Original>` 里面，画在 [place] 那一处，原来的内容
 /// 不动。别的空位没有原来的内容，直接交回要放的东西。交回 null 就什么都不放。
 class SlotPoint<D> extends WrapPoint<D> {
-  const SlotPoint(super.name, {required super.toJson, super.describe, super.type, this.place = SlotPlace.bare});
+  const SlotPoint(super.name, {required super.toJson, super.describe, super.type, super.forApp, this.place = SlotPlace.bare});
 
   final SlotPlace place;
 
@@ -209,6 +213,12 @@ class PluginSlot<D> extends StatelessWidget {
   /// 有没有应用往 [point] 里放东西：空着也要占地方的页面用，没有时不留。
   static bool used(BuildContext context, SlotPoint<Object?> point) =>
       context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel.wrappers(point.name).isNotEmpty ?? false;
+
+  /// [points] 里有没有哪一处被应用改了。
+  static bool anyUsed(BuildContext context, List<WrapPoint<Object?>> points) {
+    final kernel = context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel;
+    return kernel != null && points.any((p) => kernel.wrappers(p.name).isNotEmpty);
+  }
 
   @override
   Widget build(BuildContext context) => PluginWrap(point: point, data: data, slotPadding: padding, child: const SizedBox.shrink());
@@ -264,8 +274,14 @@ class _PluggedPageState<D> extends State<PluggedPage<D>> {
 
 /// 不在 build 里当场算、自己是一个活界面的包装（迷你应用接管的整页）。
 abstract interface class LiveWrapper {
-  /// [original] 是里面一层；出错时画它，并交给 [failed]。
-  Widget build(Object? data, Widget original, {ScrollController? controller, required void Function(Object) failed});
+  /// [original] 是里面一层；出错时画它，并交给 [failed]。没出错、用到关掉的叫 [worked]。
+  Widget build(
+    Object? data,
+    Widget original, {
+    ScrollController? controller,
+    required void Function(Object) failed,
+    required void Function() worked,
+  });
 }
 
 typedef WidgetWrapper<D> = Widget Function(BuildContext context, D data, Widget original);
@@ -343,6 +359,7 @@ class PluginWrap<D> extends StatelessWidget {
     this.controller,
     this.rowInset,
     this.slotPadding = EdgeInsets.zero,
+    this.only,
   }) : builder = null,
        onOpen = null;
 
@@ -356,6 +373,7 @@ class PluginWrap<D> extends StatelessWidget {
     this.onOpen,
   }) : child = null,
        controller = null,
+       only = null,
        slotPadding = EdgeInsets.zero;
 
   final WrapPoint<D> point;
@@ -366,8 +384,14 @@ class PluginWrap<D> extends StatelessWidget {
   final ScrollController? controller;
   final EdgeInsets slotPadding;
 
+  /// 只让这个插件（[Plugin.id]）画。
+  final String? only;
+
   /// 包的是列表里的一行时，行里的字从左边多远开始：应用加在它上面、下面的小块照这个对齐。
   final double? rowInset;
+
+  /// 交给 JS 插件的数据。
+  Object? get json => point.toJson(data);
 
   /// 最里面：App 原来的样子，带上应用在 `<Original />` 上改的、放进去的。
   Widget _original([Map<String, Object?> changes = const {}, Map<ItemPlace, List<Widget>> added = const {}]) {
@@ -381,9 +405,12 @@ class PluginWrap<D> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final kernel = context.dependOnInheritedWidgetOfExactType<_PluginScope>()?.notifier?.kernel;
-    final wrappers = kernel?.wrappers(point.name) ?? const [];
+    final wrappers = [
+      for (final w in kernel?.wrappers(point.name) ?? const <(Plugin, Object)>[])
+        if (only == null || w.$1.id == only) w,
+    ];
     if (kernel == null || wrappers.isEmpty) return _original();
-    final json = point.toJson(data);
+    final json = this.json;
     if (point case final SlotPoint<D> slot) {
       // 空位里几个应用各放各的，依次排开。
       final filled = [
@@ -437,6 +464,11 @@ class PluginWrap<D> extends StatelessWidget {
     _Inner inner,
   ) {
     final (plugin, wrapper) = entry;
+    if (point.forApp case final forApp? when plugin.trust == Trust.user) {
+      final own = forApp(data, plugin.id);
+      if (own == null) return null;
+      json = {...json! as Map, ...own};
+    }
     try {
       switch (wrapper) {
         case final WidgetWrapper<D> f:
@@ -446,10 +478,13 @@ class PluginWrap<D> extends StatelessWidget {
             json,
             inner(const {}, const {}),
             controller: controller,
-            failed: (e) => scheduleMicrotask(() => kernel.reportFailure(plugin, e)),
+            failed: (e) => scheduleMicrotask(() => kernel.reportFailure(plugin, e, at: point.name)),
+            worked: () => kernel.reportSuccess(plugin, at: point.name),
           );
         case final JsWrapper js:
           final tree = js.render(json);
+          // 引擎超时作废时也交回 null，那不算好了。
+          if (tree != null || !js.plugin.slow) kernel.reportSuccess(plugin, at: point.name);
           if (tree is! Map) return null;
           // 详情里 Original 是空的：什么都没加。
           if (slot != null && tree['t'] == 'Original' && ((tree['c'] as List?) ?? const []).isEmpty) return null;
@@ -463,7 +498,7 @@ class PluginWrap<D> extends StatelessWidget {
       }
     } on Object catch (e) {
       // 停用会改内核，放到这一帧之后。
-      scheduleMicrotask(() => kernel.reportFailure(plugin, e));
+      scheduleMicrotask(() => kernel.reportFailure(plugin, e, at: point.name));
     }
     return null;
   }
@@ -490,6 +525,7 @@ class _JsTree extends StatefulWidget {
 
 class _JsTreeState extends State<_JsTree> {
   static final _nodes = Expando<MiniNode>();
+  static MiniNode nodeOf(Map<dynamic, dynamic> tree) => _nodes[tree] ??= miniNodeFromJson(tree);
   final _motions = MiniMotions();
 
   @override
@@ -500,7 +536,7 @@ class _JsTreeState extends State<_JsTree> {
 
   @override
   Widget build(BuildContext context) {
-    final root = _nodes[widget.tree] ??= miniNodeFromJson(widget.tree);
+    final root = nodeOf(widget.tree);
     late final MiniRenderer renderer;
     renderer = MiniRenderer(
       send: widget.send,
@@ -518,6 +554,52 @@ class _JsTreeState extends State<_JsTree> {
       final slot => renderer.pieces(root, sheet: slot == SlotPlace.sheet),
     };
   }
+}
+
+/// 界面上的一处包装点，和插件在这一处交回的树。
+class PluginMark {
+  PluginMark._(this.element, this.point, this.onOpen);
+
+  final Element element;
+  final WrapPoint<Object?> point;
+
+  /// 打开它的详情；不是列表里的一条、或没有详情时为空。
+  final VoidCallback? onOpen;
+
+  /// 每个插件画的一层，外层在前：树，和按钮点了交给谁。
+  final layers = <({MiniNode tree, MiniEventSink send})>[];
+
+  /// 插件真的加了、改了什么：交回的只是原样不算，[props] 是交给插件的数据。
+  bool changed(Object? props) => layers.any((l) =>
+      l.tree.type != 'Empty' &&
+      (l.tree.type != 'Original' || _drawn(l.tree) || originalChanges(props, l.tree.props).isNotEmpty));
+
+  static bool _drawn(MiniNode n) => n.children.any(
+    (c) => c.type != 'Empty' && ((ItemPlace.of(c.type) == null && c.type != 'Group' && c.type != 'Pieces') || _drawn(c)),
+  );
+
+  /// 交给插件的数据。
+  Object? get props => (element.widget as PluginWrap<Object?>).json;
+}
+
+/// [root] 下面现在画着的包装点，从上到下。制作迷你应用时在后台试画页面用。
+List<PluginMark> pluginMarks(Element root) {
+  final out = <PluginMark>[];
+  void visit(Element e, PluginMark? near) {
+    switch (e.widget) {
+      case final PluginWrap<Object?> w:
+        out.add(near = PluginMark._(e, w.point, w.onOpen));
+      case final _JsTree t:
+        near?.layers.add((tree: _JsTreeState.nodeOf(t.tree), send: t.send));
+      // 压在下面、没在看的不算。
+      case Offstage(offstage: true):
+        return;
+    }
+    e.visitChildren((c) => visit(c, near));
+  }
+
+  visit(root, null);
+  return out;
 }
 
 var _nextId = 1;

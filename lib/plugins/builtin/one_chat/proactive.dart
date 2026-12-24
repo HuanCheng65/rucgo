@@ -10,7 +10,9 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../agent/agent_run.dart' show AgentConversation;
 import '../../../agent/followups.dart';
+import '../../../agent/memory.dart' show memoryTag;
 import '../../../agent/prompt.dart' show identityName;
 import '../../../agent/tools/format.dart';
 import '../../../agent/views.dart' show hideComponentTags;
@@ -23,10 +25,12 @@ import '../../../state/hall.dart';
 import '../../../state/identity.dart';
 import '../../../state/mail.dart';
 import '../../../state/mail_tasks.dart';
+import '../../../state/plugins.dart';
 import '../../../state/portal.dart';
 import '../../../state/proactive.dart';
 import '../../../state/sources.dart';
 import '../../../systems/portal/schedule.dart';
+import '../../agent_services.dart';
 import '../../triggers.dart';
 import 'campus_news.dart';
 import 'snapshot.dart';
@@ -340,7 +344,7 @@ class Proactive {
     if (news.isNotEmpty) '<notices>\n学校各单位新发的通知，只有标题：\n${news.map((n) => '- ${_flat(n)}').join('\n')}\n</notices>',
     if (activities.isNotEmpty) '<activities>\n学务中心的活动：\n${activities.map((a) => '- ${_flat(a)}').join('\n')}\n</activities>',
     '<profile>\n${(await _profile()).join('\n')}\n</profile>',
-    if (await _memory() case final memory when memory.isNotEmpty) '<memory>\n你记下的关于用户的事：\n$memory\n</memory>',
+    ...await _remembered(now),
     if (await _mail() case final mail when mail.isNotEmpty) '<mail_tasks>\n从邮件里认出、用户还没处理的事：\n$mail\n</mail_tasks>',
     if (await recent() case final recent when recent.isNotEmpty) recent,
   ].join('\n\n');
@@ -362,10 +366,24 @@ class Proactive {
     ];
   }
 
-  Future<String> _memory() async {
-    if (!(await _ref.read(assistantConfigProvider.future)).memory) return '';
-    final all = [for (final e in await _ref.read(assistantMemoryProvider).all()) '- ${_flat(e.text)}'].join('\n');
-    return all.substring(0, math.min(all.length, _memoryChars));
+  /// 记忆等平常写在对话开头的资料，从同一处取：记忆关了、换成另一套了，这里跟着变。
+  Future<List<String>> _remembered(DateTime now) async {
+    final conversation = AgentConversation.open(_ref.read(pluginKernelProvider), ProfilesPlugin.chat);
+    try {
+      await conversation.kernel.ready();
+      final directory = await _ref.read(siteDirectoryProvider.future);
+      final blocks = await conversation.kernel.call(agentPromptOpening, PromptInput(directory: directory, now: now));
+      String cut(String text) => text.substring(0, math.min(text.length, _memoryChars));
+      return [
+        for (final b in blocks)
+          if (b.tag != memoryTag)
+            '<${b.tag}>\n${cut(b.text)}\n</${b.tag}>'
+          else if (b.facts.isNotEmpty)
+            '<memory>\n你记下的关于用户的事：\n${cut([for (final f in b.facts.values) '- ${_flat(f.value)}'].join('\n'))}\n</memory>',
+      ];
+    } finally {
+      conversation.close();
+    }
   }
 
   /// 只给用户允许 Remi 查看的邮箱里的。

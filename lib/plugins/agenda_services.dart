@@ -1,7 +1,8 @@
 /// 日程与待办的列表服务：迷你应用往里列自己的几条（provide），或改 App 给的（after）。
 ///
 /// 待办页、日程页、磁贴、Remi 读的都是过了这里的（见 state/agenda.dart）。提醒、桌面小组件、系统
-/// 日历只看存在本机的，不经过这里：那些时候应用不一定跑得起来。
+/// 日历只看存在本机的，那些时候应用不一定跑得起来：应用列的存了一份给它们（见 state/app_agenda.dart），
+/// 应用改 App 给的那些不算。
 ///
 /// 应用拿到的不含原文、发件人与备注，那些可能是一封邮件里的话。改过的只收标题、时间、地点，
 /// 编号、来源、能做什么照原样写回去；存着的不变，停用应用就恢复。
@@ -37,7 +38,7 @@ class BuiltinAgendaPlugin extends Plugin {
   final AskedData? asked;
 
   @override
-  String get id => 'builtin.agenda';
+  String get id => 'app.agenda';
 
   @override
   Trust get trust => Trust.builtin;

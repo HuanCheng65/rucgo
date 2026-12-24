@@ -133,7 +133,7 @@ class Reports {
     if (!config.llm.complete) return '';
     final id = _ref.read(assistantChatProvider.notifier).conversation ?? await _latest();
     final now = _ref.read(assistantClockProvider)();
-    final model = _ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.chat, id));
+    final model = _ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.chat, id));
     final out = StringBuffer();
     final cancel = Completer<void>();
     try {

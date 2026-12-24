@@ -12,6 +12,9 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../handin/handin.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/homework.dart';
+import '../../plugins/ui.dart';
 import '../../mail/mail_account.dart';
 import '../../mail/mail_client.dart';
 import '../../mail/mail_desk.dart' show MailFound;
@@ -87,12 +90,18 @@ class _CoursePageState extends ConsumerState<CoursePage> {
         (
           at: h.due?.deadline ?? h.records.last.at,
           past: h.due == null || !h.due!.deadline.isAfter(now),
-          row: CourseFileRow(
+          row: HomeworkRow(
             key: ValueKey(h.id),
-            file: h.records.last.files.firstOrNull?.name ?? '',
-            title: h.title,
-            meta: _time(l10n, h.records.last.at, now),
-            onTap: () => unawaited(HandinPage.open(context, h.id)),
+            data: HomeworkProps.handin(h),
+            rowInset: CourseFileRow.inset,
+            onOpen: () => unawaited(HandinPage.open(context, h.id)),
+            builder: (item) => CourseFileRow(
+              item: item,
+              file: h.records.last.files.firstOrNull?.name ?? '',
+              title: item.text('title', h.title),
+              meta: _time(l10n, h.records.last.at, now),
+              onTap: () => unawaited(HandinPage.open(context, h.id)),
+            ),
           ),
         ),
       for (final w in obe)
@@ -100,19 +109,25 @@ class _CoursePageState extends ConsumerState<CoursePage> {
           (
             at: w.homework.due ?? w.markedAt ?? w.homework.at ?? now,
             past: w.homework.due == null || w.past(now),
-            row: CourseRow(
+            row: HomeworkRow(
               key: ValueKey(w.id),
-              title: w.homework.title,
-              meta: w.homework.due == null ? null : l10n.obeDueAt(_time(l10n, w.homework.due!, now)),
-              value: w.finished ? l10n.obeFinished : l10n.obeMarked,
-              onTap: () => unawaited(ObeHomeworkPage.open(context, w.id)),
+              data: HomeworkProps.obe(w),
+              onOpen: () => unawaited(ObeHomeworkPage.open(context, w.id)),
+              builder: (item) => CourseRow(
+                item: item,
+                title: item.text('title', w.homework.title),
+                meta: w.homework.due == null ? null : l10n.obeDueAt(_time(l10n, w.homework.due!, now)),
+                value: w.finished ? l10n.obeFinished : l10n.obeMarked,
+                onTap: () => unawaited(ObeHomeworkPage.open(context, w.id)),
+              ),
             ),
           ),
     ]..sort((a, b) => b.at.compareTo(a.at));
     final past = [for (final d in done) if (d.past) d.row];
     final docs = [
       for (final m in ref.watch(obeMatchedProvider).value ?? const <ObeMatched>[])
-        if (_same(m.course)) ...m.content.documents,
+        if (_same(m.course))
+          for (final f in m.content.documents) (course: m.course, obeCourse: m.content.course.id, file: f),
     ];
     final works = openWorks(open, obe, now);
     final todos = _todos();
@@ -146,11 +161,16 @@ class _CoursePageState extends ConsumerState<CoursePage> {
           else
             CourseGroup(children: [
               for (final w in works)
-                CourseDueRow(
+                HomeworkRow(
                   key: ValueKey(w.id),
-                  title: w.title,
-                  due: w.due,
-                  onTap: () => unawaited(w.open(context)),
+                  data: w.data,
+                  onOpen: () => unawaited(w.open(context)),
+                  builder: (item) => CourseDueRow(
+                    item: item,
+                    title: item.text('title', w.title),
+                    due: w.due,
+                    onTap: () => unawaited(w.open(context)),
+                  ),
                 ),
               for (final w in late)
                 ObeLateRow(key: ValueKey(w.id), work: w),
@@ -163,11 +183,18 @@ class _CoursePageState extends ConsumerState<CoursePage> {
             RucSectionLabel(text: l10n.todosTitle),
             CourseGroup(children: [
               for (final t in todos)
-                CourseDueRow(
+                PluginWrap.item(
                   key: ValueKey(t.id),
-                  title: t.title,
-                  due: t.due,
-                  onTap: () => unawaited(TodoSheet.open(context, t)),
+                  point: todoItem,
+                  rowInset: Gap.l,
+                  data: t,
+                  onOpen: () => unawaited(TodoSheet.open(context, t)),
+                  builder: (context, item) => CourseDueRow(
+                    item: item,
+                    title: item.text('title', t.title),
+                    due: t.due,
+                    onTap: () => unawaited(TodoSheet.open(context, t)),
+                  ),
                 ),
             ]),
           ],
@@ -175,7 +202,7 @@ class _CoursePageState extends ConsumerState<CoursePage> {
             RucSectionLabel(text: l10n.courseDocs),
             CourseGroup(children: [
               for (final d in _allDocs ? docs : docs.take(_mailsShown))
-                ObeFileRow(key: ValueKey('${d.path}-${d.id}'), file: d),
+                ObeFileRow(key: ValueKey('${d.file.path}-${d.file.id}'), file: d.file, courseware: d),
               if (!_allDocs && docs.length > _mailsShown)
                 _all('docs', l10n.courseShowAllDocs(docs.length), () => setState(() => _allDocs = true)),
             ]),

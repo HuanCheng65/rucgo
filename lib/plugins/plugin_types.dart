@@ -16,13 +16,24 @@ import 'agenda_services.dart';
 import 'agent_services.dart';
 import 'data_services.dart';
 import 'details.dart';
+import 'homework.dart' show coursewareShape, homeworkShape;
 import 'points.dart';
+import 'record_services.dart';
+import 'calendar_services.dart' show calendarEventShape;
+import 'theme_services.dart' show appColorsShape;
+import 'now_services.dart' show givenNowCardShape, nowCardShape;
+import 'reminder_services.dart' show reminderItemShape;
+import 'replaceable.dart';
 import 'ui.dart';
 
 /// 具名的类型：名字 → (说明, 形状)。
 final pluginNamedTypes = <String, (String, Object?)>{
   'Lesson': ('日程页的一节课。color 是这门课的颜色，用在 <Box bg={lesson.color}>，里面的字自动用配套的字色。', lessonShape),
   'PromptInput': ('Remi 组提示时的输入。features 是开着的功能（名字对说明）。', promptInputShape),
+  'OpeningBlock': (
+    '对话开头的一段资料。facts 是里面的各项（编号对内容），写了的，变了只告诉 Remi 变的那几项；不写，整段重发一遍。',
+    openingBlockShape,
+  ),
   'PromptSection': ('Remi 提示里的一段。', promptSectionShape),
   'CourseMeeting': ('一门课每周的一次上课。', timetableMeetingShape),
   'TimetableCourse': ('课表里的一门课。', timetableCourseShape),
@@ -32,6 +43,27 @@ final pluginNamedTypes = <String, (String, Object?)>{
   'TradeItem': ('一笔校园卡流水。', tradeItemShape),
   'DormData': ('宿舍与剩余电量。', dormShape),
   'GradeItem': ('一门课的成绩。', gradeItemShape),
+  'ExamItem': ('一场考试。', examItemShape),
+  'OpenActivity': ('一个还没结束的活动。', openActivityShape),
+  'CanteenPlace': ('一个食堂，或食堂的一层。', canteenPlaceShape),
+  'VenueCrowd': ('一处体育场地的人数。', venueCrowdShape),
+  'BuildingVacancy': ('一栋教学楼的空教室数。', vacancyShape),
+  'FreeRoom': ('一间空着的教室。', freeRoomShape),
+  'FeeItem': ('一项缴费。', feeItemShape),
+  'EvaluationItem': ('评教的一个批次。', evaluationItemShape),
+  'CreditProgress': ('学分进度。', creditsShape),
+  'NewsArticle': ('一篇新闻。', newsItemShape),
+  'NewsItem': ('资讯订阅里的一条。', newsRowShape),
+  'FreeBuilding': ('空闲教室里的一栋楼，某天某个大节的。', freeBuildingShape),
+  'FreeRoomItem': ('空闲教室里展开一栋楼后的一间。', freeRoomItemShape),
+  'CanteenItem': ('食堂页里的一处：一个食堂，或展开后的一层。', canteenItemShape),
+  'ActivityPage': ('一个活动的详情。', activityDetailShape),
+  'ActivityScore': ('一条活动积分记录。', activityScoreShape),
+  'NoticePage': ('一条学校通知的正文。', noticeDetailShape),
+  'OfferedCourse': ('全校开课里的一门课。', offeredCourseShape),
+  'CardBill': ('校园卡一个月的账单。', cardBillShape),
+  'HallMatter': ('办事大厅的一个事项。', hallMatterShape),
+  'TermCalendar': ('这学期的校历。', termCalendarShape),
   'AgendaTodo': ('一件没做完的待办。', agendaTodoShape),
   'AgendaEvent': ('一条日程。', agendaEventShape),
   'GivenTodo': ('应用列进待办的一件事。', givenTodoShape),
@@ -43,7 +75,15 @@ final pluginNamedTypes = <String, (String, Object?)>{
   'CommunityBooking': ('成长空间的一条预约，同 spaces.mine。', communityBookingShape),
   'ApplicationItem': ('办事大厅的一条申请，同 hall.applications。', applicationItemShape),
   'RepairItem': ('一单报修，同 repair.list。', repairItemShape),
+  'MailItem': ('收件箱里的一封邮件，同 mail.list 列出的。', mailItemShape),
+  'Homework': ('一项作业。source 是 handin（用户自己添加的要交的材料，用邮件交）或 obe（课程平台上布置的）。', homeworkShape),
+  'Courseware': ('课程平台上的一个课件。', coursewareShape),
   'VisitorItem': ('一条访客预约，不含访客电话。', visitorItemShape),
+  'CalendarEvent': ('写进系统日历的一条。', calendarEventShape),
+  'AppColors': ('全 App 的颜色。', appColorsShape),
+  'NowCard': ('「此刻」里的一张卡。', nowCardShape),
+  'GivenNowCard': ('应用放进「此刻」的一张卡。', givenNowCardShape),
+  'ReminderItem': ('要发的一条提醒。', reminderItemShape),
   'SpaceAction': ('约的或取消的是哪一处空间、哪几段时间。', spaceActionShape),
 };
 
@@ -172,6 +212,16 @@ String pluginTypings() {
     b
       ..writeln('  /** ${s.describe} */')
       ..writeln("  '${s.name}': [${_ts(s.args, '  ')}, ${_ts(s.result, '  ')}];");
+  }
+  b
+    ..writeln('}')
+    ..writeln()
+    ..writeln('/** replace 能整个代替的自带功能。代替 remi.tools.* 的用 action（always: true）给 Remi 自己的做法，代替 remi.skills.* 的用 skill 写自己的一份。services.*（图标）、today.tiles.*（磁贴）、tabs.*（底栏）是位置，换上的是应用自己的图标、tile() 与首页，不用另写。 */')
+    ..writeln('export interface Replaceable {');
+  for (final p in replaceablePlugins.values) {
+    b
+      ..writeln('  /** ${p.describe} */')
+      ..writeln("  '${p.id}': true;");
   }
   b.writeln('}');
   return b.toString();

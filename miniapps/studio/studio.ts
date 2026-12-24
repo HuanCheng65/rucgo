@@ -12,9 +12,9 @@ import { compile, mapPositions, type AppExports, type CompileProblem } from './c
 export type HostCall =
   | { op: 'check'; code: string; files: Record<string, string> }
   | { op: 'run'; code: string; file: string }
-  /** 用最新的草稿重开预览。 */
-  | { op: 'open'; code: string }
-  /** 操作预览：ui、tap、set、back、logs、store、call、hook、shot。 */
+  /** 用最新的草稿重开预览；settings 时接着打开设置页。 */
+  | { op: 'open'; code: string; settings?: boolean }
+  /** 操作预览：ui、tap、set、back、logs、store、call、hook、page、shot。 */
   | { op: 'dev'; name: string; args: string[] }
   /** 浏览器：open、back、snapshot、click、fill、press、source、eval、net、shot。 */
   | { op: 'web'; name: string; args: string[] };
@@ -39,6 +39,7 @@ const DEV: Record<string, string> = {
   store: 'rucgo store [键]    预览存下的数据',
   call: "rucgo call <接口> [参数 JSON]  调应用的 view（看现在的值）或 action（跑一次）",
   hook: "rucgo hook [服务名] [JSON]  拿预览里存下的数据试跑 after、before、provide，看改了什么、拦不拦；JSON 换掉给它的数据",
+  page: 'rucgo page [包装点] [--tap <编号> [值]] [--shot]  在后台打开真的 App 页面，看 wrap 加的东西出现了几处；--tap 点应用自己加的，--shot 附上图',
   shot: 'rucgo shot          截正在看的那一页的第一屏，图附在结果后面（花得多，排版、配色要看时再用）',
 };
 
@@ -139,10 +140,11 @@ export class Studio {
         return reply.ok ? ok(text) : fail(text);
       }
       case 'open': {
+        if (rest[0] && rest[0] !== 'settings') return fail('用法：rucgo open [settings]', 2);
         const r = this.compileWith('App.tsx', live);
         if (!r.ok) return fail(`编译失败：\n${formatProblems(r.problems)}`);
         this.lines = r.lines;
-        const reply = await this.opts.host({ op: 'open', code: r.code });
+        const reply = await this.opts.host({ op: 'open', code: r.code, ...(rest[0] ? { settings: true } : {}) });
         const text = mapPositions(reply.text, r.lines);
         return reply.ok ? ok(text) : fail(text);
       }
@@ -220,7 +222,7 @@ export class Studio {
             'rucgo test [名字]  运行 *.test.ts（node:test 与 node:assert 的常用写法）',
             '',
             '操作预览（用户在制作页的预览里看着同一个应用；能力只读，写操作会被拦下）：',
-            'rucgo open          用最新代码重开预览，从首页开始，存储保留',
+            'rucgo open [settings]  用最新代码重开预览，从首页（或设置页）开始，存储保留',
             ...Object.values(DEV),
             '',
             'rucgo web ...       浏览器：看网页、点、填，看网页发的请求（rucgo web help 看全部）',

@@ -481,6 +481,23 @@ TileSpec _buildMiniAppTile(MiniAppManifest app) => TileSpec(
       level: (watch, _) => !PluginSwitches.isOn(app.caller) ? TileLevel.calm : miniTileLevel(watch(miniAppTileProvider(app.caller)).value?.sizes.values.firstOrNull),
     );
 
+/// 应用代替自带的一块磁贴 [old]：名字、能放多大照旧，用户排好的布局不用动。
+TileSpec miniAppTileAs(MiniAppManifest app, TileSpec old) {
+  final own = miniAppTile(app);
+  return TileSpec(
+    id: old.id,
+    category: old.category,
+    icon: own.icon,
+    label: own.label,
+    min: old.min,
+    max: old.max,
+    size: old.size,
+    build: own.build,
+    open: own.open,
+    level: own.level,
+  );
+}
+
 /// 学校服务的快捷方式，名字是「service:编号」。服务有六百多项，不逐一登记，
 /// 按编号去服务清单里找。
 const _servicePrefix = 'service:';

@@ -3,6 +3,7 @@
 /// 这里只放数据与标识，不放文字：界面上的话一律由界面层按 l10n 拼出来。
 library;
 
+import 'opening.dart';
 import 'dart:typed_data';
 
 import '../systems/booking/booking.dart';
@@ -660,6 +661,7 @@ class ToolOutput {
     this.items = const {},
     this.images = const [],
     this.location,
+    this.told = const {},
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -682,6 +684,10 @@ class ToolOutput {
 
   /// 这一步用了用户的位置：过程行上写出来。
   final LocationUse? location;
+
+  /// 这一步改了对话开头资料（见 opening.dart）里的哪几项：标签与键对新的内容，删掉的为空。模型自己改的，
+  /// 已经知道，不再当成变化告诉它。
+  final Map<(String tag, String key), OpeningFact?> told;
 }
 
 /// 一步怎么用的位置。

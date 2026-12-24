@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -12,6 +13,11 @@ import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/exports.dart';
+import 'package:rucgo/miniapp/studio/devtool.dart';
+import 'package:rucgo/miniapp/studio/sandbox.dart';
+import 'package:rucgo/miniapp/studio/studio.dart';
+import 'package:rucgo/workspace/workspace.dart';
+import 'package:rucgo/state/page_trial.dart';
 import 'package:rucgo/miniapp/hosts.dart';
 import 'package:rucgo/plugins/miniapp_plugin.dart';
 import 'package:rucgo/agenda/agenda.dart';
@@ -531,6 +537,11 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
         )));
     await _show(tester, const TimetablePage(), kernel: kernel);
     final badge = find.textContaining('缺 2 ');
+    // 电脑忙时第一次画可能超过每段的时限，先画原来的；画界面那份重新起好后会补上。
+    for (var i = 0; i < 50 && badge.evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+    }
     expect(badge, findsWidgets);
     await _shot(tester, 'week-plugin');
     final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;
@@ -666,6 +677,86 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
     await _shot(tester, 'absences-grid');
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  });
+
+  testWidgets('制作时在后台看真的日程页：没出现算不通过，点应用加的按钮，记下后格子上出现；正在用的 App 不变', (tester) async {
+    final kept = await _show(tester, const TimetablePage(), kernel: Kernel());
+    final app = ProviderScope.containerOf(tester.element(find.byType(TimetablePage)));
+    final before = kept.book;
+    late MiniStudio studio;
+    late MiniPreview preview;
+    final registry = CapabilityRegistry(storeCapabilities(CallerStores(() async => Directory.systemTemp)));
+    String asset(String name) => File('assets/miniapp/$name').readAsStringSync();
+    await tester.runAsync(() async {
+      studio = await MiniStudio.start(
+        shell: asset('shell.js'),
+        runtime: asset('runtime.js'),
+        sandbox: StudioSandbox(registry, appId: 'check'),
+        app: MemoryMount('/app', {
+          'app.json': '{"id": "absences", "name": "缺勤记录", "icon": "event", "description": "演示", "scopes": ["store"]}',
+          'App.tsx': File('miniapps/examples/absences/App.tsx').readAsStringSync(),
+        }),
+        sdk: (jsonDecode(asset('sdk.json')) as Map).cast<String, String>(),
+      );
+      preview = MiniPreview(sandbox: StudioSandbox(registry, appId: 'absences'), runtime: () async => asset('runtime.js'))
+        ..held = true;
+    });
+    final devtool = studio.devtool = MiniDevtool(preview, open: (code) async => preview.put(code))
+      ..pages = (kernel) => pageTrialContainer(app, kernel);
+
+    Future<T> live<T extends Object>(Future<T> Function() run) async {
+      T? out;
+      await tester.runAsync(() async => unawaited(run().then((r) => out = r)));
+      for (var i = 0; i < 3000 && out == null; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(out, isNotNull, reason: '没有做完');
+      return out!;
+    }
+
+    Future<ShellResult> exec(String command) => live(() => studio.exec(command));
+
+    final check = await exec('rucgo check');
+    expect(check.exitCode, 0, reason: check.text);
+
+    final none = await exec('rucgo page agenda.lesson@1');
+    expect(none.exitCode, isNot(0), reason: none.text);
+    expect(none.text, allOf(contains('一处都没有出现'), contains('数据库系统')));
+
+    expect(await live(devtool.unseen), [contains('agenda.lesson@1：')], reason: '交付前挡下没见过的');
+
+    final detail = await exec('rucgo page agenda.lesson.detail@1 --shot');
+    expect(detail.exitCode, 0, reason: detail.text);
+    expect(detail.stdout, allOf(contains('应用加的出现在 1 处'), contains('1. Row「缺勤」')));
+    void save(String name) {
+      final shot = devtool.takeShots().single;
+      if (Platform.environment['AGENDA_SHOTS'] case final dir?) File('$dir/$name.jpg').writeAsBytesSync(shot);
+    }
+
+    save('trial-detail');
+
+    final tapped = await exec('rucgo page agenda.lesson.detail@1 --tap 1');
+    expect(tapped.exitCode, 0, reason: tapped.text);
+    expect(tapped.stdout, allOf(contains('应用在 App 页面上打开了'), contains('暂无缺勤记录')));
+    final add = RegExp(r'记录 .*#(\d+)').firstMatch(tapped.stdout)!.group(1);
+    final added = await exec('rucgo tap $add');
+    expect(added.exitCode, 0, reason: added.text);
+
+    final seen = await exec('rucgo page agenda.lesson@1 --shot');
+    expect(seen.exitCode, 0, reason: seen.text);
+    expect(seen.stdout, contains('缺 1 次'));
+    save('trial-grid');
+    expect(await live(devtool.unseen), isEmpty);
+
+    expect(find.textContaining('缺 1 次'), findsNothing, reason: '正在用的 App 里没有');
+    expect(identical(kept.book, before), isTrue);
+    expect((await exec('rucgo page nope@1')).text, contains('应用没有改 nope@1'));
+    await tester.runAsync(() async {
+      preview.dispose();
+      studio.dispose();
+    });
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('课程详情里直接加待办，截止是下次课前', (tester) async {

@@ -179,7 +179,7 @@ const callInCode = '在 run_code 中用 await tools.名字(参数) 调用。';
 
 /// find_tools 的结果。[query] 里写了工具名的只给那几个；否则按关键词在 [tools]（名字、说明）里
 /// 找，最多 [limit] 个。写了名字的、排在最前的那个有对应 skill 时附上全文。
-Object findTools(List<ToolSpec> tools, String? query, {int limit = 8}) {
+Object findTools(List<ToolSpec> tools, String? query, {int limit = 8, List<Skill> skills = builtinSkills}) {
   final words = (query ?? '').toLowerCase().split(RegExp(r'[\s,，、]+')).where((w) => w.isNotEmpty).toList();
   if (words.isEmpty) {
     return {
@@ -215,10 +215,10 @@ Object findTools(List<ToolSpec> tools, String? query, {int limit = 8}) {
     };
   }
   final main = {for (final t in named.isEmpty ? found.take(1) : named) t.name};
-  final skills = [for (final s in builtinSkills) if (s.tools.any(main.contains)) s.body.trim()];
+  final guides = [for (final s in skills) if (s.tools.any(main.contains)) s.body.trim()];
   return {
     'tools': [for (final t in found) toolCard(t)],
-    if (skills.isNotEmpty) 'guide': skills.join('\n\n'),
+    if (guides.isNotEmpty) 'guide': guides.join('\n\n'),
     'next': '$callInCode返回结构见 returns；没有 returns 时，先返回原始结果查看。',
   };
 }

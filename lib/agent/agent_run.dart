@@ -108,6 +108,9 @@ enum ModelPurpose {
 
   /// 压缩时要的摘要：出错由压缩自己处理，重发、去图那几层不管。
   summary,
+
+  /// 对话以外单独问的一次：同样不重发、不去图，出错交给问的那一处。
+  single,
 }
 
 /// 问一次模型。
@@ -155,11 +158,23 @@ class ModelRequest {
 /// [StreamRestarted]。
 const agentModel = StreamMethod<ModelRequest, ChatDelta>('agent.model@1');
 
-/// 把 [agentModel] 当成一个普通的模型用，压缩要摘要时用它。
+/// 把 [agentModel] 当成一个普通的模型用：压缩要摘要时、对话以外单独问一次时。
 class ServiceModel implements ChatModel {
-  const ServiceModel(this.run);
+  const ServiceModel(this.run) : purpose = ModelPurpose.summary;
+
+  /// 单独问一次，没有对话，也没有工具。
+  ServiceModel.single(Kernel kernel, ChatModel model)
+    : purpose = ModelPurpose.single,
+      run = AgentRun(
+        kernel: kernel,
+        model: model,
+        tools: const _NoTools(),
+        history: const [],
+        cancelled: Completer<void>().future,
+      );
 
   final AgentRun run;
+  final ModelPurpose purpose;
 
   @override
   Stream<ChatDelta> stream(
@@ -175,11 +190,24 @@ class ServiceModel implements ChatModel {
       messages: messages,
       tools: tools,
       cancelled: cancelled,
-      purpose: ModelPurpose.summary,
+      purpose: purpose,
       toolChoice: toolChoice,
       format: format,
     ),
   );
+}
+
+class _NoTools implements ToolHost {
+  const _NoTools();
+
+  @override
+  List<ToolSpec> get specs => const [];
+
+  @override
+  bool readOnly(ToolCall call) => false;
+
+  @override
+  Never noSuchMethod(Invocation invocation) => throw StateError('单独问一次时没有工具');
 }
 
 /// 什么时候取历史。

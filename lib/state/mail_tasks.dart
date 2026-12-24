@@ -307,7 +307,7 @@ class MailTasksNotifier extends AsyncNotifier<MailTasks> {
             (all) => {for (final c in all.values) c.course}.toList(),
             onError: (Object _) => const <String>[],
           );
-      final model = ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.mail));
+      final model = ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.mail));
       // 旧的先问：后来的才认得出是在说前面那件。
       final queue = fresh.take(batch).toList().reversed.toList();
       final letters = <String, IntakeLetter>{};

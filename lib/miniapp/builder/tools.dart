@@ -281,6 +281,8 @@ class BuildTools {
     return BuildToolResult(left == 0 ? '清单已更新，全部完成' : '清单已更新，还有 $left 项', todos: todos);
   }
 
+  var _toldUnseen = false;
+
   /// 交卷前的把关：app.json 写对、rucgo check 通过。模型给自己打分会偏高，所以由代码判。
   Future<BuildToolResult> _finish(Map<String, Object?> a) async {
     final summary = _str(a, 'summary').trim();
@@ -298,6 +300,18 @@ class BuildTools {
     ];
     final check = await ws.studio.exec('rucgo check');
     if (check.exitCode != 0) problems.add('rucgo check 没通过：\n${check.text}');
+    // 加到 App 页面里的，要真的出现过。只挡一次：有的要等很少见的情况，造不出来。
+    if (problems.isEmpty && !_toldUnseen) {
+      final unseen = await ws.studio.devtool?.unseen() ?? const [];
+      if (unseen.isNotEmpty) {
+        _toldUnseen = true;
+        return BuildToolResult(
+          '还不能交付：加到 App 页面里的东西，在真的页面上没有看到。\n${unseen.map((p) => '- $p').join('\n')}\n'
+          '写错了就改；要有数据才出现的，造出数据用 rucgo page 看到它出现。确实造不出那种情况，再 finish 一次，在 summary 里告诉用户什么时候会出现。',
+          ok: false,
+        );
+      }
+    }
     if (problems.isNotEmpty) {
       return BuildToolResult('还不能交付，先改好这些再 finish：\n${problems.map((p) => '- $p').join('\n')}', ok: false);
     }

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../agent/skills.dart';
 import '../capabilities/permissions.dart';
 import '../design/components.dart';
 import '../design/page.dart';
@@ -18,6 +19,7 @@ import '../state/capabilities.dart';
 import 'app_view.dart';
 import 'builder/build_screen.dart';
 import 'builder/user_app_menu.dart';
+import 'engine.dart' show settingsSurface;
 import 'hosts.dart';
 import 'manage/app_page.dart';
 import 'manage/manage_parts.dart' show pushManage;
@@ -42,6 +44,7 @@ class MiniAppManifest {
     this.project,
     this.version,
     this.changesApp = false,
+    this.replaces = const {},
     this.api = 1,
     this.purposes = const {},
   }) : _activeIcon = activeIcon; // ignore: prefer_initializing_formals
@@ -76,8 +79,11 @@ class MiniAppManifest {
   final String? project;
   final int? version;
 
-  /// 这个应用改动 App（清单里有 wraps / hooks，见 lib/plugins/miniapp_plugin.dart）。
+  /// 这个应用改动 App（见 [manifestChangesApp]）。
   final bool changesApp;
+
+  /// 整个代替哪几项自带的（`replace()`）。占着服务页图标、磁贴位置的，第一帧就要换好，来不及读清单，所以记在名册里。
+  final Set<String> replaces;
 
   /// 照哪一版接口写的（app.json 的 api），见 capabilities/permissions.dart 的 [miniAppApi]。
   final int api;
@@ -90,6 +96,35 @@ class MiniAppManifest {
   String get caller => 'app:$id';
   String get bundleAsset => 'assets/miniapp/apps/$id.js';
 }
+
+/// 清单里有给 Remi 的常驻动作（`action({ always: true })`）。
+bool hasAlwaysActions(Map<String, Object?> manifest) => switch (manifest['exports']) {
+  final Map<Object?, Object?> exports => exports.values.any((e) => e is Map && e['kind'] == 'action' && e['always'] == true),
+  _ => false,
+};
+
+/// 清单里在 Remi 回答中画的卡片（view、action 的 card）：接口名对包装点。
+Map<String, String> remiCardsOf(Map<String, Object?> manifest) => switch (manifest['exports']) {
+  final Map<Object?, Object?> exports => {
+    for (final MapEntry(:key, :value) in exports.entries)
+      if (value case {'card': final String point}) '$key': point,
+  },
+  _ => const {},
+};
+
+/// 清单里给 Remi 的做法说明（`skill()`）。
+List<Skill> skillsOf(Map<String, Object?> manifest) => [
+  for (final s in manifest['skills'] as List<Object?>? ?? const [])
+    if (s case {'name': final String name, 'description': final String description, 'body': final String body})
+      Skill(name: name, description: description, body: body),
+];
+
+/// 清单里有改动 App 的：wrap、after / before / provide、replace，或给 Remi 的常驻动作、卡片、做法说明。装进插件内核的是
+/// 这些应用（lib/plugins/miniapp_plugin.dart）。
+bool manifestChangesApp(Map<String, Object?> manifest) =>
+    [for (final key in const ['wraps', 'hooks', 'replaces', 'skills']) ...?(manifest[key] as List<Object?>?)?.nonNulls].isNotEmpty ||
+    hasAlwaysActions(manifest) ||
+    remiCardsOf(manifest).isNotEmpty;
 
 /// 内置的迷你应用：没有（2026-12-12 Echo 定，应用都由用户自己做）。取快递、研讨间两个示例在
 /// miniapps/examples/，只给测试用。名单留着，以后要内置时往这里加。
@@ -128,6 +163,16 @@ Future<void> openMiniApp(BuildContext context, MiniAppManifest app, {String? act
     ),
   );
 }
+
+/// 清单里有设置页（`settings()`）。
+bool hasSettings(Map<String, Object?>? manifest) => manifest?['settings'] == true;
+
+/// 清单里写明没有自己的首页，打开就是设置页。
+bool opensToSettings(Map<String, Object?>? manifest) => manifest?['home'] == false;
+
+/// 打开一个迷你应用的设置页。应用自己的页面不用开着；开着的话两边是同一份数据。
+Future<void> openMiniAppSettings(BuildContext context, MiniAppManifest app) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _RunningApp(app: app, settings: true)));
 
 /// 外壳登记：应用放在底栏上时由外壳切过去，返回 true。
 bool Function(MiniAppManifest app, String? action)? openTabbedMiniApp;
@@ -174,10 +219,13 @@ class MiniAppScreen extends StatelessWidget {
 }
 
 class _RunningApp extends ConsumerStatefulWidget {
-  const _RunningApp({required this.app, this.action});
+  const _RunningApp({required this.app, this.action, this.settings = false});
 
   final MiniAppManifest app;
   final String? action;
+
+  /// 画的是它的设置页，不是首页。
+  final bool settings;
 
   @override
   ConsumerState<_RunningApp> createState() => _RunningAppState();
@@ -218,13 +266,13 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final route = ModalRoute.of(context);
-    if (route != null && route != _route) _live[widget.app.id] = _route = route;
+    if (!widget.settings && route != null && route != _route) _live[widget.app.id] = _route = route;
   }
 
   @override
   void dispose() {
     UserApps.changes.removeListener(_installedChanged);
-    if (_live[widget.app.id] == _route) _live.remove(widget.app.id);
+    if (_route != null && _live[widget.app.id] == _route) _live.remove(widget.app.id);
     _lease.release();
     super.dispose();
   }
@@ -232,14 +280,16 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
   @override
   Widget build(BuildContext context) {
     final app = _app;
-    final menu = [if (app.userMade) UserAppMenu(app: app)];
+    final title = widget.settings ? '设置' : app.name;
+    final menu = [if (app.userMade && !widget.settings) UserAppMenu(app: app)];
     return FutureBuilder(
       key: ValueKey(_lease),
       future: _lease.host,
       builder: (context, snap) => switch (snap.data) {
         final host? => MiniAppView.shared(
-          title: app.name,
+          title: title,
           host: host,
+          surface: widget.settings ? settingsSurface : 'app',
           menu: menu,
           // 新应用自己处理没有允许的情况；旧应用不认识，由 App 说明。
           banner: app.api < 2 ? PermissionBanner(lease: _lease) : null,
@@ -252,7 +302,7 @@ class _RunningAppState extends ConsumerState<_RunningApp> {
           },
         ),
         null => Scaffold(
-          body: RucPage(title: app.name, actions: menu, children: [RucMessage.loading()]),
+          body: RucPage(title: title, actions: menu, children: [RucMessage.loading()]),
         ),
       },
     );

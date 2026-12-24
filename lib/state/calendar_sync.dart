@@ -23,6 +23,7 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/identity.dart';
+import '../plugins/record_services.dart' show examsData;
 import '../systems/undergraduate/exams.dart';
 import 'academic.dart';
 import 'agenda.dart';
@@ -31,7 +32,9 @@ import 'identity.dart';
 import 'sample_scope.dart';
 import 'settings.dart';
 import 'plugged.dart';
-import 'plugins.dart' show serviceRevisionProvider;
+import 'plugins.dart' show pluginKernelProvider, serviceRevisionProvider;
+import '../plugins/calendar_services.dart';
+import '../plugins/kernel.dart';
 import '../plugins/data_services.dart' show timetableData;
 
 /// 读不懂、这次没照着写的东西，原样告诉用户。
@@ -128,9 +131,11 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
     final engine = ref.watch(calendarEngineProvider);
     ref.listen(signInEpochProvider, (_, _) => unawaited(syncAll()));
     // 改课表的插件变了，系统日历里的课跟着改。刚启动时那一次由 launched 管。
-    ref.listen(serviceRevisionProvider(timetableData), (_, _) {
-      if (_launched) unawaited(syncAll());
-    });
+    for (final service in <Service>[timetableData, calendarScopes, calendarEventList]) {
+      ref.listen(serviceRevisionProvider(service), (_, _) {
+        if (_launched) unawaited(syncAll());
+      });
+    }
     ref.onDispose(() => _retry?.cancel());
     return CalendarSyncState(
       on: engine.on,
@@ -185,28 +190,42 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
 
   /// 课表页取到了默认学期的新课表。
   void timetableFetched(Timetable timetable) {
-    if (!state.on || !state.scopes.contains(CalendarScope.courses)) return;
+    if (!_writes(CalendarScope.courses)) return;
     unawaited(_run(() => _courses(timetable)));
   }
 
   /// 考试页、磁贴取到了新的考试安排。
   void examsFetched(List<(ExamBatch, List<Exam>)> exams) {
-    if (!state.on || !state.scopes.contains(CalendarScope.exams)) return;
+    if (!_writes(CalendarScope.exams)) return;
     unawaited(_run(() => _exams(exams)));
   }
 
   /// 自己添加的日程读出来了、改了。
   void agendaChanged(StoredAgenda agenda) {
-    if (!state.on || !state.scopes.contains(CalendarScope.personal)) return;
+    if (!_writes(CalendarScope.personal)) return;
     unawaited(_run(() => _personal(agenda)));
   }
+
+  /// 开着同步、开着这一类，也没有被应用整类代替。
+  bool _writes(CalendarScope scope) =>
+      state.on && state.scopes.contains(scope) && _kernel.get(calendarScopes, null).contains(scope);
+
+  Kernel get _kernel => ref.read(pluginKernelProvider);
+
+  Future<void> _apply(CalendarScope scope, List<PlannedEvent> events, {Set<String> keep = const {}}) async =>
+      _engine.apply(
+        scope,
+        events.isEmpty ? events : await _kernel.call(calendarEventList, (scope: scope, events: events)),
+        keep: keep,
+        l10n: _l10n,
+      );
 
   /// 几类都取一遍、写一遍。
   Future<void> syncAll() async {
     if (!state.on) return;
     await _run(() async {
       for (final scope in CalendarScope.values) {
-        if (!state.scopes.contains(scope)) {
+        if (!_writes(scope)) {
           _skipped.remove(scope);
           await _engine.apply(scope, const [], l10n: _l10n);
           continue;
@@ -215,7 +234,9 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
           case CalendarScope.courses:
             await _courses(await _fetchTimetable());
           case CalendarScope.exams:
-            await _exams(await ref.read(undergraduateRepositoryProvider).exams());
+            await _exams(
+              await ref.pluggedOnce(examsData, null, ref.read(undergraduateRepositoryProvider).exams()),
+            );
           case CalendarScope.personal:
             // 还没读出来：读出来时 [agendaChanged] 会写。读坏了就不动日历里已有的。
             if (ref.read(storedAgendaProvider).value case final agenda?) await _personal(agenda);
@@ -302,26 +323,16 @@ class CalendarSyncController extends Notifier<CalendarSyncState> {
     final to = DateTime(monday.year, monday.month, monday.day + timetable.weekCount * 7 - 1);
     final notes = await ref.read(portalRepositoryProvider).calendarNotes(from: monday, to: to);
     final adjustments = readAdjustments(notes, from: monday, to: to);
-    final l10n = _l10n;
-    await _engine.apply(CalendarScope.courses, planCourses(timetable, adjustments, l10n), l10n: l10n);
+    await _apply(CalendarScope.courses, planCourses(timetable, adjustments, _l10n));
     _skipped[CalendarScope.courses] = [for (final u in adjustments.unreadable) SkippedMakeup(u.day, u.title)];
   }
 
-  Future<void> _personal(StoredAgenda agenda) => _engine.apply(
-        CalendarScope.personal,
-        planPersonal(agenda.events, dateOf(DateTime.now())),
-        l10n: _l10n,
-      );
+  Future<void> _personal(StoredAgenda agenda) =>
+      _apply(CalendarScope.personal, planPersonal(agenda.events, dateOf(DateTime.now())));
 
   Future<void> _exams(List<(ExamBatch, List<Exam>)> exams) async {
-    final l10n = _l10n;
-    final plan = planExams(exams, l10n);
-    await _engine.apply(
-      CalendarScope.exams,
-      plan.events,
-      keep: {for (final u in plan.unreadable) u.key},
-      l10n: l10n,
-    );
+    final plan = planExams(exams, _l10n);
+    await _apply(CalendarScope.exams, plan.events, keep: {for (final u in plan.unreadable) u.key});
     _skipped[CalendarScope.exams] = [for (final u in plan.unreadable) SkippedExam(u.course, u.time)];
   }
 }

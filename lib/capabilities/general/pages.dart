@@ -38,6 +38,7 @@ const pageTargets = {
   'fees': '缴费',
   'income': '收入发放',
   'paycode': '付款码',
+  'homework': '一项作业，params.id 是 todos.list 里 source 为 handin 或 obe 的那条的 id',
   'spaces.room': '成长空间某间房的预约页，params.room 是房间编号',
   'spaces.application': '约好后要交的申请表，params.room 房间编号、params.id 是 spaces.book 返回的 id',
   'hall.apply': '办事大厅一个事项的申请表，params.matter 是 hall.matters.search 的 id；'

@@ -131,7 +131,7 @@ void main() {
     );
     final box = ToolBox(
       assistantTools(memory: false, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       codeRuntime: _runtime,
       context: context, authorization: testAuthSession(context.auth));
     Future<Map<String, dynamic>> call(String name, Map<String, Object?> args) async =>
@@ -161,7 +161,7 @@ void main() {
     );
     final box = ToolBox(
       assistantTools(memory: false, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       codeRuntime: _runtime,
       context: context, authorization: testAuthSession(context.auth));
     final out = jsonDecode((await box.run(ToolCall(id: 'c', name: 'booking_cancel', arguments: '{}'))).content) as Map<String, dynamic>;
@@ -180,7 +180,7 @@ void main() {
       );
       final box = ToolBox(
       assistantTools(memory: false, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       codeRuntime: _runtime,
       context: context, authorization: testAuthSession(context.auth));
       final loop = AgentLoop(model: client, tools: box);

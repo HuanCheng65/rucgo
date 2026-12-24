@@ -86,6 +86,12 @@ class RucBottomFade extends StatelessWidget {
   }
 }
 
+/// 能放进顶栏共用玻璃的东西：图标按钮、打开菜单的按钮。
+///
+/// 顶栏右边有几个这样的按钮时合成一枚玻璃，靠它认。把按钮包成自己的组件（应用的
+/// 「⋯」）时也要写上，漏了就各画一枚。
+abstract interface class RucBarItem implements Widget {}
+
 /// 这一块已经在一枚共用的玻璃里：里面的按钮只画图标，不再各自套玻璃。
 class RucGlassGroup extends InheritedWidget {
   const RucGlassGroup({super.key, required super.child});

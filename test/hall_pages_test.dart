@@ -8,9 +8,12 @@ import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/plugins/kernel.dart';
+import 'package:rucgo/plugins/record_services.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/systems/hall/engine.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/hall.dart';
@@ -267,6 +270,16 @@ class _Reserve implements ReserveRepository {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('样本里没有 ${invocation.memberName}');
 }
 
+class _Matters extends Plugin {
+  @override
+  String get id => 'test.matters';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  void setup(PluginScope scope) =>
+      scope.after(hallMattersData, (list, _) => [for (final m in list) if (m.name != '在学证明') m]);
+}
+
 Future<void> _show(WidgetTester tester, Widget page, {required _Hall hall, _Prefs? prefs}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -318,6 +331,16 @@ void main() {
     await tester.enterText(find.byType(TextField), '成长空间');
     await tester.pump();
     expect(find.text('中关村校区学生社区成长空间预约'), findsOneWidget);
+  });
+
+  testWidgets('应用从目录里去掉的事项，推荐里也不列', (tester) async {
+    await _show(tester, const HallPage(), hall: _Hall());
+    final container = ProviderScope.containerOf(tester.element(find.byType(HallPage)));
+    await container.read(pluginKernelProvider).install(_Matters());
+    await tester.pumpAndSettle();
+    expect(find.text('在学证明'), findsNothing);
+    expect(find.text('6 项'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('专题：点了直接进专题页，按组列；目录里有的原生打开，没有的走网页', (tester) async {

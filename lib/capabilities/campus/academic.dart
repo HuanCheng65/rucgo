@@ -2,11 +2,11 @@
 /// 知道自己是哪种身份；那个身份没有的一项报 not_available。
 library;
 
-import '../../reminders/reminder_plan.dart' show examStart;
 import '../../state/academic.dart';
 import '../../state/graduate.dart';
 import '../../state/identity.dart';
 import '../../plugins/data_services.dart' show scheduleJson;
+import '../../plugins/record_services.dart' show examJson;
 import '../../state/plugged.dart';
 import '../../state/portal.dart';
 import '../../systems/graduate/timetable.dart' show Term, Timetable;
@@ -15,6 +15,7 @@ import '../../systems/undergraduate/free_rooms.dart' show BuildingVacancy;
 import '../../systems/portal/identity.dart';
 import '../capability.dart';
 import 'common.dart';
+import 'records.dart';
 
 /// 日程一次最多查几天。
 const _maxDays = 31;
@@ -62,8 +63,8 @@ List<Capability> academicCapabilities(CampusData data) => [
         version: 1,
         consequence: Consequence.read,
         scope: 'academic:read',
-        description: '本学期的考试（本科）：[{batch, course, time, start, room, seat, conflict}]。time 是学校给的原文，'
-            'start 是从中读出的开考时刻（读不出为 null）；学校通常不给结束时间。研究生报 not_available。只能在 App 打开时取（要用网页里的凭据）。',
+        description: '本学期的考试（本科）：[{batch, course, time, date, from, to, start, room, seat, conflict}]。time 是学校给的原文，'
+            'start 是从中读出的开考时刻（读不出为 null）；学校通常不给结束时间，这时 to 为 null。研究生报 not_available。只能在 App 打开时取（要用网页里的凭据）。',
         run: (caller, a) => school(() async {
           if (await _level(data) != StudyLevel.undergraduate) {
             throw const CapabilityError(CapabilityError.notAvailable, '只有本科生有考试安排');
@@ -71,15 +72,7 @@ List<Capability> academicCapabilities(CampusData data) => [
           return [
             for (final (batch, exams) in await data.get(examsProvider.future))
               for (final e in exams)
-                {
-                  'batch': batch.name,
-                  'course': e.course,
-                  'time': e.time,
-                  'start': switch (examStart(e)) { final d? => local(d), null => null },
-                  'room': e.room,
-                  'seat': e.seat,
-                  'conflict': e.conflict,
-                },
+                examJson(batch, e),
           ];
         }),
       ),
@@ -255,36 +248,11 @@ List<Capability> academicCapabilities(CampusData data) => [
                 ? terms.initial
                 : terms.terms.where((t) => t.code == wanted).firstOrNull ??
                     (throw CapabilityError(CapabilityError.invalid, '没有学期 $wanted'));
-            final catalog = await data.get(courseCatalogProvider.future);
-            final result = await catalog.searchCourses(term, keyword, page: page);
+            final result = await data.get(courseSearchProvider((term, keyword, page)).future);
             return {
               'term': term.code,
               'total': result.total,
-              'courses': [
-                for (final c in result.courses)
-                  {
-                    'code': c.code,
-                    'name': c.name,
-                    'className': c.className,
-                    'department': c.department,
-                    'category': c.category,
-                    'credits': c.credits,
-                    'teacher': c.teacher,
-                    'campus': c.campus,
-                    'enrolled': c.enrolled,
-                    'capacity': c.capacity,
-                    'sessions': [
-                      for (final s in c.sessions)
-                        {
-                          'weekday': s.slot?.weekday,
-                          'firstPeriod': s.slot?.firstPeriod,
-                          'lastPeriod': s.slot?.lastPeriod,
-                          'weeks': s.span,
-                          'room': s.room,
-                        },
-                    ],
-                  },
-              ],
+              'courses': [for (final c in result.courses) courseOfferingJson(c)],
             };
           });
         },

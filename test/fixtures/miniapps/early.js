@@ -1,30 +1,8 @@
 "use strict";
 var __app = (() => {
   var __defProp = Object.defineProperty;
-  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
-  var __getOwnPropNames = Object.getOwnPropertyNames;
-  var __hasOwnProp = Object.prototype.hasOwnProperty;
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
-  var __export = (target, all) => {
-    for (var name in all)
-      __defProp(target, name, { get: all[name], enumerable: true });
-  };
-  var __copyProps = (to, from, except, desc) => {
-    if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
-    }
-    return to;
-  };
-  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
-
-  // examples/early/App.tsx
-  var App_exports = {};
-  __export(App_exports, {
-    default: () => Home
-  });
 
   // sdk/rucgo.ts
   var g = globalThis;
@@ -36,7 +14,9 @@ var __app = (() => {
     events: [],
     tile: false,
     wraps: [],
-    hooks: []
+    hooks: [],
+    replaces: [],
+    skills: []
   };
   var surface = g.__surface === true;
   function state(initial, site) {
@@ -430,7 +410,9 @@ var __app = (() => {
     application: "hall.applications.events@1",
     repair: "repair.tickets.events@1",
     todo: "agenda.todos.events@1",
-    mail: "mail.messages.events@1"
+    mail: "mail.messages.events@1",
+    homework: "courses.homework.events@1",
+    courseware: "courses.files.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -561,6 +543,10 @@ var __app = (() => {
       if (now - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
     });
   }
+  function settings(page) {
+    declarations.settings = true;
+    rt.page("settings", () => page({}));
+  }
   var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
   var tileFn = null;
   var tileDirty = true;
@@ -618,6 +604,8 @@ var __app = (() => {
       console.warn(`磁贴没交上：${e?.message ?? e}`);
     });
   }
+  var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function exported() {
     const out = {};
     for (const [k, v] of Object.entries(g.__app ?? {})) {
@@ -686,8 +674,6 @@ var __app = (() => {
   Original.AfterTitle = part("AfterTitle");
   Original.BelowInfo = part("BelowInfo");
   Original.TopRight = part("TopRight");
-  var wraps = /* @__PURE__ */ new Map();
-  var twice = /* @__PURE__ */ new Set();
   function wrap(point, fn) {
     const again = wraps.has(point);
     wraps.set(point, fn);
@@ -733,6 +719,7 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (point.startsWith("remi.card:") && !samples[point]) continue;
       if (twice.has(point)) {
         out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
         continue;
@@ -931,6 +918,7 @@ var __app = (() => {
     if (value.data == null) return value.error ? error : h("Loading", {});
     return h(Fragment, {}, error || null, render(value.data));
   }
+  var Link = (props) => h("Link", press(props));
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
@@ -972,7 +960,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
-  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) fn.$ui = name;
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Link, Segmented, Button, Loaded, List })) fn.$ui = name;
 
   // examples/early/App.tsx
   var __LZ0 = ["value"];
@@ -992,7 +980,8 @@ var __app = (() => {
     "agent.prompt.turn@1",
     (sections) => quiet.names.length ? [...sections, { id: "early", text: `用户不需要早八提醒的课：${quiet.names.join("、")}。` }] : sections
   );
-  function Home() {
+  settings(Settings);
+  function Settings() {
     return /* @__PURE__ */ __h(Page, { title: "早八" }, /* @__PURE__ */ __h(Section, { title: "不标出的课", empty: "课表里的早八都会标出" }, quiet.names.map(__memo("App.tsx:1", [], (name) => /* @__PURE__ */ __h(
       Row,
       {
@@ -1002,6 +991,5 @@ var __app = (() => {
       }
     )))));
   }
-  return __toCommonJS(App_exports);
 })();
-globalThis.App = __app.default;
+globalThis.App = (__app || {}).default;

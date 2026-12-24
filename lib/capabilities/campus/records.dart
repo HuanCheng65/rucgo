@@ -2,13 +2,38 @@
 /// 地方（plugins/details.dart）带的数据是同一份，应用拿编号对得上。
 library;
 
+import '../../systems/activities/activity.dart' show ActivitySummary, JoinedActivity;
 import '../../systems/booking/booking.dart' show Reservation;
+import '../../systems/course_catalog.dart' show CourseOffering;
 import '../../systems/hall/hall.dart' show HallApplication;
 import '../../systems/portal/notice.dart' show Notice;
 import '../../systems/repair/repair.dart' show RepairTicket;
 import '../../systems/reserve/reserve.dart' show ReserveOrder;
 import '../../systems/visitor/visitor.dart' show VisitorBooking;
 import 'common.dart';
+
+Map<String, Object?> courseOfferingJson(CourseOffering c) => {
+  'code': c.code,
+  'name': c.name,
+  'className': c.className,
+  'department': c.department,
+  'category': c.category,
+  'credits': c.credits,
+  'teacher': c.teacher,
+  'campus': c.campus,
+  'enrolled': c.enrolled,
+  'capacity': c.capacity,
+  'sessions': [
+    for (final s in c.sessions)
+      {
+        'weekday': s.slot?.weekday,
+        'firstPeriod': s.slot?.firstPeriod,
+        'lastPeriod': s.slot?.lastPeriod,
+        'weeks': s.span,
+        'room': s.room,
+      },
+  ],
+};
 
 Map<String, Object?> reservationJson(Reservation r) => {
   'id': r.id,
@@ -72,4 +97,26 @@ Map<String, Object?> noticeJson(Notice n) => {
   'publishedAt': local(n.publishedAt),
   'pinned': n.pinned,
   'read': n.read,
+};
+
+Map<String, Object?> activityJson(ActivitySummary x) => {
+  'id': x.id,
+  'name': x.name,
+  'begin': local(x.begin),
+  'end': local(x.end),
+  'location': x.location,
+  'campus': x.campus,
+  'awardsPoints': x.awardsPoints,
+  'progress': x.progress,
+  'registration': x.registration,
+  'capacity': x.capacity,
+  'registered': x.registered,
+};
+
+Map<String, Object?> joinedActivityJson(JoinedActivity x) => {
+  'id': x.id,
+  'name': x.name,
+  'begin': local(x.begin),
+  'end': local(x.end),
+  'location': x.location,
 };

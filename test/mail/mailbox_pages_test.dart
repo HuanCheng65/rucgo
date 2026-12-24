@@ -15,7 +15,9 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/model_usage.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassButton;
+import 'package:rucgo/capabilities/campus/mail.dart' show mailKeyProvider;
 import 'package:rucgo/design/floating.dart';
+import 'package:rucgo/miniapp/permissions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
@@ -40,6 +42,7 @@ import 'package:rucgo/ui/mail/mailbox_page.dart';
 
 import '../agent/scripted_model.dart';
 import '../support/fake_web.dart';
+import '../support/fills.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart';
 import 'fake_mail.dart';
@@ -322,6 +325,7 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       languageDetectorProvider.overrideWithValue((text) async => RegExp(r'[\u4e00-\u9fff]').hasMatch(text) ? 'zh' : 'en'),
       if (store != null) mailStoreProvider.overrideWithValue(store),
       mailClientProvider.overrideWithValue(mail),
+      mailKeyProvider.overrideWith((ref) async => List.filled(32, 7)),
       if (post != null) unsubscribePostProvider.overrideWithValue(post),
       mailAccountsProvider.overrideWith(() => _Accounts(accounts)),
       mailDeskProvider.overrideWith((ref) => deskOf(mail, accounts)),
@@ -334,6 +338,7 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(brightness),
+        builder: fillsHost,
         home: Builder(
           builder: (context) => Center(
             child: TextButton(
@@ -395,6 +400,37 @@ void main() {
       await _end(tester);
     });
   }
+
+  testWidgets('迷你应用往一封邮件里放东西、改标题，正文页底部也能放；没让它用的邮箱看不到', (tester) async {
+    await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('mail-fills');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      AppPermissions.useRoot(dir);
+      await AppPermissions.setMailbox('fills', 'qq', false);
+    });
+    await installFills(tester, source: '''
+wrap('mail.item@1', (m, Original) => h(Original, m.title === '读书会场地' ? { title: '读书会', struck: true } : null,
+  h('Original.AfterTitle', null, h('Badge', { text: '后', tone: 'warning' })),
+  h('Original.BelowInfo', null, h('Text', { text: m.mailbox + ' ' + m.from.name + ' ' + (m.id.length > 20) }))));
+wrap('mail.item.detail@1', (m, Original) => h('Button', { text: '记下' + m.title }));
+''');
+    await _show(tester, prefs: const MailPrefs(todo: true));
+    await _settle(tester);
+    expect(find.text('zhangyu@ruc.edu.cn 王同学 true'), findsOneWidget);
+    expect(find.textContaining('示例票务 true'), findsNothing, reason: '没让它用这个邮箱');
+    await shotFills(tester, 'mail-list');
+    await tester.scrollUntilVisible(find.text('读书会'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.text('读书会场地'), findsNothing);
+    await tester.scrollUntilVisible(find.text('小组作业分工'), -200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('小组作业分工'));
+    await _read(tester);
+    expect(find.text('记下小组作业分工'), findsOneWidget);
+    await _settle(tester);
+    expect(tester.getRect(find.text('记下小组作业分工')).bottom, lessThan(tester.getRect(find.text('回复全部')).top));
+    await shotFills(tester, 'mail-detail');
+    expect(tester.takeException(), isNull);
+    await _end(tester);
+  });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
     final dark = brightness == Brightness.dark ? '-dark' : '';

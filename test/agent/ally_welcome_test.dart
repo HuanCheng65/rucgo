@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
@@ -136,7 +135,6 @@ void main() {
         chatModelFactoryProvider.overrideWithValue((_) => model),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
-        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         chatStoreProvider.overrideWithValue(store),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),

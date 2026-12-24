@@ -19,8 +19,10 @@ import '../mail/mail_labels.dart';
 import '../../reminders/reminder_plan.dart';
 import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
+import '../../plugins/reminder_services.dart' show reminderPluginPrefix;
 import '../../state/reminders.dart';
 import '../card/card_format.dart';
+import 'plugin_settings.dart';
 import 'settings_widgets.dart';
 
 /// 通知：App 发的全部通知。最上面「上课期间不通知」对全部通知生效；下面按来源列出各类
@@ -95,7 +97,11 @@ class RemindersPage extends ConsumerWidget {
       await planTaskNoticeBatch(container);
     }
 
+    Widget? taken(ReminderKind kind, String title) =>
+        providedByApp(context, ref, '$reminderPluginPrefix${kind.name}', title);
+
     Widget timed(ReminderKind kind, String title) {
+      if (taken(kind, title) case final row?) return row;
       final on = choices.on[kind]!;
       final tile = SettingsTile(
         title: title,
@@ -118,6 +124,7 @@ class RemindersPage extends ConsumerWidget {
     }
 
     Widget threshold(ReminderKind kind, String title, String? below) {
+      if (taken(kind, title) case final row?) return row;
       final on = choices.on[kind]!;
       final c = context.colors;
       return SettingsTile(
@@ -196,26 +203,26 @@ class RemindersPage extends ConsumerWidget {
               SettingsGroup(
                 children: [
                   if (graduate)
-                    SettingsSwitchTile(
+                    taken(ReminderKind.grades, l10n.reminderGrades) ?? SettingsSwitchTile(
                       title: l10n.reminderGrades,
                       subtitle: l10n.reminderGradesNote,
                       value: choices.on[ReminderKind.grades]!,
                       onChanged: (v) => toggle(ReminderKind.grades, v),
                     ),
                   if (obe) ...[
-                    SettingsSwitchTile(
+                    taken(ReminderKind.homework, l10n.reminderHomework) ?? SettingsSwitchTile(
                       title: l10n.reminderHomework,
                       subtitle: l10n.reminderHomeworkNote,
                       value: choices.on[ReminderKind.homework]!,
                       onChanged: (v) => toggle(ReminderKind.homework, v),
                     ),
-                    SettingsSwitchTile(
+                    taken(ReminderKind.courseware, l10n.reminderCourseware) ?? SettingsSwitchTile(
                       title: l10n.reminderCourseware,
                       value: choices.on[ReminderKind.courseware]!,
                       onChanged: (v) => toggle(ReminderKind.courseware, v),
                     ),
                   ],
-                  SettingsSwitchTile(
+                  taken(ReminderKind.applications, l10n.reminderApplications) ?? SettingsSwitchTile(
                     title: l10n.reminderApplications,
                     value: choices.on[ReminderKind.applications]!,
                     onChanged: (v) => toggle(ReminderKind.applications, v),

@@ -100,6 +100,8 @@ export interface SectionProps extends WithChildren {
   moreLabel?: string;
   /** 没有行时显示的话（这时不画空卡片）。 */
   empty?: string;
+  /** 卡片下面的一句话：里面几项合起来有什么后果、有什么限制。标题说清了就不写。 */
+  note?: string;
   /** 给了就能长按一行拖动排序。松手时收到原来的位置和新位置。 */
   onMove?: (from: number, to: number) => void;
 }
@@ -175,6 +177,8 @@ export type FieldProps = FieldBase & (
       /** 用户按了键盘上的回车（完成）。不给 value 时，交出去以后输入框清空，好接着填下一条。 */
       onSubmit?: (v: string) => void;
     }
+  /** 密钥、口令：输入的字不显示，右边有按钮可以看。 */
+  | { type: 'password'; value?: string; placeholder?: string; onChange?: (v: string) => void }
   | {
       type: 'number';
       /** 空着是 null。 */
@@ -209,13 +213,14 @@ export interface SearchProps {
 /** 搜索框。放在页面最上面（Page 的第一个孩子）；结果放在它下面。 */
 export const Search = native<SearchProps>('Search');
 
-export interface ChoiceProps {
-  value: string;
-  onChange: (v: string) => void;
+export type ChoiceProps = {
   /** 文字、{ value, label }，或带第二行小字的 { value, label, detail }。 */
   options: (string | Option)[];
-}
-/** 从几项里选一项：一项一行，选中的一行右边打勾。放在 Section 里。 */
+} & (
+  | { multiple?: false; value: string; onChange: (v: string) => void }
+  | { multiple: true; value: string[]; onChange: (v: string[]) => void }
+);
+/** 从几项里选一项，或选几项（multiple）：一项一行，选中的右边打勾。放在 Section 里。 */
 export function Choice({ options, ...props }: ChoiceProps): JSX.Element {
   return h('Choice', { ...props, options: options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o)) });
 }
@@ -276,6 +281,8 @@ export interface ButtonProps extends Pressable {
   disabled?: boolean;
   icon?: IconName;
   flex?: number;
+  /** 清空、删除这类：红字。放在 Section 里是一行。 */
+  danger?: boolean;
 }
 export function Button({ children, ...props }: ButtonProps): JSX.Element {
   return h('Button', press(props), children);
@@ -301,7 +308,24 @@ export function Loaded<T>({ value, children }: { value: Resource<T>; children: (
   return h(Fragment, {}, error || null, render(value.data));
 }
 
-export const Toggle = native<{ label: string; value: boolean; onChange: (v: boolean) => void }>('Toggle');
+export interface LinkProps {
+  label: string;
+  /** 第二行的小字：里面能设置什么。名字说清了就不写。 */
+  detail?: string;
+  /** 右边写的现在的取值（「2 门」「每天 08:00」）。 */
+  value?: string;
+  /** 打开哪一页。 */
+  to: Component;
+}
+/** 点了打开下一页的一行，行尾有 ›，和 App 设置里的一样。放在 Section 里，多用在设置页；数据列表用 Row。 */
+export const Link = (props: LinkProps): JSX.Element => h('Link', press(props));
+
+export const Toggle = native<{
+  label: string;
+  /** 第二行的小字：打开以后会怎样。名字说清了就不写。 */
+  detail?: string;
+  value: boolean; onChange: (v: boolean) => void;
+}>('Toggle');
 export const Slider = native<{
   label: string; value: number; min?: number; max?: number; step?: number; unit?: string; onChange: (v: number) => void;
 }>('Slider');
@@ -550,4 +574,4 @@ export function List<T>({ items, children, more, flex }: ListProps<T>): JSX.Elem
 }
 
 // 包了一层的组件挂上名字：制作环境试画时按名字查参数（见 runtime.js 的 checkProps）。
-for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) (fn as any).$ui = name;
+for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Link, Segmented, Button, Loaded, List })) (fn as any).$ui = name;

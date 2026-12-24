@@ -23,6 +23,7 @@ enum AppPermission {
   payments('payments'),
   records('records'),
   location('location', background: false),
+  conversations('conversations'),
   me('me', levels: false),
   apps('apps'),
   school('school'),
@@ -141,6 +142,8 @@ const _reads = <String, (AppPermission, String)>{
   'agenda.todos.complete': (AppPermission.todos, PermissionNeed.add),
   'agenda.todos.remove': (AppPermission.todos, PermissionNeed.add),
   'agenda.todos.events': (AppPermission.todos, PermissionNeed.add),
+  'courses.homework.events': (AppPermission.todos, 'homework'),
+  'courses.files.events': (AppPermission.schedule, 'courseware'),
   'academic.grades.list': (AppPermission.grades, 'grades'),
   'academic.grades.events': (AppPermission.grades, 'grades'),
   'academic.program.progress': (AppPermission.grades, 'credits'),
@@ -170,6 +173,9 @@ const _reads = <String, (AppPermission, String)>{
   'location.here': (AppPermission.location, PermissionNeed.building),
   'location.distance': (AppPermission.location, PermissionNeed.building),
   'location.coordinates': (AppPermission.location, PermissionNeed.coordinates),
+  'remi.conversations.list': (AppPermission.conversations, 'chats'),
+  'remi.conversations.read': (AppPermission.conversations, 'chats'),
+  'remi.conversations.search': (AppPermission.conversations, 'chats'),
   'me.profile.get': (AppPermission.me, 'profile'),
 };
 

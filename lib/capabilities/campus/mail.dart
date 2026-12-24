@@ -17,6 +17,9 @@ import '../../mail/mail_desk.dart';
 import '../../mail/mail_tidy.dart';
 import '../../state/mail.dart';
 import '../../state/mail_tidy.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+
 import '../capability.dart';
 import '../permissions.dart';
 import 'common.dart';
@@ -38,17 +41,23 @@ class MailIds {
   MailIds(this._root);
 
   final Future<Directory> Function() _root;
-  Future<List<int>>? _key;
 
-  Future<List<int>> _secret() => _key ??= () async {
-    final file = File('${(await _root()).path}/mail.key');
+  /// 各处用的是同一个文件：一个进程里只读、只建一次。
+  static final _keys = <String, Future<List<int>>>{};
+
+  Future<List<int>> secret() async {
+    final path = '${(await _root()).path}/mail.key';
+    return _keys[path] ??= _load(File(path));
+  }
+
+  static Future<List<int>> _load(File file) async {
     if (await file.exists()) return base64Decode(await file.readAsString());
     final random = Random.secure();
     final key = [for (var i = 0; i < 32; i++) random.nextInt(256)];
     await file.parent.create(recursive: true);
     await file.writeAsString(base64Encode(key), flush: true);
     return key;
-  }();
+  }
 
   static String _digest(String? messageId) =>
       messageId == null ? '' : base64Url.encode(sha256.convert(utf8.encode(messageId)).bytes.sublist(0, 6));
@@ -57,13 +66,17 @@ class MailIds {
       base64Url.encode(Hmac(sha256, key).convert(utf8.encode('$caller\n$body')).bytes.sublist(0, 9));
 
   Future<String> of(CapabilityCaller caller, {required String account, required int uid, String? messageId}) async {
+    return sealed(await secret(), caller.id, account: account, uid: uid, messageId: messageId);
+  }
+
+  static String sealed(List<int> key, String app, {required String account, required int uid, String? messageId}) {
     final body = base64Url.encode(utf8.encode(jsonEncode([account, uid, _digest(messageId)]))).replaceAll('=', '');
-    return '$body.${_seal(await _secret(), caller.id, body)}';
+    return '$body.${_seal(key, app, body)}';
   }
 
   Future<({String account, int uid, String digest})> open(CapabilityCaller caller, String id) async {
     final [body, ...rest] = id.split('.');
-    if (rest.length != 1 || rest.single != _seal(await _secret(), caller.id, body)) {
+    if (rest.length != 1 || rest.single != _seal(await secret(), caller.id, body)) {
       throw invalid('没有编号为 $id 的邮件，只能用 mail.list 或 on(\'mail\') 给出的编号');
     }
     final [account as String, uid as int, digest as String] =
@@ -75,7 +88,7 @@ class MailIds {
 }
 
 /// 一封邮件交给应用的字段。编号另加。
-Map<String, Object?> _fields(MailSummary m, String address) => {
+Map<String, Object?> mailFields(MailSummary m, String address) => {
   'mailbox': address,
   'from': {'name': m.from.name, 'address': m.from.address},
   'title': m.subject,
@@ -91,8 +104,14 @@ Map<String, Object?> mailEventData(MailSummary m, MailAccount account) => {
   'account': m.account,
   'uid': m.uid,
   'messageId': m.messageId,
-  ..._fields(m, account.address),
+  ...mailFields(m, account.address),
 }..remove('at');
+
+/// 邮件编号的密钥，页面上的一条与能力用同一份。
+final mailKeyProvider = FutureProvider<List<int>>(
+  (ref) => MailIds(() async => Directory('${(await getApplicationSupportDirectory()).path}/capabilities')).secret(),
+  name: 'mailKey',
+);
 
 List<Capability> mailCapabilities(
   CampusData data,
@@ -267,7 +286,7 @@ List<Capability> mailCapabilities(
             for (final m in mails.take(limit))
               {
                 'id': await ids.of(caller, account: m.account, uid: m.uid, messageId: m.messageId),
-                ..._fields(m, boxes[m.account]!.address),
+                ...mailFields(m, boxes[m.account]!.address),
               },
           ],
           'failed': failed,
@@ -288,7 +307,7 @@ List<Capability> mailCapabilities(
         final files = [for (final f in m.attachments) {'name': f.name, 'size': f.size}];
         return {
           'id': id,
-          ..._fields(mail, desk.account(mail.account)!.address)..remove('subscription'),
+          ...mailFields(mail, desk.account(mail.account)!.address)..remove('subscription'),
           'text': m.text,
           'to': people(mail.to),
           'cc': people(mail.cc),

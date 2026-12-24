@@ -9,6 +9,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/academic.dart';
+import '../../state/plugged.dart';
 import '../../systems/course_catalog.dart';
 import '../../systems/graduate/timetable.dart';
 import '../async_view.dart';
@@ -42,7 +43,7 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
   Term? _term;
 
   /// 第二页起往后取到的，按（学期, 关键字）分开存；第一页在 provider 里。
-  final _more = <(String, String), List<CourseOffering>>{};
+  final _more = <(String, String), List<CoursePage>>{};
   bool _loadingMore = false;
 
   @override
@@ -51,18 +52,20 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
     super.dispose();
   }
 
-  Future<void> _loadMore(Term term, int loaded) async {
+  Future<void> _loadMore(Term term) async {
     setState(() => _loadingMore = true);
     final key = (term.code, _query);
-    final result = await AsyncValue.guard(() async {
-      final catalog = await ref.read(courseCatalogProvider.future);
-      return catalog.searchCourses(term, _query, page: loaded ~/ coursePageSize + 1);
-    });
+    // 数取过几页，不数取到几门：应用可能去掉了几门。
+    final page = 2 + (_more[key]?.length ?? 0);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final result = await AsyncValue.guard(
+      () => container.readSettled(courseSearchProvider((term, key.$2, page)).future),
+    );
     if (!mounted) return;
     setState(() => _loadingMore = false);
     switch (result) {
       case AsyncData(:final value):
-        setState(() => (_more[key] ??= []).addAll(value.courses));
+        setState(() => (_more[key] ??= []).add(value));
       case AsyncError(:final error):
         final l10n = L10n.of(context);
         ScaffoldMessenger.of(context)
@@ -125,10 +128,11 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
             padding: const EdgeInsets.only(bottom: Gap.xxl),
             children: [
               RucAsync(
-                value: ref.watch(courseSearchProvider((term, _query))),
-                onRetry: () => ref.invalidate(courseSearchProvider((term, _query))),
+                value: ref.watch(courseSearchProvider((term, _query, 1))),
+                onRetry: () => ref.invalidate(courseSearchProvider((term, _query, 1))),
                 data: (first) {
-                  final all = [...first.courses, ...?_more[(term.code, _query)]];
+                  final pages = [first, ...?_more[(term.code, _query)]];
+                  final all = [for (final p in pages) ...p.courses];
                   if (all.isEmpty) return RucMessage(text: l10n.courseSearchEmpty);
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -139,10 +143,10 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                       ),
                       RucLoadMore(
                         key: ValueKey((term.code, _query)),
-                        hasMore: all.length < first.total,
+                        hasMore: pages.length * coursePageSize < first.total,
                         busy: _loadingMore,
                         label: l10n.activitiesLoadMore,
-                        onLoadMore: () => _loadMore(term, all.length),
+                        onLoadMore: () => _loadMore(term),
                         buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
                         children: [
                           for (final c in all)

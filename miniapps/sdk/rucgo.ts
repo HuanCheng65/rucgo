@@ -72,9 +72,12 @@ const declarations: {
   mail: MailFilter[];
   events: string[];
   tile: boolean;
+  settings?: boolean;
   every?: number;
   wraps: string[];
   hooks: { kind: 'after' | 'before' | 'provide'; name: string }[];
+  replaces: string[];
+  skills: { name: string; description: string; body: string }[];
 } = (g.__rucgoDeclarations = {
   sms: [],
   mail: [],
@@ -82,6 +85,8 @@ const declarations: {
   tile: false,
   wraps: [],
   hooks: [],
+  replaces: [],
+  skills: [],
 });
 
 /** 这一份只负责画 wrap（App 界面线程里那份，见 wrap()）：不办能力、不写数据。 */
@@ -319,7 +324,7 @@ export interface CapabilityError extends Error {
 
 /** 要用户允许的权限。每项在 app.json 的 permissions 里写用途。 */
 export type PermissionName =
-  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'location' | 'me' | 'notify' | 'ai';
+  | 'sms' | 'mail' | 'mailManage' | 'schedule' | 'todos' | 'grades' | 'card' | 'payments' | 'records' | 'location' | 'conversations' | 'me' | 'notify' | 'ai';
 
 export interface PermissionState {
   /** granted 允许了，denied 不允许，unasked 还没问（或每次询问）。 */
@@ -396,6 +401,47 @@ export const store = {
   keys: (): Promise<string[]> => call('store.keys@1'),
 };
 
+export interface FileEntry {
+  /** 相对自己文件夹的路径，如 'topics/自习.md'。 */
+  path: string;
+  /** 字节数。 */
+  size: number;
+  modified: Date;
+}
+
+/**
+ * 这个应用自己的文件夹，存在本机。路径是相对的，用 / 分文件夹，写的时候自动建。一篇篇的文字、要整个换掉的大块
+ * 内容放这里；要跟着界面更新的列表、开关用 stored。一共最大 50 MB，一个文件最大 5 MB。删掉应用时一起删。
+ *
+ *   await files.write('topics/自习.md', text);
+ *   const text = await files.read('topics/自习.md');   // 没有是 null
+ *   const hits = await files.search('图书馆 三层');     // 哪个文件、第几行
+ */
+export const files = {
+  list: async (folder?: string): Promise<FileEntry[]> =>
+    ((await call('files.list@1', { folder })) as (Omit<FileEntry, 'modified'> & { modified: string })[]).map((f) => ({
+      ...f,
+      modified: new Date(f.modified),
+    })),
+  /** 读文字；没有这个文件是 null。 */
+  read: (path: string): Promise<string | null> => call('files.read@1', { path }),
+  readBytes: async (path: string): Promise<Uint8Array | null> => {
+    const text = (await call('files.read@1', { path, as: 'base64' })) as string | null;
+    return text === null ? null : Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+  },
+  /** 写一个文件，已有的整个换掉。 */
+  write: (path: string, content: string | Uint8Array): Promise<void> =>
+    call(
+      'files.write@1',
+      typeof content === 'string' ? { path, text: content } : { path, base64: btoa(Array.from(content, (b) => String.fromCharCode(b)).join('')) },
+    ),
+  /** 删掉一个文件或整个文件夹。 */
+  remove: (path: string): Promise<void> => call('files.remove@1', { path }),
+  /** 找字：几个词用空格分开，要同时出现在一行里。 */
+  search: (query: string, options: { folder?: string; limit?: number } = {}): Promise<{ path: string; line: number; text: string }[]> =>
+    call('files.search@1', { query, ...options }),
+};
+
 // 用户没有允许通知：不发，也不算出错。记下来，允许了再补。
 let notifyRefused = false;
 const quietly = (p: Promise<void>): Promise<void> =>
@@ -432,12 +478,13 @@ export type AppPage =
   | 'card' | 'power' | 'netFee' | 'waterCode' | 'repair' | 'canteen'
   | 'booking' | 'communitySpace' | 'sports' | 'reservations'
   | 'notices' | 'mail' | 'news' | 'activities' | 'hall' | 'applications' | 'visitor' | 'fees' | 'income' | 'paycode'
-  | 'spaces.room' | 'spaces.application' | 'hall.apply' | 'mail.compose';
+  | 'homework' | 'spaces.room' | 'spaces.application' | 'hall.apply' | 'mail.compose';
 
 /**
  * 打开 RUCGo 的一个页面（要声明 pages）。只能在用户正看着这个应用时调，比如按钮的 onPress 里；
  * 页面里的事由用户自己操作，应用替不了用户提交。
  *   openPage('timetable', { week: 5 })                   课表第 5 周
+ *   openPage('homework', { id })                         一项作业（id 是 todos.list 里 source 为 handin、obe 的，或作业事件的 homeworkId）
  *   openPage('spaces.room', { room })                    成长空间某间房的预约页
  *   openPage('spaces.application', { room, id })         约好后要交的申请表（id 是 spaces.book 返回的）
  *   openPage('hall.apply', { matter, values })           办事大厅某个事项的申请表（matter 是 hall.search 的 id）；
@@ -764,6 +811,43 @@ export const location = {
     call('location.distance@1', { to }),
   /** 坐标（GCJ-02），accuracy 是误差半径（米）。上面两个够用就不要取它：弹窗会写明要的是精确坐标。 */
   coordinates: (): Promise<{ lng: number; lat: number; accuracy: number }> => call('location.coordinates@1'),
+};
+
+/** 用户与 Remi 的一段对话。 */
+export interface Conversation {
+  id: string;
+  title: string;
+  started: Date;
+  /** 最后一问的时间。 */
+  updated: Date;
+}
+
+export interface Exchange {
+  /** 哪一段对话。 */
+  conversation: string;
+  at: Date;
+  question: string;
+  answer: string;
+}
+
+const exchanges = async (p: Promise<any>): Promise<Exchange[]> => (await p).map((e: any) => ({ ...e, at: new Date(e.at) }));
+
+/**
+ * 用户与 Remi 以前的对话，只能读。permissions 写 conversations；在 Remi 用的动作、every 里读的，还要写 background。
+ */
+export const conversations = {
+  /** 各段对话，最近的在前。limit 最多 100，默认 20。 */
+  list: async (options: { limit?: number } = {}): Promise<Conversation[]> =>
+    ((await call('remi.conversations.list@1', options)) as any[]).map((c) => ({
+      ...c,
+      started: new Date(c.started),
+      updated: new Date(c.updated),
+    })),
+  /** 一段对话里的各问各答，按先后。 */
+  read: (id: string): Promise<Exchange[]> => exchanges(call('remi.conversations.read@1', { id })),
+  /** 几个词用空格分开，要出现在同一问里。最近的在前。 */
+  search: (query: string, options: { limit?: number } = {}): Promise<Exchange[]> =>
+    exchanges(call('remi.conversations.search@1', { query, ...options })),
 };
 
 /** 成长空间的一间房。 */
@@ -1788,6 +1872,36 @@ export interface RepairEvent extends StateEvent {
   status: 'processing' | 'done' | 'returned' | 'canceled';
 }
 
+/** 课程平台（OBE）上新布置的作业，或改了截止。用户自己添加的材料不在这里。用户没登录课程平台时没有。 */
+export interface HomeworkEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  /** 同 todos.list 的 id，也交给 openPage('homework', { id })。 */
+  homeworkId: string;
+  title: string;
+  /** 课程名。 */
+  course: string;
+  /** 哪门课，同 timetable() 里课的 id；课表里没有这门课为 null。 */
+  courseId: string | null;
+  /** YYYY-MM-DDTHH:mm:ss，没有截止为 null。 */
+  due: string | null;
+  /** 改了截止的，是原来的截止（原来没有截止是空的）；新布置的为 null。 */
+  was: string | null;
+}
+
+/** 课程平台上的新课件。at 是上传的时间。 */
+export interface CoursewareEvent {
+  id: number;
+  at: string;
+  foundAt: string;
+  fileId: string;
+  /** 文件名。 */
+  name: string;
+  course: string;
+  courseId: string | null;
+}
+
 /** 这个应用添加的待办被用户（或应用自己）勾选完成、恢复成没做完、移除。 */
 export interface TodoEvent {
   id: number;
@@ -1812,6 +1926,10 @@ export interface Events {
   mail: MailEvent;
   /** permissions 写 todos。 */
   todo: TodoEvent;
+  /** permissions 写 todos。 */
+  homework: HomeworkEvent;
+  /** permissions 写 schedule。 */
+  courseware: CoursewareEvent;
   /** permissions 写 payments。 */
   'card.trade': CardTradeEvent;
   /** 要声明 notices:read。 */
@@ -1846,6 +1964,8 @@ const eventCapability: Record<string, string> = {
   repair: 'repair.tickets.events@1',
   todo: 'agenda.todos.events@1',
   mail: 'mail.messages.events@1',
+  homework: 'courses.homework.events@1',
+  courseware: 'courses.files.events@1',
 };
 
 const eventListeners: { kind: string; filter: object | null; key: string; handle: (e: any) => unknown }[] = [];
@@ -1863,6 +1983,8 @@ let eventsScanning = false;
  *   on('grade', null, (g) => …)                     // 出了新成绩（g.was 为 null）或成绩改了
  *   on('repair', { status: 'done' }, (r) => …)
  *   on('todo', { status: 'done' }, (t) => …)        // 用户勾选了这个应用添加的待办
+ *   on('homework', null, (h) => …)                  // 课程平台有新作业（h.was 为 null）或改了截止
+ *   on('courseware', { course: '并行计算' }, (f) => …) // 有新课件
  *   on('mail', { from: '教务处' }, (m) => …)         // 新邮件，m.mailId 给 mail.get 用
  *   on('sms', { contains: ['取件码'] }, (m) => …)   // 同 sms.on
  *
@@ -2105,6 +2227,21 @@ function runDueJobs() {
   });
 }
 
+// ---------------------------------------------------------------- 设置页
+
+/**
+ * 这个应用的设置页。写了以后，App 设置里这个应用的管理页、应用右上角的「⋯」里都有「设置」，点了打开它，自己的页面上
+ * 不用再放设置按钮。page 和 open() 打开的页面一样写，最外层是 <Page title="设置">。
+ *
+ *   settings(Settings);
+ *
+ * 只改 App 别处、没有自己页面的应用可以只写设置页，不写 export default：打开应用就是它，这时标题写应用名。
+ */
+export function settings(page: Component): void {
+  declarations.settings = true;
+  rt.page('settings', () => page({}));
+}
+
 // ---------------------------------------------------------------- 磁贴
 
 /** 磁贴的大小，以格计：宽 1–4、高 1–2。 */
@@ -2187,6 +2324,10 @@ function reconcileTile() {
   });
 }
 
+/** 改 App 的各处怎么画，见 wrap()。 */
+const wraps = new Map<string, (props: any, original: any) => Drawn>();
+const twice = new Set<string>();
+
 // ---------------------------------------------------------------- 对外接口
 
 /**
@@ -2200,14 +2341,39 @@ export interface View<T> {
   readonly type: Schema<T>;
   readonly get: () => T;
 }
-export function view<T>(get: () => T, options: { describe: string; type: Schema<T> }): View<T> {
-  return { kind: 'view', get, ...options };
+export function view<T>(get: () => T, options: { describe: string; type: Schema<T>; card?: Card<T> }): View<T> {
+  return { kind: 'view', get, ...options, card: cardOf(options.card) } as View<T>;
+}
+
+/**
+ * 在 Remi 的回答里把数据画成一张卡片：写在 view、action 的 card 里，参数是 view 的值、动作的返回值（时间是 ISO 文字）。
+ * Remi 用到时决定要不要放、放在哪。卡片的外框和标题由 App 画，这里交回里面的内容：Row、Text、Badge、Button 这些。
+ * 规矩同 wrap：只读数据、算界面，按钮照常写。重开旧对话时照当时的数据再画一遍；应用删了，只剩标题。
+ *
+ *   export const waiting = view(() => parcels.filter((p) => !p.picked), {
+ *     describe: '待取的快递',
+ *     type: s.list({ code: s.string('取件码'), place: s.string() }),
+ *     card: (list) => <>{list.map((p) => <Row title={p.code} value={p.place} />)}</>,
+ *   });
+ */
+export type Card<T> = (value: T) => Drawn;
+
+// 每张卡片是一处只归这个应用的包装点，编号写进清单的 exports。
+let cards = 0;
+function cardOf(card?: Card<any>): string | undefined {
+  if (!card) return undefined;
+  const point = `remi.card:${cards++}`;
+  wraps.set(point, (value) => card(value));
+  if (surface) g.__reg('wrap', point, (props: unknown) => renderWrap(point, props, []) ?? null);
+  return point;
 }
 
 /**
  * 对外公开的动作。别的应用、Remi 调它时，App 把这个应用叫起来（不出界面）跑 run，等它做完，把返回值交回去。
  * 有返回值的用 output 写明形状。做不成就抛错，写清原因：Remi 会照着告诉用户。要在 30 秒内做完。
  * consequence：local 只改本机（默认），write 改了别处的东西（调之前要用户确认）。
+ * always：Remi 平时要先查找才用得到应用的动作；写 true 就一直摆在它的工具里，每次提问都会占用一些字数，只给它
+ * 随时要用的（如记住一件事）。
  *
  *   export const markPicked = action(
  *     { describe: '将快递标为已取', input: s.object({ code: s.string('取件码') }), output: s.object({ left: s.number('还有几件待取') }) },
@@ -2224,21 +2390,22 @@ export interface Action<I, R = void> {
   readonly input: Schema<I>;
   readonly output?: Schema<R>;
   readonly consequence: 'local' | 'write';
+  readonly always?: boolean;
   readonly run: (input: I) => R | Promise<R>;
   (input: I): Promise<R>;
 }
 export function action<I, R = void>(
-  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write' },
+  options: { describe: string; input: Schema<I>; output: Schema<R>; consequence?: 'local' | 'write'; always?: boolean; card?: Card<R> },
   run: (input: I) => R | Promise<R>,
 ): Action<I, R>;
 export function action<I>(
-  options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write' },
+  options: { describe: string; input: Schema<I>; consequence?: 'local' | 'write'; always?: boolean },
   run: (input: I) => void | Promise<void>,
 ): Action<I>;
 export function action(options: any, run: (input: any) => unknown): any {
   // 在自己应用里直接调就是调函数本身。
   const fn = async (input: unknown) => run(options.input.parse(input, '参数'));
-  return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options });
+  return Object.assign(fn, { kind: 'action' as const, consequence: options.consequence ?? 'local', run, ...options, card: cardOf(options.card) });
 }
 
 /** 应用导出的 view / action（打包时挂在 globalThis.__app 上）。 */
@@ -2336,12 +2503,12 @@ export function remoteApp(id: string) {
 // ---------------------------------------------------------------- 改 App
 
 // 包装点、服务的类型由 App（Dart）生成，见 points.ts。
-import type { WrapPoints, Places, Edits, Services, Lists, Actions } from './points.ts';
+import type { WrapPoints, Places, Edits, Services, Lists, Actions, Replaceable } from './points.ts';
 export type {
   Lesson, PromptInput, PromptSection, TimetableData, TimetableCourse, CourseMeeting, ScheduleItem, CardAccountData,
   TradeItem, DormData, GradeItem, AgendaTodo, AgendaEvent, GivenTodo, GivenEvent, SpaceAction,
   CourseDetail, ListedNotice, ActivityItem, BookingItem, CommunityBooking, ApplicationItem, RepairItem, VisitorItem, WrapPoints, Places,
-  Edits, Services, Lists, Actions,
+  Edits, Services, Lists, Actions, Replaceable,
 } from './points.ts';
 
 /** wrap 里的原组件：放在哪里，App 原来的样子就画在哪里。往里放东西见 wrap。 */
@@ -2379,9 +2546,6 @@ export type OriginalOf<K extends keyof WrapPoints> = {
 } & (K extends keyof Places ? Pick<typeof Original, Places[K]> : {});
 
 type Drawn = JSX.Element | null | undefined | false;
-
-const wraps = new Map<string, (props: any, original: any) => Drawn>();
-const twice = new Set<string>();
 
 /**
  * 改 App 里的一个组件（point）：交回新的样子，<Original /> 是原来的样子。用到的数据（参数和 stored）一变就重画。
@@ -2482,6 +2646,8 @@ g.__tryWraps = (json: string) => {
   for (const point of wraps.keys()) {
     // 整页由宿主真的画一遍来查。
     if (point.startsWith('page.')) continue;
+    // 卡片的样例由宿主按 output、type 的形状给。
+    if (point.startsWith('remi.card:') && !samples[point]) continue;
     if (twice.has(point)) {
       out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
       continue;
@@ -2564,6 +2730,31 @@ export function before<K extends keyof Actions>(name: K, fn: (args: Actions[K][0
 export function before(name: string, fn: (args: any) => unknown): void {
   declarations.hooks.push({ kind: 'before', name });
   hooks.push((args) => fn(args));
+}
+
+/**
+ * 整个代替 App 自带的一项（能代替的见 points.ts 的 Replaceable）：启用这个应用以后，自带的那一套都不再起作用，
+ * 要它做的事由这个应用用 action、after、wrap 补上。它存着的内容留着，停用、删除这个应用，它就回来。
+ *
+ *   replace('remi.memory');
+ */
+export function replace(id: keyof Replaceable): void {
+  declarations.replaces.push(id);
+}
+
+/**
+ * 给 Remi 一份做法说明：某类事该按什么步骤做、要注意什么。Remi 平时只看得到 name 和 description，遇到相符的事才
+ * 读 body，所以 description 写清什么时候用，body 用 Markdown 写步骤，可以提到这个应用的动作。
+ * name 用小写字母、数字、连字符。要改 App 自带的那份，先 replace('remi.skills.…')，再写自己的。
+ *
+ *   skill({
+ *     name: 'group-meeting',
+ *     description: '安排组会。用户说约组会、改组会时间时使用。',
+ *     body: `1. 先用 freeSlots 查大家都有空的时间。\n2. …`,
+ *   });
+ */
+export function skill(options: { name: string; description: string; body: string }): void {
+  declarations.skills.push({ name: options.name, description: options.description, body: options.body });
 }
 
 class Stop extends Error {

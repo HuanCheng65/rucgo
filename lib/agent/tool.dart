@@ -24,16 +24,15 @@ import '../actions/campus.dart';
 import '../capabilities/capability.dart' show CapabilityError;
 import 'chat.dart';
 import 'code_mode.dart';
-import 'chat_store.dart';
 import 'hall_filling.dart';
 import 'loop_plugins.dart' show loopKernel;
 import 'mail_draft.dart';
-import 'memory.dart';
 import 'places/amap.dart';
 import 'places/campus_places.dart';
 import 'places/location.dart';
 import 'repair_filling.dart';
 import 'results.dart';
+import 'skills.dart';
 import 'tasks/task.dart' show UserWords;
 import 'tasks/task_store.dart';
 import 'tools/ask_user.dart';
@@ -134,8 +133,6 @@ class ToolContext {
     HallFillings? fillings,
     RepairFillings? repairs,
     TaskStore? tasks,
-    this.memory,
-    this.conversations,
     CampusSession? campus,
     AuthStore? auth,
     HallHistory? history,
@@ -159,10 +156,6 @@ class ToolContext {
         history = history ?? MemoryHallHistory();
 
   final AssistantData data;
-
-  /// 记忆与以前的对话。关掉「使用记忆」时为空，记忆的几个工具也不给模型。
-  final MemoryStore? memory;
-  final ChatStore? conversations;
 
   /// 本次对话的短编号表。
   final RefTable refs;
@@ -767,7 +760,12 @@ class ToolBox implements ToolHost {
     if (call.name == findToolsName && codeRuntime != null) {
       final query = decodeArgs(call.arguments)?['query'];
       await _loadApps();
-      final found = findTools([for (final t in [...deferred, ..._apps]) t.spec], query is String ? query : null);
+      // 已经在工具列表里的（应用的常驻动作）不再列一遍。
+      final listed = {for (final t in tools) t.name};
+      final found = findTools([
+        for (final t in [...deferred, ..._apps])
+          if (!listed.contains(t.name)) t.spec,
+      ], query is String ? query : null, skills: context.workspace?.skills ?? builtinSkills);
       return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
     }
     if (_find(call.name) == null && call.name.startsWith('app_')) await _loadApps();

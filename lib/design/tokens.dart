@@ -267,6 +267,49 @@ class RucColors extends ThemeExtension<RucColors> {
     onAvailable: Color(0xFFC3E1CB),
   );
 
+  static RucColors of(Brightness brightness) => brightness == Brightness.dark ? dark : light;
+
+  /// 换掉强调色、页面底色、卡片底色，跟着它们走的几样一起推出来，其余不动。
+  RucColors tinted(({Color brand, Color background, Color surface}) colors) {
+    final accent = colors.brand != brand;
+    final ground = colors.background != background || colors.surface != surface;
+    return RucColors(
+      background: colors.background,
+      surface: colors.surface,
+      surfaceMuted: ground ? Color.alphaBlend(textPrimary.withValues(alpha: 0.09), colors.background) : surfaceMuted,
+      border: ground ? Color.alphaBlend(textPrimary.withValues(alpha: 0.11), colors.surface) : border,
+      scrim: scrim,
+      textPrimary: textPrimary,
+      textSecondary: textSecondary,
+      textTertiary: textTertiary,
+      brand: colors.brand,
+      brandMuted: accent || ground ? Color.alphaBlend(colors.brand.withValues(alpha: 0.1), colors.surface) : brandMuted,
+      brandOnMuted: accent ? colors.brand : brandOnMuted,
+      warning: warning,
+      positive: positive,
+      cardSurface: accent ? _underWhite(colors.brand) : cardSurface,
+      onCardSurface: onCardSurface,
+      electricity: electricity,
+      onElectricity: onElectricity,
+      water: water,
+      courses: courses,
+      settings: settings,
+      placeHues: placeHues,
+      highlight: highlight,
+      available: available,
+      onAvailable: onAvailable,
+    );
+  }
+
+  /// 压深到上面的白字不低于 4.5:1。
+  static Color _underWhite(Color color) {
+    var c = color;
+    while (1.05 / (c.computeLuminance() + 0.05) < 4.5) {
+      c = Color.alphaBlend(const Color(0x1A000000), c);
+    }
+    return c;
+  }
+
   /// 反色：表面用正文色，字用表面色。深色主题下反出来是浅底。
   ///
   /// 两处使用：「今天」页磁贴／此刻卡进入「紧急」时整块切换；以及单页顶部的汇总

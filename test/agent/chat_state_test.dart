@@ -9,7 +9,6 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -49,7 +48,6 @@ void main() {
         chatModelFactoryProvider.overrideWithValue((_) => m),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => data),
-        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         chatStoreProvider.overrideWithValue(MemoryChatStore()),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),

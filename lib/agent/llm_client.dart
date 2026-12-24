@@ -19,6 +19,7 @@ class LlmConfig {
     required this.apiKey,
     required this.model,
     this.thinking = ThinkingEffort.auto,
+    this.provider,
     this.use = const ModelUse(ModelUseKind.other),
   });
 
@@ -28,14 +29,24 @@ class LlmConfig {
   final String model;
   final ThinkingEffort thinking;
 
+  /// 选的服务商（`LlmProvider.id`），决定用哪种接口格式。为空按 OpenAI 的。
+  final String? provider;
+
   /// 做什么用，记进用量（见 `model_usage.dart`）。
   final ModelUse use;
 
-  LlmConfig forUse(ModelUseKind kind, [String? id]) =>
-      LlmConfig(baseUrl: baseUrl, apiKey: apiKey, model: model, thinking: thinking, use: ModelUse(kind, id));
+  LlmConfig forUse(ModelUseKind kind, [String? id]) => LlmConfig(
+        baseUrl: baseUrl,
+        apiKey: apiKey,
+        model: model,
+        thinking: thinking,
+        provider: provider,
+        use: ModelUse(kind, id),
+      );
 
-  /// 同一个服务换一个模型，思考按默认。
-  LlmConfig withModel(String model) => LlmConfig(baseUrl: baseUrl, apiKey: apiKey, model: model, use: use);
+  /// 同一个服务，换一个模型，思考强度回到自动。
+  LlmConfig withModel(String model) =>
+      LlmConfig(baseUrl: baseUrl, apiKey: apiKey, model: model, provider: provider, use: use);
 
   bool get complete => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty && model.trim().isNotEmpty;
 
@@ -182,6 +193,15 @@ abstract interface class ChatModel {
   });
 }
 
+/// 连着一家模型服务的客户端：对话、核对、模型清单都从它走。接口格式不同的服务商各给自己的一种。
+abstract interface class ModelConnection implements ChatModel, CheckModel {
+  /// 服务端的模型清单。
+  Future<List<String>> models();
+
+  /// 这个模型的上下文窗口，清单里没写为空。
+  Future<int?> contextWindow();
+}
+
 /// 用户按了停止。
 class ChatCancelled implements Exception {
   const ChatCancelled();
@@ -191,7 +211,7 @@ class ChatCancelled implements Exception {
 ///
 /// **用一个单独的 Dio，不用应用访问学校系统的那个**：那个挂着 Cookie 罐，借用它会
 /// 把学校的会话 Cookie 带到模型服务那边去。
-class LlmClient implements ChatModel, CheckModel {
+class LlmClient implements ModelConnection {
   LlmClient(this.config, {Dio? dio, this.meter})
       : _dio = dio ??
             Dio(BaseOptions(
@@ -375,6 +395,7 @@ class LlmClient implements ChatModel, CheckModel {
   }
 
   /// 服务端的模型清单，按名字排。
+  @override
   Future<List<String>> models() async => [
         for (final m in await _modelEntries())
           if (m case {'id': final String id}) id,
@@ -384,6 +405,7 @@ class LlmClient implements ChatModel, CheckModel {
   /// 空。认一些兼容服务的写法：OpenRouter 的 `context_length`、Groq 的
   /// `context_window`、vLLM 的 `max_model_len`。预设的几个模型不靠这个，见
   /// `presetWindows`。
+  @override
   Future<int?> contextWindow() async {
     final name = config.model.trim();
     for (final m in await _modelEntries()) {

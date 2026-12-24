@@ -71,6 +71,14 @@ Future<void> deleteUserApp(CapabilityRegistry registry, MiniAppManifest app) asy
     debugPrint('清应用数据失败：$e');
   }
   try {
+    final files = await registry.call('files.list', const {}, caller);
+    for (final f in (files as List<Object?>? ?? const []).whereType<Map<String, Object?>>()) {
+      await registry.call('files.remove', {'path': f['path']}, caller);
+    }
+  } on Object catch (e) {
+    debugPrint('清应用的文件失败：$e');
+  }
+  try {
     await miniAppMedia.clear(app.caller);
   } on Object catch (e) {
     debugPrint('清应用的图失败：$e');

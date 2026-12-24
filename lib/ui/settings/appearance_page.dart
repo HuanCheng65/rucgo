@@ -5,7 +5,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/settings.dart';
-import 'settings_page.dart';
+import 'settings_entries.dart';
 import 'settings_widgets.dart';
 
 /// 外观：跟随系统、浅色、深色，选中的打勾，选了立即生效。

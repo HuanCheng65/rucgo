@@ -30,9 +30,17 @@ extension PluggedRef on Ref {
     watch(serviceRevisionProvider(service));
     return _plug(read(pluginKernelProvider), service, args, school);
   }
+
+  /// 同 [plugged]，只套这一次，插件变了不重算。
+  Future<T> pluggedOnce<A, T>(DataService<A, T> service, A args, Future<T> school) =>
+      _plug(read(pluginKernelProvider), service, args, school);
 }
 
 extension PluggedContainer on ProviderContainer {
+  /// 不经 provider、当场去学校取的，也要套过插件再用。
+  Future<T> plugged<A, T>(DataService<A, T> service, A args, Future<T> school) =>
+      _plug(read(pluginKernelProvider), service, args, school);
+
   /// 等 [provider] 的结果，等的时候一直看着它。插件在这期间装上了会让它重算，没人看着的
   /// provider 不会自己重算，直接 read 就永远等不到。
   Future<T> readSettled<T>(ProviderListenable<Future<T>> provider) async {
@@ -58,6 +66,12 @@ final timetablesProvider = Provider.family<PluggedTimetables, bool>(
   name: 'timetables',
 );
 
+/// 本学期的课表，现取，已经套过插件。插件改了课表，看着它的 provider 重算。
+Future<TermTimetable> fetchCurrentTimetable(Ref ref, {required bool undergraduate}) {
+  ref.watch(serviceRevisionProvider(timetableData));
+  return ref.watch(timetablesProvider(undergraduate)).current();
+}
+
 class PluggedTimetables implements TimetableSource {
   PluggedTimetables(this.school, this._kernel);
 
@@ -73,6 +87,9 @@ class PluggedTimetables implements TimetableSource {
 
   @override
   Term defaultTerm(List<Term> terms) => school.defaultTerm(terms);
+
+  /// 默认学期的课表。
+  Future<TermTimetable> current() async => timetable(defaultTerm(await terms()));
 
   @override
   Future<TermTimetable> timetable(Term term) => apply(term, school.timetable(term));

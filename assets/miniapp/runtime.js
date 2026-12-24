@@ -1014,16 +1014,23 @@
     return ids;
   }
 
-  // 画一处界面：不给名字是应用自己；page.* 是它接管的那个 App 页面，data 是页面交给它的数据。
+  // 画一处界面：不给名字是应用自己；page.* 是它接管的那个 App 页面，data 是页面交给它的数据；settings 是设置页。
+  // 应用自己的 data 给 "settings" 时，首页上面先压好设置页（制作时的 rucgo open settings）。
   global.__mount = function (name, dataJson) {
     name = name || 'app';
     return step(function () {
-      var C = name === 'app' ? global.App : pages[name];
-      if (typeof C !== 'function') throw new Error(name === 'app' ? '应用没有定义 App 组件' : '应用没有接管 ' + name);
+      // 没有自己页面的应用，打开就是它的设置页。
+      var C = name === 'app' ? global.App || pages.settings : pages[name];
+      if (typeof C !== 'function') throw new Error(name === 'app' ? '应用没有 export default 首页' : name === 'settings' ? '应用没有设置页' : '应用没有接管 ' + name);
       var r = roots[name];
       if (r) closeRoot(r); else r = roots[name] = newRoot(name);
       here = r;
-      r.stack = [{ C: C, props: name === 'app' ? {} : { data: JSON.parse(dataJson || 'null') }, id: nextId++ }];
+      var data = JSON.parse(dataJson || 'null');
+      r.stack = [{ C: C, props: name === 'app' ? {} : { data: data }, id: nextId++ }];
+      if (name === 'app' && data === 'settings' && C !== pages.settings) {
+        if (!pages.settings) throw new Error('应用没有设置页');
+        r.stack.push({ C: pages.settings, props: {}, id: nextId++ });
+      }
       r.inst = newInst(Pages, { root: r }, null, 0);
       renderInst(r.inst);
     });

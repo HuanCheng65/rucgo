@@ -36,27 +36,29 @@ import 'tools/visitor_book.dart';
 import 'tools/weather.dart';
 import 'skills.dart';
 
-/// 哪种对话都有的工具，顺序固定（工具定义是请求前缀的一部分）。[directory] 是站点目录，
-/// 简版写进 campus_search 的说明。这里几组由插件加进工具列表，见
-/// `plugins/agent_services.dart`。
-List<AgentTool> commonTools(SiteDirectory directory) => [
-      const DayOverviewTool(),
-      const AgendaChangeTool(),
-      const GradesSearchTool(),
-      CampusSearchTool(directory: directory),
-      CampusReadTool(directory: directory),
-      const CardOverviewTool(),
-      const PlaceSearchTool(),
-      const RoutePlanTool(),
-      const WeatherTool(),
-      const SpaceSearchTool(),
-      const HallSearchTool(),
-      const HallStatusTool(),
-      const BookingCancelTool(),
-      const TaskCreateTool(),
-      const TaskCancelTool(),
-      const AskUserTool(),
-    ];
+/// App 自带的一件工具：名字与怎么造。[directory] 是站点目录，简版写进 campus_search 的说明。
+typedef ToolMaker = AgentTool Function(SiteDirectory directory);
+
+/// 哪种对话都有的工具，顺序固定（工具定义是请求前缀的一部分）。一件由一个插件给，见
+/// `plugins/builtin/tool_plugins.dart`。
+final commonToolMakers = <String, ToolMaker>{
+  'day_overview': (_) => const DayOverviewTool(),
+  'agenda_change': (_) => const AgendaChangeTool(),
+  'grades_search': (_) => const GradesSearchTool(),
+  'campus_search': (directory) => CampusSearchTool(directory: directory),
+  'campus_read': (directory) => CampusReadTool(directory: directory),
+  'card_overview': (_) => const CardOverviewTool(),
+  'place_search': (_) => const PlaceSearchTool(),
+  'route_plan': (_) => const RoutePlanTool(),
+  'weather': (_) => const WeatherTool(),
+  'space_search': (_) => const SpaceSearchTool(),
+  'hall_search': (_) => const HallSearchTool(),
+  'hall_status': (_) => const HallStatusTool(),
+  'booking_cancel': (_) => const BookingCancelTool(),
+  'task_create': (_) => const TaskCreateTool(),
+  'task_cancel': (_) => const TaskCancelTool(),
+  AskUserTool.toolName: (_) => const AskUserTool(),
+};
 
 /// 只在用户自己的对话里有的。
 const chatOnlyTools = <AgentTool>[BuildAppTool()];
@@ -67,25 +69,31 @@ const taskOnlyTools = <AgentTool>[TaskNoteTool(), TaskDoneTool()];
 /// 不进工具列表的工具，模型用 find_tools 查到说明，在 run_code 里调（见 [ToolBox.deferred]）。
 /// 前四个要先有前一步的结果才用得上，由那一步把说明带出来（见 [AgentTool.leadsTo]）；其余是
 /// 不常用的查询与办理。每一个都要写进系统提示 `<tools>` 的目录，模型才知道有它。
-/// 顺序固定，与 [commonTools] 等不重复。
-List<AgentTool> deferredTools() => const [
-      SpaceBookTool(),
-      HallFillTool(),
-      HallSubmitTool(),
-      ActivityJoinTool(),
-      CourseWorkTool(),
-      DegreeProgressTool(),
-      FinanceOverviewTool(),
-      CrowdNowTool(),
-      ClassroomFreeTool(),
-      CourseSearchTool(),
-      ActivitySearchTool(),
-      PlaceSaveTool(),
-      VisitorBookTool(),
-      CardLossTool(),
-      EvaluationFillTool(),
-      EvaluationSubmitTool(),
-    ];
+/// 顺序固定，与 [commonToolMakers] 等不重复。
+const deferredTools = <AgentTool>[
+  SpaceBookTool(),
+  HallFillTool(),
+  HallSubmitTool(),
+  ActivityJoinTool(),
+  CourseWorkTool(),
+  DegreeProgressTool(),
+  FinanceOverviewTool(),
+  CrowdNowTool(),
+  ClassroomFreeTool(),
+  CourseSearchTool(),
+  ActivitySearchTool(),
+  PlaceSaveTool(),
+  VisitorBookTool(),
+  CardLossTool(),
+  EvaluationFillTool(),
+  EvaluationSubmitTool(),
+];
+
+/// 系统提示里点名的工具。
+final _promptTools = {
+  ...commonToolMakers.keys,
+  for (final t in [...chatOnlyTools, ...deferredTools]) t.name,
+};
 
 /// 系统提示，逐字节固定：开着记忆与关着记忆各一份，每份一个字都不变。
 ///
@@ -102,7 +110,7 @@ String systemPrompt({required bool memory, Map<String, String> features = const 
       for (final s in systemSections(features: features)) ...[
         s.text,
         if (memory && s.id == 'input_head') memoryInputSection,
-        if (memory && s.id == 'workspace') memoryUseSection,
+        if (memory && s.id == 'skills') memoryUseSection,
       ],
     ].join();
 
@@ -110,17 +118,33 @@ const _featureSlot = '{features}';
 
 /// 系统提示按段拆开（不含记忆那两段），插件按段的名字插入自己的段（见
 /// `plugins/agent_services.dart`）。拼起来与关着记忆的 [systemPrompt] 逐字节相同。
-List<({String id, String text})> systemSections({Map<String, String> features = const {}}) => [
+///
+/// [tools] 是这段对话里有的工具（名字），只讲没有的那几件的行不写；为空时全写。[skills] 是索引里列的。
+List<({String id, String text})> systemSections({
+  Map<String, String> features = const {},
+  Set<String>? tools,
+  List<Skill> skills = builtinSkills,
+}) => [
       (id: 'role', text: _role),
       (id: 'input_head', text: _inputHead),
       (id: 'input_tail', text: _inputTail),
-      (id: 'tools', text: _tools),
+      (id: 'tools', text: tools == null ? _tools : _onlyAbout(tools)),
       (id: 'actions', text: _actions),
       (id: 'workspace', text: _workspace),
+      (id: 'skills', text: _skills(skills)),
       (id: 'components', text: _withFeatures(_components, features)),
       (id: 'citations', text: _citations),
       (id: 'style', text: _style),
     ];
+
+final _word = RegExp('[a-z]+(?:_[a-z]+)*');
+
+/// `<tools>` 里点名的工具一件都没有的行去掉。
+String _onlyAbout(Set<String> tools) => _tools.split('\n').where((line) {
+      if (!line.startsWith('- ')) return true;
+      final named = {for (final m in _word.allMatches(line)) m[0]!}.intersection(_promptTools);
+      return named.isEmpty || named.any(tools.contains);
+    }).join('\n');
 
 String _withFeatures(String text, Map<String, String> features) => text.replaceFirst(
       _featureSlot,
@@ -236,18 +260,21 @@ const _actions = '''
 
 ''';
 
-/// 工作区，以及 skill 的索引（见 `skills.dart`）。
-final _workspace = '''
+const _workspace = '''
 <workspace>
 - read、write、edit、bash 操作同一个工作区。/work 可读写，只属于这段对话；/skills 存放 skill，/apps 是用户已安装应用的源码，都只读；/tmp 是临时文件。没有网络，不能安装软件包。
 - 需要整理大量数据、保存中间结果时写到 /work。
 - 工具结果过长时，全文保存在 /work/results/，结果中给出路径。用 read 分段读取，或在 bash 中用 grep、jq 查找。
 </workspace>
 
+''';
+
+/// skill 的索引（见 `skills.dart`）。一份都没有时整段不写。
+String _skills(List<Skill> skills) => skills.isEmpty ? '' : '''
 <skills>
 skill 为特定任务提供专门的知识、流程和示例。下面是可用的 skill。任务与某个 skill 的描述相符时，先用 read 读取它的 SKILL.md，再按其中的说明完成任务。
 
-${skillIndex()}
+${skillIndex(skills)}
 </skills>
 
 ''';
@@ -330,6 +357,9 @@ String identityName(StudyLevel? level) => switch (level) {
 String nowText(DateTime now, {int? week}) =>
     '${ymd(now)} ${weekdayName(now)} ${hm(now)}${week == null ? '' : '，第 $week 周'}';
 
+/// 身份、地点那一段的标签名。
+const contextTag = 'context';
+
 /// 对话开头的 `<context>`。[term] 是本学期，取不到（不在读、没缓存过课表）就不写那一行；
 /// [organization] 是当前身份的主属组织，学生写成学院，其他身份写成所在单位。[places] 是常用
 /// 地点（名字 → 在哪），[apps] 是给 Remi 开放了接口的已装应用，[services] 是接入的外部服务。
@@ -365,7 +395,7 @@ OpeningBlock contextBlock({
     );
   }
   return OpeningBlock(
-    tag: 'context',
+    tag: contextTag,
     text: [for (final l in lines) l.$2].join('\n'),
     facts: facts,
     unknown: {

@@ -7,9 +7,10 @@ import 'tokens.dart';
 ///
 /// Material 仍然在用——路由、涟漪、文本输入的编辑内核、无障碍语义都由它提供，
 /// 自己重写这些没有收益。这里只做两件事：把 Material 自带的观感调到接近无存在
-/// 感，以及把本应用的令牌挂进主题扩展供组件取用。[colors] 只给自成一套底色的几页（Remi Ally）。
+/// 感，以及把本应用的令牌挂进主题扩展供组件取用。[colors] 不给就是当前这一套；自成一套底色的几页
+/// （Remi Ally）给自己的。
 ThemeData rucTheme(Brightness brightness, {RucColors? colors}) {
-  final c = colors ?? (brightness == Brightness.dark ? RucColors.dark : RucColors.light);
+  final c = colors ?? RucColors.of(brightness);
   final t = RucTypography.of(c);
 
   return ThemeData(

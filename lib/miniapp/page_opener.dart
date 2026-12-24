@@ -11,13 +11,17 @@ import '../capabilities/capability.dart';
 import '../capabilities/general/pages.dart';
 import '../state/dependencies.dart';
 import '../state/hall.dart';
+import '../state/handin.dart' show handinBookProvider, handinTodoId;
 import '../state/identity.dart';
 import '../state/mail.dart';
+import '../state/obe.dart' show obeTodoId;
 import '../mail/mail_account.dart' show MailPerson, parseMailPeople;
 import '../systems/hall/hall.dart';
 import '../ui/card/pay_code_page.dart';
+import '../ui/courses/obe_pages.dart' show ObeHomeworkPage;
 import '../ui/hall/hall_apply_page.dart';
 import '../ui/hall/reserve_pages.dart';
+import '../ui/handin/handin_page.dart';
 import '../ui/mail/mail_actions.dart' show composeMail;
 import '../ui/timetable/timetable_page.dart';
 import 'apps.dart';
@@ -46,6 +50,8 @@ class MiniAppPages implements PageOpener {
     switch (to) {
       case 'paycode':
         await PayCodePage.open(context);
+      case 'homework':
+        await openHomework(context, params['id']);
       case 'spaces.room':
         await push(AppPages.reserveRoom.of(ReserveResourcePage(resourceId: need('room'), title: ''), data: need('room')));
       case 'spaces.application':
@@ -118,5 +124,18 @@ class MiniAppPages implements PageOpener {
   }
 }
 
+/// 打开一项作业：[id] 是它在待办里的编号。
+Future<void> openHomework(BuildContext context, Object? id) async {
+  if (id is! String) throw const CapabilityError(CapabilityError.invalid, 'homework 要给 params.id');
+  // 平台上的要联网才知道还在不在，由那一页自己说。
+  if (id.startsWith(obeTodoId(''))) return ObeHomeworkPage.open(context, id.substring(obeTodoId('').length));
+  final prefix = handinTodoId('');
+  final book = await ProviderScope.containerOf(context, listen: false).read(handinBookProvider.future);
+  if (!id.startsWith(prefix) || !book.handins.containsKey(id.substring(prefix.length))) {
+    throw CapabilityError(CapabilityError.invalid, '没有 $id 这项作业');
+  }
+  if (context.mounted) await HandinPage.open(context, id.substring(prefix.length));
+}
+
 /// [pageTargets] 里界面认得的：功能之外另外处理的几项。测试用来核对两边一致。
-const specialPageTargets = {'paycode', 'spaces.room', 'spaces.application', 'hall.apply', 'mail.compose'};
+const specialPageTargets = {'paycode', 'homework', 'spaces.room', 'spaces.application', 'hall.apply', 'mail.compose'};

@@ -86,7 +86,9 @@ var __app = (() => {
     events: [],
     tile: false,
     wraps: [],
-    hooks: []
+    hooks: [],
+    replaces: [],
+    skills: []
   };
   var surface = g.__surface === true;
   function state(initial, site) {
@@ -512,7 +514,9 @@ var __app = (() => {
     application: "hall.applications.events@1",
     repair: "repair.tickets.events@1",
     todo: "agenda.todos.events@1",
-    mail: "mail.messages.events@1"
+    mail: "mail.messages.events@1",
+    homework: "courses.homework.events@1",
+    courseware: "courses.files.events@1"
   };
   var eventListeners = [];
   var eventCursors = stored("$events", {});
@@ -651,6 +655,10 @@ var __app = (() => {
       if (now - (lastRun[i] ?? 0) >= job.minutes * 6e4 - 6e4) runJob(i);
     });
   }
+  function settings(page) {
+    declarations.settings = true;
+    rt.page("settings", () => page({}));
+  }
   var TILE_SIZES = [1, 2, 3, 4].flatMap((w) => [1, 2].map((h2) => ({ w, h: h2 })));
   var tileFn = null;
   var tileDirty = true;
@@ -713,12 +721,22 @@ var __app = (() => {
       console.warn(`磁贴没交上：${e?.message ?? e}`);
     });
   }
+  var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function view(get, options) {
-    return { kind: "view", get, ...options };
+    return { kind: "view", get, ...options, card: cardOf(options.card) };
+  }
+  var cards = 0;
+  function cardOf(card) {
+    if (!card) return void 0;
+    const point = `remi.card:${cards++}`;
+    wraps.set(point, (value) => card(value));
+    if (surface) g.__reg("wrap", point, (props) => renderWrap(point, props, []) ?? null);
+    return point;
   }
   function action(options, run2) {
     const fn = async (input) => run2(options.input.parse(input, "参数"));
-    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run: run2, ...options });
+    return Object.assign(fn, { kind: "action", consequence: options.consequence ?? "local", run: run2, ...options, card: cardOf(options.card) });
   }
   function exported() {
     const out = {};
@@ -788,8 +806,6 @@ var __app = (() => {
   Original.AfterTitle = part("AfterTitle");
   Original.BelowInfo = part("BelowInfo");
   Original.TopRight = part("TopRight");
-  var wraps = /* @__PURE__ */ new Map();
-  var twice = /* @__PURE__ */ new Set();
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
     if (!fn) return null;
@@ -827,6 +843,7 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (point.startsWith("remi.card:") && !samples[point]) continue;
       if (twice.has(point)) {
         out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
         continue;
@@ -1021,6 +1038,7 @@ var __app = (() => {
     if (value.data == null) return value.error ? error : h("Loading", {});
     return h(Fragment, {}, error || null, render(value.data));
   }
+  var Link = (props) => h("Link", press(props));
   var Toggle = native("Toggle");
   var Slider = native("Slider");
   var Stat = native("Stat");
@@ -1062,7 +1080,7 @@ var __app = (() => {
       more: more ? items.map((_, i) => more(items.length - i)) : void 0
     }, items.map((item, i) => render(item, i)));
   }
-  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Segmented, Button, Loaded, List })) fn.$ui = name;
+  for (const [name, fn] of Object.entries({ Page, Section, Row, Field, Chips, Choice, Link, Segmented, Button, Loaded, List })) fn.$ui = name;
 
   // examples/parcels/parse.ts
   var CARRIERS = ["中通", "圆通", "韵达", "申通", "京东", "顺丰", "邮政", "EMS", "极兔", "德邦", "丹鸟", "百世"];
@@ -1116,7 +1134,7 @@ var __app = (() => {
   var __LZ9 = ["placeholder"];
   var __LZ10 = ["value"];
   var parcels = stored("parcels", []);
-  var settings = stored("settings", { remindAt: "18:00" });
+  var prefs = stored("settings", { remindAt: "18:00" });
   var stale = (p) => p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7;
   var pending = () => parcels.filter((p) => p.status === "todo" && !stale(p)).sort(by((p) => p.deadline));
   var history = () => parcels.filter((p) => !pending().includes(p)).sort(by((p) => -(p.doneAt ?? p.arrivedAt)));
@@ -1140,7 +1158,7 @@ var __app = (() => {
     parcels.splice(parcels.indexOf(p), 1);
   }
   function remindAt(due) {
-    const at = days.at(due, settings.remindAt);
+    const at = days.at(due, prefs.remindAt);
     return at < due ? at : new Date(+due - 2 * 36e5);
   }
   sms.on({ contains: KEYWORDS }, (msg) => add(parseSms(msg.body, msg.at), "sms" + msg.id));
@@ -1207,7 +1225,7 @@ var __app = (() => {
       ui.copied = code;
     });
     const dueTone = __memo("App.tsx:2", [], (p) => p.deadline && days.from(p.deadline) <= 0 ? "warning" : "tertiary");
-    return /* @__PURE__ */ __h(Page, { title: "取快递", actions: [{ icon: "settings", label: "设置", to: Settings }] }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: __memo("App.tsx:3", [copy, first], () => copy(first.code)) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { $lazy: __LZ3, role: "labelMedium", text: __lazy(() => ui.copied === first.code ? "已复制" : null) })), /* @__PURE__ */ __h(Text, { $lazy: __LZ4, role: "displaySmall", numeric: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ5, role: "bodySmall", text: __lazy(first, "station") })), /* @__PURE__ */ __h(
+    return /* @__PURE__ */ __h(Page, { title: "取快递" }, first && /* @__PURE__ */ __h(Box, { bg: "accent", radius: "card", pad: "l", onPress: __memo("App.tsx:3", [copy, first], () => copy(first.code)) }, /* @__PURE__ */ __h(Stack, { dir: "row", justify: "between" }, /* @__PURE__ */ __h(Text, { role: "labelMedium", text: days.due(first.deadline) ?? "待取" }), /* @__PURE__ */ __h(Text, { $lazy: __LZ3, role: "labelMedium", text: __lazy(() => ui.copied === first.code ? "已复制" : null) })), /* @__PURE__ */ __h(Text, { $lazy: __LZ4, role: "displaySmall", numeric: true, text: __lazy(first, "code") }), /* @__PURE__ */ __h(Text, { $lazy: __LZ5, role: "bodySmall", text: __lazy(first, "station") })), /* @__PURE__ */ __h(
       Chips,
       {
         $lazy: __LZ6,
@@ -1251,9 +1269,10 @@ var __app = (() => {
       }
     ), sms.error === "declined" && /* @__PURE__ */ __h(Message, { kind: "error", text: "未获得短信权限", detail: "可将取件短信粘贴到下方。" }), sms.error === "not_available" && /* @__PURE__ */ __h(Message, { kind: "empty", text: "此设备不支持读取短信" }), /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ9, label: "粘贴短信", type: "text", placeholder: __lazy(() => ui.hint ?? "取件短信"), onSubmit: paste })));
   }
+  settings(Settings);
   function Settings() {
-    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ10, label: "截止当天提醒时间", type: "time", value: __lazy(settings, "remindAt"), onChange: __memo("App.tsx:13", [], (v) => settings.remindAt = v) })));
+    return /* @__PURE__ */ __h(Page, { title: "设置" }, /* @__PURE__ */ __h(Section, null, /* @__PURE__ */ __h(Field, { $lazy: __LZ10, label: "截止当天提醒时间", type: "time", value: __lazy(prefs, "remindAt"), onChange: __memo("App.tsx:13", [], (v) => prefs.remindAt = v) })));
   }
   return __toCommonJS(App_exports);
 })();
-globalThis.App = __app.default;
+globalThis.App = (__app || {}).default;

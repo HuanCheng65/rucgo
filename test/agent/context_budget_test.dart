@@ -15,7 +15,6 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/llm_client.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/chat_store.dart';
@@ -265,7 +264,6 @@ void main() {
           }),
           siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
-          assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
           chatStoreProvider.overrideWithValue(MemoryChatStore()),
           preferencesProvider.overrideWithValue(MemoryPrefs()),
           authLogProvider.overrideWithValue(MemoryAuthLog()),

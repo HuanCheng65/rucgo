@@ -244,7 +244,13 @@ void main() {
     final files = Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'));
     final sources = {for (final f in files) f.path: f.readAsStringSync()};
     final pages = {for (final s in sources.values) for (final m in wrapped.allMatches(s)) m[1]!};
-    expect(pages.length, AppPages.all.length);
+    // 作业的两种页面读出内容以后自己包。
+    final inside = {
+      for (final s in sources.values)
+        for (final m in RegExp(r'AppPages\.(handin|homework)\.of\(').allMatches(s)) m[1]!,
+    };
+    expect(inside, {'handin', 'homework'});
+    expect(pages.length + inside.length, AppPages.all.length);
     // 换掉整页的自带插件：它自己就包在那一页的 AppPages 上，再经一次会没完没了地包下去。
     const replaces = {'lib/plugins/builtin/one_chat/one_chat_plugin.dart：AssistantPage'};
     final missed = <String>[];

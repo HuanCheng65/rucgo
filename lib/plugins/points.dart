@@ -8,6 +8,7 @@ import '../capabilities/campus/common.dart' show ymd;
 import '../design/tokens.dart' show CoursePalette;
 import 'blocks.dart';
 import 'details.dart';
+import 'homework.dart';
 import 'ui.dart';
 
 /// 日程页的一节课。
@@ -103,6 +104,7 @@ const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe:
 /// 那两处仍叫 timetable（已发布的应用在用）。
 /// 打开页面都要经它们的 [PagePoint.of]，test/plugins/pages_test.dart 查有没有漏的。
 ///
+/// 付款码不在里面：付款对谁都不开放。
 /// 设置页不在里面：插件把别的页面换坏了，用户总要有一处原样的地方能停用它。
 abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
@@ -118,7 +120,6 @@ abstract final class AppPages {
   static const freeRooms = PlainPage('page.freeRooms@1', describe: '空教室页。');
   static const creditProgress = PlainPage('page.creditProgress@1', describe: '学分进度页。');
   static const card = PlainPage('page.card@1', describe: '校园卡页。');
-  static const payCode = PlainPage('page.paycode@1', describe: '付款码页。');
   static const trades = PlainPage('page.trades@1', describe: '校园卡流水页。');
   static const bill = PlainPage('page.bill@1', describe: '校园卡账单页。');
   static const power = PlainPage('page.power@1', describe: '宿舍电费页。');
@@ -154,6 +155,20 @@ abstract final class AppPages {
     describe: '办事大厅一个事项的申请表。',
   );
 
+  /// 作业的两种页面。原来的内容读出来才知道是哪一项，所以由页面自己包，不在打开它的地方包。
+  static const handin = PagePoint<HomeworkProps>(
+    'page.handin@1',
+    toJson: homeworkPageJson,
+    type: homeworkType,
+    describe: '一项要交的材料：选文件、核对邮件、发送。只加内容用 courses.homework.detail@1。',
+  );
+  static const homework = PagePoint<HomeworkProps>(
+    'page.homework@1',
+    toJson: homeworkPageJson,
+    type: homeworkType,
+    describe: '课程平台上的一项作业：要求、附件、交没交。只加内容用 courses.homework.detail@1。',
+  );
+
   /// Remi 的对话页。
   static const remi = PagePoint<RemiPageProps>(
     'page.remi@1',
@@ -163,8 +178,8 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
-    reserveHall, reserveRoom, hallApply, remi,
+    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    reserveHall, reserveRoom, hallApply, handin, homework, remi,
   ];
 }
 
@@ -232,6 +247,8 @@ final miniAppWrapPoints = {for (final p in openWrapPoints) p.name};
 /// 检查模式（rucgo check）试画 wrap 用的样例数据：每个包装点几份。整页只有一份，没列在 [_pageSamples] 里的不带数据。
 final wrapSamples = <String, List<Object?>>{
   for (final p in AppPages.all) p.name: [_pageSamples[p.name]],
+  AppPages.handin.name: homeworkSamples,
+  AppPages.homework.name: homeworkSamples,
   agendaLesson.name: [_earlyLesson, _lateLesson],
   ...dataBlockSamples,
   ...detailSamples,

@@ -208,6 +208,7 @@ void main() {
       ),
     ));
     await tester.runAsync(() => pluginsSettled(container.read(pluginKernelProvider)));
+    await run(tester, () => see('我已阅读'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('我已阅读'));
     await tester.pumpAndSettle();

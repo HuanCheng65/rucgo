@@ -183,7 +183,7 @@ ToolContext _context() {
 
 ToolBox _box(ToolContext context) => ToolBox(
       assistantTools(memory: false, directory: testDirectory),
-      deferred: deferredTools(),
+      deferred: deferredTools,
       context: context,
       authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,
@@ -417,13 +417,13 @@ void main() {
       final run = await box.run(ToolCall(id: name, name: runCodeName, arguments: jsonEncode({'title': name, 'code': code})));
       expect(run.failure, isNull, reason: '$name：${run.content}');
       // returns 写的结构对得上真结果：顶层每个字段都写到了。
-      final returns = deferredTools().firstWhere((t) => t.name == name).returns!;
+      final returns = deferredTools.firstWhere((t) => t.name == name).returns!;
       final result = (jsonDecode(run.content) as Map<String, dynamic>)['result'] as Map<String, dynamic>;
       for (final k in result.keys) {
         expect(returns, contains(k), reason: '$name 的 returns 少了 $k');
       }
     }
-    final found = findTools([for (final t in deferredTools()) t.spec], '食堂人数') as Map<String, Object?>;
+    final found = findTools([for (final t in deferredTools) t.spec], '食堂人数') as Map<String, Object?>;
     expect(((found['tools'] as List).first as Map)['returns'], contains('canteens'));
     final host = _UseHost(_box(_context()));
     expect([for (final s in host.specs) s.name], containsAll([_useToolName, findToolsName]));

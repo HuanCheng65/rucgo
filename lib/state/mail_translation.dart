@@ -179,10 +179,11 @@ class MailTranslator extends Notifier<MailTranslation> {
       if (!current()) return;
       await translateMail(
         // 低档思考：评测里不开会猜错日期，开高了没有更好。
-        ref.read(chatModelFactoryProvider)(LlmConfig(
+        ref.read(singleModelProvider)(LlmConfig(
           baseUrl: config.baseUrl,
           apiKey: config.apiKey,
           model: config.model,
+          provider: config.provider,
           thinking: ThinkingEffort.low,
           use: const ModelUse(ModelUseKind.translate),
         )),

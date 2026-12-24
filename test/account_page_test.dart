@@ -7,7 +7,6 @@ import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
@@ -88,7 +87,6 @@ void main() {
           key: key,
           retry: (_, _) => null,
           overrides: [
-      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       chatStoreProvider.overrideWithValue(MemoryChatStore()),
       preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),

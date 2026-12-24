@@ -23,6 +23,11 @@ List<Capability> eventCapabilities(EventLog log) => [
       _events(log, 'repair.tickets.events', EventKinds.repair, 'repair:read',
           '报修的进展：{events: [{id, at, foundAt, ticketId, repairKind, formNo, status, was}], latest}。'
           'status、was 是 processing/done/returned/canceled，新出现的 was 为 null。'),
+      _events(log, 'courses.homework.events', EventKinds.homework, 'todos:read',
+          '课程平台上新布置的作业、改了的截止：{events: [{id, at, foundAt, homeworkId, title, course, courseId, due, was}], latest}。'
+          'was 是原来的截止（原来没有截止是空的），新布置的为 null。用户自己添加的材料不在这里。'),
+      _events(log, 'courses.files.events', EventKinds.courseware, 'academic:read',
+          '课程平台上的新课件：{events: [{id, at, foundAt, fileId, name, course, courseId}], latest}。at 是上传时间。'),
       _history(log, 'card.balance.history', Readings.cardBalance, '校园卡余额的读数：[{at, value}]，单位分。'),
       _history(log, 'card.power.history', Readings.dormPower, '宿舍剩余电量的读数：[{at, value}]，单位度。'),
     ];

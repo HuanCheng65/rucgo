@@ -9,29 +9,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart' show SharedPreferencesWithCache;
 
+import '../agent/agent_run.dart' show ServiceModel;
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
-import '../agent/memory.dart';
+import '../agent/llm_provider.dart';
 import '../agent/tool.dart';
+import '../plugins/agent_services.dart' show agentProviders;
 import 'dependencies.dart';
 import 'model_usage.dart' show usageMeterProvider;
+import 'plugins.dart';
 
-/// 服务商的预设：选了就填好接口地址与常用模型。模型只是取不到服务端清单时的兜底，
-/// 设置页会去拉清单（见 `modelListProvider`）。
-enum LlmProvider {
-  // gpt-4.1-mini 已被 OpenAI 标为弃用；GPT-6 Astra、GPT-6.1 Sol 在 Chat Completions 里不能
-  // 调工具，不能当默认。
-  openai('https://api.openai.com/v1', 'gpt-5.4-mini'),
-  // DeepSeek 官方文档给的地址不带 /v1；deepseek-chat、deepseek-reasoner 已不在模型清单里。
-  deepseek('https://api.deepseek.com', 'deepseek-flash'),
-  qwen('https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'),
-  custom('', '');
-
-  const LlmProvider(this.baseUrl, this.model);
-
-  final String baseUrl;
-  final String model;
-}
+export '../agent/llm_provider.dart' show LlmProvider;
 
 /// 存在设置里的几项。API Key 不在这里，在系统的安全存储里。
 abstract final class AssistantKeys {
@@ -39,6 +27,7 @@ abstract final class AssistantKeys {
   static const baseUrl = 'assistant.baseUrl';
   static const model = 'assistant.model';
   static const thinking = 'assistant.thinking';
+  /// 以前「使用记忆」存在这里，现在由记忆插件自己存，启动时搬过去。
   static const memory = 'assistant.memory';
 
   /// 各模型能不能看图，一个键存整张表（见 [ImageInputStore]）。设置存储只认名单里的
@@ -52,14 +41,10 @@ abstract final class AssistantKeys {
 }
 
 class AssistantConfig {
-  const AssistantConfig({required this.provider, required this.llm, this.memory = true});
+  const AssistantConfig({required this.provider, required this.llm});
 
   final LlmProvider provider;
   final LlmConfig llm;
-
-  /// 使用记忆：每一问带上「关于你」索引，给模型记忆与检索对话记录的工具。关掉以后
-  /// 这些都没有，已经记下的留着，再打开还在。对话记录存不存另由对话记录设置管。
-  final bool memory;
 }
 
 /// 放 API Key 的地方。测试里换成内存里的一张表。
@@ -86,13 +71,16 @@ final secretStoreProvider = Provider<SecretStore>((ref) => systemSecretStore, na
 /// 系统的安全存储（安卓 Keystore）。
 const SecretStore systemSecretStore = _SystemSecretStore();
 
-/// 读存下的模型设置。后台 isolate（迷你应用调模型）没有 Riverpod，也用它。
-Future<AssistantConfig> readAssistantConfig(SharedPreferencesWithCache prefs, SecretStore secrets) async {
+/// 读存下的模型设置。后台 isolate（迷你应用调模型）没有 Riverpod，也用它。[providers] 是登记着的服务商。
+Future<AssistantConfig> readAssistantConfig(
+  SharedPreferencesWithCache prefs,
+  SecretStore secrets, {
+  List<LlmProvider> providers = builtinProviders,
+}) async {
   final saved = prefs.getString(AssistantKeys.provider);
   final provider = saved == null
       ? LlmProvider.deepseek
-      : LlmProvider.values.firstWhere((p) => p.name == saved,
-          orElse: () => throw StateError('存的模型服务商是「$saved」，不认得'));
+      : providers.firstWhere((p) => p.id == saved, orElse: () => LlmProvider.custom);
   final savedThinking = prefs.getString(AssistantKeys.thinking);
   final thinking = savedThinking == null
       ? ThinkingEffort.auto
@@ -101,12 +89,12 @@ Future<AssistantConfig> readAssistantConfig(SharedPreferencesWithCache prefs, Se
   final key = await secrets.read(AssistantKeys.apiKey);
   return AssistantConfig(
     provider: provider,
-    memory: prefs.getBool(AssistantKeys.memory) ?? true,
     llm: LlmConfig(
       baseUrl: prefs.getString(AssistantKeys.baseUrl) ?? provider.baseUrl,
       apiKey: key ?? '',
       model: prefs.getString(AssistantKeys.model) ?? provider.model,
       thinking: thinking,
+      provider: provider.id,
     ),
   );
 }
@@ -116,33 +104,22 @@ final assistantConfigProvider =
 
 class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
   @override
-  Future<AssistantConfig> build() =>
-      readAssistantConfig(ref.watch(preferencesProvider), ref.watch(secretStoreProvider));
-
+  Future<AssistantConfig> build() => readAssistantConfig(
+        ref.watch(preferencesProvider),
+        ref.watch(secretStoreProvider),
+        providers: ref.watch(llmProvidersProvider),
+      );
 
   Future<void> save(AssistantConfig config) async {
     final prefs = ref.read(preferencesProvider);
-    await prefs.setString(AssistantKeys.provider, config.provider.name);
+    await prefs.setString(AssistantKeys.provider, config.provider.id);
     await prefs.setString(AssistantKeys.baseUrl, config.llm.baseUrl.trim());
     await prefs.setString(AssistantKeys.model, config.llm.model.trim());
     await prefs.setString(AssistantKeys.thinking, config.llm.thinking.name);
-    await prefs.setBool(AssistantKeys.memory, config.memory);
     await ref.read(secretStoreProvider).write(AssistantKeys.apiKey, config.llm.apiKey.trim());
     state = AsyncData(config);
   }
 }
-
-/// 记忆存在哪，在 `AppServices` 里按应用数据目录给。测试里换成内存里的。
-final assistantMemoryProvider = Provider<MemoryStore>(
-  (ref) => throw UnimplementedError('assistantMemoryProvider 要在 AppServices 里给'),
-  name: 'assistantMemory',
-);
-
-/// 全部记忆，设置页列出来用。记忆的工具改过以后由对话作废它。
-final memoryEntriesProvider = FutureProvider.autoDispose<List<MemoryEntry>>(
-  (ref) => ref.watch(assistantMemoryProvider).all(),
-  name: 'memoryEntries',
-);
 
 /// 模型客户端共用的独立 Dio（不挂学校 Cookie 罐），复用 TCP/TLS 连接池，容器销毁时关闭。
 final _llmDioProvider = Provider<Dio>((ref) {
@@ -154,31 +131,46 @@ final _llmDioProvider = Provider<Dio>((ref) {
   return dio;
 }, name: 'llmDio');
 
+/// 登记着的模型服务商，插件变了跟着变。
+final llmProvidersProvider = Provider<List<LlmProvider>>((ref) {
+  ref.watch(serviceRevisionProvider(agentProviders));
+  return ref.watch(pluginKernelProvider).get(agentProviders, null);
+}, name: 'llmProviders');
+
+/// 按设置里选的服务商连过去。
+final _connectProvider = Provider<ModelConnection Function(LlmConfig)>((ref) {
+  final dio = ref.watch(_llmDioProvider);
+  final meter = ref.watch(usageMeterProvider);
+  return (config) {
+    final provider = ref.read(llmProvidersProvider).where((p) => p.id == config.provider).firstOrNull;
+    return (provider ?? LlmProvider.custom).connect(config, dio: dio, meter: meter);
+  };
+}, name: 'connectModel');
+
 /// 按设置造一个模型客户端。测试里换成假的。
 final chatModelFactoryProvider = Provider<ChatModel Function(LlmConfig)>(
-  (ref) {
-    final dio = ref.watch(_llmDioProvider);
-    final meter = ref.watch(usageMeterProvider);
-    return (config) => LlmClient(config, dio: dio, meter: meter);
-  },
+  (ref) => ref.watch(_connectProvider),
   name: 'chatModelFactory',
+);
+
+/// 对话以外单独问模型一次（整理待办、改邮件、认图里的日程）用的模型。照样经过 [agentModel]：换掉它、
+/// 包住它的插件对这些也管用。
+final singleModelProvider = Provider<ChatModel Function(LlmConfig)>(
+  (ref) => (config) => ServiceModel.single(ref.read(pluginKernelProvider), ref.read(chatModelFactoryProvider)(config)),
+  name: 'singleModel',
 );
 
 /// 按设置造一个核对模型的客户端（见 `intent_check.dart`）。测试里换成假的。
 final checkModelFactoryProvider = Provider<CheckModel Function(LlmConfig)>(
-  (ref) {
-    final dio = ref.watch(_llmDioProvider);
-    final meter = ref.watch(usageMeterProvider);
-    return (config) => LlmClient(config, dio: dio, meter: meter);
-  },
+  (ref) => ref.watch(_connectProvider),
   name: 'checkModelFactory',
 );
 
 /// 取设置里那个模型的上下文窗口（模型清单里没写为空）。测试里换成假的。
 final contextWindowProvider = Provider<Future<int?> Function(LlmConfig)>(
   (ref) {
-    final dio = ref.watch(_llmDioProvider);
-    return (config) => LlmClient(config, dio: dio).contextWindow();
+    final connect = ref.watch(_connectProvider);
+    return (config) => connect(config).contextWindow();
   },
   name: 'contextWindow',
 );
@@ -255,8 +247,8 @@ final imageInputStoreProvider = Provider<ImageInputStore>(
 /// 取服务端的模型清单。测试里换成假的。
 final modelListProvider = Provider<Future<List<String>> Function(LlmConfig)>(
   (ref) {
-    final dio = ref.watch(_llmDioProvider);
-    return (config) => LlmClient(config, dio: dio).models();
+    final connect = ref.watch(_connectProvider);
+    return (config) => connect(config).models();
   },
   name: 'modelList',
 );

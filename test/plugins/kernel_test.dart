@@ -4,8 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/plugins/kernel.dart';
 
 class _P extends Plugin {
-  _P(this.id, this.trust, this.body, {this.grants = _all, this.needs = const {}, this.onDispose});
+  _P(
+    this.id,
+    this.trust,
+    this.body, {
+    this.grants = _all,
+    this.needs = const {},
+    this.replaces = const {},
+    this.replaceableBy = Trust.user,
+    this.onDispose,
+  });
 
+  @override
+  final Set<String> replaces;
+  @override
+  final Trust replaceableBy;
   @override
   final String id;
   @override
@@ -49,7 +62,13 @@ const _services = {
   'test.names@1',
   'test.words@1',
 };
-const _all = Grants(provide: _services, intercept: _services, wrap: {'p'}, on: {'test.ev'});
+const _all = Grants(
+  provide: _services,
+  intercept: _services,
+  wrap: {'p'},
+  on: {'test.ev'},
+  replace: {'notes', 'notes2', 'core'},
+);
 const _ev = Event<int>('test.ev');
 
 void main() {
@@ -441,6 +460,135 @@ void main() {
       expect(k.isActive('c'), isTrue);
       await k.uninstall('a');
       expect((k.isActive('b'), k.isActive('c')), (false, false));
+    });
+  });
+
+  group('整个代替', () {
+    // 一个插件登记了几样东西：给列表两项、包一个服务、包一处界面、听一个事件。
+    final heard = <int>[];
+    _P notes({Trust replaceableBy = Trust.user}) => _P('notes', Trust.builtin, replaceableBy: replaceableBy, (s) {
+          s
+            ..contribute(_names, (_) => ['记', '查'])
+            ..after(_greet, (r, _) => '$r（记着呢）')
+            ..wrap('p', 'notes')
+            ..on(_ev, heard.add);
+        });
+    _P other(String id, {Trust trust = Trust.user, FutureOr<void> Function(PluginScope)? body}) =>
+        _P(id, trust, body ?? (s) => s.contribute(_names, (_) => [id]), replaces: {'notes'});
+    List<String> names([Kernel? at]) => (at ?? k).get(_names, null);
+
+    setUp(heard.clear);
+
+    test('它登记的一样都看不见，停用后全部回来；没被代替的不受影响', () async {
+      await k.install(notes());
+      final before = k.revision(_greet);
+      await k.install(other('app:mine'));
+      expect(names(), ['app:mine']);
+      expect(await k.call(_greet, 'x'), 'hi x');
+      expect(k.wrappers('p'), isEmpty);
+      await k.emit(_ev, 1);
+      expect(heard, isEmpty);
+      expect(k.revision(_greet), greaterThan(before), reason: '新的没碰这个服务，读它的地方也要重读');
+      expect((k.isActive('notes'), k.replacedBy('notes')), (false, 'app:mine'));
+      expect(k.active, ['base', 'base2', 'app:mine']);
+
+      final during = k.revision(_greet);
+      await k.uninstall('app:mine');
+      expect(names(), ['记', '查']);
+      expect(await k.call(_greet, 'x'), 'hi x（记着呢）');
+      expect(k.wrappers('p'), hasLength(1));
+      expect(k.revision(_greet), greaterThan(during));
+      expect((k.isActive('notes'), k.replacedBy('notes')), (true, null));
+    });
+
+    test('装的先后无所谓；几个都代替同一个时后装的生效，它走了轮到前一个', () async {
+      await k.install(other('a'));
+      await k.install(notes());
+      expect(names(), ['a']);
+      await k.install(other('b'));
+      expect(names(), ['b']);
+      await k.uninstall('b');
+      expect(names(), ['a']);
+    });
+
+    test('连错三次停用、启动时出错，原来的回来', () async {
+      await k.install(notes());
+      await k.install(other('a', body: (s) => s
+        ..contribute(_names, (_) => ['a'])
+        ..intercept(_greet, (x, next) => throw StateError('坏了'))));
+      expect(names(), ['a']);
+      for (var i = 0; i < 3; i++) {
+        await k.call(_greet, 'x');
+      }
+      expect(names(), ['记', '查']);
+
+      final starting = Completer<void>();
+      final installing = k.install(other('c', body: (_) => starting.future));
+      final failed = expectLater(installing, throwsStateError);
+      expect(names(), isEmpty, reason: '还在启动时就代替，不先闪一下原来的');
+      starting.completeError(StateError('起不来'));
+      await failed;
+      expect(names(), ['记', '查']);
+    });
+
+    test('代替它的又被代替：最里面那个不会跟着冒出来', () async {
+      await k.install(notes());
+      await k.install(_P('notes2', Trust.builtin, (s) => s.contribute(_names, (_) => ['二']), replaces: {'notes'}));
+      await k.install(_P('app:3', Trust.user, (s) => s.contribute(_names, (_) => ['三']), replaces: {'notes2'}));
+      expect(names(), ['三']);
+      await k.uninstall('app:3');
+      expect(names(), ['二']);
+    });
+
+    test('只许可信插件代替的、清单里没写的，用户插件代替不了', () async {
+      await k.install(notes(replaceableBy: Trust.builtin));
+      await expectLater(k.install(other('app:mine')), throwsA(isA<PolicyError>()));
+      expect(names(), ['记', '查']);
+      await k.install(other('trusted', trust: Trust.builtin));
+      expect(names(), ['trusted']);
+      await k.uninstall('trusted');
+      await expectLater(
+        k.install(_P('app:x', Trust.user, (_) {}, replaces: {'base'})),
+        throwsA(isA<PolicyError>()),
+      );
+      expect(await k.call(_greet, 'x'), startsWith('hi x'));
+    });
+
+    test('代替它的进不去的对话里，原来的照旧', () async {
+      await k.install(notes());
+      await k.install(other('app:mine'));
+      final chat = k.fork();
+      final task = k.fork(admits: (p) => p.trust == Trust.builtin);
+      expect(names(chat), ['app:mine']);
+      expect(names(task), ['记', '查']);
+      expect((chat.isActive('notes'), task.isActive('notes')), (false, true));
+
+      // 只在一段对话里代替。
+      final one = k.fork(admits: (p) => p.trust == Trust.builtin);
+      await one.install(other('here', trust: Trust.builtin));
+      expect(names(one), ['here']);
+      expect(names(task), ['记', '查']);
+    });
+
+    test('要的服务只有被代替的那个提供：不启动，也不来回切', () async {
+      await k.install(_P('notes', Trust.builtin, (s) => s.provideSync(_size, (n) => n)));
+      await k.install(_P('b', Trust.builtin, (_) {}, needs: {_size}, replaces: {'notes'}));
+      expect((k.isWaiting('b'), k.isActive('notes')), (true, true));
+    });
+
+    test('看得到每个插件的状态和登记的东西', () async {
+      await k.install(notes());
+      await k.install(other('app:mine'));
+      final status = {for (final s in k.inspect()) s.plugin.id: s};
+      expect(status['notes']!.state, PluginState.replaced);
+      expect(status['notes']!.replacedBy, 'app:mine');
+      expect(status['notes']!.registered, {
+        Registration.provide: {'test.names@1'},
+        Registration.intercept: {'test.greet@1'},
+        Registration.wrap: {'p'},
+        Registration.on: {'test.ev'},
+      });
+      expect(status['app:mine']!.state, PluginState.running);
     });
   });
 

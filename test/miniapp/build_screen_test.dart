@@ -213,7 +213,7 @@ void main() {
               {'text': '检查并交付', 'status': 'done'},
             ],
           }),
-          ('finish', {'summary': '已完成。每小时检查一次宿舍电量，低于 20 kWh 时发通知。'}),
+          ('finish', {'summary': '已完成，现在可以：\n\n- **每小时**检查一次宿舍电量\n- 低于 `20 kWh` 时发通知'}),
         ]),
       ]);
       final jobs = BuildJobs(registry, (project, appId) async {
@@ -268,6 +268,10 @@ void main() {
       await _settle(tester, 4);
       expect(find.text('检查通过'), findsOneWidget);
       expect(find.text('第 1 版'), findsOneWidget);
+      // 回复按格式排，不露出标记。
+      expect(find.textContaining('检查一次宿舍电量', findRichText: true), findsWidgets);
+      expect(find.textContaining('**', findRichText: true), findsNothing);
+      expect(find.textContaining('`', findRichText: true), findsNothing);
       await _shot(tester, 'build-${brightness.name}-done-chat');
 
       // 版本卡：点了到预览看那一版。

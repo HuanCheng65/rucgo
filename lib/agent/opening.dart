@@ -42,6 +42,9 @@ class ToldOpening {
   final _blocks = <String, Map<String, OpeningFact>>{};
   var _told = false;
 
+  /// 说过的有哪几段。
+  Set<String> get tags => {..._blocks.keys};
+
   /// 模型自己刚改过的一项（记下一条记忆、存下一个地点），删掉的传空：它已经知道，下次比对时
   /// 不再说。之后用户又改了同一项的，照样会说。
   void own(String tag, String key, OpeningFact? fact) {
@@ -51,7 +54,7 @@ class ToldOpening {
   }
 
   /// 这一条消息要带的：头一次给完整的 [opening]，之后给变化。给过即算告诉了模型。[closed] 是
-  /// 用户关掉的段；不在 [now] 里又没关的是这一次没有取到，仍按上次说的算。
+  /// 不再有的段（用户关了它）；不在 [now] 里又没关的是这一次没有取到，仍按上次说的算。
   ({List<OpeningBlock> opening, List<String> updates}) next(List<OpeningBlock> now, {Set<String> closed = const {}}) {
     final updates = _told ? _diff(now, closed) : const <String>[];
     final whole = !_told || updates.length > maxUpdates;

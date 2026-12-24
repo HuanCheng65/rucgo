@@ -16,7 +16,6 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
@@ -92,7 +91,7 @@ void main() {
     expect(moments, [HistoryMoment.question]);
     expect(events.first, isA<AgentCompacted>());
     expect(model.requests.single.map((m) => m.content), ['s', '问2', '答2', '新的']);
-    expect(app.active, contains('builtin.compaction'), reason: '自带的还在，停用这个插件就回到它');
+    expect(app.active, contains('remi.compaction'), reason: '自带的还在，停用这个插件就回到它');
     await app.uninstall('window');
     model.script.add([const TextDelta('好。'), done]);
     await _ask(AgentConversation.open(app, ProfilesPlugin.chat), model, box([]), history: model.requests.single.sublist(1));
@@ -219,7 +218,6 @@ void main() {
           chatModelFactoryProvider.overrideWithValue((_) => model),
           siteDirectoryProvider.overrideWith((ref) async => testDirectory),
           assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
-          assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
           chatStoreProvider.overrideWithValue(store),
           preferencesProvider.overrideWithValue(MemoryPrefs()),
           authLogProvider.overrideWithValue(MemoryAuthLog()),

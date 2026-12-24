@@ -126,8 +126,21 @@ sealed class ReminderTarget {
         ['usage'] => const OpenUsage(),
         ['miniapp', final String caller] => OpenMiniApp(caller),
         ['miniapp', final String caller, final String action] => OpenMiniApp(caller, action: action),
+        ['route', final String id] => OpenRoute(id),
+        ['route', final String id, final String data] => OpenRoute(id, data),
         _ => throw FormatException('认不出的通知去向：$payload'),
       };
+}
+
+/// 插件登记的去处（lib/plugins/open_routes.dart）。[data] 是那边自己要的，如一段记录的编号。
+class OpenRoute extends ReminderTarget {
+  const OpenRoute(this.id, [this.data]);
+
+  final String id;
+  final String? data;
+
+  @override
+  List<Object> get _parts => ['route', id, ?data];
 }
 
 /// 一个自动任务的对话。[undo] 是通知上的「撤销」：同样打开那段对话，在卡片上撤销
@@ -368,6 +381,10 @@ class Reminder {
 
   /// 同一条，改到 [at] 响（上课期间推到下课）。
   Reminder movedTo(DateTime at) => Reminder(
+      id: id, kind: kind, at: at, title: title, body: body, target: target, until: until, actions: actions);
+
+  /// 同一条，换了时刻或字（插件改的）。
+  Reminder changed({required DateTime at, required String title, required String body}) => Reminder(
       id: id, kind: kind, at: at, title: title, body: body, target: target, until: until, actions: actions);
 
   @override

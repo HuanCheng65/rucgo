@@ -64,6 +64,7 @@ final class ReminderObserver extends ProviderObserver {
     void later(Future<void> Function() job) {
       final done = Future.microtask(() async {
         if (container.read(sampleDataProvider)) return;
+        container.read(reminderPluginsProvider);
         await job();
       });
       if (track case final track?) {

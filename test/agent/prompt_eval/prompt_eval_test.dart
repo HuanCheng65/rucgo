@@ -21,6 +21,7 @@ import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/capabilities/general/files.dart' show MemoryFileArea;
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
@@ -68,9 +69,9 @@ class _Outcome {
       };
 }
 
-ToolBox _box(ToolContext context) => ToolBox(
-      assistantTools(memory: true, directory: testDirectory),
-      deferred: deferredTools(),
+ToolBox _box(ToolContext context, [MemoryStore? memory]) => ToolBox(
+      assistantTools(memory: true, store: memory, directory: testDirectory),
+      deferred: deferredTools,
       context: context,
       authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,
@@ -79,7 +80,7 @@ ToolBox _box(ToolContext context) => ToolBox(
 Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
   final world = World(booked: c.booked, financeDown: c.financeDown);
   final out = _Outcome(c, round, EvalResult(world));
-  final memory = InMemoryMemoryStore();
+  final memory = MemoryStore(MemoryFileArea());
   for (final m in c.memories) {
     await memory.save(text: m, now: testNow);
   }
@@ -101,14 +102,14 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
       asked = null;
       out.transcript.writeln('## 用户\n\n$say\n');
       final context = ToolContext(
-        data: world.data, refs: refs, now: now, auth: auth, memory: memory, workspace: workspace,
+        data: world.data, refs: refs, now: now, auth: auth, workspace: workspace,
         fillings: base.fillings, tasks: base.tasks, campus: base.campus, history: base.history,
         said: c.say.sublist(0, i + 1),
         words: [for (final (j, w) in c.say.indexed) if (j <= i) UserWords(text: w, at: testNow.add(Duration(minutes: 2 * j)))],
       );
       final text = StringBuffer();
       final started = <String, ToolCall>{};
-      final loop = AgentLoop(model: model, tools: _box(context), maxRounds: 12);
+      final loop = AgentLoop(model: model, tools: _box(context, memory), maxRounds: 12);
       await for (final e in loop.run([...history], cancelled: Completer<void>().future).timeout(const Duration(minutes: 4))) {
         switch (e) {
           case AgentText(text: final t):

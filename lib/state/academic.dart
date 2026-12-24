@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/course_catalog.dart';
 import '../systems/graduate/timetable.dart';
 import '../systems/portal/identity.dart';
@@ -12,6 +13,7 @@ import 'dependencies.dart';
 import 'identity.dart';
 import 'snapshots.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 /// 查空闲教室的底子：当前学期、校历、作息。一天之内不变，见 [Sources.roomTerm]。
 final roomTermProvider = FutureProvider.autoDispose<RoomTerm>((ref) => ref.source(Sources.roomTerm, () {
@@ -21,25 +23,27 @@ final roomTermProvider = FutureProvider.autoDispose<RoomTerm>((ref) => ref.sourc
 
 /// 某天某个大节各楼的空闲数。键是（那一天, 第几个大节）。
 final vacanciesProvider = FutureProvider.autoDispose
-    .family<List<BuildingVacancy>, (DateTime, int)>((ref, key) => ref.source(Sources.vacancies, () async {
+    .family<List<BuildingVacancy>, (DateTime, int)>((ref, key) => ref.plugged(vacanciesData, (day: key.$1, period: key.$2), ref.source(Sources.vacancies, () async {
   final repo = ref.watch(undergraduateRepositoryProvider);
   final term = await ref.watch(roomTermProvider.future);
   return repo.vacancies(term, key.$1, term.periods[key.$2]);
-}, argument: key), name: Sources.vacancies.name);
+}, argument: key, plugs: const [vacanciesData])), name: Sources.vacancies.name);
 
 /// 某栋楼某天某个大节空着的教室。键是（那一天, 第几个大节, 楼）。
 final freeRoomsProvider = FutureProvider.autoDispose
     .family<List<FreeRoom>, (DateTime, int, BuildingVacancy)>((ref, key) async {
   final term = await ref.watch(roomTermProvider.future);
-  return ref
-      .watch(undergraduateRepositoryProvider)
-      .freeRooms(term, key.$3, key.$1, term.periods[key.$2]);
+  return ref.plugged(
+    freeRoomsData,
+    (day: key.$1, period: key.$2, building: key.$3.name),
+    ref.watch(undergraduateRepositoryProvider).freeRooms(term, key.$3, key.$1, term.periods[key.$2]),
+  );
 }, name: 'freeRooms');
 
 /// 本学期各批次的考试。考前那几天会改考场：过了新鲜期，再打开时先画旧的、再重取，
 /// 见 [Sources.exams]。
 final examsProvider =
-    FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) => ref.source(Sources.exams, () {
+    FutureProvider.autoDispose<List<(ExamBatch, List<Exam>)>>((ref) => ref.plugged(examsData, null, ref.source(Sources.exams, () {
   ref.watch(signInEpochProvider);
   return ref.watch(undergraduateRepositoryProvider).exams();
 },
@@ -49,7 +53,8 @@ final examsProvider =
               for (final (_, exams) in batches)
                 for (final e in exams)
                   if (e.slot case final slot?) slot.day.add(slot.to),
-            ], DateTime.now())),
+            ], DateTime.now()),
+        plugs: const [examsData])),
     name: Sources.exams.name);
 
 /// 此刻的空闲教室：今天还没结束的第一个大节里，全校一共空着几间，哪栋楼最多。
@@ -114,9 +119,14 @@ final courseTermsProvider = FutureProvider.autoDispose<({List<Term> terms, Term 
   return (terms: terms, initial: catalog.defaultCourseTerm(terms));
 }, name: 'courseTerms');
 
-/// 某学期、某关键字的第一页课程。往后翻页由界面接着取。
-final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String)>((ref, key) async {
+/// 某学期、某关键字的一页课程，从第 1 页起。
+final courseSearchProvider = FutureProvider.autoDispose.family<CoursePage, (Term, String, int)>((ref, key) async {
   ref.watch(signInEpochProvider);
   final catalog = await ref.watch(courseCatalogProvider.future);
-  return catalog.searchCourses(key.$1, key.$2);
+  final (term, keyword, page) = key;
+  return ref.plugged(
+    courseSearchData,
+    (term: term, keyword: keyword, page: page),
+    catalog.searchCourses(term, keyword, page: page),
+  );
 }, name: 'courseSearch');

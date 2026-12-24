@@ -25,7 +25,13 @@ class MiniAppPage implements LiveWrapper {
   final OpenMiniApp open;
 
   @override
-  Widget build(Object? data, Widget original, {ScrollController? controller, required void Function(Object) failed}) =>
+  Widget build(
+    Object? data,
+    Widget original, {
+    ScrollController? controller,
+    required void Function(Object) failed,
+    required void Function() worked,
+  }) =>
       _MiniAppPageView(
         // 换了版本、重新装上都从头画。
         key: ObjectKey(this),
@@ -34,6 +40,7 @@ class MiniAppPage implements LiveWrapper {
         original: original,
         controller: controller,
         failed: failed,
+        worked: worked,
       );
 }
 
@@ -45,6 +52,7 @@ class _MiniAppPageView extends StatefulWidget {
     required this.original,
     required this.controller,
     required this.failed,
+    required this.worked,
   });
 
   final MiniAppPage page;
@@ -52,6 +60,7 @@ class _MiniAppPageView extends StatefulWidget {
   final Widget original;
   final ScrollController? controller;
   final void Function(Object) failed;
+  final void Function() worked;
 
   @override
   State<_MiniAppPageView> createState() => _MiniAppPageViewState();
@@ -61,6 +70,9 @@ class _MiniAppPageViewState extends State<_MiniAppPageView> {
   late final MiniAppLease _lease = widget.page.open(widget.page.app, () => mounted ? context : null);
   MiniAppHost? _host;
   var _failed = false;
+
+  /// 画的过程中出过错。
+  var _broke = false;
 
   @override
   void initState() {
@@ -79,6 +91,7 @@ class _MiniAppPageViewState extends State<_MiniAppPageView> {
 
   @override
   void dispose() {
+    if (_host != null && !_failed && !_broke) widget.worked();
     _lease.release();
     super.dispose();
   }
@@ -94,7 +107,10 @@ class _MiniAppPageViewState extends State<_MiniAppPageView> {
       data: widget.data,
       original: widget.original,
       controller: widget.controller,
-      onFailed: widget.failed,
+      onFailed: (e) {
+        _broke = true;
+        widget.failed(e);
+      },
       media: miniAppMediaFiles(widget.page.app),
     );
   }

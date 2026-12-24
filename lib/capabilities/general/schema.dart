@@ -101,6 +101,26 @@ String? shapeError(Object? json, Object? value, [String path = '结果']) {
   };
 }
 
+/// 按形状造一份样例：文字用说明，列表给两项。应用在 Remi 回答里画的卡片拿它试画。
+Object? schemaSample(Object? json) {
+  final (shape, _) = _unwrap(json);
+  Object leaf(String kind, Object? describe) => switch (kind) {
+        'number' => 12,
+        'boolean' => true,
+        'date' => '2026-12-24T09:00:00+08:00',
+        _ => describe is String ? describe : '样例',
+      };
+  if (_choices(shape) case final c?) return c.firstOrNull;
+  return switch (shape) {
+    final String kind when _leaves.contains(kind) => leaf(kind, null),
+    final Map<String, Object?> m when isLeafShape(m) => leaf(m.keys.single, m.values.single),
+    {'list': final item} => [schemaSample(item), schemaSample(item)],
+    {'map': final value} when (shape as Map).length == 1 => {'样例': schemaSample(value)},
+    final Map<String, Object?> fields => {for (final MapEntry(:key, :value) in fields.entries) key: schemaSample(value)},
+    _ => null,
+  };
+}
+
 /// 形状是不是对象（不是基本类型、列表）：ai.generate 的 output 不是对象的，包成 {value: …} 再要。
 bool isObjectShape(Object? json) => switch (_unwrap(json).$1) {
       final Map<String, Object?> m => !isLeafShape(m) && !m.containsKey('list') && !(m.length == 1 && m.containsKey('map')),

@@ -93,6 +93,7 @@ abstract final class UserApps {
       project: j['project'] as String?,
       version: j['version'] as int?,
       changesApp: j['changes'] == true,
+      replaces: {...?(j['replaces'] as List<Object?>?)?.whereType<String>()},
     );
   }
 
@@ -195,9 +196,8 @@ abstract final class UserApps {
       'project': project,
       'version': version,
     };
-    final wraps = declared['wraps'] as List<Object?>? ?? const [];
-    final hooks = declared['hooks'] as List<Object?>? ?? const [];
-    if (wraps.isNotEmpty || hooks.isNotEmpty) entry['changes'] = true;
+    if (declared['replaces'] case final List<Object?> replaces when replaces.isNotEmpty) entry['replaces'] = replaces.toSet().toList();
+    if (manifestChangesApp({...declared, 'exports': exports})) entry['changes'] = true;
     final list = [for (final a in await _entries()) if (a['id'] != id && a['project'] != project) a, entry];
     await _write(list);
     await load();

@@ -8,9 +8,11 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agenda/agenda.dart' show AgendaTodo;
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/miniapp/engine.dart';
+import 'package:rucgo/plugins/agenda_services.dart' show agendaTodoList;
 import 'package:rucgo/plugins/agent_services.dart';
 import 'package:rucgo/plugins/js_plugin.dart';
 import 'package:rucgo/plugins/kernel.dart';
@@ -245,5 +247,69 @@ globalThis.__top = [base, word, page].join(' ');
     final c = MiniAppHookCalls.call('app:early', (i) => id = i, timeout: const Duration(milliseconds: 200));
     MiniAppHookCalls.answer('app:other', id, true, 'x');
     await expectLater(c, throwsA(isA<TimeoutException>()));
+  });
+
+  group('正在算时应用的数据变了', () {
+    late int runs;
+    late Kernel own;
+
+    /// 每跑一遍叫一次 [during]，再交回第几遍。
+    Future<void> install(void Function(int run) during) async {
+      runs = 0;
+      own = Kernel();
+      await own.install(MiniAppPlugin(
+        app: earlyApp,
+        manifest: const {
+          'hooks': [
+            {'kind': 'provide', 'name': 'agenda.todos@1'},
+          ],
+        },
+        code: () async => (runtime, bundle),
+        snapshot: () async => const {},
+        host: jsHost,
+        points: miniAppWrapPoints,
+        codecs: miniAppHookCodecs,
+        send: (action) async {
+          final call = (jsonDecode(action.substring(action.indexOf('\n') + 1)) as Map)['call'] as int;
+          final run = ++runs;
+          await pumpEventQueue();
+          during(run);
+          await pumpEventQueue();
+          MiniAppHookCalls.answer(earlyApp.caller, call, true, [
+            {'id': '1', 'title': '第 $run 遍'},
+          ]);
+        },
+      ));
+      addTearDown(() => own.uninstall(earlyApp.caller));
+      // 和页面一样：一变就重读。
+      own.addChangeListener(() => scheduleMicrotask(() => own.get(agendaTodoList, const <AgendaTodo>[])));
+      own.get(agendaTodoList, const <AgendaTodo>[]);
+      for (var i = 0; i < 20; i++) {
+        await pumpEventQueue();
+      }
+    }
+
+    void save(Object? value) => CallerStores.changes.add((earlyApp.caller, {'x': value}));
+    String title() => own.get(agendaTodoList, const <AgendaTodo>[]).single.title;
+
+    test('用户这时改的：算完补算一遍', () async {
+      await install((run) => run == 1 ? save('用户改的') : null);
+      expect((runs, title()), (2, '第 2 遍'));
+    });
+
+    test('处理函数自己存的：补一遍就停', () async {
+      await install((_) => save('缓存'));
+      expect((runs, title()), (2, '第 2 遍'));
+      save('用户改的');
+      for (var i = 0; i < 20; i++) {
+        await pumpEventQueue();
+      }
+      expect(runs, lessThanOrEqualTo(4));
+    });
+
+    test('处理函数每次存的都不一样：补几遍就停', () async {
+      await install(save);
+      expect(runs, 4);
+    });
   });
 }

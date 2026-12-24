@@ -16,7 +16,7 @@ Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 /// 挂载：
 /// - /work：可读写，只属于这段对话。对话存着时是磁盘上的文件夹（[workDir]），跟着对话
 ///   保存、删对话时一起删；不存时在内存里，换对话就没了。
-/// - /skills：内置的做法说明，只读（见 `skills.dart`）。
+/// - /skills：做法说明，只读（见 `skills.dart`）。
 /// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
 /// - /tmp：内存里，用完即弃。
 ///
@@ -33,7 +33,8 @@ class ChatWorkspace {
   /// /apps 下挂哪些应用。
   final Future<List<DirMount>> Function()? apps;
 
-  final List<Skill> skills;
+  /// /skills 下放哪几份，起工作区时定下。
+  List<Skill> skills;
 
   /// /work 的上限：一个文件、文件个数、总大小。
   static const limits = DirLimits(maxFileBytes: 5 * 1024 * 1024, maxFiles: 500, maxBytes: 50 * 1024 * 1024);

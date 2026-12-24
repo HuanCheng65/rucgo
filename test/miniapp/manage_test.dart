@@ -86,7 +86,7 @@ void main() {
       });
 
       Future<void> settle() async {
-        for (var i = 0; i < 12; i++) {
+        for (var i = 0; i < 24; i++) {
           await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
           await tester.pump(const Duration(milliseconds: 60));
         }
@@ -168,6 +168,8 @@ void main() {
       await tap('权限管理');
       expect(find.text('1 个'), findsNWidgets(4));
       await shot('manager');
+      await tester.ensureVisible(find.text('学校网站'));
+      await tester.pumpAndSettle();
       await tap('学校网站');
       expect(find.text('pay.ruc.edu.cn'), findsOneWidget);
       await shot('who');

@@ -7,12 +7,14 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/repair/repair.dart';
 import '../systems/repair/repair_repository.dart';
 import '../systems/watch.dart';
 import 'dependencies.dart';
 import 'grade_watch.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 final repairRepositoryProvider = Provider<RepairRepository>(
   (ref) => RepairRepository(ref.watch(sessionManagerProvider), ref.watch(downloadsProvider)),
@@ -44,7 +46,7 @@ final repairSetupProvider = FutureProvider.autoDispose.family<RepairSetup, Repai
 
 /// 本人的报修单，新的在前。
 final repairTicketsProvider = FutureProvider.autoDispose<List<RepairTicket>>(
-  (ref) => ref.source(Sources.repairTickets, () => _repo(ref).tickets()),
+  (ref) => ref.plugged(repairsData, null, ref.source(Sources.repairTickets, () => _repo(ref).tickets(), plugs: const [repairsData])),
   name: Sources.repairTickets.name,
 );
 

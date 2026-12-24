@@ -133,6 +133,32 @@ void main() {
     expect(kernel.isActive(plugin.id), isFalse);
   });
 
+  testWidgets('偶尔出错：中间画好过就重新数，不停用；别处画好不抵这一处的错', (tester) async {
+    final plugin = _plugin(host, '''
+wrap('agenda.lesson@1', (p, Original) => { if (p.name.startsWith('坏')) throw new Error('坏了'); return h(Original); });''');
+    await tester.runAsync(() => kernel.install(plugin));
+    Future<void> show(String name) => pump(
+      tester,
+      PluginWrap(
+        point: agendaLesson,
+        data: LessonProps(name: name, room: '', teachers: '', weekday: 1, fromPeriod: 1, toPeriod: 2),
+        child: Text(name),
+      ),
+    );
+    for (var i = 0; i < 5; i++) {
+      await show('坏$i');
+      await show('好$i');
+    }
+    expect(kernel.isActive(plugin.id), isTrue);
+    for (var i = 0; i < Kernel.maxConsecutiveErrors; i++) {
+      expect(kernel.isActive(plugin.id), isTrue);
+      kernel.reportSuccess(plugin, at: 'agenda.event@1');
+      await show('坏了$i');
+    }
+    await tester.pumpAndSettle();
+    expect(kernel.isActive(plugin.id), isFalse);
+  });
+
   testWidgets('两个应用往同一处放：依次排开，各改各的都在；什么都没加的不占位置', (tester) async {
     await tester.runAsync(() async {
       await kernel.install(_plugin(host, "wrap('agenda.lesson@1', (l, O) => h(O, { name: '改名' }, h('Original.BelowInfo', null, h('Text', { text: '甲' }))))", id: 'a'));

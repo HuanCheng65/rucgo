@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -18,8 +19,11 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/handin/handin.dart';
 import 'package:rucgo/handin/handin_book.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/capabilities/capability.dart' show CapabilityError;
 import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/miniapp/page_opener.dart' show openHomework;
 import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/plugins/points.dart' show AppPages;
 import 'package:rucgo/state/agenda.dart';
 import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -27,8 +31,11 @@ import 'package:rucgo/state/handin.dart';
 import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/ui/courses/my_courses_page.dart';
+import 'package:rucgo/ui/courses/obe_pages.dart';
+import 'package:rucgo/ui/handin/handin_page.dart';
 
 import '../mail/fake_mail.dart';
+import '../support/fills.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart' show MemorySecrets;
 import 'samples.dart';
@@ -165,6 +172,7 @@ Future<void> _show(WidgetTester tester,
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(brightness),
+        builder: fillsHost,
         home: const MyCoursesPage(),
       ),
     ),
@@ -299,6 +307,81 @@ void main() {
       expect(find.text('在 OBE 中查看'), findsOneWidget);
     });
   }
+
+  const signedIn = ObeAccount(number: '2026000000', password: 'x');
+
+  testWidgets('应用往作业、待办、课件里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, account: signedIn);
+    // 五项没交的，一项截止了的。
+    await expectFills(tester, 'courses-home', n: 6);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('周一 第 1–2 节、周三 第 9–10 节'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已完成 1 项'));
+    await tester.pumpAndSettle();
+    // 没交的两项、截止了的、交了的，与五个课件。
+    await expectFills(tester, 'courses-obe', n: 9);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('周二 第 7–8 节'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已完成 2 项'));
+    await tester.pumpAndSettle();
+    // 没交的、交了的两项，与一件待办。
+    await expectFills(tester, 'courses-handin', n: 4);
+  });
+
+  testWidgets('应用改作业、课件的名字，在作业的页面里加一行', (tester) async {
+    await installFills(tester, source: '''
+wrap('courses.homework@1', (h, Original) => globalThis.h(Original, { title: h.source + '｜' + h.course + '｜' + h.courseId + '｜' + h.done + '｜' + (h.text ?? '无') }));
+wrap('courses.file@1', (f, Original) => h(Original, { name: f.course + f.name }));
+wrap('courses.homework.detail@1', (x, Original) => h(Original, null, h('Row', { title: '计时', value: x.id + (x.text ? '有原文' : '') })));
+''');
+    await _show(tester, account: signedIn);
+    expect(find.text('obe｜数据库系统｜数据库系统01班｜false｜无'), findsNWidgets(2));
+    expect(find.text('handin｜传播学概论｜传播学概论01班｜false｜无'), findsOneWidget);
+    // 课表里没有的课不给编号。
+    expect(find.text('obe｜微服务与区块链-2026｜undefined｜false｜无'), findsOneWidget);
+    await tester.tap(find.text('obe｜数据库系统｜数据库系统01班｜false｜无').first);
+    await tester.pumpAndSettle();
+    expect(find.text('大作业'), findsOneWidget);
+    expect(find.text('obe:2026aaaa-31有原文'), findsOneWidget);
+    await shotFills(tester, 'homework-page');
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('周一 第 1–2 节、周三 第 9–10 节'));
+    await tester.pumpAndSettle();
+    expect(find.text('数据库系统1.讲义.pdf'), findsOneWidget);
+  });
+
+  testWidgets('应用换掉平台作业的整页', (tester) async {
+    await installPage(tester, AppPages.homework, (work) => Scaffold(body: Text('我的${work.title}\n${work.text}')));
+    await _show(tester, account: signedIn);
+    await tester.tap(find.text('大作业'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('提交实验报告和源代码。'), findsOneWidget);
+    expect(find.text('前往 OBE 提交'), findsNothing);
+  });
+
+  testWidgets('应用按编号打开一项作业；没有的报错', (tester) async {
+    await _show(tester, account: signedIn);
+    final context = tester.element(find.byType(MyCoursesPage));
+    unawaited(openHomework(context, 'handin:hd_1'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HandinPage), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    await tester.pumpAndSettle();
+    unawaited(openHomework(context, 'obe:2026aaaa-31'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ObeHomeworkPage), findsOneWidget);
+    for (final id in ['handin:none', 'td_1', null]) {
+      await expectLater(openHomework(context, id), throwsA(isA<CapabilityError>()), reason: '$id');
+    }
+  });
 
   testWidgets('没登录 OBE：从「课程平台」去登录；没填不发请求', (tester) async {
     await _show(tester);

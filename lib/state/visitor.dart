@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/visitor/visitor.dart';
 import '../systems/visitor/visitor_repository.dart';
 import 'dependencies.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 /// 人大通。Cookie 会话走会话管理器，所以从它造。
 final visitorRepositoryProvider = Provider<VisitorRepository>(
@@ -33,7 +35,7 @@ Future<void> rememberVisitorUsed(WidgetRef ref) async {
 /// 自己发起的预约。访客会自己去网页上改：过了新鲜期，再打开时先画旧的、再重取，
 /// 见 [Sources.visitorBookings]。
 final visitorBookingsProvider = FutureProvider.autoDispose<List<VisitorBooking>>(
-  (ref) => ref.source(Sources.visitorBookings, () => _repo(ref).bookings()),
+  (ref) => ref.plugged(visitorsData, null, ref.source(Sources.visitorBookings, () => _repo(ref).bookings(), plugs: const [visitorsData])),
   name: Sources.visitorBookings.name,
 );
 

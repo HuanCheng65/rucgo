@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../plugins/data_services.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/smartcard/smartcard_repository.dart';
@@ -114,7 +115,11 @@ final billOverviewProvider = FutureProvider<BillOverview>((ref) async {
 ///
 /// `dependencies` 的缘故同 [monthTradesProvider]。
 final monthlyBillProvider = FutureProvider.family<MonthlyBill, String>(
-  (ref, month) => ref.source(Sources.monthlyBill, () => _repo(ref).monthlyBill(month), argument: month),
+  (ref, month) => ref.plugged(
+    billData,
+    month,
+    ref.source(Sources.monthlyBill, () => _repo(ref).monthlyBill(month), argument: month, plugs: const [billData]),
+  ),
   name: Sources.monthlyBill.name,
   dependencies: const [],
 );

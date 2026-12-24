@@ -8,9 +8,11 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/portal/schedule.dart';
 import 'dependencies.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 enum MilestoneKind { exams, holiday, vacation, termStart }
 
@@ -129,7 +131,7 @@ class TermCalendar {
 /// 取前五个月月初到后五个月月底：足够找到这学期的「学期开始」和下学期的开学。
 /// 区间按月对齐，同一个月里每次问的都是同一段。只用其中的校历，区间长了服务端
 /// 不回课也无所谓。
-final termCalendarProvider = FutureProvider<TermCalendar>((ref) => ref.source(Sources.termCalendar, () async {
+final termCalendarProvider = FutureProvider<TermCalendar>((ref) => ref.plugged(calendarData, null, ref.source(Sources.termCalendar, () async {
   ref.watch(signInEpochProvider);
   final repo = ref.watch(portalRepositoryProvider);
   final now = DateTime.now();
@@ -137,4 +139,4 @@ final termCalendarProvider = FutureProvider<TermCalendar>((ref) => ref.source(So
   final to = DateTime(now.year, now.month + 6, 0);
   final days = await repo.schedule(from: from, to: to);
   return TermCalendar.from(days, today: now);
-}), name: Sources.termCalendar.name);
+}, plugs: const [calendarData])), name: Sources.termCalendar.name);

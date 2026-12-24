@@ -22,8 +22,9 @@ class TabBarSettingsPage extends ConsumerWidget {
     final l10n = L10n.of(context);
     final mid = ref.watch(shellTabsProvider);
     final notifier = ref.read(shellTabsProvider.notifier);
+    final choices = ref.watch(shellTabChoicesProvider);
     final full = mid.length >= shellMiddleMax;
-    final off = [for (final c in shellTabChoices) if (!mid.contains(c.id)) c];
+    final off = [for (final c in choices) if (!mid.contains(c.id)) c];
 
     return Scaffold(
       body: RucPage(
@@ -32,7 +33,7 @@ class TabBarSettingsPage extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-            child: _Preview(mid: mid),
+            child: _Preview(mid: [for (final id in mid) ?choices.named(id)]),
           ),
           if (mid.isNotEmpty)
             Padding(
@@ -62,7 +63,7 @@ class TabBarSettingsPage extends ConsumerWidget {
                         first: i == 0,
                         last: i == mid.length - 1,
                         child: _ChoiceRow(
-                          choice: shellTabChoice(id)!,
+                          choice: choices.named(id)!,
                           add: false,
                           onTap: () => unawaited(notifier.set([...mid]..remove(id))),
                           trailing: ReorderableDragStartListener(
@@ -144,7 +145,7 @@ class _ChoiceRow extends StatelessWidget {
 class _Preview extends StatelessWidget {
   const _Preview({required this.mid});
 
-  final List<String> mid;
+  final List<ShellTabChoice> mid;
 
   @override
   Widget build(BuildContext context) {
@@ -153,8 +154,7 @@ class _Preview extends StatelessWidget {
     final l10n = L10n.of(context);
     final tabs = [
       (Icons.today, l10n.tabToday, true),
-      for (final id in mid)
-        if (shellTabChoice(id) case final choice?) (choice.icon, choice.label, false),
+      for (final choice in mid) (choice.icon, choice.label, false),
       (Icons.apps_outlined, l10n.tabServices, false),
     ];
     const height = 62.0;

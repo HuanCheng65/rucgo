@@ -16,6 +16,7 @@ import '../tool.dart';
 import '../views.dart';
 import '../../capabilities/general/exports.dart' show AppActionFailed, AppActions;
 import '../../capabilities/general/schema.dart';
+import '../../miniapp/apps.dart' show MiniAppManifest;
 
 export '../../capabilities/general/schema.dart' show schemaToJson, schemaToTs;
 
@@ -45,6 +46,19 @@ class MiniAppSource {
       ];
 }
 
+/// 应用给 Remi 的常驻动作（`action({ always: true })`），进工具列表。
+List<AgentTool> alwaysTools(MiniAppSource source, MiniAppManifest app, Map<String, Object?> manifest) => [
+  if (manifest['exports'] case final Map<String, Object?> exports)
+    for (final MapEntry(key: name, :value) in exports.entries)
+      if (value case {'kind': 'action', 'always': true})
+        AppActionTool(
+          source,
+          (id: app.id, name: app.name, exports: exports.cast<String, Map<String, Object?>>()),
+          name,
+          value.cast<String, Object?>(),
+        ),
+];
+
 /// 工具名：`app_<应用>_<名字>`，只留接口认的字符，最长 64。
 String appToolName(String app, String name) {
   final raw = 'app_${app}_$name'.replaceAll(RegExp(r'[^a-zA-Z0-9_]'), '_');
@@ -70,6 +84,20 @@ mixin _AppExport on AgentTool {
 
   @override
   StepTopic topic(ToolArgs args, ToolContext context) => AppTopic(app.name, what, action: writes);
+
+  /// 应用为这份数据写了卡片（`card`）：编号对数据，和写在回答里的默认写法。
+  ({Map<String, ViewItem> items, Map<String, Object?> data}) card(Object? value, ToolContext context) {
+    final point = declared['card'];
+    if (point is! String || value == null) return (items: const {}, data: const {});
+    // 同一份数据再查到时编号不变。
+    final id = context.refs.name('app', '${app.id}:$export:card:${jsonEncode(value)}');
+    return (
+      items: {id: PluginCardItem(plugin: 'app:${app.id}', point: point, title: app.name, data: value)},
+      data: {'view': viewLine(ViewLayout.group, [id])},
+    );
+  }
+
+  String get _viewReturn => declared['card'] == null ? '' : ', view?: string';
 }
 
 /// 读应用公开的一份数据。
@@ -94,14 +122,16 @@ class AppViewTool extends AgentTool with _AppExport {
   @override
   String? get returns => switch (declared['type']) {
         null => null,
-        final type => '{value: ${schemaToTs(type)} | null /* 应用还没交过时为 null */}',
+        final type => '{value: ${schemaToTs(type)} | null /* 应用还没交过时为 null */$_viewReturn}',
       };
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final views = await source.views(app.id);
-    return ToolOutput(data: {
+    final card = this.card(views[export], context);
+    return ToolOutput(items: card.items, data: {
       'value': views[export],
+      ...card.data,
       if (!views.containsKey(export)) 'note': '应用「${app.name}」还没有交过这份数据（可能还没打开过）。',
     });
   }
@@ -146,7 +176,7 @@ class AppActionTool extends WriteTool with _AppExport {
   }
 
   @override
-  String get returns => '{$actionReturns, error?: string${declared['output'] == null ? '' : ', result?: ${schemaToTs(declared['output'])}'}}';
+  String get returns => '{$actionReturns, error?: string${declared['output'] == null ? '' : ', result?: ${schemaToTs(declared['output'])}'}$_viewReturn}';
 
   @override
   Consequence get consequence => _write ? Consequence.irreversible : Consequence.reversible;
@@ -161,9 +191,11 @@ class AppActionTool extends WriteTool with _AppExport {
     // 待确认卡片上按「执行」时没做成就抛出，由卡片说明；直接办的写进结果，交给模型。
     Future<ToolOutput> attempt() async {
       final (:known, :result) = await source.run(app.id, export, input);
-      return ToolOutput(data: {
+      final card = this.card(result, context);
+      return ToolOutput(items: card.items, data: {
         'status': 'done',
         'result': ?result,
+        ...card.data,
         if (!known) 'note': '已交给应用「${app.name}」，是否完成以应用中的显示为准。',
       });
     }

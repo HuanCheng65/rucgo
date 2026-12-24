@@ -42,6 +42,11 @@ class JsListCodec<A, T> implements JsHookCodec {
     if (_running.isNotEmpty) await Future.wait([..._running]).timeout(limit, onTimeout: () => const []);
   }
 
+  final _waiting = Expando<bool>();
+
+  /// [given] 是应用给的一份（[Kernel.given] 读出来的）：应用正在算新的，这是上一次的，或者还没有。
+  bool waiting(List<T> given) => _waiting[given] ?? false;
+
   Map<String, Object?> _encode(T item) => {...encodeItem(item), 'id': method.id(item)};
 
   @override
@@ -56,7 +61,9 @@ class JsListCodec<A, T> implements JsHookCodec {
             if (items.length > maxProvided) throw FormatException('${method.name} 一次最多给 $maxProvided 项');
             return items;
           });
-          return got == null ? const [] : got.value.cast<T>();
+          final given = got == null ? <T>[] : got.value.cast<T>() as List<T>;
+          if (got == null || !got.fresh) _waiting[given] = true;
+          return given;
         });
       case 'after':
         scope.interceptSync<A, List<T>>(method, (a, next) {

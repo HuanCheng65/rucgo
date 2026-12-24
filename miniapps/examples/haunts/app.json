@@ -1,0 +1,8 @@
+{
+  "id": "haunts",
+  "name": "常去的地方",
+  "icon": "place",
+  "description": "常去的地方和备注，Remi 也用这一份",
+  "api": 2,
+  "scopes": ["store"]
+}

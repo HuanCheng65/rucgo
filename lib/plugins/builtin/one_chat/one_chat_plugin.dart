@@ -273,7 +273,7 @@ class OneChatPlugin extends Plugin {
 
       final earlier = open ? await _of(id) : await _pick(id, before: log.first.at);
       final text = await writeHandoff(
-        _ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.chat, id)),
+        _ref.read(singleModelProvider)(config.llm.forUse(ModelUseKind.chat, id)),
         messages: switch (_sent) {
           (:final conversation, :final system, tools: _) when open && conversation == id =>
             withEarlier([system, ..._closed(state.history)], earlier.text),

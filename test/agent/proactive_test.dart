@@ -12,7 +12,7 @@ import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
-import 'package:rucgo/agent/prompt.dart' show commonTools, deferredTools;
+import 'package:rucgo/agent/prompt.dart' show commonToolMakers, deferredTools;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -143,7 +143,7 @@ void main() {
   late MemoryChatStore store;
   late FakeNotifications port;
   late MemoryPrefs prefs;
-  late InMemoryMemoryStore memory;
+  late MemoryStore memory;
   late DateTime now;
   late List<ScheduleDay> days;
   late _News news;
@@ -162,7 +162,6 @@ void main() {
     store = MemoryChatStore();
     port = FakeNotifications();
     prefs = MemoryPrefs({ChatHistoryKeys.save: save});
-    memory = InMemoryMemoryStore();
     now = DateTime(2026, 12, 23, 20);
     days = week();
     news = _News();
@@ -174,7 +173,6 @@ void main() {
         chatModelFactoryProvider.overrideWithValue((_) => _Model(model)),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
-        assistantMemoryProvider.overrideWithValue(memory),
         chatStoreProvider.overrideWithValue(store),
         preferencesProvider.overrideWithValue(prefs),
         triggersReloadProvider.overrideWithValue(() async => false),
@@ -199,6 +197,8 @@ void main() {
     addTearDown(container.dispose);
     container.listen(pastChatsProvider, (_, _) {});
     await container.read(pluginKernelProvider).install(container.read(_plugin));
+    await container.read(pluginKernelProvider).ready();
+    memory = container.read(memoryPluginProvider).store;
   }
 
   Future<void> pass() async {
@@ -212,7 +212,7 @@ void main() {
   ];
 
   test('用到的工具都在，都只查询', () async {
-    final known = {for (final t in [...commonTools(testDirectory), ...deferredTools()]) t.name};
+    final known = {...commonToolMakers.keys, for (final t in deferredTools) t.name};
     expect(known, containsAll(['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan']));
   });
 

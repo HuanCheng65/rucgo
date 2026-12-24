@@ -32,7 +32,9 @@ import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/plugins/builtin/memory_plugin.dart' show memoryBlock;
+import 'package:rucgo/capabilities/general/files.dart';
+import 'package:rucgo/plugins/conversation_services.dart';
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/booking/space_catalog.dart';
@@ -267,7 +269,7 @@ class _Scene {
 
   final refs = RefTable();
   final booked = <_Booked>[];
-  final memory = InMemoryMemoryStore();
+  final memory = MemoryStore(MemoryFileArea());
   final chats = MemoryChatStore();
   final history = <ChatMessage>[ChatMessage.system(systemPrompt(memory: true))];
   final events = <String>[];
@@ -275,19 +277,23 @@ class _Scene {
   late final now = _time(c['now'] as String);
   var _calls = 0;
 
+  Future<List<PastExchange>> _search(String query) async {
+    final kernel = Kernel();
+    await kernel.install(ConversationsPlugin(() => chats));
+    return kernel.call(conversationSearch, query);
+  }
+
   ToolBox box(DateTime at, _Json world) {
     final auth = MemoryAuthStore(const AuthSettings(mode: AuthMode.reversible));
     return ToolBox(
-      assistantTools(memory: true, directory: testDirectory),
-      deferred: deferredTools(),
+      assistantTools(memory: true, store: memory, directory: testDirectory, search: _search),
+      deferred: deferredTools,
       codeRuntime: () async => File('assets/miniapp/runtime.js').readAsStringSync(),
       context: ToolContext(
         data: _World(world, at, booked).data,
         refs: refs,
         now: at,
         auth: auth,
-        memory: memory,
-        conversations: chats,
       ),
       authorization: AuthSession(
         store: auth,
@@ -353,7 +359,7 @@ class _Scene {
               name: query['tool'] as String,
               arguments: jsonEncode(query['args']),
             );
-            if (deferredTools().any((t) => t.name == call.name)) {
+            if (deferredTools.any((t) => t.name == call.name)) {
               call = ToolCall(
                 id: call.id,
                 name: runCodeName,

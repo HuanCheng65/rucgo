@@ -17,10 +17,13 @@ import '../miniapp/apps.dart';
 import '../miniapp/engine.dart' show installMiniAppHost, miniAppWebApis;
 import '../miniapp/hosts.dart';
 import '../miniapp/wrap_taps.dart';
+import '../agent/tool.dart' show AgentTool;
+import 'agent_services.dart' show ToolOrder, agentSkills, agentTools;
 import 'js_plugin.dart';
 import 'kernel.dart';
 import 'miniapp_page.dart';
 import 'points.dart' show isPagePoint;
+import 'replaceable.dart';
 
 /// 界面线程这份在应用代码前面先跑的一段：标成只画、存储读快照、别的能力都挂着不回。
 String _surfaceShim(Map<String, Object?> snapshot) =>
@@ -105,6 +108,7 @@ class MiniAppPlugin extends Plugin {
     required this.points,
     required this.codecs,
     required this.send,
+    this.tools = const [],
     this.open,
   });
 
@@ -130,6 +134,9 @@ class MiniAppPlugin extends Plugin {
   /// 交给应用后台那份一个按钮编号（`wrap:…`、`hook:…`）。
   final Future<void> Function(String action) send;
 
+  /// 给 Remi 的常驻工具（`action({ always: true })`）。
+  final List<AgentTool> tools;
+
   /// 要一份开着的应用，画它接管的整页。为空（只测别的部分）时整页照旧。
   final OpenMiniApp? open;
 
@@ -139,7 +146,24 @@ class MiniAppPlugin extends Plugin {
   @override
   Trust get trust => Trust.user;
 
+  /// 图标、磁贴、底栏的格子不在这里：那几样由应用的入口占着（AppPlacePlugin）。
+  @override
+  Set<String> get replaces => {
+    for (final id in (manifest['replaces'] as List<Object?>? ?? const []).whereType<String>())
+      if (replaceablePlugins[id]?.place != true) id,
+  };
+
+  /// 主对话和自动任务都进，同一件事两边做法一样；代替的是只在主对话里有的（记忆），就只进主对话。
+  @override
+  Set<String> get conversations =>
+      replaces.any((id) => replaceablePlugins[id]?.chat ?? false) ? const {'chat'} : const {'chat', 'task'};
+
   List<String> get wraps => [...?(manifest['wraps'] as List<Object?>?)?.whereType<String>()];
+
+  /// 在 Remi 回答里画的卡片，各是一处包装点，名字只在这个应用里不重。
+  late final cards = {...remiCardsOf(manifest).values};
+
+  late final skills = skillsOf(manifest);
 
   /// index 是它在应用代码里的次序，按它叫应用。
   List<({int index, String kind, String name})> get hooks => [
@@ -150,9 +174,11 @@ class MiniAppPlugin extends Plugin {
   /// 编译时从代码里收出来的，内核只放行这些。
   @override
   Grants get grants => Grants(
-    provide: {for (final h in hooks) if (h.kind == 'provide') h.name},
+    provide: {for (final h in hooks) if (h.kind == 'provide') h.name, if (tools.isNotEmpty) agentTools.name, if (skills.isNotEmpty) agentSkills.name},
     intercept: {for (final h in hooks) if (h.kind != 'provide') h.name},
-    wrap: {...wraps});
+    wrap: {...wraps, ...cards},
+    replace: replaces,
+  );
 
   JsPlugin? _surface;
   StreamSubscription<(String, Map<String, Object?>)>? _changes;
@@ -160,6 +186,10 @@ class MiniAppPlugin extends Plugin {
 
   /// 正在跑几个 after / before。
   var _calls = 0;
+
+  /// 都跑完了叫一声。
+  void Function()? _drained;
+  static const _maxRedo = 3;
   Map<String, Object?> _pushed = const {};
   Kernel? _kernel;
 
@@ -169,6 +199,8 @@ class MiniAppPlugin extends Plugin {
   @override
   Future<void> setup(PluginScope scope) async {
     _kernel = scope.kernel;
+    if (tools.isNotEmpty) scope.contribute(agentTools, (_) => tools, order: ToolOrder.apps);
+    if (skills.isNotEmpty) scope.contribute(agentSkills, (_) => skills, order: ToolOrder.apps);
     final kept = <(Service, void Function())>[];
     for (final h in hooks) {
       final codec = codecs[h.name] ?? (throw PolicyError('${app.id} 想改的 ${h.name} 不存在或不对应用开放'));
@@ -190,19 +222,43 @@ class MiniAppPlugin extends Plugin {
               : run());
         } finally {
           _calls--;
+          if (_calls == 0) _drained?.call();
         }
       });
       if (codec.kept) kept.add((codec.method, expire));
     }
     if (kept.isNotEmpty) {
-      _keptChanges = CallerStores.changes.stream.listen((e) {
-        // 处理函数自己存东西不算：不然它跑一次就要重算一次，停不下来。
-        if (e.$1 != app.caller || _calls > 0) return;
+      void recompute() {
         for (final (service, expire) in kept) {
           expire();
           scope.changed(service);
         }
+      }
+
+      // 正在算的时候存的，分不清是处理函数自己存的还是用户这时改的：算完再补算一遍。补算时存的
+      // 内容与上次一样就停；每次都存得不一样的（如计数），最多连着补 [_maxRedo] 遍。
+      Map<String, Object?>? during;
+      String? redone;
+      var redos = 0;
+      _keptChanges = CallerStores.changes.stream.listen((e) {
+        if (e.$1 != app.caller) return;
+        if (_calls > 0) {
+          during = e.$2;
+          return;
+        }
+        redos = 0;
+        recompute();
       });
+      _drained = () {
+        final data = during;
+        during = null;
+        if (data == null || redos >= _maxRedo) return;
+        final text = jsonEncode(data);
+        if (text == redone) return;
+        redone = text;
+        redos++;
+        recompute();
+      };
     }
     for (final w in this.wraps) {
       if (!points.contains(w)) throw PolicyError('${app.id} 想包的界面 $w 不存在或不对应用开放');
@@ -212,7 +268,7 @@ class MiniAppPlugin extends Plugin {
     for (final w in this.wraps) {
       if (open != null && isPagePoint(w)) scope.wrap(w, MiniAppPage(app: app, point: w, open: open));
     }
-    final wraps = [for (final w in this.wraps) if (!isPagePoint(w)) w];
+    final wraps = [for (final w in this.wraps) if (!isPagePoint(w)) w, ...cards];
     if (wraps.isEmpty) return;
     final (runtime, bundle) = await code();
     final data = await snapshot();
@@ -233,8 +289,10 @@ class MiniAppPlugin extends Plugin {
       onWrapEvent: (context, point, props, handler, value) {
         final action = 'wrap:$point\n${jsonEncode({'props': props, 'handler': handler, 'value': value})}';
         // 应用起不来：和它在别处出错一样报给内核。
-        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at)))
-            .catchError((Object e) => _kernel?.reportFailure(this, e)));
+        unawaited((open == null ? send(action) : WrapTaps.tap(context, app, action, (at) => open(app, at))).then(
+          (_) => _kernel?.reportSuccess(this, at: 'tap'),
+          onError: (Object e) => _kernel?.reportFailure(this, e, at: 'tap'),
+        ));
       },
     );
     try {
@@ -303,6 +361,7 @@ class MiniAppPlugin extends Plugin {
 
   @override
   Future<void> dispose() async {
+    _drained = null;
     MiniAppHookCalls.drop(app.caller);
     _reviving?.cancel();
     await _changes?.cancel();

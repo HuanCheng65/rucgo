@@ -33,6 +33,8 @@ import '../plugins/switches.dart';
 import '../capabilities/general/notify.dart';
 import '../capabilities/general/events.dart';
 import '../capabilities/general/exports.dart';
+import '../capabilities/general/conversations.dart';
+import '../capabilities/general/files.dart';
 import '../capabilities/general/store.dart';
 import '../capabilities/general/tile.dart';
 import '../capabilities/platform.dart';
@@ -60,6 +62,7 @@ import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'location.dart' show locationSourceProvider;
 import 'places.dart';
+import 'plugins.dart' show pluginKernelProvider;
 
 final capabilityRegistryProvider = Provider<CapabilityRegistry>(
   (ref) => appCapabilities(
@@ -91,6 +94,7 @@ CapabilityRegistry appCapabilities({
   Future<String?> userAgent() async => (await openPreferences()).getString(SettingKeys.userAgent);
   return registry = CapabilityRegistry([
     ...storeCapabilities(stores),
+    ...fileCapabilities(PluginFolders(root, stores).files),
     ...notifyCapabilities(LocalCallerNotifier()),
     ...smsCapabilities(ChannelSmsInbox.forPlatform),
     ...clipboardCapabilities(),
@@ -138,6 +142,7 @@ CapabilityRegistry appCapabilities({
       ...cardLossCapabilities(campus),
       ...evaluationCapabilities(campus),
       ...hallRevokeCapabilities(campus),
+      ...conversationCapabilities(() => campus.read(pluginKernelProvider)),
     ],
   ]);
 }

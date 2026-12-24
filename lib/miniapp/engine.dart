@@ -37,6 +37,9 @@ class MiniStepTiming {
   final int patchNodes;
 }
 
+/// 应用设置页（SDK 的 `settings()`）那处界面的名字。
+const settingsSurface = 'settings';
+
 /// 界面线程这一侧。
 class MiniAppHost extends ChangeNotifier {
   MiniAppHost._(this._capabilities, this._onLog);
@@ -324,11 +327,12 @@ class MiniAppHost extends ChangeNotifier {
 /// 检查模式收集的东西：顶层声明（渠道、短信条件、磁贴、定时）与对外接口。与 build.mjs 一致。
 const _inspect = '''(function () {
   var declared = globalThis.__rucgoDeclarations || { sms: [], tile: false };
+  if (declared.settings && typeof globalThis.App !== 'function') declared.home = false;
   var exports = {}, app = globalThis.__app || {};
   for (var name in app) {
     var v = app[name];
-    if (v && v.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type && v.type.json };
-    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, output: v.output && v.output.json || undefined, consequence: v.consequence, replies: true };
+    if (v && v.kind === 'view') exports[name] = { kind: 'view', describe: v.describe, type: v.type && v.type.json, card: v.card || undefined };
+    if (v && v.kind === 'action') exports[name] = { kind: 'action', describe: v.describe, input: v.input && v.input.json, output: v.output && v.output.json || undefined, consequence: v.consequence, always: v.always || undefined, card: v.card || undefined, replies: true };
   }
   return JSON.stringify({ declared: declared, exports: exports });
 })()''';

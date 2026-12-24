@@ -141,6 +141,78 @@ globalThis.App = function () {
     await tester.pumpWidget(const SizedBox());
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('设置页用的几种行：说明、多选、密钥、下一页、清空（${brightness.name}）', (tester) async {
+      await tester.runAsync(_fonts);
+      tester.view.physicalSize = const Size(390 * 2, 1080 * 2);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      const bundle = r'''
+var s = rucgo.state({ on: true, kinds: ['a'], key: 'k-123', lead: 30, cleared: 0 });
+function Courses() { return h('Page', { title: '不提醒的课程' }); }
+globalThis.App = function () {
+  return h('Page', { title: '设置' },
+    h('Section', { title: '提醒', note: '上课期间不发通知' },
+      h('Toggle', { label: '每晚提醒', detail: '列出第二天的课和考试', value: s.on, onChange: function (v) { s.on = v; } }),
+      h('Toggle', { label: '周末也提醒', value: false, onChange: function () {} }),
+      h('Slider', { label: '提前', unit: '分钟', min: 10, max: 60, step: 10, value: s.lead, onChange: function (v) { s.lead = v; } }),
+      h('Link', { label: '不提醒的课程', value: s.kinds.join('+'), onPress: function () { rucgo.open(Courses); } })),
+    h('Section', { title: '提醒哪些' },
+      h('Choice', { multiple: true, value: s.kinds, onChange: function (v) { s.kinds = v; },
+        options: [{ value: 'a', label: '课程' }, { value: 'b', label: '考试' }, { value: 'c', label: '作业' }] })),
+    h('Section', { title: '同步' },
+      h('Field', { type: 'password', label: '密钥', value: s.key, onChange: function (v) { s.key = v; } }),
+      h('Link', { label: '同步到其他设备', detail: '用同一个密钥登录的设备', onPress: function () {} })),
+    h('Section', null, h('Button', { danger: true, onPress: function () { s.cleared++; } }, '清空记录' + s.cleared)),
+    h('Button', { danger: true }, '页面上的'));
+};
+''';
+      await tester.pumpWidget(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: rucTheme(brightness),
+        home: RepaintBoundary(
+          key: const ValueKey('shot'),
+          child: MiniAppView(
+            runtime: File('assets/miniapp/runtime.js').readAsStringSync(),
+            bundle: bundle,
+            capabilities: (name, args) async => null,
+          ),
+        ),
+      ));
+      await _settle(tester);
+      expect(find.text('列出第二天的课和考试'), findsOneWidget);
+      expect(find.text('上课期间不发通知'), findsOneWidget);
+      expect(find.text('30 分钟'), findsOneWidget);
+
+      // 多选交回去的照选项的先后排，再点一下去掉。
+      await tester.tap(find.text('作业'));
+      await _settle(tester);
+      await tester.tap(find.text('考试'));
+      await _settle(tester);
+      expect(find.text('a+b+c'), findsOneWidget);
+      await tester.tap(find.text('课程'));
+      await _settle(tester);
+      expect(find.text('b+c'), findsOneWidget);
+      await _shot(tester, 'settings-rows-${brightness.name}');
+
+      EditableText field() => tester.widget(find.byType(EditableText));
+      expect(field().obscureText, isTrue);
+      await tester.tap(find.byTooltip('显示'));
+      await _settle(tester);
+      expect(field().obscureText, isFalse);
+
+      await tester.tap(find.text('清空记录0'));
+      await _settle(tester);
+      expect(find.text('清空记录1'), findsOneWidget);
+      await tester.tap(find.text('不提醒的课程'));
+      await _settle(tester);
+      await _settle(tester);
+      expect(find.text('不提醒的课程'), findsWidgets);
+      expect(find.text('每晚提醒'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('应用出错：显示报错，可以复制，给了 onFix 有「修复」', (tester) async {
     await tester.runAsync(_fonts);
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);

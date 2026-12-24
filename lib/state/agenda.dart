@@ -20,16 +20,19 @@ import '../agenda/school.dart';
 import '../calendar/calendar_plan.dart';
 import '../l10n/l10n.dart';
 import '../plugins/agenda_services.dart';
+import '../plugins/builtin/item_plugin.dart';
+import '../plugins/kernel.dart';
 import '../systems/portal/schedule.dart';
 import '../ui/repair/repair_common.dart' show repairFormTitle;
 import 'academic.dart';
 import 'agenda_book.dart';
+import 'app_agenda.dart';
 import 'booking.dart';
 import 'evaluation.dart';
 import 'finance.dart';
 import 'handin.dart' show handinTodoSource;
 import 'plugins.dart' show pluginKernelProvider, pluginsSettled, serviceRevisionProvider;
-import 'obe.dart' show obeContentProvider, obeTodoSource;
+import 'obe.dart' show obeTodoSource;
 import 'portal.dart';
 import 'repair.dart';
 import 'settings.dart';
@@ -51,18 +54,71 @@ Map<String, String> _names(Ref ref) => {
         key: value.course,
     };
 
-/// 考试与预约，换成日程。
-final _bookedProvider = Provider.autoDispose<({List<AgendaEvent> events, List<SourceState> sources})>((ref) {
+/// 日程里课和自己添加的以外的一个来源：考试、预约。
+class EventSource {
+  const EventSource({required this.id, required this.read, required this.failed, required this.retry});
+
+  /// 见 [AgendaSource]。
+  final String id;
+  final ProviderListenable<({List<AgendaEvent> events, SourceState state})> read;
+
+  /// 取不到时说的话与怎么重试。
+  final String Function(L10n l10n) failed;
+  final void Function(ProviderContainer container) retry;
+}
+
+/// 待办、日程的一个来源是一个插件，编号是这个加上来源的名字。
+const agendaSourcePrefix = 'agenda.sources.';
+
+String _eventSourceId(EventSource source) => source.id;
+String _todoSourceId(TodoSource source) => source.id;
+
+const _sourcePolicy = ServicePolicy(userIntercept: InterceptMode.none);
+
+const eventSources = ListMethod<void, EventSource>('agenda.sources.events@1', id: _eventSourceId, policy: _sourcePolicy);
+const todoSources = ListMethod<void, TodoSource>('agenda.sources.todos@1', id: _todoSourceId, policy: _sourcePolicy);
+
+/// 应用能整个代替：代替考试的，用 `provide('agenda.events@1')` 自己列考试。
+List<Plugin> agendaSourcePlugins() => [
+  ...itemPlugins(agendaSourcePrefix, eventSources, builtinEventSources, open: (_) => true),
+  ...itemPlugins(agendaSourcePrefix, todoSources, builtinTodoSources, open: (_) => true),
+];
+
+final builtinEventSources = [
+  EventSource(
+    id: AgendaSource.exams,
+    read: _examEventsProvider,
+    failed: (l10n) => l10n.agendaExamsFailed,
+    retry: (container) => container.invalidate(examsProvider),
+  ),
+  EventSource(
+    id: AgendaSource.bookings,
+    read: _bookingEventsProvider,
+    failed: (l10n) => l10n.agendaBookingsFailed,
+    retry: (container) => container.invalidate(myReservationsProvider),
+  ),
+];
+
+final _examEventsProvider = Provider.autoDispose<({List<AgendaEvent> events, SourceState state})>((ref) {
   final exams = ref.watch(examsProvider);
-  final bookings = ref.watch(myReservationsProvider);
   final read = examEvents(exams.value ?? const []);
-  return (
-    events: [...read.events, ...bookingEvents(bookings.value ?? const [])],
-    sources: [
-      _stateOf(AgendaSource.exams, exams, unreadable: read.unreadable),
-      _stateOf(AgendaSource.bookings, bookings),
-    ],
-  );
+  return (events: read.events, state: _stateOf(AgendaSource.exams, exams, unreadable: read.unreadable));
+}, name: 'agendaExams');
+
+final _bookingEventsProvider = Provider.autoDispose<({List<AgendaEvent> events, SourceState state})>((ref) {
+  final bookings = ref.watch(myReservationsProvider);
+  return (events: bookingEvents(bookings.value ?? const []), state: _stateOf(AgendaSource.bookings, bookings));
+}, name: 'agendaBookings');
+
+final eventSourcesProvider = Provider<List<EventSource>>((ref) {
+  ref.watch(serviceRevisionProvider(eventSources));
+  return ref.watch(pluginKernelProvider).get(eventSources, null);
+}, name: 'eventSources');
+
+/// 这些来源的日程合在一起。
+final _bookedProvider = Provider.autoDispose<({List<AgendaEvent> events, List<SourceState> sources})>((ref) {
+  final read = [for (final s in ref.watch(eventSourcesProvider)) ref.watch(s.read)];
+  return (events: [for (final r in read) ...r.events], sources: [for (final r in read) r.state]);
 }, name: 'agendaBooked');
 
 /// 校历上放假的日子，给「放假跳过」的重复日程用。取不到校历时是空的：照常显示，不隐藏。
@@ -221,7 +277,7 @@ final agendaAheadProvider = FutureProvider<List<AgendaEvent>>((ref) async {
 
 /// 本机待办之外的一个来源：学校系统，或 App 里别的模块（作业）。
 ///
-/// 加一个来源：在 [todoSourcesProvider] 里登记一行。待办的编号要以「[id]:」开头，对它的
+/// 加一个来源：在 [builtinTodoSources] 里加一项。待办的编号要以「[id]:」开头，对它的
 /// 修改靠这个转回来。
 class TodoSource {
   const TodoSource({
@@ -230,6 +286,7 @@ class TodoSource {
     this.stored,
     this.failed,
     this.retry,
+    this.refresh,
     this.settle,
     this.moveDues,
   });
@@ -248,6 +305,9 @@ class TodoSource {
   final String Function(L10n l10n)? failed;
   final void Function(ProviderContainer container)? retry;
 
+  /// 下拉刷新时重取，等有了结果再返回；取不到不抛。没有就不用重取。
+  final Future<void> Function(ProviderContainer container)? refresh;
+
   /// 标为完成（[done] 为 false 是恢复）。能勾选的（`AgendaCan.complete`）必须有它；做不成就抛。
   final Future<void> Function(ProviderContainer container, String todo, {required bool done})? settle;
 
@@ -257,31 +317,48 @@ class TodoSource {
   bool owns(String todo) => todo.startsWith('$id:');
 }
 
-final todoSourcesProvider = Provider<List<TodoSource>>(
-  (ref) => [
-    TodoSource(
-      id: AgendaSource.evaluation,
-      todos: _evaluationTodosProvider,
-      failed: (l10n) => l10n.agendaEvaluationFailed,
-      retry: (container) => container.invalidate(evaluationBatchesProvider),
-    ),
-    TodoSource(
-      id: AgendaSource.fees,
-      todos: _feeTodosProvider,
-      failed: (l10n) => l10n.agendaFeesFailed,
-      retry: (container) => unawaited(container.read(financeProvider.notifier).load()),
-    ),
-    TodoSource(
-      id: AgendaSource.repair,
-      todos: _repairTodosProvider,
-      failed: (l10n) => l10n.agendaRepairFailed,
-      retry: (container) => container.invalidate(repairTicketsProvider),
-    ),
-    handinTodoSource,
-    obeTodoSource,
-  ],
-  name: 'todoSources',
-);
+final todoSourcesProvider = Provider<List<TodoSource>>((ref) {
+  ref.watch(serviceRevisionProvider(todoSources));
+  return ref.watch(pluginKernelProvider).get(todoSources, null);
+}, name: 'todoSources');
+
+final builtinTodoSources = [
+  TodoSource(
+    id: AgendaSource.evaluation,
+    todos: _evaluationTodosProvider,
+    failed: (l10n) => l10n.agendaEvaluationFailed,
+    retry: (container) => container.invalidate(evaluationBatchesProvider),
+    refresh: (container) {
+      container.invalidate(evaluationBatchesProvider);
+      container.invalidate(evaluationRoundProvider);
+      return _settled(container.read(evaluationReminderProvider.future));
+    },
+  ),
+  TodoSource(
+    id: AgendaSource.fees,
+    todos: _feeTodosProvider,
+    failed: (l10n) => l10n.agendaFeesFailed,
+    retry: (container) => unawaited(container.read(financeProvider.notifier).load()),
+    refresh: (container) async {
+      if (container.read(financeProvider.exists)) await container.read(financeProvider.notifier).load();
+    },
+  ),
+  TodoSource(
+    id: AgendaSource.repair,
+    todos: _repairTodosProvider,
+    failed: (l10n) => l10n.agendaRepairFailed,
+    retry: (container) => container.invalidate(repairTicketsProvider),
+    refresh: (container) async {
+      if (!container.read(repairSubmittedProvider)) return;
+      container.invalidate(repairTicketsProvider);
+      await _settled(container.read(repairTicketsProvider.future));
+    },
+  ),
+  handinTodoSource,
+  obeTodoSource,
+];
+
+Future<void> _settled(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
 
 final _evaluationTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
   final l10n = ref.watch(_l10nProvider);
@@ -305,23 +382,13 @@ final _repairTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>(
 }, name: 'agendaRepair');
 
 /// 下拉刷新：能联网重取的来源各取一次，等它们都有了结果。
-Future<void> refreshTodoSources(WidgetRef ref) async {
-  ref.invalidate(evaluationBatchesProvider);
-  ref.invalidate(evaluationRoundProvider);
-  ref.invalidate(obeContentProvider);
-  final repairs = ref.read(repairSubmittedProvider);
-  if (repairs) ref.invalidate(repairTicketsProvider);
-  Future<void> settled(Future<Object?> f) => f.then<void>((_) {}, onError: (_) {});
-  await Future.wait([
-    settled(ref.read(evaluationReminderProvider.future)),
-    if (repairs) settled(ref.read(repairTicketsProvider.future)),
-    if (ref.read(financeProvider.exists)) ref.read(financeProvider.notifier).load(),
-  ]);
-}
+Future<void> refreshTodoSources(ProviderContainer container) => Future.wait([
+  for (final s in container.read(todoSourcesProvider)) ?s.refresh?.call(container),
+]);
 
 /// 存在本机的日程与待办，读它不联网。提醒、桌面小组件、系统日历用这一份。
 class StoredAgenda {
-  const StoredAgenda({required this.book, required this.holidays, required this.todos});
+  const StoredAgenda({required this.book, required this.holidays, required this.todos, this.given = const []});
 
   final AgendaBook book;
   final Set<DateTime> holidays;
@@ -329,9 +396,15 @@ class StoredAgenda {
   /// 没做完的。跟着课走的截止用上次算好存下的。
   final List<AgendaTodo> todos;
 
-  /// 自己添加的日程，从 [from] 到 [to]（含）。
-  List<AgendaEvent> events(DateTime from, DateTime to) =>
-      [for (final e in book.events.values) ...e.between(from, to, holidays: holidays)];
+  /// 迷你应用列的日程。
+  final List<AgendaEvent> given;
+
+  /// 自己添加的与迷你应用列的日程，从 [from] 到 [to]（含）。
+  List<AgendaEvent> events(DateTime from, DateTime to) => [
+        for (final e in book.events.values) ...e.between(from, to, holidays: holidays),
+        for (final e in given)
+          if (e.start.isBefore(addDays(to, 1)) && (e.end.isAfter(from) || e.start == from)) e,
+      ];
 }
 
 /// 只在 [keepStoredAgenda] 之后跟着本机的改动更新。各处都读完了才有值；日程与待办读坏了是
@@ -339,22 +412,27 @@ class StoredAgenda {
 final storedAgendaProvider = Provider<AsyncValue<StoredAgenda>>((ref) {
   final book = ref.watch(agendaBookProvider);
   final term = ref.watch(storedTermProvider);
+  final apps = ref.watch(appAgendaProvider);
   final others = [
     for (final s in ref.watch(todoSourcesProvider))
       if (s.stored case final stored?) ref.watch(stored),
   ];
   bool reading(AsyncValue<Object?> v) => !v.hasValue && !v.hasError;
-  if (reading(term) || others.any(reading)) return const AsyncLoading();
+  if (reading(term) || reading(apps) || others.any(reading)) return const AsyncLoading();
   final holidays = _holidays(ref);
   return book.whenData((book) {
     final moved = [for (final v in others) ...v.value ?? const <AgendaTodo>[]];
     final ids = {for (final t in moved) t.id};
-    return StoredAgenda(book: book, holidays: holidays, todos: [
+    final given = [...?apps.value?.values];
+    return StoredAgenda(book: book, holidays: holidays, given: [for (final a in given) ...a.events], todos: [
       for (final t in moved)
         if (!t.done && !book.hidden.contains(t.id)) t,
       for (final stored in book.todos.values)
         for (final t in stored.items())
           if (!t.done && !ids.contains(t.origin?.sameAs)) t,
+      for (final a in given)
+        for (final t in a.todos)
+          if (!book.hidden.contains(t.id)) t,
     ]);
   });
 }, name: 'storedAgenda');

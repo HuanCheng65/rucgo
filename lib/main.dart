@@ -4,6 +4,7 @@ import 'events/arrivals.dart';
 import 'events/event_log.dart';
 import 'events/event_observer.dart';
 import 'plugins/ui.dart';
+import 'state/app_theme.dart';
 import 'state/campus_actions.dart' show rootNavigatorProvider;
 import 'state/plugins.dart';
 import 'package:flutter/foundation.dart';
@@ -16,7 +17,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'background/refresh.dart' show planClassTaskBatch;
 import 'background/worker.dart';
 import 'design/motion.dart';
-import 'design/theme.dart';
 import 'l10n/l10n.dart';
 import 'miniapp/user_apps.dart';
 import 'reminders/reminder_observer.dart';
@@ -126,12 +126,6 @@ Future<void> main() async {
 @pragma('vm:entry-point')
 Future<void> shareMain() => runShareApp();
 
-/// 两套主题各造一次。每次 build 都新造的话，主题扩展是新对象、[ThemeData] 判为不
-/// 等，MaterialApp 就会在两份内容相同的主题之间放一遍过渡动画，期间每一帧整棵树
-/// 都要重建。
-final _lightTheme = rucTheme(Brightness.light);
-final _darkTheme = rucTheme(Brightness.dark);
-
 class RucGoApp extends ConsumerWidget {
   const RucGoApp({super.key});
 
@@ -141,6 +135,7 @@ class RucGoApp extends ConsumerWidget {
     // MaterialApp。
     final (theme, locale) =
         ref.watch(settingsProvider.select((s) => (s.theme, s.locale)));
+    final themes = ref.watch(appThemesProvider);
     return MaterialApp(
       navigatorKey: ref.watch(rootNavigatorProvider),
       onGenerateTitle: (context) => L10n.of(context).appTitle,
@@ -148,8 +143,8 @@ class RucGoApp extends ConsumerWidget {
       supportedLocales: L10n.supportedLocales,
       locale: locale,
       themeMode: theme,
-      theme: _lightTheme,
-      darkTheme: _darkTheme,
+      theme: themes.light,
+      darkTheme: themes.dark,
       // 切深浅色时整套颜色一起过渡，与别处元素变化同一档快慢。
       themeAnimationDuration: Motion.enter,
       themeAnimationCurve: Motion.enterCurve,

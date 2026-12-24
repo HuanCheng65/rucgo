@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/portal/identity.dart';
 import '../systems/evaluation.dart';
 import 'campus_actions.dart';
@@ -10,6 +11,7 @@ import 'dependencies.dart';
 import 'identity.dart';
 import 'snapshots.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 /// 评教在哪个系统，就问哪个仓库。
 final evaluationSourceProvider = Provider.family<EvaluationSource, EvaluationSystem>((ref, system) => switch (system) {
@@ -18,7 +20,7 @@ final evaluationSourceProvider = Provider.family<EvaluationSource, EvaluationSys
     }, name: 'evaluationSource');
 
 /// 全部评教批次，学期新的在前。不是学生的身份没有评教，一个批次也没有。「今天」页的评教磁贴也读它，所以不随页面丢。
-final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.source(Sources.evaluationBatches, () async {
+final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) => ref.plugged(evaluationsData, null, ref.source(Sources.evaluationBatches, () async {
   ref.watch(signInEpochProvider);
   final system = switch ((await ref.watch(accountProvider.future)).current.level) {
     StudyLevel.undergraduate => EvaluationSystem.undergraduate,
@@ -30,7 +32,8 @@ final evaluationBatchesProvider = FutureProvider<List<EvaluationBatch>>((ref) =>
 },
         snapshot: evaluationBatchesCodec,
         // 批次开始、截止时，开没开着跟着变：到点重取。
-        expiresAt: (batches) => nextAfter([for (final b in batches) ...[b.start, b.end]], DateTime.now())),
+        expiresAt: (batches) => nextAfter([for (final b in batches) ...[b.start, b.end]], DateTime.now()),
+        plugs: const [evaluationsData])),
     name: Sources.evaluationBatches.name);
 
 /// 评教页默认看的批次：此刻开着的；没有开着的，就是还没开始的里最早的；都过了，

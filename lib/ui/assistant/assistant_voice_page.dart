@@ -13,7 +13,7 @@ import '../../state/voice.dart';
 import '../../voice/speech_client.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart';
-import 'assistant_settings_page.dart' show llmProviderName, voiceServiceName;
+import 'assistant_settings_page.dart' show voiceServiceName;
 
 /// 模型 › 语音输入：选识别服务；与对话相同时写明用的是哪一家的接口与 Key，单独选时
 /// 填接口地址与 Key；有模型可选的给「识别模型」（DeepSeek 没有）。各行的出现与收起
@@ -116,7 +116,7 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
               for (final v in VoiceService.values)
                 SettingsChoiceTile(
                   title: voiceServiceName(l10n, v),
-                  subtitle: v == VoiceService.same ? l10n.voiceSameValue(llmProviderName(l10n, chat.provider)) : null,
+                  subtitle: v == VoiceService.same ? l10n.voiceSameValue(chat.provider.label(l10n)) : null,
                   selected: v == _service,
                   onTap: () => _pick(v, chat),
                 ),

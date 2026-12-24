@@ -6,16 +6,25 @@ library;
 
 import '../agenda/agenda.dart';
 import '../capabilities/campus/common.dart' show local, ymd;
+import '../capabilities/campus/mail.dart' show MailIds, mailFields;
 import '../capabilities/campus/records.dart';
+import '../mail/mail_client.dart' show MailSummary;
+import '../miniapp/permissions.dart' show AppPermissions;
 import '../systems/booking/booking.dart' show Reservation;
+import '../systems/canteen/canteen.dart' show CanteenPlace;
 import '../systems/hall/hall.dart' show HallApplication;
+import '../systems/news/news.dart' show NewsItem;
 import '../systems/portal/notice.dart' show Notice, NoticeDetail;
 import '../systems/repair/repair.dart' show RepairTicket;
 import '../systems/reserve/reserve.dart' show ReserveOrder;
+import '../systems/sports/traffic.dart' show SiteTraffic;
+import '../systems/undergraduate/free_rooms.dart' show BuildingVacancy, FreeRoom;
 import '../systems/visitor/visitor.dart' show VisitorBooking;
 import 'agenda_services.dart';
 import 'blocks.dart' show GradeProps;
 import 'data_services.dart';
+import 'homework.dart';
+import 'record_services.dart';
 import 'ui.dart';
 
 /// 课程详情里的那门课；从某一节课点开的，带着那一节。
@@ -161,9 +170,95 @@ const visitorItem = ItemPoint<VisitorBooking>(
   edits: ['name', 'purpose'],
 );
 
+/// 收件箱里的一封，和给应用编号用的密钥。
+typedef MailProps = ({MailSummary mail, String address, List<int> key});
+
+Object? _mail(MailProps p) => mailFields(p.mail, p.address);
+
+/// 用户没让这个应用用的邮箱，不给它看。
+Map<String, Object?>? _mailFor(MailProps p, String app) => AppPermissions.closedMailboxes(app).contains(p.mail.account)
+    ? null
+    : {'id': MailIds.sealed(p.key, app, account: p.mail.account, uid: p.mail.uid, messageId: p.mail.messageId)};
+
+const mailItem = ItemPoint<MailProps>(
+  'mail.item@1',
+  toJson: _mail,
+  forApp: _mailFor,
+  type: {'ref': 'MailItem'},
+  describe: '邮箱里的一封，只有收件箱里的。一段往来只列最新的一封，数据就是那封的；id 能交给 mail.read、mail.move 等。',
+  edits: ['title'],
+);
+
+/// 资讯订阅里的一条，[label] 是来源的名字。
+typedef NewsProps = ({NewsItem item, String label, bool read});
+
+Object? _news(NewsProps p) => {...newsJson(p.item), 'label': p.label, 'read': p.read};
+
+const newsItem = ItemPoint<NewsProps>(
+  'news.item@1',
+  toJson: _news,
+  type: {'ref': 'NewsItem'},
+  describe: '资讯订阅里的一条。',
+  edits: ['title', 'label'],
+);
+
+/// 空闲教室里的一栋楼。[period] 从 0 起。
+typedef BuildingProps = ({BuildingVacancy building, DateTime day, int period});
+
+Object? _building(BuildingProps p) => {...vacancyJson(p.building), 'date': ymd(p.day), 'period': p.period + 1};
+
+const freeBuildingItem = ItemPoint<BuildingProps>(
+  'rooms.building@1',
+  toJson: _building,
+  type: {'ref': 'FreeBuilding'},
+  describe: '空闲教室里的一栋楼。',
+  edits: ['name'],
+);
+
+/// 展开一栋楼后的一间。
+typedef FreeRoomProps = ({FreeRoom room, BuildingProps building});
+
+Object? _freeRoom(FreeRoomProps p) => {
+  'name': p.room.name,
+  'type': p.room.type,
+  'building': p.building.building.name,
+  'date': ymd(p.building.day),
+  'period': p.building.period + 1,
+};
+
+const freeRoomItem = ItemPoint<FreeRoomProps>(
+  'rooms.free@1',
+  toJson: _freeRoom,
+  type: {'ref': 'FreeRoomItem'},
+  describe: '空闲教室里展开一栋楼后的一间，是一个小块，加的东西要短。',
+  edits: ['name'],
+);
+
+/// 一个食堂；[canteen] 不为空时是这个食堂的一层。
+typedef CanteenProps = ({CanteenPlace place, String? canteen});
+
+Object? _canteen(CanteenProps p) => {...canteenPlaceJson(p.place), 'canteen': ?p.canteen};
+
+const canteenItem = ItemPoint<CanteenProps>(
+  'canteen.place@1',
+  toJson: _canteen,
+  type: {'ref': 'CanteenItem'},
+  describe: '食堂页里的一处：一个食堂，或展开后的一层（带着 canteen）。',
+  edits: ['name'],
+);
+
+const venueItem = ItemPoint<SiteTraffic>(
+  'sports.venue@1',
+  toJson: venueCrowdJson,
+  type: {'ref': 'VenueCrowd'},
+  describe: '体育场馆页里的一处场地。',
+  edits: ['site', 'venue'],
+);
+
 const listItems = <WrapPoint<Object?>>[
   agendaEvent, todoItem, noticeItem, activityItem, bookingItem, communityItem, applicationItem,
-  repairItem, visitorItem,
+  repairItem, visitorItem, mailItem, homeworkItem, coursewareItem, newsItem, freeBuildingItem, freeRoomItem,
+  canteenItem, venueItem,
 ];
 
 // 详情 ----------------------------------------------------------------
@@ -249,14 +344,76 @@ const visitorDetail = SlotPoint<VisitorBooking>(
   describe: '访客预约详情。',
 );
 
+const mailDetail = SlotPoint<MailProps>(
+  'mail.item.detail@1',
+  place: SlotPlace.page,
+  toJson: _mail,
+  forApp: _mailFor,
+  type: {'ref': 'MailItem'},
+  describe: '收件箱里一封邮件的正文页。加的固定在底部、回复那一排上面，不跟着正文滚，放一两行或一个按钮。正文用 mail.read。',
+);
+
 const detailSlots = <SlotPoint<Object?>>[
   lessonDetail, eventDetail, todoDetail, gradeDetail, noticeDetail, activityDetail, applicationDetail, repairDetail,
-  visitorDetail,
+  visitorDetail, mailDetail, homeworkDetail,
 ];
 
 // 形状与样例 ------------------------------------------------------------------
 
+const _person = {'name': 'string', 'address': 'string'};
+
+const mailItemShape = {
+  'id': {'string': '邮件编号，只给这个应用用'},
+  'mailbox': {'string': '收信的邮箱地址'},
+  'from': _person,
+  'title': 'string',
+  'at': 'string',
+  'unread': 'boolean',
+  'starred': 'boolean',
+  'files': {'boolean': '有附件'},
+  'subscription': {'boolean': '能退订的订阅邮件'},
+};
+
+const _mails = [
+  {
+    'id': 'sample', 'mailbox': 'me@example.com', 'from': {'name': '教务处', 'address': 'jwc@example.com'},
+    'title': '关于期末考试安排的通知', 'at': '2026-01-05T09:00:00', 'unread': true, 'starred': false, 'files': true,
+    'subscription': false,
+  },
+];
+
 const _at = {'string': 'YYYY-MM-DDTHH:mm:ss 本地时间'};
+
+const newsRowShape = {
+  'id': 'string',
+  'source': {'string': '来源的编号'},
+  'title': 'string',
+  'url': 'string',
+  'date': {'string': 'YYYY-MM-DD'},
+  'label': {'string': '来源的名字'},
+  'read': {'boolean': '用户看过'},
+};
+
+const _slot = {
+  'date': {'string': 'YYYY-MM-DD'},
+  'period': {'number': '第几个大节，从 1 起'},
+};
+
+const freeBuildingShape = {...vacancyShape, ..._slot};
+
+const freeRoomItemShape = {
+  'name': 'string',
+  'type': {'string': '教室类型，学校给的原话'},
+  'building': {'string': '楼名'},
+  ..._slot,
+};
+
+const canteenItemShape = {
+  'name': {'string': '食堂名；一层时带着食堂名，如「东区食堂一层」'},
+  'current': {'number': '此刻的人数'},
+  'peak': {'number': '历史最高；current 除以它就是多挤'},
+  'canteen': {'optional': {'string': '是哪个食堂的一层'}},
+};
 
 const noticeItemShape = {
   'id': {'number': '同 notices.search 的 id'},
@@ -407,4 +564,28 @@ const detailSamples = <String, List<Object?>>{
   'hall.application.detail@1': _applications,
   'repair.ticket.detail@1': _repairs,
   'visitor.booking.detail@1': _visitors,
+  'mail.item@1': _mails,
+  'mail.item.detail@1': _mails,
+  'courses.homework@1': homeworkSamples,
+  'courses.homework.detail@1': homeworkSamples,
+  'courses.file@1': coursewareSamples,
+  'news.item@1': [
+    {
+      'id': 'wechat|https://example.ruc.edu.cn/a', 'source': 'wechat', 'title': '图书馆寒假开放安排', 'url': 'https://example.ruc.edu.cn/a',
+      'date': '2026-01-05', 'label': '人大图书馆', 'read': false,
+    },
+  ],
+  'rooms.building@1': [
+    {'id': '1', 'name': '公共教学一楼', 'campus': '中关村校区', 'free': 12, 'total': 40, 'date': '2026-03-02', 'period': 2},
+  ],
+  'rooms.free@1': [
+    {'name': '1201', 'type': '多媒体教室', 'building': '公共教学一楼', 'date': '2026-03-02', 'period': 2},
+  ],
+  'canteen.place@1': [
+    {'name': '东区食堂', 'current': 80, 'peak': 200},
+    {'name': '东区食堂一层', 'current': 30, 'peak': 90, 'canteen': '东区食堂'},
+  ],
+  'sports.venue@1': [
+    {'id': 1, 'site': '健身房', 'venue': '世纪馆', 'inside': 32, 'today': 210},
+  ],
 };

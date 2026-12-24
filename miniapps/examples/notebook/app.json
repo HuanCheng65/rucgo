@@ -1,0 +1,11 @@
+{
+  "id": "notebook",
+  "name": "主题记忆",
+  "icon": "menu_book",
+  "description": "Remi 记下的事按主题写成文档",
+  "api": 2,
+  "scopes": ["store"],
+  "permissions": {
+    "conversations": { "use": "查找以前聊过的内容", "background": "Remi 回答时查找以前的对话" }
+  }
+}

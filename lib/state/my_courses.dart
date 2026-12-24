@@ -2,18 +2,17 @@
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../courses/my_course.dart';
 import '../mail/mail_account.dart';
 import '../mail/mail_client.dart';
 import '../mail/mail_desk.dart' show MailDesk, MailFound;
 import '../systems/graduate/timetable.dart';
-import '../systems/graduate/timetable_source.dart';
 import '../systems/portal/identity.dart';
 import 'dependencies.dart';
 import 'identity.dart';
 import 'mail.dart';
+import 'plugged.dart';
 import 'portal.dart';
 import 'sources.dart';
 
@@ -21,7 +20,9 @@ import 'sources.dart';
 final _termProvider = FutureProvider.autoDispose<Timetable>((ref) async {
   ref.watch(signInEpochProvider);
   final stored = await ref.watch(storedTermProvider.future);
-  return stored?.timetable ?? await _fetch(ref.read, (await ref.watch(accountProvider.future)).current.level);
+  if (stored != null) return stored.timetable;
+  final level = (await ref.watch(accountProvider.future)).current.level;
+  return (await fetchCurrentTimetable(ref, undergraduate: level == StudyLevel.undergraduate)).timetable;
 }, name: 'myCoursesTerm');
 
 /// 本学期的课，按课表的次序。
@@ -29,16 +30,10 @@ final myCoursesProvider = FutureProvider.autoDispose<List<MyCourse>>(
     (ref) async => coursesOf(await ref.watch(_termProvider.future)),
     name: 'myCourses');
 
-Future<Timetable> _fetch(T Function<T>(ProviderListenable<T>) read, StudyLevel? level) async {
-  final TimetableSource source = level == StudyLevel.undergraduate
-      ? read(undergraduateRepositoryProvider)
-      : read(graduateRepositoryProvider);
-  return (await source.timetable(source.defaultTerm(await source.terms()))).timetable;
-}
-
 /// 下拉刷新：重取课表，存下来的跟着换掉。
 Future<void> refreshMyCourses(ProviderContainer container) async {
-  await _fetch(container.read, (await container.read(accountProvider.future)).current.level);
+  final level = (await container.read(accountProvider.future)).current.level;
+  await container.read(timetablesProvider(level == StudyLevel.undergraduate)).current();
   container
     ..invalidate(storedTermProvider)
     ..invalidate(scheduleCoursesProvider)

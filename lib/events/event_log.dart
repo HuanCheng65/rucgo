@@ -68,6 +68,10 @@ abstract final class EventKinds {
   /// 新邮件。由后台查新邮件的那一处写（background/mail_watch.dart），应用只读得到用户允许的邮箱里的。
   static const mail = 'mail';
 
+  /// 课程平台上布置了作业、改了截止，与新课件。每门课第一次见到时只当起点。
+  static const homework = 'homework';
+  static const courseware = 'courseware';
+
   static const all = {cardTrade, notice, grade, booking, application, repair};
 }
 
@@ -155,16 +159,19 @@ class EventLog {
   }
 
   /// 记下 [drafts] 里没见过的，返回新事件。这一类头一回记时只当起点，返回空；[news] 是已经知道都是
-  /// 新发生的，头一回也算。
-  Future<List<AppEvent>> add(String kind, Iterable<EventDraft> drafts, {bool news = false}) => _serial(() async {
+  /// 新发生的，头一回也算。[group] 是 [drafts] 属于哪一组（一门课），每组各有各的头一回。
+  Future<List<AppEvent>> add(String kind, Iterable<EventDraft> drafts, {bool news = false, String? group}) => _serial(() async {
         final f = await _file('events', kind);
         final old = await _read(f);
         final now = _now();
+        final stamp = now.millisecondsSinceEpoch;
         final cut = now.subtract(keepEvents).millisecondsSinceEpoch;
+        // 每条上次见到的时刻。还列着的一直记得，列表里没有了的过一阵才忘：不然老的会被当成新的。
         final keys = <String, int>{
-          for (final MapEntry(:key, :value) in ((old?['keys'] as Map?) ?? const {}).entries)
-            if ((value as int) >= cut) '$key': value,
+          for (final MapEntry(:key, :value) in ((old?['keys'] as Map?) ?? const {}).entries) '$key': value as int,
         };
+        final (:first, :groups) = _groups(old, group);
+        var changed = first;
         var next = old?['next'] as int? ?? 1;
         final items = [
           for (final j in (old?['items'] as List?) ?? const []) AppEvent.fromJson(kind, j as Map<String, dynamic>),
@@ -172,19 +179,26 @@ class EventLog {
         final fresh = <AppEvent>[];
         final sorted = [...drafts]..sort((a, b) => a.at.compareTo(b.at));
         for (final d in sorted) {
-          if (keys.containsKey(d.key)) continue;
-          keys[d.key] = now.millisecondsSinceEpoch;
-          if (old == null && !news) continue;
+          final seen = keys[d.key];
+          if (seen == null || stamp - seen > _refresh.inMilliseconds) {
+            keys[d.key] = stamp;
+            changed = true;
+          }
+          if (seen != null || first && !news) continue;
           fresh.add(AppEvent(id: next++, kind: kind, at: d.at, foundAt: now, data: d.data));
         }
-        if (old != null && fresh.isEmpty && keys.length == (old['keys'] as Map).length) return const [];
+        if (!changed) return const [];
         final kept = [
           for (final e in [...items, ...fresh])
             if (e.foundAt.millisecondsSinceEpoch >= cut) e,
         ];
         await _write(f, {
           'next': next,
-          'keys': keys,
+          'keys': {
+            for (final MapEntry(:key, :value) in keys.entries)
+              if (value >= cut) key: value,
+          },
+          'groups': ?groups,
           'items': [for (final e in kept.skip(kept.length > maxEvents ? kept.length - maxEvents : 0)) e.toJson()],
         });
         return fresh;
@@ -192,22 +206,23 @@ class EventLog {
 
   /// 状态类：与上次看到的比，新出现的、状态变了的记成事件（data 里加 was：变之前给人看
   /// 的状态，新出现的为 null）。这次没出现的不算没了（列表可能只取了一页），留着它上次的
-  /// 状态。头一回只当起点。
-  Future<List<AppEvent>> changes(String kind, Iterable<StateDraft> drafts) => _serial(() async {
+  /// 状态。头一回只当起点；[group] 同 [add]。
+  Future<List<AppEvent>> changes(String kind, Iterable<StateDraft> drafts, {String? group}) => _serial(() async {
         final f = await _file('events', kind);
         final old = await _read(f);
         final now = _now();
         final cut = now.subtract(keepEvents).millisecondsSinceEpoch;
+        final forget = now.subtract(keepReadings).millisecondsSinceEpoch;
         final states = <String, List<Object?>>{
-          for (final MapEntry(:key, :value) in ((old?['states'] as Map?) ?? const {}).entries)
-            if (((value as List)[2] as int) >= now.subtract(keepReadings).millisecondsSinceEpoch) '$key': value,
+          for (final MapEntry(:key, :value) in ((old?['states'] as Map?) ?? const {}).entries) '$key': value as List,
         };
+        final (:first, :groups) = _groups(old, group);
         var next = old?['next'] as int? ?? 1;
         final fresh = <AppEvent>[];
         for (final d in drafts) {
           final seen = states[d.key];
           states[d.key] = [d.state, d.data['status'] ?? d.state, now.millisecondsSinceEpoch];
-          if (old == null || (seen != null && seen[0] == d.state)) continue;
+          if (first || (seen != null && seen[0] == d.state)) continue;
           fresh.add(AppEvent(id: next++, kind: kind, at: now, foundAt: now, data: {...d.data, 'was': seen?[1]}));
         }
         final kept = [
@@ -217,11 +232,26 @@ class EventLog {
         ];
         await _write(f, {
           'next': next,
-          'states': states,
+          'states': {
+            for (final MapEntry(:key, :value) in states.entries)
+              if ((value[2]! as int) >= forget) key: value,
+          },
+          'groups': ?groups,
           'items': [for (final e in kept.skip(kept.length > maxEvents ? kept.length - maxEvents : 0)) e.toJson()],
         });
         return fresh;
       });
+
+  /// 还列着的一条，隔多久重记一次见到的时刻。
+  static const _refresh = Duration(days: 1);
+
+  /// 是不是头一回，以及见过的各组。
+  static ({bool first, List<Object?>? groups}) _groups(Map<String, dynamic>? old, String? group) {
+    final known = old?['groups'] as List?;
+    if (group == null) return (first: old == null, groups: known);
+    final first = !(known?.contains(group) ?? false);
+    return (first: first, groups: [...?known, if (first) group]);
+  }
 
   /// 编号大于 [after] 的事件（满足 [filter] 的），最多 [limit] 条，按编号排。[latest] 是这一类
   /// 现在的最大编号：没给 [after] 时只回它（从现在起读），读的一方存成游标。

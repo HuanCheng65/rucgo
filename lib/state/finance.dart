@@ -1,11 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../net/http_client.dart' show isOffline;
+import '../plugins/record_services.dart' show financeData;
 import '../systems/finance/finance.dart';
 import '../systems/finance/finance_repository.dart';
 import '../systems/portal/identity.dart' show StudyLevel;
 import 'dependencies.dart';
 import 'identity.dart';
+import 'plugged.dart';
+import 'plugins.dart' show serviceRevisionProvider;
 import 'sources.dart';
 
 /// 收入页与缴费页看到的那一份，两页共用。
@@ -38,11 +41,25 @@ class FinanceNotifier extends Notifier<FinanceView> {
   FinanceView build() {
     ref.watch(signInEpochProvider);
     _loading = null;
+    _school = null;
+    // 插件变了：用手上那份学校的原样再套一遍，不联网。
+    ref.listen(serviceRevisionProvider(financeData), (_, _) async {
+      final school = _school;
+      if (school == null) return;
+      final record = await _plugged(school);
+      if (!ref.mounted || !identical(school, _school)) return;
+      state = FinanceView(record: record, refresh: state.refresh, refreshing: state.refreshing);
+    });
     Future.microtask(load);
     return const FinanceView(refreshing: true);
   }
 
   FinanceRepository get _repo => ref.read(financeRepositoryProvider);
+
+  /// 学校给的原样；[FinanceView.record] 是套过插件的。
+  FinanceRecord? _school;
+
+  Future<FinanceRecord> _plugged(FinanceRecord school) => ref.pluggedOnce(financeData, null, Future.value(school));
 
   /// 正在跑的那一次。几处同时要，合成一次。
   Future<void>? _loading;
@@ -63,7 +80,10 @@ class FinanceNotifier extends Notifier<FinanceView> {
 
     // 缓存读不出来不算「没有缓存」，那是真出了错，照常显示出来。
     if (state.record == null) {
-      final cached = await AsyncValue.guard(_repo.cached);
+      final cached = await AsyncValue.guard(() async {
+        final cached = _school = await _repo.cached();
+        return cached == null ? null : await _plugged(cached);
+      });
       if (!ref.mounted) return;
       switch (cached) {
         case AsyncData(:final value):
@@ -76,7 +96,7 @@ class FinanceNotifier extends Notifier<FinanceView> {
       }
     }
 
-    final fresh = await AsyncValue.guard(_repo.fetch);
+    final fresh = await AsyncValue.guard(() async => _plugged(_school = await _repo.fetch()));
     if (!ref.mounted) return;
     state = switch (fresh) {
       AsyncData(:final value) =>

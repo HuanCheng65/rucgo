@@ -17,7 +17,10 @@ import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/agenda.dart';
 import 'package:rucgo/state/agenda_book.dart';
+import 'package:rucgo/plugins/calendar_services.dart' show calendarEventList;
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/calendar_sync.dart';
+import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/settings.dart';
@@ -48,6 +51,34 @@ AgendaEvent _event(String title, DateTime start, DateTime end, {String? place, b
 
 List<Reminder> _todos(List<AgendaTodo> todos, {Duration lead = const Duration(hours: 3)}) =>
     planTodos(l10n: _l10n, todos: todos, lead: lead, now: _now);
+
+class _Rename extends Plugin {
+  @override
+  String get id => 'test.rename';
+
+  @override
+  Trust get trust => Trust.user;
+
+  @override
+  Grants get grants => const Grants(intercept: {'calendar.events@1'});
+
+  @override
+  void setup(PluginScope scope) => scope.intercept(
+    calendarEventList,
+    (batch, next) async => [
+      for (final e in await next(batch))
+        PlannedEvent(
+          key: e.key,
+          title: '【日程】${e.title}',
+          location: e.location,
+          notes: e.notes,
+          start: e.start,
+          end: e.end,
+          allDay: e.allDay,
+        ),
+    ],
+  );
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -159,6 +190,7 @@ void main() {
       ],
       overrides: [
         settingsProvider.overrideWith(MemorySettings.new),
+        reminderSchedulerProvider.overrideWithValue(scheduler),
         calendarEngineProvider.overrideWithValue(engine),
         storedTermProvider.overrideWith((ref) async => null),
       ],
@@ -182,6 +214,19 @@ void main() {
             (i as Map)['title'],
         ];
     expect(shown(), ['组会']);
+    expect([for (final e in device.events.values) e.event.title], ['组会']);
+
+    // 应用改写进系统日历的样子：只有系统日历变，别处照旧；停用后改回来。
+    final sync = container.read(calendarSyncProvider.notifier);
+    final kernel = container.read(pluginKernelProvider);
+    await kernel.install(_Rename());
+    sync.agendaChanged(container.read(storedAgendaProvider).value!);
+    await pumpEventQueue();
+    expect([for (final e in device.events.values) e.event.title], ['【日程】组会']);
+    expect(shown(), ['组会']);
+    await kernel.uninstall('test.rename');
+    sync.agendaChanged(container.read(storedAgendaProvider).value!);
+    await pumpEventQueue();
     expect([for (final e in device.events.values) e.event.title], ['组会']);
 
     // 撤销添加：都撤掉。

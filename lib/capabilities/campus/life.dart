@@ -6,7 +6,6 @@ import 'package:html/parser.dart' as html;
 import '../../state/activities.dart';
 import '../../state/booking.dart';
 import '../../state/canteen.dart';
-import '../../state/dependencies.dart';
 import '../../state/hall.dart';
 import '../../state/portal.dart';
 import '../../state/repair.dart';
@@ -95,19 +94,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
             'registration, capacity, registered}]。progress、registration 是学校给的状态原文。',
         run: (caller, a) => school(() async => [
               for (final x in await data.get(upcomingActivitiesProvider.future))
-                {
-                  'id': x.id,
-                  'name': x.name,
-                  'begin': local(x.begin),
-                  'end': local(x.end),
-                  'location': x.location,
-                  'campus': x.campus,
-                  'awardsPoints': x.awardsPoints,
-                  'progress': x.progress,
-                  'registration': x.registration,
-                  'capacity': x.capacity,
-                  'registered': x.registered,
-                },
+                activityJson(x),
             ]),
       ),
       Capability(
@@ -120,7 +107,7 @@ List<Capability> lifeCapabilities(CampusData data) => [
           final limit = _limit(a);
           return school(() async => [
                 for (final x in (await data.get(joinedActivitiesProvider.future)).take(limit))
-                  {'id': x.id, 'name': x.name, 'begin': local(x.begin), 'end': local(x.end), 'location': x.location},
+                  joinedActivityJson(x),
               ]);
         },
       ),
@@ -186,8 +173,9 @@ List<Capability> lifeCapabilities(CampusData data) => [
           final keyword = _keyword(a);
           final limit = _limit(a);
           return school(() async {
-            final repo = await data.read(portalRepositoryProvider);
-            final page = await repo.notices(rows: limit, query: NoticeQuery(keyword: keyword));
+            final page = await data.get(
+              noticeSearchProvider((rows: limit, query: NoticeQuery(keyword: keyword))).future,
+            );
             return [
               for (final n in page.items) noticeJson(n),
             ];

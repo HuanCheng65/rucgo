@@ -30,6 +30,9 @@ import 'mail_actions.dart';
 import 'mail_file.dart';
 import 'mail_task_kinds.dart';
 import 'mail_subscriptions_page.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
+import 'mail_tile.dart' show SharedMail;
 import 'mail_web.dart';
 import 'mailbox_page.dart' show MailBar, MailBarItem;
 
@@ -108,6 +111,9 @@ class _MailPageState extends ConsumerState<MailPage> {
   final _parts = <String, MailParts>{};
   late final _open = <String>{_mails.last.key, widget.mail.key};
   final _titleHeight = ValueNotifier<double>(0);
+
+  /// 应用加在底部的那一块有多高，正文要多留这么多。
+  var _addedHeight = 0.0;
 
   @override
   void dispose() {
@@ -300,6 +306,21 @@ class _MailPageState extends ConsumerState<MailPage> {
                       ),
                     ),
                   if (latest != null && answers.isNotEmpty) const SizedBox(height: Gap.s),
+                  SharedMail(
+                    mail: mail,
+                    builder: (props) => MeasureHeight(
+                      onHeight: (h) => WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted && h != _addedHeight) setState(() => _addedHeight = h);
+                      }),
+                      child: props == null || !PluginSlot.used(context, mailDetail)
+                          ? const SizedBox(width: double.infinity)
+                          : PluginSlot(
+                              point: mailDetail,
+                              data: props,
+                              padding: const EdgeInsets.only(bottom: Gap.s),
+                            ),
+                    ),
+                  ),
                   MailBar(
                     items: [
                       MailBarItem(
@@ -328,7 +349,7 @@ class _MailPageState extends ConsumerState<MailPage> {
         children: [
           Positioned.fill(
             child: MediaQuery(
-              data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + bar + chips + Gap.l)),
+              data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + bar + chips + _addedHeight + Gap.l)),
               child: RucPage(
                 title: subject,
                 longTitle: true,

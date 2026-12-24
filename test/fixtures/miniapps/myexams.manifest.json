@@ -1,0 +1,34 @@
+{
+  "id": "myexams",
+  "name": "我的考试",
+  "icon": "edit_note",
+  "description": "自己记考试，代替 App 里的考试：图标、磁贴、日程、提醒、「此刻」都用这里的",
+  "api": 2,
+  "permissions": {
+    "notify": "考试前提醒"
+  },
+  "scopes": [
+    "store",
+    "tile"
+  ],
+  "uses": [],
+  "tile": true,
+  "hooks": [
+    {
+      "kind": "provide",
+      "name": "agenda.events@1"
+    },
+    {
+      "kind": "provide",
+      "name": "today.now@1"
+    }
+  ],
+  "replaces": [
+    "services.exams",
+    "today.tiles.exams",
+    "agenda.sources.exams",
+    "today.now.exams",
+    "reminders.exams"
+  ],
+  "exports": {}
+}

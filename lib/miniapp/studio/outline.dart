@@ -10,7 +10,7 @@ import '../tree.dart';
 
 /// 渲染器认得的组件（render.dart、pages.dart、tile_view.dart）。别的名字会画成「不认识的组件」。
 const miniComponents = {
-  'Pages', 'Page', 'Section', 'Row', 'Field', 'Stat', 'Button', 'Toggle', 'Slider', 'Chips', 'Progress', //
+  'Pages', 'Page', 'Section', 'Row', 'Field', 'Stat', 'Button', 'Toggle', 'Link', 'Slider', 'Chips', 'Progress', //
   'Checklist', 'Chart', 'Badge', 'Message', 'Menu', 'AskRemi', 'Empty', 'Loading', //
   'Stack', 'Grid', 'Box', 'Text', 'Icon', 'Image', 'Spacer', 'Scroll', 'Gesture', 'VList', 'Group', //
   'Tile', 'Line', 'List', 'Ring', 'Canvas', //

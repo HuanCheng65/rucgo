@@ -20,9 +20,11 @@ import '../systems/graduate/timetable.dart';
 import '../systems/portal/schedule.dart';
 import '../systems/smartcard/smartcard.dart';
 import '../systems/undergraduate/transcript.dart';
+import 'data_items.dart';
 import 'hook_trial.dart' show AskedData;
 import 'js_plugin.dart';
 import 'kernel.dart';
+import 'record_services.dart';
 
 /// 取一份数据：[args] 是取哪一份，[school] 是学校给的那份。换掉来源的插件不等 [school]。
 class DataRequest<A, T> {
@@ -32,23 +34,34 @@ class DataRequest<A, T> {
   final Future<T> school;
 }
 
-typedef DataService<A, T> = Method<DataRequest<A, T>, T>;
+class DataService<A, T> extends Method<DataRequest<A, T>, T> {
+  const DataService(super.name, {super.policy});
+
+  /// App 自带的实现：学校给什么就是什么。[asked] 记下每次的输入，试跑应用的改动用。
+  void provideSchool(PluginScope scope, AskedData? asked) => scope.provide(this, (r) {
+    asked?.data(this, r);
+    return r.school;
+  });
+
+  /// 已经在手上的一份。
+  DataRequest<A, T> request(A args, T school) => DataRequest(args, Future.value(school));
+}
 
 /// 应用的后台那份可能要现起（引擎加应用，云端约 0.2 秒，手机更慢），时限放宽。超时就用学校的。
-const _policy = ServicePolicy(provide: Trust.user, timeout: Duration(seconds: 3));
+const dataPolicy = ServicePolicy(provide: Trust.user, timeout: Duration(seconds: 3));
 
 /// 某个学期的课表。
-const timetableData = DataService<Term, Timetable>('data.timetable@1', policy: _policy);
+const timetableData = DataService<Term, Timetable>('data.timetable@1', policy: dataPolicy);
 
 /// 一段日子（两端都含）的日程：课、校历、个人日程。课已经跟着 [timetableData] 改过。
-const scheduleData = DataService<({DateTime from, DateTime to}), List<ScheduleDay>>('data.schedule@1', policy: _policy);
+const scheduleData = DataService<({DateTime from, DateTime to}), List<ScheduleDay>>('data.schedule@1', policy: dataPolicy);
 
-const cardAccountData = DataService<void, CardAccount>('data.card.account@1', policy: _policy);
+const cardAccountData = DataService<void, CardAccount>('data.card.account@1', policy: dataPolicy);
 
 /// 某个月的流水，键是那个月的头一天与类别。
-const cardTradesData = DataService<(DateTime, TradeKind), List<Trade>>('data.card.trades@1', policy: _policy);
+const cardTradesData = DataService<(DateTime, TradeKind), List<Trade>>('data.card.trades@1', policy: dataPolicy);
 
-const dormPowerData = DataService<void, DormPower>('data.card.dorm@1', policy: _policy);
+const dormPowerData = DataService<void, DormPower>('data.card.dorm@1', policy: dataPolicy);
 
 /// 全部成绩。研究生与本科来自两个系统，各是一种。
 sealed class GradesData {
@@ -67,7 +80,7 @@ class UndergraduateGrades extends GradesData {
   final UndergradTranscript transcript;
 }
 
-const gradesData = DataService<void, GradesData>('data.grades@1', policy: _policy);
+const gradesData = DataService<void, GradesData>('data.grades@1', policy: dataPolicy);
 
 /// App 自带的实现：学校给什么就是什么。
 class SchoolDataPlugin extends Plugin {
@@ -77,58 +90,22 @@ class SchoolDataPlugin extends Plugin {
   final AskedData? asked;
 
   @override
-  String get id => 'builtin.data';
+  String get id => 'school.data';
 
   @override
   Trust get trust => Trust.builtin;
 
   @override
   void setup(PluginScope scope) {
-    void provide<A, T>(DataService<A, T> service) => scope.provide(service, (r) {
-      asked?.data(service, r);
-      return r.school;
-    });
-    provide(timetableData);
-    provide(scheduleData);
-    provide(cardAccountData);
-    provide(cardTradesData);
-    provide(dormPowerData);
-    provide(gradesData);
+    for (final service in [for (final c in dataServiceCodecs.values) c.method as DataService<Object?, Object?>, ...trustedServices]) {
+      service.provideSchool(scope, asked);
+    }
   }
 }
 
 // ---------------------------------------------------------------------------
 // 交给迷你应用的样子
 // ---------------------------------------------------------------------------
-
-typedef _Json = Map<String, Object?>;
-
-List<_Json> _list(Object? json) => [for (final x in json! as List<Object?>) (x! as Map).cast<String, Object?>()];
-
-/// 应用交回的几项还原成 Dart 的：内容没变的用回原来那个，改过的由 [build] 照原来那个补齐，
-/// 没有 id 的是新加的。
-List<T> _items<T>(Object? json, Map<String, (T, _Json)> before, T Function(_Json json, T? original) build) => [
-  for (final item in _list(json))
-    if (item['id'] case final String id)
-      switch (before[id]) {
-        (final original, final was) => _same(item, was) ? original : build(item, original),
-        null => throw FormatException('没有 id 是 $id 的一项；新加的不要写 id'),
-      }
-    else
-      build(item, null),
-];
-
-bool _same(Object? a, Object? b) => switch ((a, b)) {
-  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
-    {...a.keys, ...b.keys}.every((k) => _same(a[k], b[k])),
-  (final List<Object?> a, final List<Object?> b) =>
-    a.length == b.length && a.indexed.every((e) => _same(e.$2, b[e.$1])),
-  _ => a == b,
-};
-
-Map<String, (T, _Json)> _byId<T>(List<T> items, List<_Json> json) => {
-  for (final (i, item) in items.indexed) json[i]['id']! as String: (item, json[i]),
-};
 
 // 课表 ----------------------------------------------------------------------
 
@@ -138,11 +115,11 @@ Map<String, Object?> timetableDataJson(Timetable t) {
   return {
     ...json,
     'courses': [
-      for (final c in _list(json['courses']))
+      for (final c in jsonItems(json['courses']))
         {
           ...c,
           'meetings': [
-            for (final (n, m) in _list(c['meetings']).indexed) {'id': '$n', ...m},
+            for (final (n, m) in jsonItems(c['meetings']).indexed) {'id': '$n', ...m},
           ],
         },
     ],
@@ -151,15 +128,15 @@ Map<String, Object?> timetableDataJson(Timetable t) {
 
 Timetable timetableFromData(Object? json, Timetable inner) {
   final was = timetableDataJson(inner);
-  final wasCourses = {for (final c in _list(was['courses'])) c['id']! as String: c};
+  final wasCourses = {for (final c in jsonItems(was['courses'])) c['id']! as String: c};
   final courses = <CourseTask>[];
   final meetings = <Meeting>[];
   // 第几周到第几周的位图：插件排到了原来没有的周次，就跟着加长。
-  final got = _list((json! as Map)['courses']);
+  final got = jsonItems((json! as Map)['courses']);
   final weekCount = [
     inner.weekCount,
     for (final c in got)
-      for (final m in _list(c['meetings']))
+      for (final m in jsonItems(c['meetings']))
         for (final w in m['weeks']! as List<Object?>) (w! as num).toInt(),
   ].reduce((a, b) => a > b ? a : b);
   for (final (i, c) in got.indexed) {
@@ -170,9 +147,9 @@ Timetable timetableFromData(Object? json, Timetable inner) {
               (throw FormatException('没有 id 是 $id 的课；新加的不要写 id'));
     final own = original == null ? const <Meeting>[] : inner.meetingsOf(original);
     final classCode = original?.classCode ?? 'plugin:$i:${c['name']}';
-    final built = _items<Meeting>(
+    final built = changedItems<Meeting>(
       c['meetings'],
-      _byId(own, original == null ? const [] : _list(wasCourses[id]!['meetings'])),
+      itemsById(own, original == null ? const [] : jsonItems(wasCourses[id]!['meetings'])),
       (m, o) => _meeting(m, o, classCode: classCode, inner: inner, weekCount: weekCount),
     );
     meetings.addAll(built);
@@ -195,7 +172,7 @@ Timetable timetableFromData(Object? json, Timetable inner) {
   );
 }
 
-CourseTask _course(_Json c, CourseTask? o, {required String classCode, required bool sameMeetings}) {
+CourseTask _course(JsonItem c, CourseTask? o, {required String classCode, required bool sameMeetings}) {
   final name = c['name']! as String;
   return CourseTask(
     classCode: classCode,
@@ -214,7 +191,7 @@ CourseTask _course(_Json c, CourseTask? o, {required String classCode, required 
 }
 
 Meeting _meeting(
-  _Json m,
+  JsonItem m,
   Meeting? o, {
   required String classCode,
   required Timetable inner,
@@ -294,15 +271,15 @@ List<Map<String, Object?>> scheduleJson(List<ScheduleDay> days) => [
       },
 ];
 
-List<_Json> _scheduleItems(List<ScheduleDay> days) => [
+List<JsonItem> _scheduleItems(List<ScheduleDay> days) => [
   for (final (i, e) in scheduleJson(days).indexed) {'id': '$i', ...e},
 ];
 
 List<ScheduleDay> scheduleFromData(Object? json, List<ScheduleDay> inner) {
   final events = [for (final d in inner) ...d.events];
   final dates = <String, List<ScheduleEvent>>{for (final d in inner) ymd(d.day): []};
-  final got = _list(json);
-  final built = _items<ScheduleEvent>(json, _byId(events, _scheduleItems(inner)), _event);
+  final got = jsonItems(json);
+  final built = changedItems<ScheduleEvent>(json, itemsById(events, _scheduleItems(inner)), _event);
   for (final (i, e) in built.indexed) {
     // 挪到了这一段以外的日子：这里不显示，取到那段日子时插件会再改一次。
     dates[got[i]['date']]?.add(e);
@@ -317,7 +294,7 @@ List<ScheduleDay> scheduleFromData(Object? json, List<ScheduleDay> inner) {
   ];
 }
 
-ScheduleEvent _event(_Json e, ScheduleEvent? o) {
+ScheduleEvent _event(JsonItem e, ScheduleEvent? o) {
   final day = DateTime.parse(e['date']! as String);
   // 整天的事在 App 里写成 00:00 到 23:59（见 [ScheduleEvent.allDay]）。
   final allDay = e['allDay'] == true;
@@ -393,7 +370,7 @@ Map<String, Object?> dormJson(DormPower d) => {
   if (d.power case final power?) ...{'kwh': power.kwh, 'pricePerKwh': power.pricePerKwh},
 };
 
-List<_Json> _tradesJson(List<Trade> trades) => [
+List<JsonItem> _tradesJson(List<Trade> trades) => [
   for (final (i, t) in trades.indexed) {'id': '$i', ...tradeJson(t)},
 ];
 
@@ -405,9 +382,9 @@ final cardTradesDataJs = JsCodec<DataRequest<(DateTime, TradeKind), List<Trade>>
   encodeArgs: (r) => {'month': ymd(r.args.$1).substring(0, 7), 'only': r.args.$2.name},
   decodeArgs: (_, original) => original,
   encodeResult: _tradesJson,
-  decodeResult: (json, inner) => _items<Trade>(
+  decodeResult: (json, inner) => changedItems<Trade>(
     json,
-    _byId(inner, _tradesJson(inner)),
+    itemsById(inner, _tradesJson(inner)),
     (t, o) => Trade(
       merchant: t['merchant']! as String,
       kind: t['kind'] as String? ?? '',
@@ -464,13 +441,13 @@ List<(String, Object)> _courses(GradesData data) => switch (data) {
   ],
 };
 
-List<_Json> _gradesJson(GradesData data) => [
+List<JsonItem> _gradesJson(GradesData data) => [
   for (final (i, (term, course)) in _courses(data).indexed) {'id': '$i', ...gradeJson(course, term)},
 ];
 
 GradesData gradesFromData(Object? json, GradesData inner) {
-  final got = _list(json);
-  final before = _byId([for (final (_, c) in _courses(inner)) c], _gradesJson(inner));
+  final got = jsonItems(json);
+  final before = itemsById([for (final (_, c) in _courses(inner)) c], _gradesJson(inner));
   // 按学期归拢：原有学期的先后不变，新出现的排在最前（学期一向是新的在前）。
   List<(String, List<T>)> grouped<T>(List<T> items, List<String> known) {
     final by = <String, List<T>>{};
@@ -486,7 +463,7 @@ GradesData gradesFromData(Object? json, GradesData inner) {
     case GraduateGrades(:final terms):
       final byName = {for (final (t, _) in terms) t.name: t};
       Term term(String name) => byName[name] ?? Term(code: '', name: name);
-      final grades = _items<Object>(json, before, (g, o) {
+      final grades = changedItems<Object>(json, before, (g, o) {
         o as Grade?;
         return Grade(
           term: term(g['term']! as String),
@@ -509,7 +486,7 @@ GradesData gradesFromData(Object? json, GradesData inner) {
       ]);
     case UndergraduateGrades(:final transcript):
       final byName = {for (final t in transcript.terms) t.name: t};
-      final courses = _items<Object>(json, before, (g, o) {
+      final courses = changedItems<Object>(json, before, (g, o) {
         o as UndergradCourse?;
         return UndergradCourse(
           name: g['course']! as String,
@@ -563,6 +540,7 @@ final dataServiceCodecs = <String, JsCodec<dynamic, dynamic>>{
     gradesDataJs,
   ])
     c.method.name: c,
+  ...recordServiceCodecs,
 };
 
 // 形状（SDK 的类型由它们生成，见 plugin_types.dart）--------------------------

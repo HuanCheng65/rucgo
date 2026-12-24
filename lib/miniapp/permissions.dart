@@ -539,6 +539,8 @@ const eventReads = {
   'application': AppPermission.records,
   'repair': AppPermission.records,
   'todo': AppPermission.todos,
+  'homework': AppPermission.todos,
+  'courseware': AppPermission.schedule,
   'mail': AppPermission.mail,
 };
 
@@ -554,9 +556,13 @@ String? backgroundTiming(Map<String, Object?> manifest, AppPermission permission
       AppPermission.mail => '收到新邮件时',
       AppPermission.payments => '有新流水时',
       AppPermission.grades => '有新成绩时',
+      AppPermission.schedule => '有新课件时',
+      AppPermission.todos when !events.contains('todo') => '有新作业时',
       _ => '状态变化时',
     };
   }
+  // 给 Remi 的常驻动作在用户问 Remi 时跑，应用多半没有打开。
+  if (permission == AppPermission.conversations && hasAlwaysActions(manifest)) return '向 Remi 提问时';
   final every = manifest['every'];
   if (every is! num || !every.isFinite || permission == AppPermission.sms) return null;
   final minutes = every.round();
@@ -607,6 +613,8 @@ Set<String> scanReads(String sdk, Iterable<String> sources) {
       ('repair', 'repair.tickets.events'),
       ('todo', 'agenda.todos.events'),
       ('mail', 'mail.messages.events'),
+      ('homework', 'courses.homework.events'),
+      ('courseware', 'courses.files.events'),
     ])
       if (code.contains(RegExp('\\bon\\(\\s*[\'"]${RegExp.escape(event)}[\'"]'))) name,
   };
@@ -624,6 +632,11 @@ const changeReads = <String, (AppPermission, String)>{
   'agenda.event.detail@1': (AppPermission.schedule, 'agenda'),
   'agenda.todo@1': (AppPermission.todos, 'todos'),
   'agenda.todo.detail@1': (AppPermission.todos, 'todos'),
+  'courses.homework@1': (AppPermission.todos, 'homework'),
+  'courses.homework.detail@1': (AppPermission.todos, 'homework'),
+  'page.handin@1': (AppPermission.todos, 'homework'),
+  'page.homework@1': (AppPermission.todos, 'homework'),
+  'courses.file@1': (AppPermission.schedule, 'courseware'),
   'bookings.item@1': (AppPermission.records, 'bookings'),
   'spaces.item@1': (AppPermission.records, 'bookings'),
   'hall.application@1': (AppPermission.records, 'applications'),
@@ -632,6 +645,8 @@ const changeReads = <String, (AppPermission, String)>{
   'repair.ticket.detail@1': (AppPermission.records, 'repairs'),
   'visitor.booking@1': (AppPermission.records, 'visitors'),
   'visitor.booking.detail@1': (AppPermission.records, 'visitors'),
+  'mail.item@1': (AppPermission.mail, PermissionNeed.inbox),
+  'mail.item.detail@1': (AppPermission.mail, PermissionNeed.inbox),
   'grades.course@1': (AppPermission.grades, 'grades'),
   'grades.course.detail@1': (AppPermission.grades, 'grades'),
   'card.balance@1': (AppPermission.card, 'balance'),
@@ -640,11 +655,26 @@ const changeReads = <String, (AppPermission, String)>{
   'data.timetable@1': (AppPermission.schedule, 'timetable'),
   'data.schedule@1': (AppPermission.schedule, 'events'),
   'data.grades@1': (AppPermission.grades, 'grades'),
+  'data.exams@1': (AppPermission.schedule, 'exams'),
+  'data.bookings@1': (AppPermission.records, 'bookings'),
+  'data.spaces@1': (AppPermission.records, 'bookings'),
+  'data.applications@1': (AppPermission.records, 'applications'),
+  'data.repairs@1': (AppPermission.records, 'repairs'),
+  'data.visitors@1': (AppPermission.records, 'visitors'),
+  'data.activities.joined@1': (AppPermission.records, 'activities'),
+  'data.activities.scores@1': (AppPermission.records, 'activities'),
+  'data.fees@1': (AppPermission.payments, 'finance'),
+  'data.credits@1': (AppPermission.grades, 'credits'),
+  'data.evaluations@1': (AppPermission.records, 'evaluation'),
+  'calendar.events@1': (AppPermission.schedule, 'agenda'),
+  'today.now@1': (AppPermission.schedule, 'agenda'),
+  'reminders.list@1': (AppPermission.schedule, 'agenda'),
   'agenda.events@1': (AppPermission.schedule, 'agenda'),
   'agenda.todos@1': (AppPermission.todos, 'todos'),
   'data.card.account@1': (AppPermission.card, 'balance'),
   'data.card.dorm@1': (AppPermission.card, 'power'),
   'data.card.trades@1': (AppPermission.payments, 'trades'),
+  'data.card.bill@1': (AppPermission.payments, 'trades'),
 };
 
 /// 一个应用能用的一项权限。[need] 的范围是它读的那些。
@@ -752,6 +782,7 @@ String permissionName(PermissionNeed need) => switch (need.permission) {
   AppPermission.payments => '收支记录',
   AppPermission.records => '办事记录',
   AppPermission.location => '位置',
+  AppPermission.conversations => '与 Remi 的对话',
   AppPermission.me => '身份信息',
   AppPermission.apps => need.target == null ? '其他迷你应用' : miniAppByCaller('app:${need.target}')?.name ?? need.target!,
   AppPermission.school => need.target ?? '学校网站',
@@ -770,6 +801,7 @@ IconData permissionIcon(AppPermission p) => switch (p) {
   AppPermission.payments => Icons.receipt_long_outlined,
   AppPermission.records => Icons.assignment_outlined,
   AppPermission.location => Icons.location_on_outlined,
+  AppPermission.conversations => Icons.forum_outlined,
   AppPermission.me => Icons.badge_outlined,
   AppPermission.apps => Icons.extension_outlined,
   AppPermission.school => Icons.language,
@@ -837,9 +869,9 @@ String? permissionRange(PermissionNeed need) {
   }
 }
 
-/// 读短信、邮件、位置的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
+/// 读短信、邮件、位置、对话的应用还会把东西发到哪里：允许之前要看得到。两样都没有的为空。
 String? permissionNetwork(MiniAppManifest app, AppPermission p) {
-  if (!const {AppPermission.sms, AppPermission.mail, AppPermission.location}.contains(p)) return null;
+  if (!const {AppPermission.sms, AppPermission.mail, AppPermission.location, AppPermission.conversations}.contains(p)) return null;
   final hosts = {
     for (final s in app.scopes)
       if (s.startsWith('net:') || s.startsWith('school:')) s.substring(s.indexOf(':') + 1),
@@ -883,8 +915,11 @@ const rangeNames = {
   'events': '课程、考试、会议与个人日程',
   'agenda': '课程、考试、预约与自己添加的日程',
   'todos': '未完成与已完成的待办',
+  'homework': '课程作业',
+  'courseware': '课件',
   'grades': '成绩',
   'credits': '学分进度',
+  'chats': '以前问过的话与 Remi 的回答',
   'balance': '校园卡余额与状态',
   'power': '宿舍电量',
   'trades': '校园卡流水',

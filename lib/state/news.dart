@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart' show newsData;
 import '../systems/news/feed.dart';
 import '../systems/news/news.dart';
 import '../systems/news/news_repository.dart';
 import '../systems/news/site_catalog.dart';
 import 'dependencies.dart';
+import 'plugged.dart';
+import 'plugins.dart' show serviceRevisionProvider;
 
 /// 资讯订阅的状态：订阅了哪些来源、读过哪些、信息流取到了哪里。
 
@@ -189,6 +192,7 @@ class NewsFeed extends Notifier<NewsFeedState> {
   @override
   NewsFeedState build() {
     ref.watch(signInEpochProvider);
+    ref.watch(serviceRevisionProvider(newsData));
     final subscriptions = ref.watch(newsSubscriptionsProvider);
     final catalog = ref.watch(siteCatalogProvider).value;
     _generation++;
@@ -258,6 +262,10 @@ class NewsFeed extends Notifier<NewsFeedState> {
 
   Future<NewsPage> _page(String lane, FeedLane current) {
     final page = current.pages + 1;
+    return ref.pluggedOnce(newsData, (source: lane, page: page), _fetchPage(lane, current, page));
+  }
+
+  Future<NewsPage> _fetchPage(String lane, FeedLane current, int page) {
     if (lane == wechatLane) return _repo.wechatPage(_wechat, page);
     final column = _columns[lane];
     if (column != null) return _repo.columnPage(column, page);

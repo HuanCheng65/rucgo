@@ -135,6 +135,7 @@ const earlyApp = MiniAppManifest(
   api: 2,
   bundlePath: 'test/fixtures/miniapps/early.js',
   manifestPath: 'test/fixtures/miniapps/early.manifest.json',
+  changesApp: true,
 );
 
 /// 餐费预算：整页换掉校园卡页。试接管 App 的整页用。
@@ -163,12 +164,51 @@ const bookGuardApp = MiniAppManifest(
   changesApp: true,
 );
 
+/// 主题记忆：整个代替 Remi 自带的记忆，换成按主题写的文档。
+const notebookApp = MiniAppManifest(
+  id: 'notebook',
+  name: '主题记忆',
+  icon: Icons.menu_book,
+  scopes: {'store', 'can:conversations', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.conversations: (use: '查找以前聊过的内容', background: 'Remi 回答时查找以前的对话')},
+  bundlePath: 'test/fixtures/miniapps/notebook.js',
+  manifestPath: 'test/fixtures/miniapps/notebook.manifest.json',
+  changesApp: true,
+);
+
+/// 常去的地方：代替 Remi 保存常用地点的那件工具，给 Remi 一份做法说明，在回答里显示自己的卡片。
+const hauntsApp = MiniAppManifest(
+  id: 'haunts',
+  name: '常去的地方',
+  icon: Icons.place,
+  scopes: {'store', 'api:2'},
+  api: 2,
+  bundlePath: 'test/fixtures/miniapps/haunts.js',
+  manifestPath: 'test/fixtures/miniapps/haunts.manifest.json',
+  changesApp: true,
+);
+
+/// 我的考试：自己记考试，把 App 里和考试有关的几处整个换成自己的。
+const myExamsApp = MiniAppManifest(
+  id: 'myexams',
+  name: '我的考试',
+  icon: Icons.edit_note,
+  scopes: {'store', 'tile', 'can:notify', 'api:2'},
+  api: 2,
+  purposes: {AppPermission.notify: (use: '考试前提醒', background: null)},
+  bundlePath: 'test/fixtures/miniapps/myexams.js',
+  manifestPath: 'test/fixtures/miniapps/myexams.manifest.json',
+  changesApp: true,
+  replaces: {'services.exams', 'today.tiles.exams', 'agenda.sources.exams', 'today.now.exams', 'reminders.exams'},
+);
+
 /// 用户都允许了（包括在后台时）。测应用本身的用例用；测授权的自己设。
 Future<void> allowExamples() async {
   final dir = Directory.systemTemp.createTempSync('permissions');
   addTearDown(() => dir.deleteSync(recursive: true));
   AppPermissions.useRoot(dir);
-  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp]) {
+  for (final app in [parcelsApp, studyRoomsApp, weekApp, rescheduleApp, cardHomeApp, bookGuardApp, loansApp, notebookApp, hauntsApp, myExamsApp]) {
     for (final p in app.purposes.keys) {
       await AppPermissions.set(app.caller, p.id, PermissionLevel.always);
     }

@@ -28,6 +28,7 @@ import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
 import '../welcome/welcome_page.dart';
+import 'plugins_page.dart';
 import 'settings_widgets.dart';
 
 /// 排查问题用的两个工具。平时用不上，但出了问题要发给开发者的东西都在这里。
@@ -89,6 +90,10 @@ class DebugPage extends ConsumerWidget {
                 onTap: () => push(const MiniAppDemoPage()),
               ),
               SettingsTile(
+                title: '插件',
+                onTap: () => push(const PluginsPage()),
+              ),
+              SettingsTile(
                 title: '写应用',
                 onTap: () => BuildScreen.create(context, ref),
               ),
@@ -143,7 +148,7 @@ class DebugPage extends ConsumerWidget {
       ),
       SettingsSwitchTile(
         title: '插件试验：记忆插件',
-        value: kernel.isActive('builtin.memory'),
+        value: kernel.isActive('remi.memory'),
         onChanged: (on) => kernel.setEnabled(ref.read(memoryPluginProvider), on),
       ),
     ];

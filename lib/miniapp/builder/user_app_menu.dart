@@ -1,4 +1,4 @@
-/// 用户做的应用顶栏右边的「⋯」：管理、修改、版本记录、删除。
+/// 用户做的应用顶栏右边的「⋯」：设置、管理、修改、版本记录、删除。
 library;
 
 import 'dart:async';
@@ -9,20 +9,22 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/floating.dart';
 import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../ui/assistant/answer_markdown.dart' show plainAnswer;
 import '../apps.dart';
 import '../manage/app_care.dart';
 import '../manage/app_page.dart';
-import '../manage/manage_parts.dart' show pushManage;
+import '../manage/manage_parts.dart' show miniAppManifestsProvider, pushManage;
 import '../studio/project.dart';
 import '../user_apps.dart';
 import 'build_job.dart';
 import 'build_screen.dart';
 
-class UserAppMenu extends ConsumerWidget {
+class UserAppMenu extends ConsumerWidget implements RucBarItem {
   const UserAppMenu({super.key, required this.app});
 
   final MiniAppManifest app;
@@ -30,10 +32,17 @@ class UserAppMenu extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final project = app.project;
+    final manifest = ref.watch(miniAppManifestsProvider).value?[app.caller];
     return RucMenu(
       semanticLabel: '更多',
       groups: [
         [
+          if (hasSettings(manifest) && !opensToSettings(manifest))
+            RucMenuItem(
+              icon: Icons.settings_outlined,
+              label: '设置',
+              onTap: () => unawaited(openMiniAppSettings(context, app)),
+            ),
           RucMenuItem(
             icon: Icons.tune,
             label: '管理',
@@ -129,7 +138,7 @@ class _UserAppVersionsPageState extends ConsumerState<UserAppVersionsPage> {
                   last: i == list.length - 1,
                   child: RucListRow(
                     title: '第 ${v.number} 版',
-                    meta: [if (v.note.isNotEmpty) v.note, format.format(v.at)].join('\n'),
+                    meta: [if (v.note.isNotEmpty) plainAnswer(v.note), format.format(v.at)].join('\n'),
                     badge: v.number == _current ? '当前' : null,
                     trailing: _restoring == v.number
                         ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))

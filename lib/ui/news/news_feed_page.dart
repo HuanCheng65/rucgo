@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/news.dart';
 import '../../systems/news/news.dart';
 import '../async_view.dart';
@@ -156,12 +158,20 @@ class _NewsFeedPageState extends ConsumerState<NewsFeedPage> {
             return RucGroupedItem(
               first: index == 0,
               last: index == dayItems.length - 1,
-              child: RucListRow(
-                title: item.title,
-                meta: _only == null ? labels[item.source] : null,
-                marked: unread && since != null && !item.date.isBefore(since),
-                trailing: item.cover == null ? null : _Cover(url: item.cover!),
-                onTap: () => _open(context, item),
+              child: PluginWrap.item(
+                point: newsItem,
+                data: (item: item, label: labels[item.source] ?? item.source, read: !unread),
+                onOpen: () => _open(context, item),
+                builder: (context, row) => RucListRow(
+                  title: row.text('title', item.title),
+                  titleStyle: row.title(context.type.rowTitle),
+                  titleEnd: row.titleEnd(),
+                  below: row.belowInfo(),
+                  meta: _only == null && labels[item.source] != null ? row.text('label', labels[item.source]!) : null,
+                  marked: unread && since != null && !item.date.isBefore(since),
+                  trailing: item.cover == null ? null : _Cover(url: item.cover!),
+                  onTap: () => _open(context, item),
+                ),
               ),
             );
           },

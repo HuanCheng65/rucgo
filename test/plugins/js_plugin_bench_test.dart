@@ -5,8 +5,10 @@ import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/plugins/agent_services.dart';
+import 'package:rucgo/plugins/builtin/tool_plugins.dart';
 import 'package:rucgo/plugins/builtin/memory_plugin.dart';
 import 'package:rucgo/plugins/js_plugin.dart';
+import 'package:rucgo/plugins/conversation_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 
 class _Base extends Plugin {
@@ -102,20 +104,22 @@ void main() {
 
     // Remi 组提示
     final k6 = Kernel();
-    await k6.install(CommonToolsPlugin());
+    for (final p in toolPlugins()) {
+      await k6.install(p);
+    }
     await k6.install(BasePromptPlugin());
-    final store = InMemoryMemoryStore();
-    await store.save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
-    await k6.install(MemoryPlugin(store: store, log: MemoryChatStore()));
+    await k6.install(ConversationsPlugin(MemoryChatStore.new));
+    await MemoryStore(k6.dataOf('remi.memory').files).save(text: '约研讨间常和 2023000001 一起', now: DateTime(2026, 12, 1));
+    await k6.install(MemoryPlugin());
     final style = JsPlugin(id: 'js.style', source: _style, codecs: _promptCodecs, host: host);
     await k6.install(style);
     results.add('载入一个 JS 插件（编译+建引擎+登记）${style.startupMicros} µs');
     final input = PromptInput(directory: SiteDirectory(const []), now: DateTime(2026, 12, 12, 9));
     final parts = await sessionPrompt(k6, input);
-    expect(parts.systemText, contains('<style>'));
+    expect(parts.parts.systemText, contains('<style>'));
     expect(parts.tools.map((t) => t.name), contains('memory_save'));
     expect((await k6.call(agentPromptTurn, input)).map((t) => t.id), ['meeting']);
-    results.add('系统提示约 ${(parts.systemText.length / 1000).toStringAsFixed(1)} 千字');
+    results.add('系统提示约 ${(parts.parts.systemText.length / 1000).toStringAsFixed(1)} 千字');
     results.add(await _measure('JS 改系统提示（记住，命中）  session', (_) => k6.call(agentPromptSession, input), n: 500));
     results.add(
       await _measure(

@@ -1,21 +1,14 @@
-import '../chat_store.dart' show ChatStore;
+import '../../plugins/conversation_services.dart' show PastExchange;
 import '../memory.dart';
 import '../results.dart';
-import '../tasks/task_log.dart' show ChatTurnEntry;
-import '../views.dart' show hideComponentTags;
 import '../tool.dart';
 import 'format.dart';
 
-/// 工具自带的存储（由记忆插件给）优先，没有就用 [ToolContext.memory]。
-MemoryStore _storeOf(MemoryStore? own, ToolContext context) =>
-    own ?? context.memory ?? (throw StateError('记忆已关闭，不该给模型记忆工具'));
-
 /// 记下一条关于用户的事，或改写一条旧的。
 class MemorySaveTool extends AgentTool {
-  const MemorySaveTool({this.store});
+  const MemorySaveTool(this.store);
 
-  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
-  final MemoryStore? store;
+  final MemoryStore store;
 
   /// 一条至多多少字：记忆是一句话，不是一段对话。
   static const maxChars = 200;
@@ -55,20 +48,22 @@ class MemorySaveTool extends AgentTool {
     final id = args.string('id');
     final MemoryEntry entry;
     try {
-      entry = await _storeOf(store, context).save(id: id, text: text, now: context.now);
+      entry = await store.save(id: id, text: text, now: context.now);
     } on ArgumentError catch (error) {
       throw ToolArgumentError('${error.message}，先用 memory_search 找到要改的那一条');
     }
-    return ToolOutput(data: {'saved': entry.id, 'text': entry.text});
+    return ToolOutput(
+      data: {'saved': entry.id, 'text': entry.text},
+      told: {(memoryTag, entry.id): memoryFact(entry.id, entry.text)},
+    );
   }
 }
 
 /// 按关键词查记下的事。
 class MemorySearchTool extends AgentTool {
-  const MemorySearchTool({this.store});
+  const MemorySearchTool(this.store);
 
-  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
-  final MemoryStore? store;
+  final MemoryStore store;
 
   static const maxResults = 10;
 
@@ -97,7 +92,7 @@ class MemorySearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query');
-    final all = await _storeOf(store, context).all();
+    final all = await store.all();
     final hits = [for (final e in all) if (query == null || matchesAll(e.text, query)) e];
     return ToolOutput(data: {
       'memories': [
@@ -111,10 +106,9 @@ class MemorySearchTool extends AgentTool {
 
 /// 删掉一条记错了或过时的。
 class MemoryDeleteTool extends AgentTool {
-  const MemoryDeleteTool({this.store});
+  const MemoryDeleteTool(this.store);
 
-  /// 记忆插件给的存储；为空时用 [ToolContext.memory]。
-  final MemoryStore? store;
+  final MemoryStore store;
 
   @override
   bool get writes => true;
@@ -145,20 +139,20 @@ class MemoryDeleteTool extends AgentTool {
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final id = args.string('id') ?? (throw const ToolArgumentError('id 必填'));
     try {
-      await _storeOf(store, context).delete(id);
+      await store.delete(id);
     } on ArgumentError catch (error) {
       throw ToolArgumentError('${error.message}，先用 memory_search 找到要删的那一条');
     }
-    return ToolOutput(data: {'deleted': id});
+    return ToolOutput(data: {'deleted': id}, told: {(memoryTag, id): null});
   }
 }
 
 /// 按关键词翻以前的对话。
 class ConversationSearchTool extends AgentTool {
-  const ConversationSearchTool({this.log});
+  const ConversationSearchTool(this.search);
 
-  /// 记忆插件给的对话记录；为空时用 [ToolContext.conversations]。
-  final ChatStore? log;
+  /// 按关键词找以前的问答，最近的在前。
+  final Future<List<PastExchange>> Function(String query) search;
 
   static const maxResults = 8;
 
@@ -188,18 +182,11 @@ class ConversationSearchTool extends AgentTool {
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
     final query = args.string('query') ?? (throw const ToolArgumentError('query 必填'));
-    final store = log ?? context.conversations ?? (throw StateError('记忆已关闭，不该给模型对话检索'));
-    final hits = <ChatTurnEntry>[];
-    for (final chat in await store.all()) {
-      for (final e in await store.log(chat.id)) {
-        if (e is ChatTurnEntry && matchesAll('${e.question}\n${hideComponentTags(e.answer)}', query)) hits.add(e);
-      }
-    }
-    hits.sort((a, b) => b.at.compareTo(a.at));
+    final hits = await search(query);
     return ToolOutput(data: {
       'exchanges': [
         for (final e in hits.take(maxResults))
-          {'at': '${ymd(e.at)} ${hm(e.at)}', 'user': clip(e.question, 200), 'answer': clip(hideComponentTags(e.answer), 400)},
+          {'at': '${ymd(e.at)} ${hm(e.at)}', 'user': clip(e.question, 200), 'answer': clip(e.answer, 400)},
       ],
       if (hits.length > maxResults) 'more': '另有 ${hits.length - maxResults} 处，换更具体的关键词再查',
       if (hits.isEmpty) 'note': '以前的对话里没有找到',

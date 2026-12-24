@@ -17,7 +17,6 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/context_budget.dart';
-import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/chat_store.dart';
@@ -86,7 +85,6 @@ void main() {
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
-      assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
       chatStoreProvider.overrideWithValue(MemoryChatStore()),
       preferencesProvider.overrideWithValue(MemoryPrefs()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
@@ -152,7 +150,6 @@ void main() {
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
-        assistantMemoryProvider.overrideWithValue(InMemoryMemoryStore()),
         chatStoreProvider.overrideWithValue(MemoryChatStore()),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),

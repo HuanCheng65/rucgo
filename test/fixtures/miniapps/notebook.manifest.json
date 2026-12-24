@@ -1,0 +1,95 @@
+{
+  "id": "notebook",
+  "name": "主题记忆",
+  "icon": "menu_book",
+  "description": "Remi 记下的事按主题写成文档",
+  "api": 2,
+  "scopes": [
+    "store"
+  ],
+  "permissions": {
+    "conversations": {
+      "use": "查找以前聊过的内容",
+      "background": "Remi 回答时查找以前的对话"
+    }
+  },
+  "uses": [],
+  "tile": false,
+  "wraps": [
+    "remi.settings@1"
+  ],
+  "hooks": [
+    {
+      "kind": "after",
+      "name": "agent.prompt.opening@1"
+    },
+    {
+      "kind": "after",
+      "name": "agent.prompt.session@1"
+    }
+  ],
+  "replaces": [
+    "remi.memory"
+  ],
+  "exports": {
+    "past": {
+      "kind": "action",
+      "describe": "在以前的对话里找用户说过的话和当时的回答。",
+      "input": {
+        "query": {
+          "string": "几个词，空格分开，要同时出现"
+        }
+      },
+      "output": {
+        "found": {
+          "list": {
+            "at": "string",
+            "question": "string",
+            "answer": "string"
+          }
+        }
+      },
+      "consequence": "local",
+      "always": true,
+      "replies": true
+    },
+    "read": {
+      "kind": "action",
+      "describe": "读一篇主题文档的全文。<topics> 里只有一句话的说明，要用到细节时先读。",
+      "input": {
+        "topic": {
+          "string": "<topics> 里的主题名"
+        }
+      },
+      "output": {
+        "content": "string"
+      },
+      "consequence": "local",
+      "always": true,
+      "replies": true
+    },
+    "write": {
+      "kind": "action",
+      "describe": "新建或改写一篇主题文档。改写要先读出全文，交回改好的整篇；同一件事只写在一个主题里。",
+      "input": {
+        "topic": {
+          "string": "主题名，如「自习」"
+        },
+        "summary": {
+          "string": "一句话说明里面有什么，30 字以内"
+        },
+        "content": {
+          "string": "整篇正文，Markdown"
+        }
+      },
+      "output": {
+        "topics": {
+          "number": "现在有几个主题"
+        }
+      },
+      "consequence": "local",
+      "always": true,
+      "replies": true
+    }
+  }
+}

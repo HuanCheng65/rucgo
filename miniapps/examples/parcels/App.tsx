@@ -1,7 +1,7 @@
 // 取快递：读取件短信，新到的发一条通知，到期当天提醒。
 // 取完一般不会再来短信，所以「已取」靠人点（通知上就有按钮）；忘了点的，过截止一天、
 // 或没写截止放了 7 天，算进历史。
-import { stored, state, effect, sms, permission, channels, notifications, tile, view, action, s, clipboard, days, by } from 'rucgo';
+import { stored, state, effect, settings, sms, permission, channels, notifications, tile, view, action, s, clipboard, days, by } from 'rucgo';
 import { Page, Section, Row, Chips, Message, Field, Box, Stack, Text, Tile, Stat, List, Line } from 'rucgo/ui';
 import { parseSms, KEYWORDS, type Parsed } from './parse.ts';
 
@@ -19,7 +19,7 @@ interface Parcel {
 }
 
 const parcels = stored<Parcel[]>('parcels', []);
-const settings = stored('settings', { remindAt: '18:00' });
+const prefs = stored('settings', { remindAt: '18:00' });
 
 const stale = (p: Parcel) => (p.deadline ? days.since(p.deadline) > 1 : days.since(p.arrivedAt) > 7);
 const pending = () => parcels.filter((p) => p.status === 'todo' && !stale(p)).sort(by((p) => p.deadline));
@@ -50,7 +50,7 @@ function remove(p: Parcel) {
 
 // 到期那天的提醒时间；截止比它早就提前两小时。
 function remindAt(due: Date) {
-  const at = days.at(due, settings.remindAt);
+  const at = days.at(due, prefs.remindAt);
   return at < due ? at : new Date(+due - 2 * 3600e3);
 }
 
@@ -159,7 +159,7 @@ export default function Home() {
   const dueTone = (p: Parcel) => (p.deadline && days.from(p.deadline) <= 0 ? 'warning' : 'tertiary');
 
   return (
-    <Page title="取快递" actions={[{ icon: 'settings', label: '设置', to: Settings }]}>
+    <Page title="取快递">
       {first && (
         <Box bg="accent" radius="card" pad="l" onPress={() => copy(first.code)}>
           <Stack dir="row" justify="between">
@@ -205,11 +205,13 @@ export default function Home() {
   );
 }
 
+settings(Settings);
+
 function Settings() {
   return (
     <Page title="设置">
       <Section>
-        <Field label="截止当天提醒时间" type="time" value={settings.remindAt} onChange={(v) => (settings.remindAt = v)} />
+        <Field label="截止当天提醒时间" type="time" value={prefs.remindAt} onChange={(v) => (prefs.remindAt = v)} />
       </Section>
     </Page>
   );

@@ -9,6 +9,8 @@
   ],
   "uses": [],
   "tile": false,
+  "settings": true,
+  "home": false,
   "wraps": [
     "agenda.lesson@1",
     "agenda.lesson.detail@1"

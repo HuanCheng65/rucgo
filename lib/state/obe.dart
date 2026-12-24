@@ -224,6 +224,7 @@ final obeTodoSource = TodoSource(
   stored: _storedProvider,
   failed: (l10n) => l10n.obeTodosFailed,
   retry: (container) => container.invalidate(obeContentProvider),
+  refresh: (container) async => container.invalidate(obeContentProvider),
   settle: (container, todo, {required done}) => container.read(obeBookProvider.notifier).edit(
       (book) => book.mark(todo.substring(AgendaSource.obe.length + 1), done ? DateTime.now() : null)),
 );

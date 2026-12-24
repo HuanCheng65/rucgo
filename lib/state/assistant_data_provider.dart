@@ -15,6 +15,7 @@ import '../agent/campus/session.dart' show CampusResponse;
 import '../agent/terms.dart';
 import '../agent/tools/format.dart' show two;
 import '../net/page_render.dart';
+import '../plugins/record_services.dart' show financeData;
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
@@ -187,7 +188,7 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<NoticePage> notices(NoticeQuery query, {required int rows}) =>
-      _container.read(portalRepositoryProvider).notices(rows: rows, query: query);
+      _get(noticeSearchProvider((rows: rows, query: query)).future);
 
   @override
   Future<NoticeFilters> noticeFilters() => _get(noticeFiltersProvider.future);
@@ -241,17 +242,21 @@ class ProviderAssistantData implements AssistantData {
   Future<({List<Term> terms, Term initial})> courseTerms() => _get(courseTermsProvider.future);
 
   @override
-  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async =>
-      (await _get(courseCatalogProvider.future)).searchCourses(term, keyword, page: page);
+  Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) =>
+      _get(courseSearchProvider((term, keyword, page)).future);
 
   @override
   Future<bool> courseKeywordMatchesTeacher() async => (await _get(courseCatalogProvider.future)).keywordMatchesTeacher;
 
   @override
-  Future<FinanceRecord> finance() => _container.read(financeRepositoryProvider).fetch();
+  Future<FinanceRecord> finance() => 
+      _container.plugged(financeData, null, _container.read(financeRepositoryProvider).fetch());
 
   @override
-  Future<FinanceRecord?> cachedFinance() => _container.read(financeRepositoryProvider).cached();
+  Future<FinanceRecord?> cachedFinance() async {
+    final cached = await _container.read(financeRepositoryProvider).cached();
+    return cached == null ? null : _container.plugged(financeData, null, Future.value(cached));
+  }
 
   @override
   Future<canteen.CanteenBoard> canteens(canteen.Campus campus) => _get(canteenCampusProvider(campus).future);

@@ -16,6 +16,9 @@ import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/homework.dart';
+import '../../plugins/points.dart';
+import '../../plugins/ui.dart';
 import '../../state/identity.dart' show accountProvider;
 import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../../state/obe.dart';
@@ -263,15 +266,21 @@ class ObeLateRow extends ConsumerWidget {
     final l10n = L10n.of(context);
     final due = work.homework.due!;
     final at = l10n.agendaDayTime(formatDate(l10n, due, now: DateTime.now()), clockText(due));
-    return CourseRow(
-      title: work.homework.title,
-      // 列在「已截止」下面的不再写一遍已截止。
-      meta: switch (course) {
-        null => l10n.obeLapsed(at),
-        final course => l10n.obeLateIn(course, at),
-      },
-      action: (label: l10n.obeMark, onTap: () => unawaited(markObeWork(context, ref, work))),
-      onTap: () => unawaited(ObeHomeworkPage.open(context, work.id)),
+    void open() => unawaited(ObeHomeworkPage.open(context, work.id));
+    return HomeworkRow(
+      data: HomeworkProps.obe(work),
+      onOpen: open,
+      builder: (item) => CourseRow(
+        item: item,
+        title: item.text('title', work.homework.title),
+        // 列在「已截止」下面的不再写一遍已截止。
+        meta: switch (course) {
+          null => l10n.obeLapsed(at),
+          final course => l10n.obeLateIn(course, at),
+        },
+        action: (label: l10n.obeMark, onTap: () => unawaited(markObeWork(context, ref, work))),
+        onTap: open,
+      ),
     );
   }
 }
@@ -293,6 +302,9 @@ class ObeHomeworkPage extends ConsumerStatefulWidget {
 class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
   bool _open = true;
 
+  /// 作业读出来以后外面才包得上一层，用它把页面原样挪进去。
+  final _page = GlobalKey();
+
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
@@ -300,6 +312,7 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
     final work = works.value?.where((w) => w.id == widget.id).firstOrNull;
     if (work == null) {
       return Scaffold(
+        key: _page,
         body: RucPage(title: '', large: false, children: [
           if (works.hasError && !works.isLoading)
             ObeProblem(error: works.error!)
@@ -313,7 +326,9 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
     final due = h.due;
     // 已经交了、过了截止的没有可交的，只能去看。
     final open = work.open(now);
-    return Scaffold(
+    final data = HomeworkProps.obe(work);
+    return AppPages.homework.of(data: data, Scaffold(
+      key: _page,
       body: RucPage(
         title: h.title,
         header: Padding(
@@ -363,10 +378,11 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
               ),
             ],
           ),
+          PluginSlot(point: homeworkDetail, data: data),
           const SizedBox(height: Gap.xl),
         ],
       ),
-    );
+    ));
   }
 }
 
@@ -413,9 +429,12 @@ class ObeProblem extends ConsumerWidget {
 
 /// 平台上的一个文件，点了下载并打开，另存一份进系统「下载」。
 class ObeFileRow extends ConsumerStatefulWidget {
-  const ObeFileRow({super.key, required this.file});
+  const ObeFileRow({super.key, required this.file, this.courseware});
 
   final ObeFile file;
+
+  /// 是一门课的课件时才有；作业的附件没有。
+  final CoursewareProps? courseware;
 
   @override
   ConsumerState<ObeFileRow> createState() => _ObeFileRowState();
@@ -459,10 +478,24 @@ class _ObeFileRowState extends ConsumerState<ObeFileRow> {
 
   @override
   Widget build(BuildContext context) {
-    final at = widget.file.at;
+    if (widget.courseware case final courseware?) {
+      return PluginWrap.item(
+        point: coursewareItem,
+        rowInset: CourseFileRow.inset,
+        data: courseware,
+        onOpen: _open,
+        builder: (context, item) => _row(context, item),
+      );
+    }
+    return _row(context, null);
+  }
+
+  Widget _row(BuildContext context, PluginItem<CoursewareProps>? item) {
+    final ObeFile(:name, :at) = widget.file;
     return CourseFileRow(
-      file: widget.file.name,
-      title: widget.file.name,
+      item: item,
+      file: name,
+      title: item?.text('name', name) ?? name,
       meta: at == null ? '' : formatDate(L10n.of(context), at, now: DateTime.now()),
       busy: _busy,
       onTap: _open,

@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../plugins/record_services.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_repository.dart';
 import '../systems/booking/booking_site.dart';
 import '../systems/booking/space_catalog.dart';
 import 'dependencies.dart';
 import 'sources.dart';
+import 'plugged.dart';
 
 /// 空间预约的数据。
 BookingRepository _repo(Ref ref) {
@@ -17,7 +19,7 @@ BookingRepository _repo(Ref ref) {
 /// 个本地化字符串，只有界面知道。
 final spaceCatalogProvider = FutureProvider.family<SpaceCatalog, String>(
   (ref, mainCampus) =>
-      loadSpaceCatalog(_repo(ref), mainCampusName: mainCampus),
+      ref.plugged(spaceCatalogData, null, loadSpaceCatalog(_repo(ref), mainCampusName: mainCampus)),
   name: 'spaceCatalog',
 );
 
@@ -25,20 +27,20 @@ final spaceCatalogProvider = FutureProvider.family<SpaceCatalog, String>(
 ///
 /// 不随页面丢：来回翻场馆恰恰是最容易撞上限流的操作，取过的就留着。
 final roomTypesProvider = FutureProvider.family<List<RoomType>, Venue>(
-  (ref, venue) => _repo(ref).roomTypes(venue),
+  (ref, venue) => ref.plugged(roomTypesData, venue, _repo(ref).roomTypes(venue)),
   name: 'roomTypes',
 );
 
 /// 某类空间可约的那几天。
 final openDatesProvider = FutureProvider.autoDispose.family<List<DateTime>, RoomType>(
-  (ref, type) => _repo(ref).openDates(type),
+  (ref, type) => ref.plugged(openDatesData, type, _repo(ref).openDates(type)),
   name: 'openDates',
 );
 
 /// 某类空间某一天的房间与占用情况。约成、取消之后作废。
 final roomsProvider =
     FutureProvider.autoDispose.family<List<Room>, (RoomType, DateTime)>(
-  (ref, key) => _repo(ref).rooms(type: key.$1, date: key.$2),
+  (ref, key) => ref.plugged(roomsData, key, _repo(ref).rooms(type: key.$1, date: key.$2)),
   name: 'rooms',
 );
 
@@ -57,7 +59,7 @@ final userSearchProvider = FutureProvider.autoDispose
 /// 这里不像场馆清单那样按站点兜住失败：少了一半的预约记录而界面看着正常，比整
 /// 页报错危险得多——那会让人以为自己没约过，从而重复预约或错过签到。
 final myReservationsProvider =
-    FutureProvider.autoDispose<List<Reservation>>((ref) => ref.source(Sources.reservations, () async {
+    FutureProvider.autoDispose<List<Reservation>>((ref) => ref.plugged(bookingsData, null, ref.source(Sources.reservations, () async {
   final repo = _repo(ref);
   final perSite = await Future.wait(
       [for (final site in bookingSites) repo.reservations(site)]);
@@ -71,4 +73,5 @@ final myReservationsProvider =
         expiresAt: (records) => nextAfter([
               for (final r in records)
                 if (r.active) ...[r.date.add(r.from), r.date.add(r.to)],
-            ], DateTime.now())), name: Sources.reservations.name);
+            ], DateTime.now()),
+        plugs: const [bookingsData])), name: Sources.reservations.name);

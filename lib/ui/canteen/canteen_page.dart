@@ -7,6 +7,8 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../plugins/details.dart';
+import '../../plugins/ui.dart';
 import '../../state/canteen.dart';
 import '../../systems/canteen/canteen.dart';
 import '../async_view.dart';
@@ -129,9 +131,14 @@ class _Canteen extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          onTap: onTap,
-          child: _PlaceRow(place: place, large: true, open: open),
+        PluginWrap.item(
+          point: canteenItem,
+          data: (place: place, canteen: null),
+          onOpen: onTap,
+          builder: (_, item) => InkWell(
+            onTap: onTap,
+            child: _PlaceRow(item: item, place: place, large: true, open: open),
+          ),
         ),
         RucExpand(
           open: open,
@@ -143,14 +150,20 @@ class _Canteen extends ConsumerWidget {
               data: (board) => Column(
                 children: [
                   for (final floor in board.places)
-                    _PlaceRow(
-                      place: floor,
-                      large: false,
-                      // 楼层名带着食堂名（「中关村东区食堂一层」），
-                      // 在食堂底下只留「一层」。
-                      name: floor.name.startsWith(place.name)
-                          ? floor.name.substring(place.name.length)
-                          : floor.name,
+                    PluginWrap.item(
+                      point: canteenItem,
+                      rowInset: Gap.l + Gap.m,
+                      data: (place: floor, canteen: place.name),
+                      builder: (_, item) => _PlaceRow(
+                        item: item,
+                        place: floor,
+                        large: false,
+                        // 楼层名带着食堂名（「中关村东区食堂一层」），
+                        // 在食堂底下只留「一层」。
+                        name: floor.name.startsWith(place.name)
+                            ? floor.name.substring(place.name.length)
+                            : floor.name,
+                      ),
                     ),
                 ],
               ),
@@ -165,12 +178,15 @@ class _Canteen extends ConsumerWidget {
 /// 一行：名字与历史最多在左，此刻人数与拥挤程度在右。
 class _PlaceRow extends StatelessWidget {
   const _PlaceRow({
+    required this.item,
     required this.place,
     required this.large,
     this.open,
     this.name,
   });
 
+  /// 应用改的、加的。
+  final PluginItem<CanteenProps> item;
   final CanteenPlace place;
 
   /// 食堂一行用大号数字，展开的楼层用小一号。
@@ -202,17 +218,18 @@ class _PlaceRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  name ?? place.name,
-                  style: large
-                      ? t.rowTitle
-                      : t.body.copyWith(color: c.textPrimary),
+                item.withAfterTitle(
+                  Text(
+                    item.text('name', name ?? place.name),
+                    style: item.title(large ? t.rowTitle : t.body.copyWith(color: c.textPrimary)),
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   l10n.canteenPeak(place.peak),
                   style: t.rowMeta.copyWith(color: c.textSecondary),
                 ),
+                item.belowInfo(),
               ],
             ),
           ),

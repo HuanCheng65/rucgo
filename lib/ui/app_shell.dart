@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../plugins/open_routes.dart';
+import 'entries.dart';
 import '../miniapp/hosts.dart';
 import '../miniapp/manage/app_page.dart';
 import '../miniapp/manage/manage_parts.dart' show pushManage;
@@ -29,11 +31,9 @@ import '../miniapp/permissions.dart' show AppPermissions;
 import '../miniapp/user_apps.dart' show UserApps;
 import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
-import 'agenda/todos_page.dart';
 import 'assistant/usage_page.dart';
 import '../state/handin.dart' show handinBookProvider;
 import '../state/obe_book.dart' show obeBookProvider;
-import 'courses/my_courses_page.dart';
 import 'courses/obe_pages.dart';
 import '../state/agenda_book.dart';
 import '../state/dependencies.dart';
@@ -51,21 +51,15 @@ import 'assistant/assistant_page.dart';
 import 'assistant/assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant/voice_dock.dart';
 import 'assistant/voice_widgets.dart';
-import 'booking/my_reservations_page.dart';
 import 'browser/browser_pill.dart';
 import 'async_view.dart';
 import 'card/card_page.dart';
 import 'card/pay_code_page.dart';
 import 'card/scan_flow.dart';
 import 'card/water_code_sheet.dart';
-import 'courses/exams_page.dart';
-import 'courses/grades_page.dart';
 import 'card/electricity_page.dart';
 import 'card/fee_sheets.dart';
-import 'hall/hall_applications_page.dart';
 import 'mail/mail_page.dart';
-import 'mail/mailbox_page.dart';
-import 'repair/repair_page.dart';
 import 'reminder_prompt.dart';
 import 'services/services_page.dart';
 import 'settings/settings_page.dart';
@@ -383,9 +377,11 @@ class _AppShellState extends ConsumerState<AppShell>
 
   /// 迷你应用放在底栏上时，打开它就是切到那一格（见 [openMiniApp]）。
   bool _openTabbedApp(MiniAppManifest app, String? action) {
-    if (!mounted || !_tabs.contains(app.caller)) return false;
+    // 它自己的一格，或它代替的那一格。
+    final tab = _tabs.where((t) => _choice(t)?.app?.id == app.id).firstOrNull;
+    if (!mounted || tab == null) return false;
     Navigator.of(context).popUntil((route) => route.isFirst);
-    _select(app.caller);
+    _select(tab);
     if (action != null) {
       // 第一次切过去时应用才开始建，等它开起来再交按钮。
       SchedulerBinding.instance.addPostFrameCallback((_) {
@@ -423,7 +419,14 @@ class _AppShellState extends ConsumerState<AppShell>
     final nav = Navigator.of(context);
     void push(Widget page) => nav.push(MaterialPageRoute<void>(builder: (_) => page));
 
+    // App 里的功能与服务页走同一份：被应用代替了，点开的就是那个应用。
+    void feature(String id) => unawaited(ref.read(appEntriesProvider).feature(id)!.open(context));
+
     switch (target) {
+      // 登记它的插件停用了：停在 App 首页。
+      case OpenRoute(:final id, :final data):
+        final routes = ref.read(pluginKernelProvider).get(openRoutes, null);
+        if (routes.where((r) => r.id == id).firstOrNull case final route?) unawaited(route.open(context, data));
       case OpenMiniApp(:final caller, :final action):
         if (miniAppByCaller(caller) case final app?) unawaited(openMiniApp(context, app, action: action));
       case OpenBuild(:final project):
@@ -431,12 +434,12 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenRemi():
         _openAssistant();
       case OpenCourses(:final homework):
-        push(AppPages.myCourses(const MyCoursesPage()));
+        feature('myCourses');
         if (homework != null) unawaited(ObeHomeworkPage.open(context, homework));
       case OpenTodos():
-        push(AppPages.todos(const TodosPage()));
+        feature('todos');
       case OpenMail(:final mail):
-        push(AppPages.mail(const MailboxPage()));
+        feature('mail');
         if (mail != null) {
           unawaited(MailPage.open(context, MailSummary.fromJson(jsonDecode(mail) as Map<String, dynamic>)));
         }
@@ -449,15 +452,15 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenCard():
         _nav.openCard();
       case OpenReservations():
-        push(AppPages.reservations(const MyReservationsPage()));
+        feature('reservations');
       case OpenElectricity():
-        push(AppPages.power(const ElectricityPage()));
+        feature('power');
       case OpenActivity(:final id, :final name):
         push(ActivityPage(id: id, name: name));
       case OpenGrades():
-        push(AppPages.grades(const GradesPage()));
+        feature('grades');
       case OpenExams():
-        push(AppPages.exams(const ExamsPage()));
+        feature('exams');
       // 付款码、扫一扫照常过验证：从桌面点进来与在 App 里点一样。
       case OpenPayCode():
         unawaited(PayCodePage.open(context));
@@ -466,9 +469,9 @@ class _AppShellState extends ConsumerState<AppShell>
       case OpenWaterCode():
         unawaited(WaterCodeSheet.open(context));
       case OpenApplications():
-        push(AppPages.applications(const HallApplicationsPage()));
+        feature('applications');
       case OpenRepairs():
-        push(AppPages.repair(const RepairPage()));
+        feature('repair');
       case OpenTopUp():
         _nav.openCard();
         unawaited(TopUpSheet.open(context));
@@ -555,21 +558,24 @@ class _AppShellState extends ConsumerState<AppShell>
 
   /// 底栏上的一格。在 Remi 页时都用未选中的图标。
   GlassTab _glassTab(String tab, L10n l10n) {
+    final choice = _choice(tab);
     final (icon, active, label) = switch (tab) {
+      _ when choice?.app != null => (choice!.icon, choice.activeIcon, choice.label),
       'today' => (Icons.today_outlined, Icons.today, l10n.tabToday),
       'services' => (Icons.apps_outlined, Icons.apps, l10n.tabServices),
       'timetable' => (Icons.calendar_view_week_outlined, Icons.calendar_view_week, l10n.tabTimetable),
       'card' => (Icons.credit_card_outlined, Icons.credit_card, l10n.tabCard),
-      _ => switch (shellTabChoice(tab)) {
-          final c? => (c.icon, c.activeIcon, c.label),
-          null => (Icons.circle_outlined, Icons.circle, tab),
-        },
+      _ => (choice?.icon ?? Icons.circle_outlined, choice?.activeIcon ?? Icons.circle, choice?.label ?? tab),
     };
     return GlassTab(icon: Icon(icon), activeIcon: Icon(_onRemi ? icon : active), label: label);
   }
 
+  ShellTabChoice? _choice(String tab) => ref.read(shellTabChoicesProvider).named(tab);
+
   /// 外壳里的一页。
   Widget _page(String tab, MediaQueryData media) => switch (tab) {
+        // 应用的一格，或代替了自带的一格。
+        _ when _choice(tab)?.app != null => _appPage(_choice(tab)!.app!),
         'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
         'timetable' => AppPages.agenda(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
         'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
@@ -595,11 +601,11 @@ class _AppShellState extends ConsumerState<AppShell>
               ),
             ),
           ),
-        _ => switch (shellTabChoice(tab)?.app) {
-            final app? => MiniAppScreen(app: app, action: pendingMiniAppActions.remove(app.id)),
-            null => const SizedBox.shrink(),
-          },
+        _ => const SizedBox.shrink(),
       };
+
+  Widget _appPage(MiniAppManifest app) =>
+      MiniAppScreen(key: ValueKey(app.caller), app: app, action: pendingMiniAppActions.remove(app.id));
 
   @override
   Widget build(BuildContext context) {
@@ -609,6 +615,7 @@ class _AppShellState extends ConsumerState<AppShell>
     ref.listen(assistantPrefillProvider, (_, text) {
       if (text != null) _openAssistant();
     });
+    ref.watch(shellTabChoicesProvider);
     final tabs = ['today', ...ref.watch(shellTabsProvider), 'services'];
     final pages = [...tabs, _remi];
     // 底栏上拿掉了当前这一格（在设置里改的）：回到今天。
