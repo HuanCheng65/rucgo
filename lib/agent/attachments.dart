@@ -125,24 +125,30 @@ Future<PickedFile> inspectFile(File source, {required String name}) async {
 /// 把选好的文件挪进 [folder]，重名的加编号。选来的都是缓存里的副本，与 [folder] 在同一个分区，改名就行；
 /// 不在时才复制。
 Sent storeFiles(List<PickedFile> picked, String folder) {
-  Directory(folder).createSync(recursive: true);
   final files = <SentFile>[];
   for (final (:source, :info) in picked) {
-    final name = _safeName(info.name);
-    final dot = name.lastIndexOf('.');
-    final (stem, extension) = dot > 0 ? (name.substring(0, dot), name.substring(dot)) : (name, '');
-    var free = name;
-    for (var n = 2; File('$folder/$free').existsSync(); n++) {
-      free = '$stem-$n$extension';
-    }
+    final target = freshFile(folder, info.name);
     try {
-      source.renameSync('$folder/$free');
+      source.renameSync(target.path);
     } on FileSystemException {
-      source.copySync('$folder/$free');
+      source.copySync(target.path);
     }
-    files.add(info.named(free));
+    files.add(info.named(target.uri.pathSegments.last));
   }
   return Sent(folder, files);
+}
+
+/// 在 [folder] 里按 [name] 给新文件定一个没被占用的路径，重名时加编号。往 /files 里放东西都从这里取名。
+File freshFile(String folder, String name) {
+  Directory(folder).createSync(recursive: true);
+  final safe = _safeName(name);
+  final dot = safe.lastIndexOf('.');
+  final (stem, extension) = dot > 0 ? (safe.substring(0, dot), safe.substring(dot)) : (safe, '');
+  var file = File('$folder/$safe');
+  for (var n = 2; file.existsSync(); n++) {
+    file = File('$folder/$stem-$n$extension');
+  }
+  return file;
 }
 
 /// 去掉路径与命令里有特殊意思的字符；太长的截短，留住扩展名。

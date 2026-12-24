@@ -154,7 +154,7 @@ void main() {
       expect(jsonEncode(again[1].toJson()), jsonEncode(first.toJson()));
 
       final summary = (await store.all()).single;
-      expect(summary.title, '海报.png');
+      expect(summary.title, '海报');
       final folder = Directory(store.filesDir(id));
       expect(folder.listSync(), hasLength(2));
 

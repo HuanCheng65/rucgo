@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../agent/agent_loop.dart' show AgentLimit;
 import '../../../agent/agents.dart';
+import '../../../agent/attachments.dart';
 import '../../../agent/citations.dart';
 import '../../../agent/followups.dart';
 import '../../../agent/results.dart';
@@ -24,6 +25,7 @@ import '../result_cards.dart';
 import '../step_trace.dart';
 import '../streaming_text.dart';
 import '../view_components.dart';
+import 'attachments.dart';
 import 'chat_motion.dart';
 
 /// Remi 说的一条。只给 App 自带的插件包：里面是用户的对话，不交给应用。
@@ -54,9 +56,13 @@ Widget spotlit(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifie
 
 /// 用户的话：右侧一块白底。
 class UserBubble extends StatelessWidget {
-  const UserBubble(this.text, {super.key});
+  const UserBubble(this.text, {super.key, this.sent});
 
+  /// 只发了文件时是空串。
   final String text;
+
+  /// 随这句话发的照片和文件，排在话的上面。
+  final Sent? sent;
 
   @override
   Widget build(BuildContext context) {
@@ -68,10 +74,19 @@ class UserBubble extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) => ConstrainedBox(
             constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
-              decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
-              child: SelectableText(text, style: context.type.rowTitle),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              spacing: Gap.xs,
+              children: [
+                if (sent case final sent?) SentFilesView(sent),
+                if (text.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
+                    decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
+                    child: SelectableText(text, style: context.type.rowTitle),
+                  ),
+              ],
             ),
           ),
         ),

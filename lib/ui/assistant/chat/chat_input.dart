@@ -8,6 +8,7 @@ import '../../../voice/voice_session.dart';
 import '../assistant_model_page.dart' show ModelSettingsPage;
 import '../fade_in_text.dart';
 import '../voice_widgets.dart';
+import 'attachments.dart';
 
 /// 对话页的输入：输入框里的字与光标、语音输入。语音与底栏圆钮共用一个 [VoiceSession]。
 class ChatInput {
@@ -28,6 +29,9 @@ class ChatInput {
 
   final VoiceMeter meter;
   final text = FadeInTextController();
+
+  /// 选好、要跟着下一句发的照片和文件。
+  final files = PendingFiles();
   final focus = FocusNode();
 
   /// 识别出的字淡入时逐帧推进。
@@ -45,6 +49,9 @@ class ChatInput {
     text.value = TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
     focus.requestFocus();
   }
+
+  /// 这一句能不能发：有字，或带着文件；文件还在读时等它读完。
+  bool sendable(String value) => files.reading == 0 && (value.trim().isNotEmpty || files.isNotEmpty);
 
   /// 在这里说的、识别的都不要了。
   void cancelVoice() {
@@ -94,6 +101,7 @@ class ChatInput {
     meter.dispose();
     _fade.dispose();
     text.dispose();
+    files.dispose();
     focus.dispose();
   }
 }

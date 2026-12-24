@@ -34,10 +34,13 @@ abstract final class AssistantKeys {
   /// 键，所以不能按接口地址与模型拼键。
   static const imageInput = 'assistant.imageInput';
 
+  /// 已经看过「照片和文件会发送至你设置的模型服务」。
+  static const attachNotice = 'assistant.attachNotice';
+
   /// 安全存储里的键。
   static const apiKey = 'assistant.apiKey';
 
-  static const all = {provider, baseUrl, model, thinking, memory, imageInput};
+  static const all = {provider, baseUrl, model, thinking, memory, imageInput, attachNotice};
 }
 
 class AssistantConfig {
@@ -237,6 +240,20 @@ class _StoredImageSupport implements ImageSupport {
 
   @override
   void rejected() => unawaited(_store.set(_config, ImageInput.unsupported));
+}
+
+/// 发过一次照片或文件了：不再提示会发送至模型服务。
+final attachNoticeProvider = NotifierProvider<AttachNotice, bool>(AttachNotice.new, name: 'attachNotice');
+
+class AttachNotice extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(preferencesProvider).getBool(AssistantKeys.attachNotice) ?? false;
+
+  void seen() {
+    if (state) return;
+    state = true;
+    unawaited(ref.read(preferencesProvider).setBool(AssistantKeys.attachNotice, true));
+  }
 }
 
 final imageInputStoreProvider = Provider<ImageInputStore>(

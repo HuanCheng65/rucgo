@@ -12,6 +12,7 @@ import '../../../l10n/l10n.dart';
 import '../../../voice/voice_session.dart';
 import '../composer.dart';
 import '../voice_widgets.dart';
+import 'attachments.dart';
 import 'chat_dock.dart';
 import 'chat_input.dart';
 import 'chat_remi.dart';
@@ -254,7 +255,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                           // 一样的玻璃小块。说话时也收起：那时上方是语音的提示；收起时不改记下的高度，
                           // 免得空页的大 Remi 跟着跳。
                           ListenableBuilder(
-                            listenable: input.voice,
+                            listenable: Listenable.merge([input.voice, input.files]),
                             builder: (context, _) {
                               final speaking =
                                   input.voice.origin == VoiceOrigin.composer &&
@@ -267,7 +268,8 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                                   glass: true,
                                   alignment: Alignment.bottomLeft,
                                   child: switch ((examples, suggestions)) {
-                                    _ when speaking => const SizedBox(key: ValueKey('none'), width: double.infinity),
+                                    // 已经选了照片或文件：要问的是它们。
+                                    _ when speaking || input.files.isNotEmpty => const SizedBox(key: ValueKey('none'), width: double.infinity),
                                     (final l, _) when l.isNotEmpty => ChatSuggestions(
                                       key: const ValueKey('examples'),
                                       suggestions: l,
@@ -310,15 +312,21 @@ class _ChatFrameState extends ConsumerState<ChatFrame> {
                       bottom: barBottom,
                       child: MeasureHeight(
                         onHeight: (h) => _composerHeight.value = h,
-                        child: AssistantComposer(
-                          hint: widget.hint,
-                          controller: input.text,
-                          focus: input.focus,
-                          busy: widget.busy,
-                          onSend: widget.onSend,
-                          onStop: widget.onStop,
-                          voice: input.voice,
-                          meter: input.meter,
+                        child: ListenableBuilder(
+                          listenable: input.files,
+                          builder: (context, _) => AssistantComposer(
+                            hint: widget.hint,
+                            controller: input.text,
+                            focus: input.focus,
+                            busy: widget.busy,
+                            onSend: widget.onSend,
+                            onStop: widget.onStop,
+                            voice: input.voice,
+                            meter: input.meter,
+                            leading: AttachButton(files: input.files),
+                            top: input.files.isEmpty ? null : PendingFilesView(files: input.files),
+                            attached: input.files.isNotEmpty,
+                          ),
                         ),
                       ),
                     ),

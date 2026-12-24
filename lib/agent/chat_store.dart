@@ -73,8 +73,8 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
   if (turns.isEmpty && shown.isEmpty) return null;
   final title = [for (final e in log) if (e is ChatTitleEntry) e.title].lastOrNull ??
       switch (turns.firstOrNull) {
-        // 第一问只发了文件：用文件名。
-        ChatTurnEntry(question: '', files: [final f, ...]) => f.name,
+        // 第一问只发了文件：用文件名，不带扩展名。
+        ChatTurnEntry(question: '', files: [final f, ...]) => f.name.replaceFirst(RegExp(r'\.[^.]+$'), ''),
         final first => first?.question,
       } ??
       shown.first.text.trim().split('\n').first;
