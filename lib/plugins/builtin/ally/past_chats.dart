@@ -21,6 +21,7 @@ import '../../../state/chat_log.dart';
 import '../../../state/conversations.dart';
 import '../../../state/mail.dart';
 import '../../../state/restore_replies.dart';
+import '../../../state/tasks.dart' show taskStoreProvider;
 import 'settings.dart';
 
 /// 以前的一段。
@@ -94,6 +95,7 @@ class PastChatsNotifier extends Notifier<PastChats> {
   Future<void> _start(L10n l10n, String mainCampus) async {
     await pruneChats(
       _store,
+      ref.read(taskStoreProvider),
       ref.read(chatHistorySettingsProvider).keep,
       now: ref.read(assistantClockProvider)(),
       except: _chat.conversation,

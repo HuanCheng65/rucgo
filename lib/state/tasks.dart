@@ -286,6 +286,18 @@ class RunningTasks extends ChangeNotifier {
   /// 这次打开 App 以后办完过的，最后那次怎么结束的。
   TaskRunEnd? ended(String id) => _ends[id];
 
+  /// 停下来，等这一次记完。没在办的立即返回。
+  Future<void> halt(String id) async {
+    while (busy(id)) {
+      final changed = Completer<void>();
+      void done() => changed.isCompleted ? null : changed.complete();
+      addListener(done);
+      _all[id]?.stop();
+      await changed.future;
+      removeListener(done);
+    }
+  }
+
   void _settled(String id, TaskRunEnd end) {
     _settling.remove(id);
     _ends[id] = end;

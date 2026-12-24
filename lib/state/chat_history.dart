@@ -1,12 +1,14 @@
 /// 对话记录的设置（保存不保存、留多久）与列表。存储本身见 `agent/chat_store.dart`。
 library;
 
+import 'package:flutter/material.dart' show DateUtils;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/chat_store.dart';
 import 'assistant.dart';
 import 'dependencies.dart';
+import 'tasks.dart' show taskStoreProvider;
 
 abstract final class ChatHistoryKeys {
   static const save = 'assistant.chats.save';
@@ -52,6 +54,7 @@ class ChatHistorySettingsNotifier extends Notifier<ChatHistorySettings> {
     state = ChatHistorySettings(save: state.save, keep: keep);
     await pruneChats(
       ref.read(chatStoreProvider),
+      ref.read(taskStoreProvider),
       keep,
       now: ref.read(assistantClockProvider)(),
       except: ref.read(assistantChatProvider.notifier).conversation,
@@ -89,12 +92,19 @@ final chatListProvider = FutureProvider.autoDispose<List<ChatSummary>>((ref) asy
   final store = ref.watch(chatStoreProvider);
   await pruneChats(
     store,
+    ref.read(taskStoreProvider),
     ref.watch(chatHistorySettingsProvider).keep,
     now: ref.read(assistantClockProvider)(),
     except: ref.read(assistantChatProvider.notifier).conversation,
   );
   return store.all();
 }, name: 'chatList');
+
+/// [day] 那天开始的几段。
+List<String> startedOn(DateTime day, Iterable<ChatSummary> chats) => [
+      for (final c in chats)
+        if (DateUtils.isSameDay(c.started, day)) c.id,
+    ];
 
 /// 各段对话连同其中的文件占了多少字节，按编号，存储空间页用。
 final chatStorageProvider = FutureProvider.autoDispose<Map<String, int>>(

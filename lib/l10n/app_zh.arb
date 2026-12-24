@@ -2661,6 +2661,8 @@
   "storageUpdates": "更新安装包",
   "storageChatDeleteBody": "将删除「{title}」及其中的文件，共 {size}。删除后无法恢复。",
   "@storageChatDeleteBody": {"placeholders": {"title": {"type": "String"}, "size": {"type": "String"}}},
+  "storageDayDeleteBody": "将删除 {day}的对话及其中的文件，共 {size}。删除后无法恢复。",
+  "@storageDayDeleteBody": {"placeholders": {"day": {"type": "String"}, "size": {"type": "String"}}},
   "storageChatDeleted": "已删除对话",
   "storageChatsEmpty": "暂无对话记录",
   "pythonTitle": "Python",

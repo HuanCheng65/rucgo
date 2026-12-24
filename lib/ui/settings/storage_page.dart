@@ -6,16 +6,20 @@ import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
+import '../../agent/chat_store.dart' show ChatSummary;
 import '../../l10n/l10n.dart';
 import '../../miniapp/manage/app_care.dart' show miniAppSizesProvider;
 import '../../miniapp/manage/app_page.dart' show MiniAppManagePage;
-import '../../state/assistant.dart' show assistantChatProvider;
-import '../../state/chat_history.dart' show chatListProvider, chatStorageProvider;
+import '../../state/assistant.dart' show assistantChatProvider, assistantClockProvider;
+import '../../state/chat_history.dart' show chatListProvider, chatStorageProvider, startedOn;
+import '../../state/conversations.dart' show conversationDaily;
+import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../state/python.dart';
 import '../../state/storage.dart';
 import '../../systems/local_data.dart';
 import '../assistant/python_page.dart';
 import '../async_view.dart';
+import '../format.dart' show formatDate;
 import 'settings_widgets.dart';
 
 /// 存储空间里的几项。
@@ -197,22 +201,40 @@ class _ClearCacheButton extends ConsumerWidget {
   }
 }
 
-final _chatRowsProvider = FutureProvider.autoDispose<List<({String id, String title, int bytes})>>((ref) async {
+/// 对话记录里的一行：一段对话，或连成一份的几段在 [day] 那天的。
+typedef _ChatRow = ({List<String> ids, String title, DateTime? day, int bytes});
+
+final _chatRowsProvider = FutureProvider.autoDispose<List<_ChatRow>>((ref) async {
   final sizes = ref.watch(chatStorageProvider.future);
   final chats = ref.watch(chatListProvider.future);
+  final kernel = ref.watch(pluginKernelProvider);
   final all = await sizes;
-  return [
-    for (final chat in await chats) (id: chat.id, title: chat.title, bytes: all[chat.id] ?? 0),
-  ]..sort((a, b) => b.bytes.compareTo(a.bytes));
+  int size(Iterable<String> ids) => _sum(ids.map((id) => all[id] ?? 0));
+  final daily = <ChatSummary>[];
+  final rows = <_ChatRow>[];
+  for (final chat in await chats) {
+    if (kernel.get(conversationDaily, chat)) {
+      daily.add(chat);
+    } else {
+      rows.add((ids: [chat.id], title: chat.title, day: null, bytes: size([chat.id])));
+    }
+  }
+  for (final day in {for (final c in daily) DateUtils.dateOnly(c.started)}) {
+    final ids = startedOn(day, daily);
+    rows.add((ids: ids, title: '', day: day, bytes: size(ids)));
+  }
+  return rows..sort((a, b) => b.bytes.compareTo(a.bytes));
 }, name: 'chatRows');
 
-/// 存储空间 › 对话记录：每段对话连同其中的文件占多少，大的在前，点一段删一段。
+/// 存储空间 › 对话记录：每段对话连同其中的文件占多少，大的在前，点一段删一段。连成一份的几段
+/// （[conversationDaily]）按天列，删也按天。
 class ChatStoragePage extends ConsumerWidget {
   const ChatStoragePage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
+    final now = ref.watch(assistantClockProvider)();
     return Scaffold(
       body: RucPage(
         title: l10n.storageChats,
@@ -233,14 +255,21 @@ class ChatStoragePage extends ConsumerWidget {
                         children: [
                           for (final row in rows)
                             StorageRow(
-                              title: row.title,
+                              title: _title(l10n, row, now),
                               bytes: row.bytes,
                               onTap: () => _delete(
                                 context,
-                                title: l10n.chatDeleteTitle,
-                                body: l10n.storageChatDeleteBody(_short(row.title), formatBytes(row.bytes)),
+                                title: row.day == null ? l10n.chatDeleteTitle : l10n.chatDeleteDay,
+                                body: row.day == null
+                                    ? l10n.storageChatDeleteBody(_short(row.title), formatBytes(row.bytes))
+                                    : l10n.storageDayDeleteBody(_title(l10n, row, now), formatBytes(row.bytes)),
                                 done: l10n.storageChatDeleted,
-                                run: () => ref.read(assistantChatProvider.notifier).deleteChat(row.id),
+                                run: () async {
+                                  final chat = ref.read(assistantChatProvider.notifier);
+                                  for (final id in row.ids) {
+                                    await chat.deleteChat(id);
+                                  }
+                                },
                               ),
                             ),
                         ],
@@ -253,7 +282,8 @@ class ChatStoragePage extends ConsumerWidget {
                             onTap: () => _delete(
                               context,
                               title: l10n.storageChatsDelete,
-                              body: l10n.storageChatsDeleteBody(rows.length, formatBytes(_sum(rows.map((r) => r.bytes)))),
+                              body: l10n.storageChatsDeleteBody(
+                                  _sum(rows.map((r) => r.ids.length)), formatBytes(_sum(rows.map((r) => r.bytes)))),
                               done: l10n.storageChatsDeleted,
                               run: ref.read(assistantChatProvider.notifier).deleteAllChats,
                             ),
@@ -267,6 +297,9 @@ class ChatStoragePage extends ConsumerWidget {
       ),
     );
   }
+
+  static String _title(L10n l10n, _ChatRow row, DateTime now) =>
+      row.day == null ? row.title : formatDate(l10n, row.day!, now: now);
 
   /// 没改过名的对话以第一问为名，可能很长。
   static String _short(String title) =>

@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/actions.dart';
+import 'package:rucgo/agent/agents.dart' show ChildOutcome, ChildPart;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tasks/task.dart' show AgentTask;
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
@@ -48,6 +50,27 @@ ChatTurnEntry _turn(DateTime at, String q, String a, {List<CardSnapshot> cards =
 
 void main() {
   group('存储', () {
+    test('删对话：只在其中说到的单独办的事一起删，别处还说到的、自动任务留着', () async {
+      final store = MemoryChatStore();
+      final tasks = MemoryTaskStore();
+      AgentTask task(String id, {bool spawned = true}) =>
+          AgentTask(id: id, name: id, spawned: spawned, created: DateTime(2026, 12, 1), wakes: const []);
+      for (final id in ['1001', '1002']) {
+        await tasks.put(task(id));
+      }
+      await tasks.put(task('1003', spawned: false));
+      ChildPart part(String id) => ChildPart(kind: 'general', id: id, name: id, outcome: ChildOutcome.done);
+      PostedEntry told(List<String> ids) => PostedEntry(DateTime(2026, 12, 1),
+          source: 's', key: ids.join(), text: '办好了', children: [for (final id in ids) part(id)]);
+      await store.append('a', told(['1001', '1002', '1003']));
+      await store.append('b', told(['1002']));
+      final halted = <String>[];
+      await deleteChats(store, tasks, ['a'], halt: (id) async => halted.add(id));
+      expect(halted, ['1001']);
+      expect([for (final t in await tasks.all()) t.id], unorderedEquals(['1002', '1003']));
+      expect([for (final c in await store.all()) c.id], ['b']);
+    });
+
     test('一段一个文件；标题取第一问、改名后取新名；结果取最后一张卡的最后样子；删一段、删光、大小', () async {
       final dir = await Directory.systemTemp.createTemp('chats');
       addTearDown(() => dir.delete(recursive: true));
@@ -126,9 +149,9 @@ void main() {
       await store.append('open', _turn(DateTime(2026, 10, 1), '开着的', '答'));
       await store.append('new', _turn(DateTime(2026, 11, 20), '新', '答'));
       final now = DateTime(2026, 12, 2);
-      await pruneChats(store, ChatKeep.forever, now: now);
+      await pruneChats(store, MemoryTaskStore(), ChatKeep.forever, now: now);
       expect(await store.all(), hasLength(3));
-      await pruneChats(store, ChatKeep.days30, now: now, except: 'open');
+      await pruneChats(store, MemoryTaskStore(), ChatKeep.days30, now: now, except: 'open');
       expect({for (final c in await store.all()) c.id}, {'open', 'new'});
     });
 

@@ -2111,6 +2111,7 @@
   "storageUpdates": "Update package",
   "storageChatDeleteBody": "\"{title}\" and its files, {size} in total, will be deleted. This cannot be undone.",
   "@storageChatDeleteBody": {"placeholders": {"title": {"type": "String"}, "size": {"type": "String"}}},
+  "storageDayDeleteBody": "The conversation on {day} and its files, {size} in total, will be deleted. This cannot be undone.",
   "storageChatDeleted": "Chat deleted",
   "storageChatsEmpty": "No chat history",
   "pythonTitle": "Python",

@@ -7,6 +7,7 @@ import '../../../../design/tokens.dart';
 import '../../../../l10n/l10n.dart';
 import '../chats.dart';
 import '../../../../state/assistant.dart';
+import '../../../../state/chat_history.dart' show startedOn;
 import '../../../../ui/format.dart';
 
 /// 哪几条前面要写日期：第几条 → 哪一天。[after] 是接在谁后面，同一天的不再写。
@@ -106,7 +107,7 @@ class DayBreak extends ConsumerWidget {
     final chat = ref.read(assistantChatProvider.notifier);
     final all = await ref.read(allyChatsProvider).all();
     if (!context.mounted) return;
-    final started = [for (final c in all) if (DateUtils.isSameDay(c.started, day)) c.id];
+    final started = startedOn(day, all);
     // 那天只有前一天夜里接过来的一段：删的是整段，说清楚。
     final ids = started.isNotEmpty
         ? started
