@@ -41,6 +41,8 @@ class FakeProcess implements RemiPython {
     required String errors,
     required Duration limit,
   }) async {
+    // 安卓的 bindIsolatedService 也这样检查，不合格就抛出异常。
+    if (!RegExp(r'^[a-zA-Z0-9_.]+$').hasMatch(id)) throw ArgumentError('Illegal instanceName');
     final call = FakeCall(
       mounts,
       cwd,

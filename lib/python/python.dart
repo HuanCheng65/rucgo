@@ -76,7 +76,8 @@ class Python {
       );
     }
     final io = await Directory.systemTemp.createTemp('python-');
-    final id = '${_next++}-${identityHashCode(this)}';
+    // 也是隔离进程的实例名，安卓只收字母、数字、下划线和点。
+    final id = '${identityHashCode(this)}_${_next++}';
     var over = false;
     unawaited(stopped?.then((_) => over ? null : process.stop(id)));
     try {
