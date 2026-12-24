@@ -2,8 +2,8 @@ import '../../workspace/file_tools.dart';
 import '../results.dart';
 import '../tool.dart';
 
-/// 工作区里的四件文件工具（read、write、edit、bash），与建应用的一边共用 [FileTools]，
-/// 说明按助手这一边写。只动工作区里的文件，不碰学校系统，不过授权关。
+/// 工作区里的四件文件工具（read、write、edit、bash），与建应用的一边共用 [FileTools]。
+/// 只动工作区里的文件，不碰学校系统，不过授权关。
 sealed class _FileTool extends AgentTool {
   const _FileTool();
 
@@ -52,8 +52,7 @@ class WorkspaceReadTool extends _FileTool {
   String get name => FileTools.readName;
 
   @override
-  String get description => '''
-读取工作区中的一个文件，返回内容带行号。每次最多 2000 行或 50 KB；没有读完时，结果会给出继续读取的 offset。''';
+  String get description => FileTools.readDescription;
 
   @override
   Map<String, Object?> get parameters => FileTools.readParameters;
@@ -72,8 +71,7 @@ class WorkspaceWriteTool extends _FileTool {
   String get name => FileTools.writeName;
 
   @override
-  String get description => '''
-在 /work 中写入一个文件。文件不存在时新建，已存在时整个覆盖。只修改一部分时用 edit。''';
+  String get description => FileTools.writeDescription;
 
   @override
   Map<String, Object?> get parameters => FileTools.writeParameters;
@@ -92,9 +90,7 @@ class WorkspaceEditTool extends _FileTool {
   String get name => FileTools.editName;
 
   @override
-  String get description => '''
-替换 /work 中一个文件的部分内容，可以一次替换多处。
-每个 oldText 必须与原文逐字一致，并且在文件中只出现一次。各处不能重叠，相邻的修改合并为一处。''';
+  String get description => FileTools.editDescription;
 
   @override
   Map<String, Object?> get parameters => FileTools.editParameters;
@@ -113,9 +109,7 @@ class WorkspaceBashTool extends _FileTool {
   String get name => FileTools.bashName;
 
   @override
-  String get description => '''
-在工作区中运行 bash 命令，当前目录是 /work。可以使用 ls、cat、grep、rg、sed、awk、jq、find、sort、wc、diff。没有 python、node 和网络；计算用 run_code。
-输出过长时只返回开头，需要全部内容时重定向到文件，再用 read 读取。''';
+  String get description => FileTools.bashDescription;
 
   @override
   Map<String, Object?> get parameters => FileTools.bashParameters;

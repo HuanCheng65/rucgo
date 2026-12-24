@@ -399,7 +399,7 @@ class MiniStudio {
       details: ['添加后，原来的「$name」页不再显示'],
       web: false,
       instead: '只想加一点内容的，用 wrap 改页面里的一个组件（/sdk/points.ts 的 WrapPoints），写在它的 Original 里面：列表里的每一条，或详情（.detail@1）里加几行、几个按钮；'
-          '没有合适的地方时，把功能放进应用自己的页面，finish 时向用户说明。用户确实可能想换掉整页的，先用 ask 问。',
+          '没有合适的地方时，把功能放进应用自己的页面，finish 时向用户说明。用户确实可能想换掉整页的，先用 ask_user 问。',
     );
     final no = await gate.allow(action);
     if (no != null) return 'wrap $point 换掉了整个「$name」页。$no';

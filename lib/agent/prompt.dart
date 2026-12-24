@@ -262,7 +262,8 @@ const _actions = '''
 
 const _workspace = '''
 <workspace>
-- read、write、edit、bash 操作同一个工作区。/work 可读写，只属于这段对话；/skills 存放 skill，/apps 是用户已安装应用的源码，都只读；/tmp 是临时文件。没有网络，不能安装软件包。
+- read、write、edit、bash 操作同一个工作区，当前目录是 /work。/work 可读写，只属于这段对话；/skills 存放 skill，/apps 是用户已安装应用的源码，都只读；/tmp 是临时文件。
+- bash 中可以使用 ls、cat、grep、rg、sed、awk、jq、find、sort、wc、diff。没有 python、node 和网络，不能安装软件包；计算用 run_code。
 - 需要整理大量数据、保存中间结果时写到 /work。
 - 工具结果过长时，全文保存在 /work/results/，结果中给出路径。用 read 分段读取，或在 bash 中用 grep、jq 查找。
 </workspace>

@@ -1,5 +1,5 @@
 /// 写应用的制作会话：单独的一段对话，系统提示词与工具整场不变（前缀缓存），模型调工具
-/// 写代码，直到 finish 通过、问用户（ask）或者说完话停下。
+/// 写代码，直到 finish 通过、问用户（ask_user）或者说完话停下。
 ///
 /// 会话层与循环都与 Remi 共用（[AgentSession]、[AgentLoop]：每问前与中途的压缩、重复调用
 /// 保护、轮数上限后的收尾），只是
@@ -26,6 +26,7 @@ import '../../agent/sse.dart';
 import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
 import '../../state/chat_log.dart';
 import '../../agent/tool.dart' show ToolArgs, ToolArgumentError, ToolUnavailable;
+import '../../agent/tools/ask_user.dart';
 import '../../agent/tools/send_message.dart' show TellMainTool, sendMessageName, tellMain;
 import 'tools.dart';
 
@@ -188,10 +189,13 @@ class BuildSession {
 
   List<BuildTodo> todos = const [];
 
+  /// 停在一个还没答的提问上时，那次调用的编号。0.2.0 起存下的制作里，这个工具叫 ask。
+  static String? pendingAsk(AgentThread thread) => thread.pendingAsk(AskUserTool.toolName) ?? thread.pendingAsk('ask');
+
   /// 到目前为止的对话（含系统提示词）。
   List<ChatMessage> get history => [_system, ...thread.history];
 
-  /// 用户说一句话（或回答 ask），跑到模型停下为止。
+  /// 用户说一句话（或回答提问），跑到模型停下为止。
   /// [pictures] 是用户附的图（data URL）：跟在这句话里一起发；回答提问时附在回答后面一条。
   ///
   /// [run] 是与主对话收发消息的那一头，[toMain] 问此刻能不能发（用户正看着制作页时不用）。
@@ -203,7 +207,7 @@ class BuildSession {
     ToMain? Function()? toMain,
   }) async* {
     // 停在提问上：这句话就是回答。
-    final ask = thread.pendingAsk(BuildTools.askName);
+    final ask = pendingAsk(thread);
     final parts = [for (final url in pictures) ImagePart(url)];
     final events = thread.log.of(pendingNotesView);
     if (events.isNotEmpty) text = '（${events.join('')}）\n\n$text';
@@ -362,19 +366,12 @@ class _BuildHost implements ToolHost {
 
   @override
   ({String question, List<String> options})? readAsk(ToolCall call) {
-    if (call.name != BuildTools.askName) return null;
-    final args = BuildSession._args(call.arguments);
-    final question = args?['question'];
-    if (question is! String || question.trim().isEmpty) return null;
-    final options = args?['options'];
-    return (
-      question: question.trim(),
-      options: [
-        if (options is List)
-          for (final o in options)
-            if (o is String && o.trim().isNotEmpty) o.trim(),
-      ],
-    );
+    if (call.name != AskUserTool.toolName) return null;
+    try {
+      return AskUserTool.read(ToolArgs.parse(call.arguments));
+    } on ToolArgumentError {
+      return null;
+    }
   }
 
   @override
@@ -391,12 +388,12 @@ class _BuildHost implements ToolHost {
       result = const BuildToolResult('用户按了停止，没有执行。', ok: false);
     } else if (args == null) {
       result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
-    } else if (call.name == BuildTools.askName) {
-      result = const BuildToolResult('ask 要单独一轮调用，带 question（一句话）和 options（2 到 4 个选项）；这一轮的其余调用照常执行了。', ok: false);
+    } else if (call.name == AskUserTool.toolName) {
+      result = BuildToolResult(AskUserTool.refusal(ToolArgs(args)), ok: false);
     } else if ((call.name, toMain) case (sendMessageName, final toMain?)) {
       try {
         final given = ToolArgs(args);
-        if (given.strings('options')?.isNotEmpty ?? false) throw const ToolArgumentError('需要用户决定时用 ask');
+        if (given.strings('options')?.isNotEmpty ?? false) throw const ToolArgumentError('需要用户决定时用 ask_user');
         tellMain(given, toMain());
         result = const BuildToolResult('已发给主 Remi。');
       } on ToolArgumentError catch (e) {
@@ -435,7 +432,7 @@ const buildSummaryPrompt = '''
 （应用提示，不是用户说的）过程太长了，要压缩。这一次不要调用工具，也不要回答用户，只把到目前为止的过程写成一份摘要：后面会用它代替上面的全部原文，再附上步骤清单与最近改过的文件。
 
 摘要保留四类内容：
-1. 用户的要求与回答：原话照抄，包括 ask 问了什么、用户怎么答的。
+1. 用户的要求与回答：原话照抄，包括问了什么、用户怎么答的。
 2. 已经定下的做法：应用的 id 与名字、用到的能力与权限、数据怎么存、有哪些页面。
 3. 进度：写过、改过哪些文件（只写路径和改了什么，不抄代码）、最近一次 rucgo check 的结论、交付过第几版。
 4. 还没解决的问题：检查或试运行报的错、用户提了还没做的改动。

@@ -52,7 +52,19 @@ class FileTools {
   static const maxLines = 2000;
   static const maxBytes = 50 * 1024;
 
-  /// 四件工具的参数表。说明文字随使用的一边不同，由调用方给。
+  /// 四件工具的说明与参数，谁用都是这一份。当前目录、哪里能写、有哪些特别的命令，写在各自的系统提示里。
+  static const readDescription = '读取一个文件，返回内容带行号。每次最多 $maxLines 行或 50 KB；没有读完时，结果会给出继续读取的 offset。';
+
+  static const writeDescription = '写入一个文件。文件不存在时新建，已存在时整个覆盖。只修改一部分时用 edit。';
+
+  static const editDescription = '''
+替换一个文件的部分内容，可以一次替换多处。
+每个 oldText 必须与原文逐字一致，并且在文件中只出现一次。各处不能重叠，相邻的修改合并为一处。''';
+
+  static const bashDescription = '''
+运行 bash 命令，返回输出。
+输出过长时只返回开头，需要全部内容时重定向到文件，再用 read 读取。''';
+
   static const readParameters = {
     'type': 'object',
     'properties': {
@@ -71,10 +83,6 @@ class FileTools {
     },
     'required': ['path', 'content'],
   };
-
-  static const editDescription =
-      '在一个文件里做精确替换。每个 edits[].oldText 必须与原文逐字一致、在原文里只出现一次，'
-      '几处之间不能重叠；都按原文匹配，不是改一处再找下一处。挨得近的改动合成一处，不要为了连起来带上大段没改的内容。';
 
   static const editParameters = {
     'type': 'object',

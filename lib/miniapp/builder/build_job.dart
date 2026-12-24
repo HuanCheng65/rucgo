@@ -287,7 +287,7 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
       case Denied(:final reason, :final fix):
         return '没做：核对认为用户的话没有授权这一步（$reason）。'
             '${fix == null ? '' : '改法：$fix。'}'
-            '${action.instead ?? '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask 问用户。'}';
+            '${action.instead ?? '只为弄清系统怎么用的话，换一个不改东西的办法（看页面、看请求）；确实要真的办这件事，先用 ask_user 问用户。'}';
       case ToCard():
         final c = confirming = WebConfirm(action);
         notifyListeners();
@@ -295,7 +295,7 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
         final yes = await Future.any([c._answer.future, ?_stop?.future.then((_) => false)]);
         if (identical(confirming, c)) confirming = null;
         notifyListeners();
-        return yes ? null : '没做：用户没有允许这一步。不要换个办法再做同样的事；需要的话用 ask 问用户。';
+        return yes ? null : '没做：用户没有允许这一步。不要换个办法再做同样的事；需要的话用 ask_user 问用户。';
     }
   }
 
@@ -662,7 +662,7 @@ class BuildJob extends ChangeNotifier implements WebGate, ChildAgent {
       };
     }
     // 存下的停在提问上、给模型的消息却没停在那里（那一轮存了一半）：不再当作在等回答。
-    if (_thread.pendingAsk(BuildTools.askName) == null) asked = null;
+    if (BuildSession.pendingAsk(_thread) == null) asked = null;
     files = await project.draft();
     versions = await project.versions();
     delivered = versions.lastOrNull?.number;

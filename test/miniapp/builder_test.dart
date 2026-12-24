@@ -19,6 +19,8 @@ import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/session.dart';
 import 'package:rucgo/miniapp/builder/tools.dart';
 import 'package:rucgo/miniapp/studio/project.dart';
+import 'package:rucgo/state/agent_thread.dart';
+import 'package:rucgo/state/chat_log.dart';
 
 /// 按剧本回话的模型：每次请求取下一段，记下收到的消息。
 class _Script implements ChatModel {
@@ -190,14 +192,14 @@ void main() {
     expect(model.requests.first[1].content, contains('/app 现在是空的'));
   }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test('ask：单独一轮时停下等用户，回答作为结果交回；和别的调用放一起照常报错', () async {
+  test('ask_user：单独一轮时停下等用户，回答作为结果交回；和别的调用放一起照常报错', () async {
     const ask = {
       'question': '提醒的电量阈值设多少',
       'options': ['10 kWh', '20 kWh'],
     };
     final model = _Script([
-      ('', [('ask', ask), ('bash', {'command': 'ls'})]),
-      ('', [('ask', ask)]),
+      ('', [('ask_user', ask), ('bash', {'command': 'ls'})]),
+      ('', [('ask_user', ask)]),
       ('好的，按 20 kWh。', []),
     ]);
     final (b, _) = await open(model);
@@ -205,13 +207,23 @@ void main() {
     final asked = first.whereType<BuildAsked>().single;
     expect(asked.question, '提醒的电量阈值设多少');
     expect(asked.options, ['10 kWh', '20 kWh']);
-    // 第一轮：ask 报错给模型，ls 照常执行。
-    expect(first.whereType<BuildStepStarted>().map((e) => e.tool), ['ask', 'bash']);
-    expect(model.requests[1].where((m) => m.role == ChatRole.tool).first.content, contains('要单独一轮调用'));
+    // 第一轮：ask_user 报错给模型，ls 照常执行。
+    expect(first.whereType<BuildStepStarted>().map((e) => e.tool), ['ask_user', 'bash']);
+    expect(model.requests[1].where((m) => m.role == ChatRole.tool).first.content, contains('ask_user 要单独调用'));
 
     final second = await b.session.send('20 kWh', cancelled: Completer<void>().future).toList();
     expect(second.whereType<BuildText>().map((e) => e.text).join(), contains('20 kWh'));
     expect(model.requests.last.last.content, '用户回答：20 kWh');
+  });
+
+  test('以前存下、停在 ask 上的制作：下一句话仍当作回答', () {
+    final thread = AgentThread(now: DateTime.now)
+      ..restore([
+        MessagesCommitted(DateTime(2026, 12, 1), [
+          ChatMessage.assistant('', toolCalls: const [ToolCall(id: 'a1', name: 'ask', arguments: '{}')]),
+        ]),
+      ]);
+    expect(BuildSession.pendingAsk(thread), 'a1');
   });
 
   test('历史超过预算：整段压成摘要，补上现状与这一问的原话接着做', () async {

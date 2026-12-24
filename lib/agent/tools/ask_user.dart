@@ -1,7 +1,7 @@
 import '../results.dart';
 import '../tool.dart';
 
-/// 问用户一个问题，给两到四个选项。
+/// 问用户一个问题，给两到四个选项。主对话、自动任务、做应用用的是同一个。
 ///
 /// 它不在执行器里跑：对话循环见到它就停下这一问，把问题与选项交给界面（见
 /// `AgentLoop.run`）；用户点了选项或者自己写了一句，那句话作为这次调用的结果发回去，
@@ -19,8 +19,9 @@ class AskUserTool extends AgentTool {
   @override
   String get description => '''
 向用户提一个问题，显示 2 到 4 个选项，用户也可以自己填写。用户的回答作为结果返回。
-- 只在缺少必须由用户决定的内容、并且已有可选值时使用。选项取自工具返回的数据，不要编造。
-- 缺少几项，或没有可选值时，在回答中直接问。
+- 只在缺少必须由用户决定的内容时使用，一次问一件事。
+- 问题里写全做决定要用的信息。
+- 选项涉及时间、地点等数据时，取自查到的结果，不要编造。
 - 单独调用，不要与其他工具放在同一轮。''';
 
   @override
@@ -33,7 +34,7 @@ class AskUserTool extends AgentTool {
             'items': {'type': 'string'},
             'minItems': 2,
             'maxItems': maxOptions,
-            'description': '2 到 4 个选项，每个是用户可能的回答，取自查到的真实数据',
+            'description': '2 到 4 个选项，每个是用户可能的回答',
           },
         },
         'required': ['question', 'options'],
@@ -60,8 +61,16 @@ class AskUserTool extends AgentTool {
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
-    // 参数不对的先报参数：单独调用时循环认不出它，就走到这里。
-    read(args);
-    throw const ToolArgumentError('ask_user 要单独调用：先处理同一轮里其他工具的结果，需要时再问。');
+    throw ToolArgumentError(refusal(args));
+  }
+
+  /// 没有问成的原因。参数不对的先报参数：单独调用时循环认不出它，也走到这里。
+  static String refusal(ToolArgs args) {
+    try {
+      read(args);
+    } on ToolArgumentError catch (e) {
+      return e.message;
+    }
+    return 'ask_user 要单独调用：先处理同一轮里其他工具的结果，需要时再问。';
   }
 }

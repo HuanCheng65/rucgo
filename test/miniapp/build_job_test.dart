@@ -198,7 +198,7 @@ void main() {
         ('write', {'path': 'app.json', 'content': _json}),
       ]),
       ('先问一下', [
-        ('ask', {'question': '按钮写什么？', 'options': ['加一', '记一次']}),
+        ('ask_user', {'question': '按钮写什么？', 'options': ['加一', '记一次']}),
       ]),
       // 重开以后：用户回答。
       ('好的', const []),

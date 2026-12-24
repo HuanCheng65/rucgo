@@ -453,7 +453,7 @@ void main() {
       models.build.script.addAll([
         [
           calls([
-            ('b1', 'ask', {
+            ('b1', 'ask_user', {
               'question': '电量低于多少时提醒？',
               'options': ['10 kWh', '20 kWh', '30 kWh'],
             }),

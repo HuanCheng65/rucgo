@@ -1,4 +1,4 @@
-/// 写应用的模型用的工具：共用的 read / write / edit / bash（[FileTools]），加上 todo、ask、
+/// 写应用的模型用的工具：共用的 read / write / edit / bash（[FileTools]），加上 todo、ask_user、
 /// finish。都作用在一个 [BuildWorkspace] 上：草稿文件夹挂在 /app（[AppProject]），命令在
 /// [MiniStudio] 里跑。
 ///
@@ -13,6 +13,7 @@ import '../../capabilities/permissions.dart';
 import '../permissions.dart';
 import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
+import '../../agent/tools/ask_user.dart';
 import '../../workspace/file_tools.dart';
 import '../studio/project.dart';
 import '../studio/studio.dart';
@@ -76,35 +77,14 @@ class BuildTools {
   static const editName = FileTools.editName;
   static const bashName = FileTools.bashName;
   static const todoName = 'todo';
-  static const askName = 'ask';
   static const finishName = 'finish';
 
-  static const specs = [
-    ToolSpec(
-      name: readName,
-      description:
-          '读一个文件的内容。路径可写 /app/App.tsx 或相对 /app 的 App.tsx，也能读 /sdk、/docs 与 /apps 下的文件。'
-          '一次最多 ${FileTools.maxLines} 行或 50 KB，超出的会截断并告诉你用 offset 接着读。',
-      parameters: FileTools.readParameters,
-    ),
-    ToolSpec(
-      name: writeName,
-      description:
-          '写一个文件：不存在就新建，存在就整个覆盖。/app 和 /tmp 可写，其他地方只读。只在新建文件或整个重写时用，'
-          '改已有文件的一部分用 edit。',
-      parameters: FileTools.writeParameters,
-    ),
-    ToolSpec(name: editName, description: FileTools.editDescription, parameters: FileTools.editParameters),
-    ToolSpec(
-      name: bashName,
-      description:
-          '在项目目录 /app 里跑一条 bash 命令，交回输出与退出码。常用命令都有'
-          '（ls、grep、find、sed、awk、cat、head、diff、jq 等），没有网络、没有 npm。/sdk、/docs、/apps 只读，/tmp 用完就丢。'
-          'rucgo check 编译、类型检查并试画首页；rucgo run <文件> 跑一个文件；rucgo test 跑 *.test.ts；'
-          'rucgo ui、tap、set、back、shot 等操作制作页的预览（rucgo help 看全部）。',
-      parameters: FileTools.bashParameters,
-    ),
-    ToolSpec(
+  static final specs = [
+    const ToolSpec(name: readName, description: FileTools.readDescription, parameters: FileTools.readParameters),
+    const ToolSpec(name: writeName, description: FileTools.writeDescription, parameters: FileTools.writeParameters),
+    const ToolSpec(name: editName, description: FileTools.editDescription, parameters: FileTools.editParameters),
+    const ToolSpec(name: bashName, description: FileTools.bashDescription, parameters: FileTools.bashParameters),
+    const ToolSpec(
       name: todoName,
       description:
           '更新你的步骤清单。每次交整张清单，用户在界面上看着它，知道你在做什么。'
@@ -130,27 +110,8 @@ class BuildTools {
         'required': ['items'],
       },
     ),
-    ToolSpec(
-      name: askName,
-      description:
-          '问用户一个问题并停下来等回答。只问会让你写错的关键信息，一次一个问题；'
-          '给出 2 到 4 个选项，用户也可以自己写。能合理默认的不要问。'
-          '浏览器开着时用户能在问题旁边打开网页自己操作：网页要登录、要过验证码时，就用它请用户来做，'
-          '比如问「请在网页上登录统一认证」，选项「登好了」「不登了」。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'question': {'type': 'string', 'description': '问题，一句话'},
-          'options': {
-            'type': 'array',
-            'items': {'type': 'string'},
-            'description': '选项，每个是一个短语',
-          },
-        },
-        'required': ['question', 'options'],
-      },
-    ),
-    ToolSpec(
+    const AskUserTool().spec,
+    const ToolSpec(
       name: finishName,
       description:
           '写完了，交给用户。会先跑一次 rucgo check 并核对 app.json，不通过会把问题退回给你。'
@@ -202,7 +163,7 @@ class BuildTools {
         bashName => _withShots(await _wrote(await files.bash(args))),
         todoName => _todo(args),
         finishName => await _finish(args),
-        _ => BuildToolResult('没有工具 $name。可用的是 read、write、edit、bash、todo、ask、finish。', ok: false),
+        _ => BuildToolResult('没有工具 $name。可用的是 read、write、edit、bash、todo、ask_user、finish。', ok: false),
       };
     } on _Bad catch (e) {
       return BuildToolResult(e.message, ok: false);
