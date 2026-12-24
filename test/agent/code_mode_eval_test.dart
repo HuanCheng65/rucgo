@@ -252,7 +252,7 @@ class _UseHost implements ToolHost {
 String _usePrompt(String system) => system
     .replaceAll('在 run_code 中用 tools.名字(参数) 调用', '用 use_tool 调用')
     .replaceAll('在 run_code 中', '用 use_tool ')
-    .replaceAll('，不能安装软件包；计算用 run_code。', '，不能安装软件包。');
+    .replaceAll('需要调用工具时用 run_code，python 中不能调用工具。', 'python 中不能调用工具。');
 
 typedef _Step = ({String name, String args, bool ok, bool inner, String result});
 

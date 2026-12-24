@@ -1402,6 +1402,8 @@ export interface Replaceable {
   'remi.skills.course-evaluation': true;
   /** Remi 的做法说明：筛选新记录。 */
   'remi.skills.task-events': true;
+  /** Remi 的做法说明：制作 Word、PPT、Excel。 */
+  'remi.skills.office-files': true;
   /** 服务页的图标「日程」。 */
   'services.timetable': true;
   /** 服务页的图标「待办」。 */

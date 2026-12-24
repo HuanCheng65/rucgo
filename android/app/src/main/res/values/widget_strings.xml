@@ -42,4 +42,9 @@
     <string name="widget_water_code">用水码</string>
     <string name="widget_pay_power">缴电费</string>
     <string name="share_todos">添加到待办</string>
+    <string name="share_remi">问 Remi</string>
+    <string name="share_too_many">一次最多添加 9 个文件</string>
+    <string name="share_too_large">请选择 50 MB 以内的文件</string>
+    <string name="share_unreadable">无法读取分享的文件</string>
+    <string name="share_unnamed">文件</string>
 </resources>

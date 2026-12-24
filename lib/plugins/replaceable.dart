@@ -94,6 +94,7 @@ const _skills = {
   'visitor-entry': '预约访客入校',
   'course-evaluation': '期末评教',
   'task-events': '筛选新记录',
+  'office-files': '制作 Word、PPT、Excel',
 };
 
 /// App 里的位置：换上的是应用自己的图标、磁贴、页面。

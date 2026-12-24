@@ -14,13 +14,16 @@ import '../../state/plugins.dart' show optionalPluginsProvider;
 import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/mail.dart';
+import '../../state/python.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
+import '../settings/storage_page.dart' show formatBytes;
 import 'external_tools_page.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
+import 'python_page.dart';
 import 'remi_mail_page.dart';
 import 'tasks_page.dart';
 import 'remi.dart';
@@ -139,6 +142,16 @@ class _Groups extends ConsumerWidget {
               },
               onTap: () => push(const ExternalToolsPage()),
             ),
+            if (ref.watch(pythonSupportedProvider).value ?? false)
+              SettingsTile(
+                title: l10n.pythonTitle,
+                value: switch (ref.watch(pythonUsageProvider).value?.total) {
+                  null => null,
+                  0 => l10n.pythonMissing,
+                  final bytes => formatBytes(bytes),
+                },
+                onTap: () => push(const PythonPage()),
+              ),
           ],
         ),
         // 「办理方式」由管授权的插件放进来，始终允许、核对模型都在那一页里。

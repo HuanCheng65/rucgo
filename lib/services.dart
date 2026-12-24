@@ -298,7 +298,7 @@ class AppServices {
         mailStoreProvider.overrideWithValue(mails),
         mailWatchSchedulerProvider.overrideWithValue(scheduleMailWatch),
         forgetAppMailProvider.overrideWithValue(forgetAppMail),
-        localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support))),
+        localDataUsageProvider.overrideWithValue(LocalDataUsage(Directory(support), getTemporaryDirectory)),
         pluginStorageProvider.overrideWithValue(plugins),
         chatStoreProvider.overrideWithValue(chats),
         agentMailProvider.overrideWithValue(FileJsonRecords(Directory('$support/assistant/agent_mail'))),

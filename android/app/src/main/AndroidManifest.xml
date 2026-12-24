@@ -88,6 +88,28 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- 分享面板里的「问 Remi」：没有界面，复制好文件就打开 App，见 AskRemiActivity。 -->
+        <activity
+            android:name=".AskRemiActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/share_remi"
+            android:theme="@style/AskTheme">
+            <intent-filter android:label="@string/share_remi">
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/*"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation"/>
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
+                <data android:mimeType="application/json"/>
+                <data android:mimeType="application/csv"/>
+            </intent-filter>
+        </activity>
         <!-- 到点弹出排好的提醒；开机、应用更新后把它们重新排上。照插件文档原样声明。 -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">

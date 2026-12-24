@@ -10,6 +10,7 @@ import '../repair_filling.dart';
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
+import 'sent_files.dart';
 
 /// 把用户说的内容填进办事大厅的申请表，只存草稿，不提交。
 class HallFillTool extends AgentTool {
@@ -30,6 +31,7 @@ class HallFillTool extends AgentTool {
 - 第一次调用可以只传 matter，返回整张表和填写说明 guide，按 guide 填写。
 - 后续调用保留已填内容，只返回有变化的栏目。
 - 只填写用户说过的内容。事由、电话、日期等没有说过的留空；系统带出的栏目不能修改；默认值在用户没有要求时不修改。
+- 附件栏和照片栏填用户发来的文件路径，可以填多个。不确定该用哪个文件时先问用户。
 - 用户说「和上次一样」时才传 reuse。''';
 
   @override
@@ -132,7 +134,13 @@ class HallFillTool extends AgentTool {
       case final other:
         throw ToolArgumentError('reuse 只能是 last，收到的是 $other');
     }
+    // 附件栏在各行填好以后再填：重复表的附件栏是一行一个。
+    final files = {
+      for (final MapEntry(:key, :value) in given.entries)
+        if (looksLikeFiles(value) || filling.attachmentNamed(key.trim()) != null) key.trim(): value,
+    };
     for (final MapEntry(:key, :value) in given.entries) {
+      if (files.containsKey(key.trim())) continue;
       try {
         await filling.fill(filling.fieldNamed(key.trim()), value);
       } on ToolArgumentError catch (error) {
@@ -154,6 +162,13 @@ class HallFillTool extends AgentTool {
               ]
             : value;
         await filling.fillRows(table, rows, past: past);
+      } on ToolArgumentError catch (error) {
+        problems.add(error.message);
+      }
+    }
+    for (final MapEntry(:key, :value) in files.entries) {
+      try {
+        await _fillFiles(filling, key, value, context);
       } on ToolArgumentError catch (error) {
         problems.add(error.message);
       }
@@ -314,7 +329,7 @@ const _guidePast = '''
 - 用户只提到以前的某几位同行人时，对应的行直接传 pr_ 编号。''';
 
 const _guideAttachments = '''
-- 附件由用户在卡片上选择。告诉用户需要准备的文件、格式和大小；required 的附件缺少时无法提交。
+- 附件填用户发来的文件路径，格式和大小要符合这一栏的要求。没有合适的文件时留空，告诉用户需要准备的文件、格式和大小，用户可以在卡片上选择。required 的附件缺少时无法提交。
 - attachments_cleared 是行内容修改后需要重新选择的附件。''';
 
 const _guideSteps = '''
@@ -379,7 +394,7 @@ Map<String, Object?> _table(HallFilling filling, HallFillTable t, {List<Map<Stri
             'name': c.label ?? c.key,
             'kind': _kind(c),
             if (c.access == FieldAccess.required) 'required': true,
-            if (c.kind == FieldKind.files) 'source': 'card' else if (!t.writable(c)) 'source': 'system',
+            if (c.kind != FieldKind.files && !t.writable(c)) 'source': 'system',
             if (c.options.isNotEmpty && t.writable(c) && !HallFilling.isTick(c)) 'options': [for (final o in c.options) o.name],
           },
       ],
@@ -412,16 +427,42 @@ Map<String, Object?> _step(HallFilling filling) {
   };
 }
 
-/// 一个文件位给模型看的样子：名字、要求、已选几个。不给文件名与内容。
+/// 把用户发来的文件填进附件栏 [key]。
+Future<void> _fillFiles(HallFilling filling, String key, Object? value, ToolContext context) async {
+  final slot = filling.attachmentNamed(key) ??
+      (throw ToolArgumentError('没有「$key」这个附件栏。'
+          '${filling.attachments.isEmpty ? '这张表现在没有附件栏' : '现在的附件栏有：${[for (final a in filling.attachments) '${a.id} ${filling.attachmentLabel(a)}'].join('、')}'}'));
+  final name = '「${filling.attachmentLabel(slot)}」';
+  final picked = [
+    for (final path in filePaths(value, name))
+      if (await forSchool(sentFile(context, path)) case (:final file, name: final fileName))
+        HallPickedFile(path: file.path, name: fileName, size: file.lengthSync(), sent: path),
+  ];
+  try {
+    filling.setSent(slot, picked);
+  } on AttachmentRefusal catch (refusal) {
+    throw ToolArgumentError(switch (refusal) {
+      AttachmentTooMany(:final max) => '$name最多 $max 个文件',
+      AttachmentWrongType() => '$name只收 ${slot.limits.extensions.join('、')} 格式的文件',
+      AttachmentTooLarge(:final megabytes) => '$name单个文件不超过 $megabytes MB',
+    });
+  }
+}
+
+/// 一个文件位给模型看的样子：编号、名字、要求、填了哪些。用户在卡片上选的只给个数。
 Map<String, Object?> _attachment(HallFilling filling, HallFillAttachment a) {
   final limits = a.limits;
+  final files = filling.filesOf(a);
+  final sent = [for (final f in files) ?f.sent];
   return {
+    'id': a.id,
     'name': filling.attachmentLabel(a),
     if (a.required) 'required': true,
     if (limits.extensions.isNotEmpty) 'format': limits.extensions.join('、'),
     if (limits.maxMegabytes > 0) 'size': '单个不超过 ${limits.maxMegabytes} MB',
     if (limits.maxCount > 0) 'count': '最多 ${limits.maxCount} 个',
-    'picked': filling.filesOf(a).length,
+    if (sent.isNotEmpty) 'files': sent,
+    if (files.length > sent.length) 'picked_by_user': files.length - sent.length,
   };
 }
 
@@ -440,7 +481,7 @@ Future<List<String>> _problems(HallFilling filling) async {
   }.toList();
 }
 
-/// 报修单：按栏目名填，选项给选项上的字。照片栏助手填不了（必填的整张交给报修页）。
+/// 报修单：按栏目名填，选项给选项上的字，照片栏给用户发来的照片的路径。
 Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args, ToolContext context) async {
   final given = switch (args.raw['fields']) {
     null => const <String, dynamic>{},
@@ -455,6 +496,16 @@ Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args
   final problems = <String>[];
   for (final MapEntry(:key, :value) in given.entries) {
     try {
+      final photos = filling.photoFields.where((f) => f.label == key.trim()).firstOrNull;
+      if (photos != null) {
+        filling.setSent(photos, [
+          for (final path in filePaths(value, '「${photos.label}」'))
+            // 与报修页一样，压到长边 2048 再传。
+            if (await forSchool(sentFile(context, path), edge: 2048) case (:final file, :final name))
+              RepairPick(path: file.path, name: name, sent: path),
+        ]);
+        continue;
+      }
       filling.fill(filling.fieldNamed(key.trim()), '$value');
     } on ToolArgumentError catch (error) {
       problems.add(error.message);
@@ -476,6 +527,18 @@ Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args
             if (f.required) 'required': true,
             'value': ?filling.textOf(f),
             if (f.options.isNotEmpty) 'options': [for (final o in f.options) o.label],
+            if (f.help.isNotEmpty) 'hint': f.help,
+          },
+        for (final f in filling.photoFields)
+          {
+            'name': f.label,
+            'kind': '照片',
+            if (f.required) 'required': true,
+            if (filling.photosOf(f) case final photos when photos.isNotEmpty) ...{
+              if ([for (final p in photos) ?p.sent] case final sent when sent.isNotEmpty) 'files': sent,
+              if (photos.where((p) => p.sent == null).length case final int n when n > 0) 'picked_by_user': n,
+            },
+            if (f.accept.isNotEmpty) 'format': f.accept.join('、'),
             if (f.help.isNotEmpty) 'hint': f.help,
           },
       ],
@@ -518,6 +581,8 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
   final fields = [
     for (final f in filling.fillable)
       if (filling.textOf(f) case final String v) '${f.label}=$v',
+    for (final f in filling.photoFields)
+      if (filling.photosOf(f) case final photos when photos.isNotEmpty) '${f.label}：${[for (final p in photos) p.name].join('、')}',
   ];
   return WriteStep(
     intent: '提交报修「${form.name}」（交给${form.department}受理），提交后撤不回；各栏：${fields.join('；')}',
@@ -630,7 +695,7 @@ class HallSubmitTool extends WriteTool {
         'next': [
           '没有提交。',
           if (missing.isNotEmpty || blocking.isNotEmpty) '请用户在卡片上补齐，或问清内容后用 hall_fill 填写。',
-          if (files.isNotEmpty) '附件由用户在卡片上选择。',
+          if (files.isNotEmpty) '附件用 hall_fill 填用户发来的文件；没有合适的，请用户在卡片上选择。',
         ].join(),
       });
     }
@@ -717,7 +782,7 @@ String submitIntent(HallFilling filling) {
               case final cells when cells.isNotEmpty)
             '${t.label}第 ${i + 1} 行：${cells.join('，')}${from(filling.rowFrom(t, r), filling.rowByUser(t, r))}',
     for (final a in filling.attachments)
-      if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${filling.filesOf(a).length} 个文件',
+      if (filling.filesOf(a).isNotEmpty) '${filling.attachmentLabel(a)}：${[for (final f in filling.filesOf(a)) f.name].join('、')}',
   ];
   final departments = matter.departments.join('、');
   return '提交「${matter.name}」申请${departments.isEmpty ? '' : '（交给$departments审核）'}，提交后撤不回；各栏：${fields.join('；')}';

@@ -4,16 +4,14 @@
 // 宿主那边：__shellStart(json) 建环境；__shellExec(id, 命令)、__shellFs(id, op, 路径, 内容)、
 // __shellCompile(id, 入口, 文件) 发起一件事；之后反复排空异步任务、读 __shellTake() 拿到要宿主做的事
 // （host 调用）与结果；host 做完调 __hostReply(编号, json)。
-import { Shell, type MountSpec, type ShellResult } from './shell.ts';
+import { Shell, type MountSpec, type PythonCall, type PythonReply, type ShellResult } from './shell.ts';
 import { Studio, type HostCall, type HostReply } from '../studio/studio.ts';
 
 const REMI_MISSING: [string, string][] = [
-  ['python3', '要算东西用 run_code 工具（JavaScript）。'],
-  ['python', '要算东西用 run_code 工具（JavaScript）。'],
-  ['node', '要算东西用 run_code 工具（JavaScript）。'],
-  ['npm', '这里装不了包。'],
-  ['curl', '这里不能上网，学校的数据用工具取。'],
-  ['wget', '这里不能上网，学校的数据用工具取。'],
+  ['node', '计算用 python，或 run_code 工具（JavaScript）。'],
+  ['npm', '软件包用 pip install 安装。'],
+  ['curl', '联网用 python；学校的数据用工具取。'],
+  ['wget', '联网用 python；学校的数据用工具取。'],
   ['sleep', '不需要等。'],
 ];
 
@@ -24,7 +22,7 @@ interface StartOptions {
   apps?: Record<string, any>;
 }
 
-const pendingHost = new Map<number, (r: HostReply) => void>();
+const pendingHost = new Map<number, (r: any) => void>();
 const outbox: unknown[] = [];
 let nextHost = 1;
 let shell: Shell | null = null;
@@ -37,6 +35,15 @@ function done(id: number, work: Promise<unknown>, fallback: (e: any) => unknown)
   );
 }
 
+/** 交给宿主做，等它答复。 */
+function askHost<T>(call: HostCall | PythonCall) {
+  return new Promise<T>((resolve) => {
+    const id = nextHost++;
+    pendingHost.set(id, resolve);
+    outbox.push({ type: 'host', id, call });
+  });
+}
+
 const g = globalThis as any;
 g.__shellStart = (json: string) => {
   const o: StartOptions = JSON.parse(json);
@@ -44,17 +51,12 @@ g.__shellStart = (json: string) => {
     studio = new Studio({
       mounts: o.mounts,
       apps: o.apps,
-      host: (call: HostCall) =>
-        new Promise<HostReply>((resolve) => {
-          const id = nextHost++;
-          pendingHost.set(id, resolve);
-          outbox.push({ type: 'host', id, call });
-        }),
+      host: (call: HostCall) => askHost<HostReply>(call),
     });
     shell = studio.shell;
   } else {
     studio = null;
-    shell = new Shell({ mounts: o.mounts, cwd: o.cwd ?? '/work', missing: REMI_MISSING });
+    shell = new Shell({ mounts: o.mounts, cwd: o.cwd ?? '/work', missing: REMI_MISSING, python: (call) => askHost<PythonReply>(call) });
   }
 };
 g.__shellExec = (id: number, command: string) => {

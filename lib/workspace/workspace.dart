@@ -9,6 +9,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
@@ -78,9 +79,10 @@ class WorkspaceFsError implements Exception {
 
 /// 外壳的一份环境。用完 [dispose]。
 class Workspace {
-  Workspace._(this._onHost);
+  Workspace._(this._onHost, this._mounts);
 
   final Future<Map<String, Object?>> Function(Map<String, Object?> call)? _onHost;
+  final List<Mount> _mounts;
   final _inbox = ReceivePort();
   final _errors = ReceivePort();
   SendPort? _worker;
@@ -89,7 +91,11 @@ class Workspace {
   final _waiting = <int, Completer<Map<String, Object?>>>{};
   String? _broken;
 
-  /// 一条命令最多跑多久（含试画、跑测试）。超了整个环境作废，要重开。
+  /// 正在跑的 python 有几个。
+  int _pythons = 0;
+
+  /// 一条命令最多跑多久（含试画、跑测试）。超了整个环境作废，要重开。python 有自己的时限，它在跑时
+  /// 不算在这里面。
   static const execTimeout = Duration(seconds: 90);
 
   /// [shell] 是 assets/miniapp/shell.js 的内容。[profile] 是 studio 或 remi；[apps] 只有 studio 用
@@ -103,7 +109,7 @@ class Workspace {
     Future<Map<String, Object?>> Function(Map<String, Object?> call)? onHost,
     String debugName = 'workspace',
   }) async {
-    final w = Workspace._(onHost);
+    final w = Workspace._(onHost, mounts);
     final ready = Completer<void>();
     w._inbox.listen((m) {
       switch (m) {
@@ -153,6 +159,28 @@ class Workspace {
   /// 读一个文件，不存在为 null。是文件夹、出不去等失败抛 [WorkspaceFsError]。
   Future<String?> read(String path) async => (await _fs('read', path))['content'] as String?;
 
+  /// [path] 在哪个真实文件夹里：挂载与其中的相对路径（以 / 开头）。在内存里的为空。
+  (DirMount, String)? _onDisk(String path) {
+    Mount? best;
+    for (final m in _mounts) {
+      if ((path == m.at || path.startsWith('${m.at}/')) && m.at.length > (best?.at.length ?? 0)) best = m;
+    }
+    return best is DirMount ? (best, path.substring(best.at.length)) : null;
+  }
+
+  /// 按字节读一个文件，不经过外壳，图片、PDF 这类大文件用它。不存在、或只在内存里（只有文字）为空。
+  /// [path] 是去掉了 . 与 .. 的绝对路径。
+  Future<Uint8List?> readBytes(String path) async {
+    final (mount, rest) = _onDisk(path) ?? (null, '');
+    if (mount == null) return null;
+    try {
+      return DirFs(mount.path, mount.limits).bytes(rest);
+    } on DirFsError catch (e) {
+      if (e.code == 'ENOENT') return null;
+      throw WorkspaceFsError(e.code, e.detail ?? e.code);
+    }
+  }
+
   /// 写一个文件（缺的上级文件夹一起建）。只读、超上限等失败抛 [WorkspaceFsError]。
   Future<void> write(String path, String content) => _fs('write', path, content);
 
@@ -172,11 +200,16 @@ class Workspace {
     final id = _next++;
     final c = _waiting[id] = Completer<Map<String, Object?>>();
     _worker!.send(message(id));
-    return c.future.timeout(timeout, onTimeout: () {
+    var used = Duration.zero;
+    const step = Duration(seconds: 1);
+    final clock = Timer.periodic(step, (_) {
+      if (_pythons > 0 || (used += step) < timeout || c.isCompleted) return;
+      final why = '超过 ${timeout.inSeconds} 秒没有结束';
       _waiting.remove(id);
-      _fail('超过 ${timeout.inSeconds} 秒没有结束');
-      throw TimeoutException('超过 ${timeout.inSeconds} 秒没有结束');
+      _fail(why);
+      c.completeError(TimeoutException(why));
     });
+    return c.future.whenComplete(clock.cancel);
   }
 
   void _fail(String why) {
@@ -190,10 +223,14 @@ class Workspace {
 
   Future<void> _host(int id, Map<String, Object?> call) async {
     Map<String, Object?> reply;
+    final python = call['op'] == 'python';
+    if (python) _pythons++;
     try {
       reply = await (_onHost?.call(call) ?? Future.value({'ok': false, 'text': '这里没有宿主'}));
     } catch (e) {
-      reply = {'ok': false, 'text': '$e'};
+      reply = {'ok': false, 'text': '$e', 'stdout': '', 'stderr': '$e\n', 'exitCode': 1};
+    } finally {
+      if (python) _pythons--;
     }
     _worker?.send(('reply', id, jsonEncode(reply)));
   }

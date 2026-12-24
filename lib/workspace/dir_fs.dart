@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 /// 一个文件夹挂载的规矩。
 class DirLimits {
@@ -43,8 +44,9 @@ class DirLimits {
       };
 }
 
-class _Fail implements Exception {
-  const _Fail(this.code, [this.detail]);
+/// 读写失败：[code] 是 ENOENT、EROFS 这类错误码。
+class DirFsError implements Exception {
+  const DirFsError(this.code, [this.detail]);
   final String code;
   final String? detail;
 }
@@ -63,17 +65,20 @@ class DirFs {
       return switch (op) {
         'stat' => _stat(path),
         'ls' => _ls(path),
-        'read' => _read(path),
-        'write' => _write(path, args.first! as String, append: false),
-        'append' => _write(path, args.first! as String, append: true),
+        'read' => utf8.decode(_read(path), allowMalformed: true),
+        'readBytes' => base64.encode(_read(path)),
+        'write' => _write(path, utf8.encode(args.first! as String), append: false),
+        'append' => _write(path, utf8.encode(args.first! as String), append: true),
+        'writeBytes' => _write(path, base64.decode(args.first! as String), append: false),
+        'appendBytes' => _write(path, base64.decode(args.first! as String), append: true),
         'mkdir' => _mkdir(path, recursive: args.firstOrNull == true),
         'rm' => _rm(path, recursive: args.elementAtOrNull(0) == true, force: args.elementAtOrNull(1) == true),
         'cp' => _cp(path, args.first! as String, recursive: args.elementAtOrNull(1) == true),
         'mv' => _mv(path, args.first! as String),
         'all' => _all(),
-        _ => throw _Fail('EINVAL', '不认识 $op'),
+        _ => throw DirFsError('EINVAL', '不认识 $op'),
       };
-    } on _Fail catch (f) {
+    } on DirFsError catch (f) {
       return {'e': f.code, 'm': ?f.detail};
     } on FileSystemException catch (e) {
       return {'e': _code(e), 'm': e.osError?.message ?? e.message};
@@ -96,8 +101,8 @@ class DirFs {
     final parts = <String>[];
     for (final p in path.split('/')) {
       if (p.isEmpty || p == '.') continue;
-      if (p == '..') throw const _Fail('EACCES', '不能出这个文件夹');
-      if (!limits.hidden && p.startsWith('.')) throw const _Fail('EACCES', '不能用点开头的名字');
+      if (p == '..') throw const DirFsError('EACCES', '不能出这个文件夹');
+      if (!limits.hidden && p.startsWith('.')) throw const DirFsError('EACCES', '不能用点开头的名字');
       parts.add(p);
     }
     // 路上不许有链接：链接可能指到外面。
@@ -105,7 +110,7 @@ class DirFs {
     for (final p in parts) {
       at = '$at/$p';
       if (FileSystemEntity.typeSync(at, followLinks: false) == FileSystemEntityType.link) {
-        throw const _Fail('EACCES', '不认链接');
+        throw const DirFsError('EACCES', '不认链接');
       }
     }
     return at;
@@ -114,13 +119,18 @@ class DirFs {
   FileSystemEntityType _type(String abs) => FileSystemEntity.typeSync(abs, followLinks: false);
 
   void _writable() {
-    if (limits.readOnly) throw const _Fail('EROFS');
+    if (limits.readOnly) throw const DirFsError('EROFS');
   }
+
+  /// 一个文件的全部字节。
+  Uint8List bytes(String path) => _read(path);
 
   Object? _stat(String path) {
     final abs = _abs(path);
     final st = FileStat.statSync(abs);
     return switch (st.type) {
+      // 文件夹还没建：里面是空的。
+      FileSystemEntityType.notFound when abs == root => {'t': 'd', 'm': 0},
       FileSystemEntityType.notFound => null,
       FileSystemEntityType.directory => {'t': 'd', 'm': st.modified.millisecondsSinceEpoch},
       _ => {'t': 'f', 's': st.size, 'm': st.modified.millisecondsSinceEpoch},
@@ -130,12 +140,14 @@ class DirFs {
   List<Map<String, String>> _ls(String path) {
     final abs = _abs(path);
     switch (_type(abs)) {
+      case FileSystemEntityType.notFound when abs == root:
+        return const [];
       case FileSystemEntityType.notFound:
-        throw const _Fail('ENOENT');
+        throw const DirFsError('ENOENT');
       case FileSystemEntityType.directory:
         break;
       default:
-        throw const _Fail('ENOTDIR');
+        throw const DirFsError('ENOTDIR');
     }
     final out = <Map<String, String>>[];
     for (final e in Directory(abs).listSync(followLinks: false)) {
@@ -148,15 +160,15 @@ class DirFs {
     return out;
   }
 
-  String _read(String path) {
+  Uint8List _read(String path) {
     final abs = _abs(path);
     switch (_type(abs)) {
       case FileSystemEntityType.notFound:
-        throw const _Fail('ENOENT');
+        throw const DirFsError('ENOENT');
       case FileSystemEntityType.directory:
-        throw const _Fail('EISDIR');
+        throw const DirFsError('EISDIR');
       default:
-        return utf8.decode(File(abs).readAsBytesSync(), allowMalformed: true);
+        return File(abs).readAsBytesSync();
     }
   }
 
@@ -167,24 +179,23 @@ class DirFs {
       case FileSystemEntityType.directory:
         return;
       case FileSystemEntityType.notFound:
-        throw const _Fail('ENOENT');
+        throw const DirFsError('ENOENT');
       default:
-        throw const _Fail('ENOTDIR');
+        throw const DirFsError('ENOTDIR');
     }
   }
 
-  Object? _write(String path, String content, {required bool append}) {
+  Object? _write(String path, List<int> bytes, {required bool append}) {
     _writable();
     final abs = _abs(path);
     _parent(abs);
     final type = _type(abs);
-    if (type == FileSystemEntityType.directory) throw const _Fail('EISDIR');
+    if (type == FileSystemEntityType.directory) throw const DirFsError('EISDIR');
     final exists = type != FileSystemEntityType.notFound;
-    final bytes = utf8.encode(content);
     final old = exists ? File(abs).lengthSync() : 0;
     final size = append ? old + bytes.length : bytes.length;
     if (limits.maxFileBytes case final max? when size > max) {
-      throw _Fail('EFBIG', '单个文件最多 ${_kb(max)}');
+      throw DirFsError('EFBIG', '单个文件最多 ${_kb(max)}');
     }
     _room(files: exists ? 0 : 1, bytes: size - old);
     File(abs).writeAsBytesSync(bytes, mode: append ? FileMode.append : FileMode.write, flush: true);
@@ -197,26 +208,26 @@ class DirFs {
     switch (_type(abs)) {
       case FileSystemEntityType.directory:
         if (recursive) return null;
-        throw const _Fail('EEXIST');
+        throw const DirFsError('EEXIST');
       case FileSystemEntityType.notFound:
         if (!recursive) _parent(abs);
         Directory(abs).createSync(recursive: true);
         return null;
       default:
-        throw const _Fail('EEXIST');
+        throw const DirFsError('EEXIST');
     }
   }
 
   Object? _rm(String path, {required bool recursive, required bool force}) {
     _writable();
     final abs = _abs(path);
-    if (abs == root) throw const _Fail('EPERM', '不能删挂载点本身');
+    if (abs == root) throw const DirFsError('EPERM', '不能删挂载点本身');
     switch (_type(abs)) {
       case FileSystemEntityType.notFound:
         if (force) return null;
-        throw const _Fail('ENOENT');
+        throw const DirFsError('ENOENT');
       case FileSystemEntityType.directory:
-        if (!recursive) throw const _Fail('EISDIR');
+        if (!recursive) throw const DirFsError('EISDIR');
         Directory(abs).deleteSync(recursive: true);
       default:
         File(abs).deleteSync();
@@ -231,10 +242,10 @@ class DirFs {
     _parent(dest);
     switch (_type(src)) {
       case FileSystemEntityType.notFound:
-        throw const _Fail('ENOENT');
+        throw const DirFsError('ENOENT');
       case FileSystemEntityType.directory:
-        if (!recursive) throw const _Fail('EISDIR');
-        if (dest == src || dest.startsWith('$src/')) throw const _Fail('EINVAL', '不能复制到自己里面');
+        if (!recursive) throw const DirFsError('EISDIR');
+        if (dest == src || dest.startsWith('$src/')) throw const DirFsError('EINVAL', '不能复制到自己里面');
         final files = _files(src);
         _room(files: files.length, bytes: files.fold(0, (n, f) => n + f.lengthSync()));
         Directory(dest).createSync(recursive: true);
@@ -246,7 +257,7 @@ class DirFs {
       default:
         final size = File(src).lengthSync();
         final type = _type(dest);
-        if (type == FileSystemEntityType.directory) throw const _Fail('EISDIR');
+        if (type == FileSystemEntityType.directory) throw const DirFsError('EISDIR');
         final old = type == FileSystemEntityType.notFound ? 0 : File(dest).lengthSync();
         _room(files: type == FileSystemEntityType.notFound ? 1 : 0, bytes: size - old);
         File(src).copySync(dest);
@@ -258,22 +269,22 @@ class DirFs {
     _writable();
     final src = _abs(from);
     final dest = _abs(to);
-    if (src == root) throw const _Fail('EPERM', '不能挪挂载点本身');
+    if (src == root) throw const DirFsError('EPERM', '不能挪挂载点本身');
     _parent(dest);
     final type = _type(src);
-    if (type == FileSystemEntityType.notFound) throw const _Fail('ENOENT');
-    if (dest.startsWith('$src/')) throw const _Fail('EINVAL', '不能挪到自己里面');
+    if (type == FileSystemEntityType.notFound) throw const DirFsError('ENOENT');
+    if (dest.startsWith('$src/')) throw const DirFsError('EINVAL', '不能挪到自己里面');
     final there = _type(dest);
     if (type == FileSystemEntityType.directory) {
       if (there == FileSystemEntityType.directory) {
-        if (Directory(dest).listSync().isNotEmpty) throw const _Fail('ENOTEMPTY');
+        if (Directory(dest).listSync().isNotEmpty) throw const DirFsError('ENOTEMPTY');
         Directory(dest).deleteSync();
       } else if (there != FileSystemEntityType.notFound) {
-        throw const _Fail('ENOTDIR');
+        throw const DirFsError('ENOTDIR');
       }
       Directory(src).renameSync(dest);
     } else {
-      if (there == FileSystemEntityType.directory) throw const _Fail('EISDIR');
+      if (there == FileSystemEntityType.directory) throw const DirFsError('EISDIR');
       File(src).renameSync(dest);
     }
     return null;
@@ -297,11 +308,11 @@ class DirFs {
     if ((maxFiles == null || files <= 0) && (maxBytes == null || bytes <= 0)) return;
     final all = _files(root);
     if (maxFiles != null && files > 0 && all.length + files > maxFiles) {
-      throw _Fail('ENOSPC', '最多 $maxFiles 个文件');
+      throw DirFsError('ENOSPC', '最多 $maxFiles 个文件');
     }
     if (maxBytes != null && bytes > 0) {
       final used = all.fold(0, (n, f) => n + f.lengthSync());
-      if (used + bytes > maxBytes) throw _Fail('ENOSPC', '这里一共只能放 ${_kb(maxBytes)}');
+      if (used + bytes > maxBytes) throw DirFsError('ENOSPC', '这里一共只能放 ${_kb(maxBytes)}');
     }
   }
 

@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../python/python.dart';
 import '../workspace/dir_fs.dart';
 import '../workspace/file_tools.dart';
 import '../workspace/workspace.dart';
@@ -10,34 +13,93 @@ import 'skills.dart';
 /// 外壳脚本，工作区与建应用共用。
 Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 
+/// 工作区路径 [path]（/work、/files 下的）对应磁盘上的哪个文件，相对路径从 /work 算。不在这两个
+/// 文件夹里，或文件不存在时为空。[work]、[files] 是它们在磁盘上的位置。
+File? fileInWorkspace(String path, {required String? work, required String? files}) {
+  final segments = <String>[if (!path.startsWith('/')) 'work'];
+  for (final s in path.split('/')) {
+    if (s == '..') {
+      if (segments.isNotEmpty) segments.removeLast();
+    } else if (s.isNotEmpty && s != '.') {
+      segments.add(s);
+    }
+  }
+  final folder = switch (segments.firstOrNull) { 'work' => work, 'files' => files, _ => null };
+  if (folder == null) return null;
+  final file = File([folder, ...segments.skip(1)].join('/'));
+  if (!file.existsSync()) return null;
+  // 代码能在 /work 里建符号链接，指到外面的不认。
+  return file.resolveSymbolicLinksSync().startsWith('${Directory(folder).resolveSymbolicLinksSync()}/') ? file : null;
+}
+
 /// 一段对话（或一个自动任务）的工作区：read、write、edit、bash 四件工具在里面干活，
 /// 太长的工具结果也存在这里（见 `ToolBox.run`）。
 ///
 /// 挂载：
-/// - /work：可读写，只属于这段对话。对话存着时是磁盘上的文件夹（[workDir]），跟着对话
-///   保存、删对话时一起删；不存时在内存里，换对话就没了。
+/// - /work：可读写，只属于这段对话。对话存着时在 [workDir]，跟着对话保存、删对话时一起删；
+///   不存时在临时文件夹里，换对话时删掉。
+/// - /files：用户在这段对话里发来的文件，只读。放在 [filesDir]，存与删同 /work。
 /// - /skills：做法说明，只读（见 `skills.dart`）。
 /// - /apps：用户装的迷你应用的源码，只读，一个应用一个文件夹。
-/// - /tmp：内存里，用完即弃。
+/// - /tmp：临时文件夹，用完即弃。
+/// - /system/fonts：手机自带的字体，只读，画图时用。路径与安卓上一致。
 ///
 /// 第一次用到时才起（要开一个 isolate、载入外壳脚本），一段对话一个，换对话时 [dispose]。
 class ChatWorkspace {
-  ChatWorkspace({required this.shell, this.workDir, this.apps, this.skills = builtinSkills});
+  ChatWorkspace({
+    required this.shell,
+    this.workDir,
+    this.filesDir,
+    this.apps,
+    this.skills = builtinSkills,
+    this.fontsDir = systemFonts,
+    Python? python,
+  }) : _python = python ?? Python.shared;
 
   /// 外壳脚本（assets/miniapp/shell.js）。
   final Future<String> Function() shell;
 
-  /// /work 在磁盘上的位置；为空时放在内存里。
+  /// /work、/files 在磁盘上的位置；为空时放在临时文件夹里。
   final String? workDir;
+  final String? filesDir;
+
+  /// 手机的字体在磁盘上的位置，没有这个文件夹时不挂。
+  final String fontsDir;
 
   /// /apps 下挂哪些应用。
   final Future<List<DirMount>> Function()? apps;
+
+  final Python _python;
+
+  /// 正在跑的 python 等它完成就停，见 [stopPython]。
+  var _stop = Completer<void>();
 
   /// /skills 下放哪几份，起工作区时定下。
   List<Skill> skills;
 
   /// /work 的上限：一个文件、文件个数、总大小。
   static const limits = DirLimits(maxFileBytes: 5 * 1024 * 1024, maxFiles: 500, maxBytes: 50 * 1024 * 1024);
+
+  static const systemFonts = '/system/fonts';
+
+  static const _tmpLimits = DirLimits(maxFiles: 2000, maxBytes: 200 * 1024 * 1024);
+
+  late final Directory _tmp = Directory.systemTemp.createTempSync('remi-chat-');
+  bool _tmpMade = false;
+
+  String _tmpDir(String name) {
+    _tmpMade = true;
+    return (Directory('${_tmp.path}/$name')..createSync()).path;
+  }
+
+  /// 用户发来的文件放在磁盘上的哪里（/files）。
+  String get filesPath => filesDir ?? _tmpDir('files');
+
+  /// /work 在磁盘上的位置。
+  late final String _workPath = workDir ?? _tmpDir('work');
+
+  /// 工作区里的一个文件，见 [fileInWorkspace]。
+  File? fileAt(String path) => fileInWorkspace(path, work: _workPath, files: filesPath);
 
   Future<FileTools>? _files;
   Workspace? _ws;
@@ -55,22 +117,34 @@ class ChatWorkspace {
   }
 
   Future<FileTools> _start() async {
+    final skillsDir = _tmpDir('skills');
+    for (final MapEntry(key: path, value: content) in skillFiles(skills).entries) {
+      final file = File('$skillsDir/$path');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(content);
+    }
+    final mounts = [
+      DirMount('/work', _workPath, limits: limits),
+      DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
+      DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
+      DirMount('/skills', skillsDir, readOnly: true),
+      if (Directory(fontsDir).existsSync()) DirMount(systemFonts, fontsDir, readOnly: true),
+      ...?await apps?.call(),
+    ];
+    for (final m in mounts) {
+      await Directory(m.path).create(recursive: true);
+    }
     final ws = await Workspace.start(
       shell: await shell(),
       profile: 'remi',
       cwd: '/work',
       debugName: 'chat-workspace',
-      mounts: [
-        switch (workDir) {
-          final String dir => DirMount('/work', dir, limits: limits),
-          null => MemoryMount('/work', const {}),
-        },
-        MemoryMount('/skills', skillFiles(skills), readOnly: true),
-        ...?await apps?.call(),
-      ],
+      mounts: mounts,
+      onHost: (call) => _runPython(call, mounts),
     );
     if (_disposed) {
       ws.dispose();
+      _dropTmp();
       throw StateError('工作区已经关了');
     }
     _ws = ws;
@@ -91,10 +165,36 @@ class ChatWorkspace {
     }
   }
 
+  Future<Map<String, Object?>> _runPython(Map<String, Object?> call, List<DirMount> mounts) async {
+    final stdin = call['stdin'] as String?;
+    final r = await _python.run(
+      (call['args']! as List<Object?>).cast(),
+      mounts: [for (final m in mounts) (at: m.at, folder: m.path, writable: !m.readOnly)],
+      cwd: call['cwd']! as String,
+      environment: (call['env']! as Map<String, Object?>).cast(),
+      stdin: stdin == null ? null : base64Decode(stdin),
+      stopped: _stop.future,
+    );
+    return {'stdout': base64Encode(r.stdout), 'stderr': r.stderr, 'exitCode': r.exitCode};
+  }
+
+  /// 停下正在跑的 python（用户按了停止）。
+  void stopPython() {
+    _stop.complete();
+    _stop = Completer();
+  }
+
   void dispose() {
     _disposed = true;
+    stopPython();
     _ws?.dispose();
     _ws = null;
     _files = null;
+    _dropTmp();
+  }
+
+  void _dropTmp() {
+    if (_tmpMade) _tmp.deleteSync(recursive: true);
+    _tmpMade = false;
   }
 }
