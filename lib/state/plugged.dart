@@ -4,6 +4,8 @@
 /// [timetablesProvider]。直接找仓库取的只剩不该被改的：登录、提交、付款。
 library;
 
+import 'dart:developer' show log;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
@@ -72,6 +74,15 @@ Future<TermTimetable> fetchCurrentTimetable(Ref ref, {required bool undergraduat
   return ref.watch(timetablesProvider(undergraduate)).current();
 }
 
+/// 学期清单、课表、校历备注取回来多久以内，自动打开时不再联网。下拉刷新、点重试不受限制。
+const timetableMaxAge = Duration(hours: 6);
+
+/// [fetchedAt] 取的课表还新不新鲜。时刻在以后的（改过手机的钟）不算。
+bool timetableFresh(DateTime fetchedAt, DateTime now) {
+  final age = now.difference(fetchedAt);
+  return !age.isNegative && age < timetableMaxAge;
+}
+
 class PluggedTimetables implements TimetableSource {
   PluggedTimetables(this.school, this._kernel);
 
@@ -90,6 +101,19 @@ class PluggedTimetables implements TimetableSource {
 
   /// 默认学期的课表。
   Future<TermTimetable> current() async => timetable(defaultTerm(await terms()));
+
+  /// 存着的默认学期的课表，学期清单与课表都要新鲜。没有、旧了、读不懂都是 null。
+  Future<TermTimetable?> storedCurrent(DateTime now) async {
+    try {
+      final terms = await cachedTerms();
+      if (terms == null || terms.value.isEmpty || !timetableFresh(terms.fetchedAt, now)) return null;
+      final cached = await cachedTimetable(defaultTerm(terms.value));
+      return cached != null && timetableFresh(cached.fetchedAt, now) ? cached.value : null;
+    } on Object catch (error, stack) {
+      log('读不出存着的课表，当作没有', name: 'timetable', error: error, stackTrace: stack);
+      return null;
+    }
+  }
 
   @override
   Future<TermTimetable> timetable(Term term) => apply(term, school.timetable(term));
