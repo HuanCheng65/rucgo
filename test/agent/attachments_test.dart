@@ -62,6 +62,7 @@ void main() {
     Future<void> unreadable(String name, List<int> bytes, UnreadableFile reason) => expectLater(
         pick(name, bytes: bytes), throwsA(isA<UnreadableFileException>().having((e) => e.reason, 'reason', reason)));
     await unreadable('旧.doc', [0xD0, 0xCF, 0x11, 0xE0, 0, 0], UnreadableFile.legacyOffice);
+    await unreadable('有密码.xlsx', [0xD0, 0xCF, 0x11, 0xE0, 0, 0], UnreadableFile.broken);
     await unreadable('a.zip', [0x50, 0x4B, 3, 4, 0], UnreadableFile.unsupported);
     await unreadable('坏.pdf', utf8.encode('%PDF-1.7 坏了'), UnreadableFile.broken);
   });

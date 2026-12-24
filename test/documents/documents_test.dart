@@ -1,8 +1,10 @@
 /// 样本由 python-docx、python-pptx、openpyxl、reportlab 生成（test/fixtures/documents/）。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:rucgo/documents/office.dart';
@@ -44,6 +46,16 @@ void main() {
     expect([for (final s in sheets) s.name], ['考试', '空']);
     expect(sheets[1].rows, isEmpty);
     expect(sheetCsv(sheets[0]), '课程,日期,时间,人数\n"高数, 上",2027-01-08,14:00,60\n英语,2027-01-09 09:30,,31.5\n');
+  });
+
+  test('Excel：问卷导出的表格里，没填的格子标成共用文字却没有编号，当作空格子', () {
+    final zip = ZipDecoder().decodeBytes(sample('exams.xlsx').readAsBytesSync());
+    const path = 'xl/worksheets/sheet1.xml';
+    final xml = utf8.decode(zip.findFile(path)!.content);
+    final blank = xml.replaceFirst('</row>', '<c r="E1" t="s"/><c r="F1" t="s"><v></v></c></row>');
+    expect(blank, isNot(xml));
+    zip.addFile(ArchiveFile.string(path, blank));
+    expect(readXlsx(ZipEncoder().encode(zip)).first.rows.first, ['课程', '日期', '时间', '人数']);
   });
 
   test('PDF：扫描页、图表页附页面图，文字页与只有表格线的页不附', () async {
