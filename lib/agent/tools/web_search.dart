@@ -95,7 +95,7 @@ class WebSearchTool extends AgentTool {
     try {
       found = await web.papers.search(query);
     } on PaperSearchUnavailable catch (error) {
-      throw WebSearchUnavailable(_reasons(error.failed));
+      throw WebSearchUnavailable(_reasons(error.failed), blocked: error.blocked);
     }
     final items = <String, ViewItem>{};
     final results = [

@@ -1,10 +1,12 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:html/dom.dart' show Element;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
 import '../agent/campus/outline.dart' show clean;
 import 'engine.dart' show hasChinese, webAddress;
+import 'search.dart' show WebSearcher;
 
 /// 查什么论文。[words] 与 [author] 至少有一项。
 class PaperQuery {
@@ -82,9 +84,12 @@ class PaperResults {
 
 /// 几个来源都查不了。与查了没有结果分开。
 class PaperSearchUnavailable implements Exception {
-  const PaperSearchUnavailable(this.failed);
+  const PaperSearchUnavailable(this.failed, {this.blocked});
 
   final Map<String, String> failed;
+
+  /// 其中要求验证的一个来源的名称。
+  final String? blocked;
 
   @override
   String toString() => '无法查询论文：${[for (final MapEntry(:key, :value) in failed.entries) '$key $value'].join('；')}';
@@ -92,9 +97,12 @@ class PaperSearchUnavailable implements Exception {
 
 /// 一个来源这次查不了。
 class PaperSourceFailure implements Exception {
-  const PaperSourceFailure(this.reason);
+  const PaperSourceFailure(this.reason, {this.verify});
 
   final String reason;
+
+  /// 要求验证时，用户要打开的网页。
+  final Uri? verify;
 }
 
 /// 一个论文来源。
@@ -116,9 +124,28 @@ abstract class PaperSource {
 class PaperSearcher {
   PaperSearcher({required this.sources});
 
+  static const _verify = '要求验证';
+
   final List<PaperSource> sources;
 
   static const limit = 10;
+
+  final _restUntil = <PaperSource, DateTime>{};
+
+  /// 要求验证、现在停用着的来源，和要打开的网页。
+  final blocked = ValueNotifier<Map<PaperSource, Uri>>(const {});
+
+  /// 用户在 [source] 的网页上完成验证以后再查一次，能用了就恢复。
+  Future<bool> recheck(PaperSource source) async {
+    try {
+      await source.search(const PaperQuery(words: '数字经济'));
+    } on Exception {
+      return false;
+    }
+    _restUntil.remove(source);
+    blocked.value = {...blocked.value}..remove(source);
+    return true;
+  }
 
   Future<PaperResults> search(PaperQuery query) async {
     final failed = <String, String>{};
@@ -127,16 +154,29 @@ class PaperSearcher {
       for (final source in sources)
         if (source.answers(query))
           () async {
+            if (_restUntil[source]?.isAfter(DateTime.now()) ?? false) {
+              failed[source.name] = _verify;
+              return;
+            }
             try {
               found[source] = await source.search(query);
+              if (blocked.value.containsKey(source)) blocked.value = {...blocked.value}..remove(source);
             } on DioException catch (error) {
               failed[source.name] = _reason(error);
             } on PaperSourceFailure catch (error) {
               failed[source.name] = error.reason;
+              if (error.verify case final Uri page) {
+                _restUntil[source] = DateTime.now().add(WebSearcher.verifyRest);
+                blocked.value = {...blocked.value, source: page};
+              }
             }
           }(),
     ]);
-    if (found.isEmpty) throw PaperSearchUnavailable(failed);
+    final waiting = sources.where((s) => failed.containsKey(s.name) && blocked.value.containsKey(s)).firstOrNull;
+    // 查到的几家都没有，要求验证的那家还没查：不能说成没有。
+    if (found.values.every((papers) => papers.isEmpty) && (found.isEmpty || waiting != null)) {
+      throw PaperSearchUnavailable(failed, blocked: waiting?.name);
+    }
     // 按 sources 的先后合并，不按谁先回来：同一次查询每次的顺序一样。
     return PaperResults(
       mergePapers([for (final s in sources) if (found[s] case final papers?) (s.weight(query), papers)]).take(limit).toList(),
@@ -391,14 +431,12 @@ class BaiduScholar extends PaperSource {
 
   @override
   Future<List<Paper>> search(PaperQuery query) async {
+    final address = Uri.https('xueshu.baidu.com', '/s', {
+      'wd': [if (query.author case final String author) 'author:($author)', query.words].join(' ').trim(),
+    });
     final ({Uri url, String html}) opened;
     try {
-      opened = await open(
-        Uri.https('xueshu.baidu.com', '/s', {
-          'wd': [if (query.author case final String author) 'author:($author)', query.words].join(' ').trim(),
-        }),
-        until: _result,
-      );
+      opened = await open(address, until: _result);
     } on Object {
       throw const PaperSourceFailure('打不开');
     }
@@ -406,7 +444,7 @@ class BaiduScholar extends PaperSource {
     if (opened.url.host.startsWith('wappass.') ||
         opened.url.host.startsWith('seccaptcha') ||
         (page.querySelector('title')?.text ?? '').contains('安全验证')) {
-      throw const PaperSourceFailure('要求验证');
+      throw PaperSourceFailure('要求验证', verify: address);
     }
     if (opened.url.host != 'xueshu.baidu.com') throw const PaperSourceFailure('打不开');
     return [

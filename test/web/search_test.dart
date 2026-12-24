@@ -67,6 +67,15 @@ void main() {
     expect(urls(hits).last, 'https://douyin.com');
   });
 
+  test('只有跳转地址的一条按网站和标题合并，留下原网址', () {
+    final jump = WebHit(url: Uri.parse('https://www.google.com.hk/goto?url=A'), title: '全国奖学金评选通知', site: 'www.moe.gov.cn');
+    final real = WebHit(url: Uri.parse('https://moe.gov.cn/a'), title: '全国奖学金评选通知 - 教育部', site: 'moe.gov.cn');
+    for (final (a, b) in [(jump, real), (real, jump)]) {
+      final hits = mergeHits(query, {const GoogleEngine(): EnginePage([a]), const BingEngine(): EnginePage([b])});
+      expect(urls(hits), ['https://moe.gov.cn/a']);
+    }
+  });
+
   testWidgets('一家卡住时只多等三秒，备用的不查', (tester) async {
     final asked = <String>[];
     final searcher = WebSearcher(
@@ -176,7 +185,7 @@ void main() {
     );
     await expectLater(
       searcher.search(query),
-      throwsA(isA<WebSearchUnavailable>().having((e) => e.blocked, 'blocked', engine)),
+      throwsA(isA<WebSearchUnavailable>().having((e) => e.blocked, 'blocked', 'a')),
     );
     expect(searcher.blocked.value.keys, [engine]);
     expect(await searcher.recheck(engine), isFalse);

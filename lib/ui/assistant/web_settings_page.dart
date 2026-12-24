@@ -8,7 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/web_access.dart';
-import '../../web/engine.dart';
+import '../../web/search.dart' show BlockedSite;
 import '../browser/browser.dart';
 import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart' show SettingsInputRow;
@@ -22,13 +22,10 @@ String webValue(L10n l10n, WebSettings settings) => switch (settings) {
       _ => l10n.webWayEngines,
     };
 
-/// 打开 [engine] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。
-Future<bool> verifyEngine(BuildContext context, WidgetRef ref, WebEngine engine) async {
-  final searcher = ref.read(webSearcherProvider);
-  final page = searcher.blocked.value[engine];
-  if (page == null) return true;
-  await openInApp(context, page, engine.name);
-  return searcher.recheck(engine);
+/// 打开 [site] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。
+Future<bool> verifySite(BuildContext context, BlockedSite site) async {
+  await openInApp(context, site.page, site.name);
+  return site.recheck();
 }
 
 /// Remi › 联网：开关、从哪里搜、论文来源。
@@ -41,7 +38,7 @@ class WebSettingsPage extends ConsumerWidget {
     final settings = ref.watch(webSettingsProvider);
     final notifier = ref.read(webSettingsProvider.notifier);
     final engines = settings.way == WebWay.engines;
-    final blocked = settings.on && engines ? ref.watch(blockedEnginesProvider).keys.firstOrNull : null;
+    final blocked = settings.on ? ref.watch(blockedSitesProvider).firstOrNull : null;
 
     // 至少留一项：只剩它开着时关不掉。
     Widget toggle(Iterable<String> group, String id, String name) {
@@ -65,7 +62,7 @@ class WebSettingsPage extends ConsumerWidget {
               title: l10n.webBlocked(blocked.name),
               body: l10n.webBlockedNote,
               actionLabel: l10n.webVerify,
-              onAction: () => verifyEngine(context, ref, blocked),
+              onAction: () => verifySite(context, blocked),
             ),
           SettingsGroup(
             first: true,

@@ -104,6 +104,8 @@ class BaiduEngine extends WebEngine {
     for (final box in page.querySelectorAll(result)) {
       final url = _address(box);
       if (url == null || _own.contains(url.host) || url.host.endsWith('.recommend_list.baidu.com')) continue;
+      // 百度用户发的动态。
+      if (url.host == 'mbd.baidu.com' && url.path.contains('dtlanding')) continue;
       final title = box.querySelector('h3');
       // 标题前的「官方」等标记。
       for (final tag in title?.querySelectorAll('.cos-tag') ?? const <Element>[]) {
@@ -166,7 +168,8 @@ class GoogleEngine extends WebEngine {
     }
   }
 
-  static bool _isGoogle(Uri url) => url.host == 'google.com' || url.host.endsWith('.google.com');
+  /// 有的网络会被转到各地的域名，如 `www.google.com.hk`。
+  static bool _isGoogle(Uri url) => RegExp(r'(^|\.)google\.(com?\.)?[a-z]{2,3}$').hasMatch(url.host);
 
   /// 结果的地址有三种：直接是原网址；`/url?q=原网址`；`/goto?url=编码`，编码解不开，
   /// 留着，读这一页时跟着跳转走。Google 自己的其他链接不是结果。
@@ -203,8 +206,7 @@ class GoogleEngine extends WebEngine {
       at.host == 'sorry.google.com' || at.path.startsWith('/sorry') || page.querySelector('#captcha-form') != null;
 }
 
-/// 搜狗。在电脑上每次都直接要求验证，没有见到真实的结果页：选择器照公开资料写，
-/// 手机上测过再决定它是不是仍作备用。
+/// 搜狗。中文网页多，手机版结果还写着发布日期。
 class SogouEngine extends WebEngine {
   const SogouEngine();
 
@@ -215,10 +217,7 @@ class SogouEngine extends WebEngine {
   String get name => '搜狗';
 
   @override
-  bool get spare => true;
-
-  @override
-  double weight(WebQuery query) => hasChinese(query.text) ? 0.6 : 0.3;
+  double weight(WebQuery query) => hasChinese(query.text) ? 0.8 : 0.3;
 
   /// 时间范围只有一天、一周、一月、一年几档，取能盖住 [WebQuery.since] 的最小一档。
   @override
@@ -240,10 +239,27 @@ class SogouEngine extends WebEngine {
   }
 
   @override
-  String get result => '.vrwrap h3 a, .rb h3 a';
+  String get result => '[id^="sogou_vr_"] a[href*="pcurl="], .vrwrap h3 a, .rb h3 a';
 
   @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
+    // 手机版：跳转地址的参数里带着原网址。标题有的在链接里面，有的在外面。
+    for (final box in page.querySelectorAll('[id^="sogou_vr_"]')) {
+      final title = box.querySelector('h3');
+      final link = title?.querySelector('a[href*="pcurl="]') ?? (title?.parent?.localName == 'a' ? title?.parent : null);
+      final url = webAddress(_parameter(link?.attributes['href'], 'pcurl'));
+      if (title == null || url == null || _own.contains(url.host)) continue;
+      final hit = hitOf(title: title, url: url, snippet: box.querySelector('.click-sugg-content, p'));
+      if (hit == null) continue;
+      final date = _date.firstMatch(box.querySelector('[class*="footer__saPartLeft"]')?.text ?? '');
+      yield WebHit(
+        url: hit.url,
+        title: hit.title,
+        site: hit.site,
+        snippet: hit.snippet,
+        date: date == null ? null : DateTime.tryParse(date[0]!),
+      );
+    }
     for (final box in page.querySelectorAll('.vrwrap, .rb')) {
       final link = box.querySelector('h3 a[href]');
       if (link == null) continue;
@@ -257,6 +273,21 @@ class SogouEngine extends WebEngine {
         site: _isSogou(url) ? clean(box.querySelector('cite')?.text ?? '').split(RegExp(r'[\s›/-]')).first : null,
         snippet: box.querySelector('.space-txt, .attribute-centent, .ft'),
       );
+    }
+  }
+
+  static final _date = RegExp(r'\d{4}-\d{2}-\d{2}');
+
+  /// 搜狗自己的搜索页，不是结果。
+  static const _own = {'www.sogou.com', 'm.sogou.com', 'pic.sogou.com', 'v.sogou.com'};
+
+  static String? _parameter(String? href, String name) {
+    final raw = href == null ? null : RegExp('[?&]$name=([^&]+)').firstMatch(href)?[1];
+    if (raw == null) return null;
+    try {
+      return Uri.decodeComponent(raw);
+    } on ArgumentError {
+      return null;
     }
   }
 

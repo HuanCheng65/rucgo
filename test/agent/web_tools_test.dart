@@ -11,7 +11,6 @@ import 'package:rucgo/agent/tools/web_fetch.dart';
 import 'package:rucgo/agent/tools/web_search.dart';
 import 'package:rucgo/web/access.dart';
 import 'package:rucgo/web/engine.dart';
-import 'package:rucgo/web/engines.dart';
 import 'package:rucgo/web/open_web.dart';
 import 'package:rucgo/web/papers.dart';
 import 'package:rucgo/web/search.dart';
@@ -131,11 +130,11 @@ void main() {
     expect(none['note'], contains('没有找到'));
 
     final failing = _setup(
-      search: _Search((_) => throw const WebSearchUnavailable('必应要求验证', blocked: BingEngine())),
+      search: _Search((_) => throw const WebSearchUnavailable('必应要求验证', blocked: '必应')),
     );
     final run = await failing.box.run(const ToolCall(id: 'x', name: 'web_search', arguments: '{"query":"a"}'));
     expect(run.content, allOf(contains('必应要求验证'), contains('error')));
-    expect((run.error! as WebSearchUnavailable).blocked, isA<BingEngine>());
+    expect((run.error! as WebSearchUnavailable).blocked, '必应');
 
     final papers = await _call(failing.box, 'web_search', {'query': 'a', 'type': 'paper'});
     expect(papers['error'], contains('来源要求验证'));

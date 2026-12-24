@@ -94,10 +94,10 @@ void main() {
   testWidgets('默认开着、用搜索引擎；每组至少留一项', (tester) async {
     final container = await open(tester);
     await save(tester, 'engines');
-    for (final name in ['允许联网', '必应', '百度', 'Google', '360 搜索', '百度学术', 'OpenAlex', 'arXiv']) {
+    for (final name in ['允许联网', '必应', '百度', '搜狗', 'Google', '360 搜索', '百度学术', 'OpenAlex', 'arXiv']) {
       expect(on(tester, name), isTrue, reason: name);
     }
-    for (final name in ['必应', '百度', 'Google']) {
+    for (final name in ['必应', '百度', '搜狗', 'Google']) {
       await tester.tap(row(name));
       await tester.pumpAndSettle();
     }

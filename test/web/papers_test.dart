@@ -121,6 +121,33 @@ void main() {
     );
   });
 
+  test('百度学术要求验证：别家没有时不说成没有，停用到验证完为止', () async {
+    var verified = false;
+    var asked = 0;
+    final scholar = BaiduScholar(open: (address, {until}) async {
+      asked++;
+      return (
+        url: verified ? address : Uri.parse('https://wappass.baidu.com/x'),
+        html: '<div class="result"><h3 class="c-title"><a href="//xueshu.baidu.com/p">论文</a></h3></div>',
+      );
+    });
+    final searcher = PaperSearcher(sources: [scholar, OpenAlex(dio: _answer({'results': <Object>[]}).$1)]);
+    const query = PaperQuery(words: '红楼梦');
+    for (var i = 0; i < 2; i++) {
+      await expectLater(
+        searcher.search(query),
+        throwsA(isA<PaperSearchUnavailable>().having((e) => e.blocked, 'blocked', '百度学术')),
+      );
+    }
+    expect(asked, 1);
+    expect(searcher.blocked.value[scholar]?.host, 'xueshu.baidu.com');
+    expect(await searcher.recheck(scholar), isFalse);
+    verified = true;
+    expect(await searcher.recheck(scholar), isTrue);
+    expect(searcher.blocked.value, isEmpty);
+    expect((await searcher.search(query)).papers, hasLength(1));
+  });
+
   test('一个来源额度用完时用另一个；都不行时说明原因；中文不查 arXiv', () async {
     final (busy, _) = _answer(null, status: 429);
     final (arxiv, sent) = _answer(_feed);

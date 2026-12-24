@@ -51,6 +51,28 @@ void main() {
     ]);
   });
 
+  test('搜狗手机版：原网址在跳转地址的参数里，日期在来源旁边', () {
+    expect(
+      _read(const SogouEngine(), 'https://m.sogou.com/web/searchList.jsp?keyword=x', '''
+<div class="reactResult" id="sogou_vr_30010582_1"><a href="./id=1/tc?rcer=a&amp;&amp;title=x&amp;pcurl=https%3A%2F%2Fcs.pku.edu.cn%2Finfo.htm%3Fa%3D1&amp;url=x"><h3><em>夏令营</em>通知</h3></a>
+<div class="text click-sugg-content">报名条件</div><div class="footer__saPartLeft_bf22"><span>北京大学</span><span>2026-05-29</span></div></div>
+<div class="vrResult" id="sogou_vr_3_3"><h3><a class="resultLink" href="./id=2/tc?pcurl=https%3A%2F%2Fbaike.sogou.com%2Fv1.htm">百科</a></h3><p>说明</p></div>
+<div class="reactResult" id="sogou_vr_4_4"><h3><a href="./tc?pcurl=http%3A%2F%2Fwww.sogou.com%2F">更多</a></h3></div>
+<div class="vrResult" id="sogou_vr_5_5" style="display:none"></div>'''),
+      [
+        ('夏令营通知', 'https://cs.pku.edu.cn/info.htm?a=1', '报名条件', DateTime(2026, 5, 29)),
+        ('百科', 'https://baike.sogou.com/v1.htm', '说明', null),
+      ],
+    );
+  });
+
+  test('Google 转到香港域名时照样取出目标网站', () {
+    final page = const GoogleEngine().parse(Uri.parse('https://www.google.com.hk/search?q=x'), '''
+<div><a href="/goto?url=CAES"><span role="text">https://www.mcm.edu.cn</span><div role="heading">数学建模竞赛</div></a></div>
+<div><a href="/search?q=y"><div role="heading">更多</div></a></div>''', _today);
+    expect(page.hits.single.site, 'www.mcm.edu.cn');
+  });
+
   test('百度：网址取自 mu，去掉百度自己的推荐，「几天前」换成日期', () {
     expect(
       _read(const BaiduEngine(), 'https://www.baidu.com/s?wd=x', '''

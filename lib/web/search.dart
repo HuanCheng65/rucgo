@@ -36,14 +36,27 @@ enum EngineFailure {
   final String label;
 }
 
+/// 一家要求验证、现在停用着的搜索引擎或论文来源。
+class BlockedSite {
+  const BlockedSite({required this.name, required this.page, required this.recheck});
+
+  final String name;
+
+  /// 验证时打开的网页。
+  final Uri page;
+
+  /// 用户验证以后再查一次，能用了就恢复。
+  final Future<bool> Function() recheck;
+}
+
 /// 搜不了。与搜了没有结果分开，不能说成「没有」。
 class WebSearchUnavailable implements Exception {
   const WebSearchUnavailable(this.reason, {this.blocked});
 
   final String reason;
 
-  /// 其中要求验证的一家。用户完成验证后可以再搜。
-  final WebEngine? blocked;
+  /// 其中要求验证的一家的名称。用户完成验证后可以再搜。
+  final String? blocked;
 
   @override
   String toString() => '无法搜索：$reason';
@@ -106,7 +119,7 @@ class WebSearcher implements WebSearch {
     if (pages.isEmpty) {
       throw WebSearchUnavailable(
         [for (final MapEntry(:key, :value) in failed.entries) '$key${value.label}'].join('，'),
-        blocked: engines.where(blocked.value.containsKey).firstOrNull,
+        blocked: engines.where(blocked.value.containsKey).firstOrNull?.name,
       );
     }
     return WebResults(hits.take(limit).toList(), failed: failed);
@@ -174,12 +187,26 @@ List<WebHit> mergeHits(WebQuery query, Map<WebEngine, EnginePage> pages) {
       final key = pageKey(hit.url);
       if (!matches(query, hit) || !seen.add(key)) continue;
       place++;
-      (merged[key] ??= _Merged(hit, merged.length)).add(hit, engine.weight(query) / place);
+      final same = merged[key] ?? merged.values.where((m) => _samePage(m.hit, hit)).firstOrNull;
+      (same ?? (merged[key] = _Merged(hit, merged.length))).add(hit, engine.weight(query) / place);
     }
   }
   final sorted = merged.values.toList()
     ..sort((a, b) => a.score == b.score ? a.order.compareTo(b.order) : b.score.compareTo(a.score));
   return [for (final m in sorted) m.hit];
+}
+
+/// 网址是不是搜索引擎自己的跳转地址。
+bool _redirects(WebHit hit) => hit.site != hit.url.host.toLowerCase();
+
+/// 其中一条只有跳转地址、比不了网址时，看网站和标题。标题过长时各家会截断，所以开头相同就算。
+bool _samePage(WebHit a, WebHit b) {
+  if (_redirects(a) == _redirects(b)) return false;
+  String site(WebHit h) => h.site.startsWith('www.') ? h.site.substring(4) : h.site;
+  String title(WebHit h) => h.title.toLowerCase().replaceAll(RegExp(r'[^0-9a-z\u4e00-\u9fff]'), '');
+  if (site(a) != site(b)) return false;
+  final (x, y) = (title(a), title(b));
+  return x.length >= 6 && y.length >= 6 && (x.startsWith(y) || y.startsWith(x));
 }
 
 class _Merged {
@@ -196,7 +223,7 @@ class _Merged {
     _sum += points;
     _count++;
     hit = WebHit(
-      url: hit.url,
+      url: _redirects(hit) ? other.url : hit.url,
       title: hit.title,
       site: hit.site,
       snippet: hit.snippet.length >= other.snippet.length ? hit.snippet : other.snippet,
