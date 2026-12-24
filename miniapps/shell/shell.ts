@@ -37,6 +37,23 @@ export function clip(s: string) {
   return out + note;
 }
 
+/** 交给宿主运行的一条 python 命令。stdin 与结果的 stdout 是 base64。 */
+export interface PythonCall {
+  op: 'python';
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+  stdin?: string;
+}
+
+export interface PythonReply {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+export type RunPython = (call: PythonCall) => Promise<PythonReply>;
+
 export interface ShellOptions {
   mounts: MountSpec[];
   cwd: string;
@@ -44,6 +61,8 @@ export interface ShellOptions {
   commands?: CustomCommand[];
   /** 模型常顺手去找、这里没有的命令：名字与该用什么。 */
   missing?: [string, string][];
+  /** 给了才有 python、python3、pip、pip3。 */
+  python?: RunPython;
 }
 
 export interface ShellResult {
@@ -303,7 +322,7 @@ export class Shell {
       fs: this.fs,
       cwd: opts.cwd,
       commands: [...COMMANDS],
-      customCommands: [...(opts.commands ?? []), ...missing],
+      customCommands: [...(opts.commands ?? []), ...(opts.python ? pythonCommands(opts.python) : []), ...missing],
       // 死循环靠它挡住；每条命令在 QuickJS 里约 0.1 ms。
       executionLimits: { maxCommandCount: 20000, maxLoopIterations: 20000 },
       env: { HOME: opts.cwd, PATH: '/bin' },
@@ -361,6 +380,22 @@ export class Shell {
   }
 }
 
+function pythonCommands(run: RunPython) {
+  const command = (name: string, before: string[]) =>
+    defineCommand(name, async (args, ctx) => {
+      const r = await run({
+        op: 'python',
+        args: [...before, ...args],
+        cwd: ctx.cwd,
+        // HOME、PATH 由 Python 那边定。
+        env: Object.fromEntries(Object.entries(ctx.exportedEnv ?? {}).filter(([k]) => !['HOME', 'PATH', 'PWD', 'OLDPWD'].includes(k))),
+        // ctx.stdin 一个字符一个字节。
+        stdin: ctx.stdin ? btoa(ctx.stdin as unknown as string) : undefined,
+      });
+      return { stdout: atob(r.stdout), stdoutKind: 'bytes', stderr: r.stderr, exitCode: r.exitCode };
+    });
+  return [command('python', []), command('python3', []), command('pip', ['-m', 'pip']), command('pip3', ['-m', 'pip'])];
+}
 
 function defineMissing(name: string, hint: string) {
   return defineCommand(name, async () => ({ stdout: '', stderr: `${name}：这个环境没有 ${name}。${hint}\n`, exitCode: 127 }));

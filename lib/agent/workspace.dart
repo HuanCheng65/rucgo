@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show rootBundle;
 
+import '../python/python.dart';
 import '../workspace/dir_fs.dart';
 import '../workspace/file_tools.dart';
 import '../workspace/workspace.dart';
@@ -24,7 +26,8 @@ Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 ///
 /// 第一次用到时才起（要开一个 isolate、载入外壳脚本），一段对话一个，换对话时 [dispose]。
 class ChatWorkspace {
-  ChatWorkspace({required this.shell, this.workDir, this.filesDir, this.apps, this.skills = builtinSkills});
+  ChatWorkspace({required this.shell, this.workDir, this.filesDir, this.apps, this.skills = builtinSkills, Python? python})
+      : _python = python ?? Python.shared;
 
   /// 外壳脚本（assets/miniapp/shell.js）。
   final Future<String> Function() shell;
@@ -35,6 +38,11 @@ class ChatWorkspace {
 
   /// /apps 下挂哪些应用。
   final Future<List<DirMount>> Function()? apps;
+
+  final Python _python;
+
+  /// 正在跑的 python 等它完成就停，见 [stopPython]。
+  var _stop = Completer<void>();
 
   /// /skills 下放哪几份，起工作区时定下。
   List<Skill> skills;
@@ -71,18 +79,29 @@ class ChatWorkspace {
   }
 
   Future<FileTools> _start() async {
+    final skillsDir = _tmpDir('skills');
+    for (final MapEntry(key: path, value: content) in skillFiles(skills).entries) {
+      final file = File('$skillsDir/$path');
+      await file.parent.create(recursive: true);
+      await file.writeAsString(content);
+    }
+    final mounts = [
+      DirMount('/work', workDir ?? _tmpDir('work'), limits: limits),
+      DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
+      DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
+      DirMount('/skills', skillsDir, readOnly: true),
+      ...?await apps?.call(),
+    ];
+    for (final m in mounts) {
+      await Directory(m.path).create(recursive: true);
+    }
     final ws = await Workspace.start(
       shell: await shell(),
       profile: 'remi',
       cwd: '/work',
       debugName: 'chat-workspace',
-      mounts: [
-        DirMount('/work', workDir ?? _tmpDir('work'), limits: limits),
-        DirMount('/files', filesPath, readOnly: true, limits: const DirLimits(hidden: false)),
-        DirMount('/tmp', _tmpDir('tmp'), limits: _tmpLimits),
-        MemoryMount('/skills', skillFiles(skills), readOnly: true),
-        ...?await apps?.call(),
-      ],
+      mounts: mounts,
+      onHost: (call) => _runPython(call, mounts),
     );
     if (_disposed) {
       ws.dispose();
@@ -107,8 +126,28 @@ class ChatWorkspace {
     }
   }
 
+  Future<Map<String, Object?>> _runPython(Map<String, Object?> call, List<DirMount> mounts) async {
+    final stdin = call['stdin'] as String?;
+    final r = await _python.run(
+      (call['args']! as List<Object?>).cast(),
+      mounts: [for (final m in mounts) (at: m.at, folder: m.path, writable: !m.readOnly)],
+      cwd: call['cwd']! as String,
+      environment: (call['env']! as Map<String, Object?>).cast(),
+      stdin: stdin == null ? null : base64Decode(stdin),
+      stopped: _stop.future,
+    );
+    return {'stdout': base64Encode(r.stdout), 'stderr': r.stderr, 'exitCode': r.exitCode};
+  }
+
+  /// 停下正在跑的 python（用户按了停止）。
+  void stopPython() {
+    _stop.complete();
+    _stop = Completer();
+  }
+
   void dispose() {
     _disposed = true;
+    stopPython();
     _ws?.dispose();
     _ws = null;
     _files = null;
