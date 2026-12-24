@@ -31,7 +31,7 @@ class Python {
   static final shared = Python();
 
   /// 现在用的是哪一份。由 .github/workflows/python.yml 做好上传，换新的时改这一行。
-  static const current = (sha256: '011fa3d8a4c4b57b1aee4b29c8241ed64846e46e2772e70d5de031b2aece73bb', size: 24547790);
+  static const current = (sha256: 'b5633a0f4385246970ac730a76ad9f888fcb13353501f182ca334de022a6c878', size: 24547790);
 
   /// 标准库按次版本分开放，pip 装的库也是：换了次版本，以前装的不能再用。
   static const _version = '3.13';
