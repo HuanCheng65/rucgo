@@ -129,6 +129,7 @@ sealed class StepTopic {
       'conversationSearch' => ConversationSearchTopic(s('query')),
       'ask' => const AskTopic(),
       'activitySearch' => ActivitySearchTopic(scope: s('scope')!, query: s('query')),
+      'activityDetail' => ActivityDetailTopic(s('name')),
       'activityJoin' => ActivityJoinTopic(s('name')),
       'visitorBook' => VisitorBookTopic(listing: b('listing')),
       'cardLoss' => CardLossTopic(unloss: b('unloss')),
@@ -538,6 +539,16 @@ class ActivitySearchTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'activitySearch', 'scope': scope, 'query': ?query};
+}
+
+/// 看一个活动的简介。[name] 取不到（编号不对）时为空。
+class ActivityDetailTopic extends StepTopic {
+  const ActivityDetailTopic(this.name);
+
+  final String? name;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'activityDetail', 'name': ?name};
 }
 
 /// 报名一个活动。[name] 取不到（编号不对）时为空。

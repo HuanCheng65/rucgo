@@ -387,7 +387,7 @@ OpeningBlock contextBlock({
       'term': OpeningFact('本学期', term.code == null ? term.term.name : '${term.code}（${term.term.name}）'),
     for (final MapEntry(:key, :value) in (places ?? const {}).entries) 'place:$key': OpeningFact('常用地点「$key」', value),
     if (apps != null && apps.isNotEmpty) 'apps': OpeningFact('已安装的应用', apps.join('、')),
-    if (services != null && services.isNotEmpty) 'services': OpeningFact('已接入的外部服务', services.join('、')),
+    if (services != null && services.isNotEmpty) 'services': _services(services),
   };
   final lines = [
     for (final MapEntry(:key, :value) in facts.entries)
@@ -413,6 +413,14 @@ OpeningBlock contextBlock({
       if (services == null) 'services',
     },
   );
+}
+
+OpeningFact _services(List<String> names) => OpeningFact('已接入的外部服务', names.join('、'));
+
+/// 只有外部服务一行的 `<context>`：后台的任务对话没有身份、地点那些，见 `state/tasks.dart`。
+OpeningBlock serviceContext(List<String> names) {
+  final line = _services(names);
+  return OpeningBlock(tag: contextTag, text: '${line.label}：${line.value}', facts: {'services': line});
 }
 
 /// 一条用户消息：各段用一个标签包好，用户原话放在 `<user_message>` 里。

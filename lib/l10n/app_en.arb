@@ -2148,6 +2148,7 @@
   "assistantStepActivityJoined": "Checked joined activities",
   "assistantStepActivitySearch": "Searched activities for “{query}”",
   "assistantStepActivities": "Checked upcoming activities",
+  "assistantStepActivityDetail": "Viewed activity “{name}”",
   "assistantStepJoinActivity": "Registered for {name}",
   "assistantStepJoin": "Registered for an activity",
   "assistantStepVisitorInfo": "Checked visitor booking options",

@@ -31,6 +31,7 @@ import '../agent/tasks/task_store.dart';
 import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
+import '../agent/prompt.dart' show serviceContext;
 import '../agent/tool.dart';
 import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart' show Plugin;
@@ -50,6 +51,7 @@ import 'chat_log.dart';
 import 'chat_log_writer.dart';
 import 'authorization.dart' show authLogProvider, authStoreProvider;
 import 'hall_history.dart';
+import 'mcp.dart' show mcpHubProvider, mcpServersProvider, taskServices;
 import 'mail.dart' show mailAccountsProvider, mailDeskProvider;
 import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import 'places.dart';
@@ -484,6 +486,7 @@ Future<TaskRunResult> _run(
     desk: () => c.read(mailDeskProvider),
     task: task,
   );
+  final services = await taskServices(() => c.read(mcpServersProvider.future), () => c.read(mcpHubProvider));
   await warmHooks(app, agentPromptSession);
   final prompt = await sessionPrompt(kernel, taskPromptInput(directory, now, mail: mail != null));
   thread.restore([...pluginEvents(log), HistoryReplaced(now, fresh ? const [] : taskHistory(log))]);
@@ -492,6 +495,8 @@ Future<TaskRunResult> _run(
   // 停在提问上的，上级转来的话就是回答。
   final asked = linked && message != null ? thread.pendingAsk(AskUserTool.toolName) : null;
   final last = thread.history.lastOrNull;
+  // 接入了哪些外部服务，写在这段对话的第一条里（与主对话的 `<context>` 同一行字），Remi 才知道可以查。
+  final opening = last == null && services.names.isNotEmpty ? '\n${serviceContext(services.names).block}' : '';
   final closing = [
     if (asked == null && last != null && last.role == ChatRole.assistant)
       for (final call in last.toolCalls)
@@ -517,7 +522,7 @@ Future<TaskRunResult> _run(
   final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts, skills: prompt.skills);
   final box = ToolBox(
     prompt.tools,
-    deferred: prompt.deferred,
+    deferred: [...prompt.deferred, ...services.tools],
     apps: miniAppSource(() => c.read(capabilityRegistryProvider)),
     authorization: auth,
     codeRuntime: loadCodeRuntime,
@@ -543,7 +548,7 @@ Future<TaskRunResult> _run(
   thread
     ..add(WokenUp(now))
     ..add(asked == null
-        ? QuestionPosted(now, ChatMessage.user(block), before: closing)
+        ? QuestionPosted(now, ChatMessage.user('$block$opening'), before: closing)
         : QuestionPosted(now, ChatMessage.tool(callId: asked, content: block), answers: asked));
 
   // 主对话途中发来的：用户的原话，之后的工具也看得到。

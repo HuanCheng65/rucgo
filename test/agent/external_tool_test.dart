@@ -96,6 +96,20 @@ void main() {
       expect(await hub.agentTools([_server.copyWith(enabled: false)]), isEmpty);
     });
 
+    test('任务对话只给声明了只读的；读不出清单、连不上时当作没有', () async {
+      final both = McpHub((_) async => _Session([_weather, _send], (_, _) async => const McpResult([])));
+      final task = await taskServices(() async => const [_server], () => both);
+      expect([for (final t in task.tools) t.name], ['example_maps_weather']);
+      expect(task.names, ['天气服务']);
+
+      // 只有要确认的工具：不列这个服务。
+      final writes = McpHub((_) async => _Session([_send], (_, _) async => const McpResult([])));
+      expect((await taskServices(() async => const [_server], () => writes)).names, isEmpty);
+      final down = McpHub((_) async => throw const McpFailure('连接超时'));
+      expect((await taskServices(() async => const [_server], () => down)).tools, isEmpty);
+      expect((await taskServices(() async => throw StateError('读不出'), () => both)).tools, isEmpty);
+    });
+
     test('工具清单取一次就留着，改了地址才重取', () async {
       var connects = 0;
       final hub = McpHub((_) async {
