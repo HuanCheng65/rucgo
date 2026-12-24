@@ -5,13 +5,16 @@ import 'package:rucgo/calendar/calendar_plan.dart';
 import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/state/calendar_sync.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/finance.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/repair.dart';
 import 'package:rucgo/state/settings.dart';
 import 'package:rucgo/state/smartcard.dart';
 import 'package:rucgo/state/snapshots.dart';
 import 'package:rucgo/state/sources.dart';
+import 'package:rucgo/state/term_calendar.dart';
 import 'package:rucgo/systems/cache.dart';
+import 'package:rucgo/systems/finance/finance_repository.dart';
 import 'package:rucgo/systems/graduate/course_tints.dart';
 import 'package:rucgo/systems/graduate/graduate_repository.dart';
 import 'package:rucgo/systems/graduate/timetable.dart';
@@ -77,6 +80,68 @@ void main() {
     });
   });
 
+  test('缴费：上次取的 6 小时内不联网；刷新、点重试照样取', () async {
+    var now = DateTime(2026, 12, 25, 9);
+    final finance = _Finance(FinanceRecord(fees: const [], payouts: const [], fetchedAt: now));
+    ProviderContainer start() => ProviderContainer.test(retry: (_, _) => null, overrides: [
+          financeRepositoryProvider.overrideWithValue(finance),
+          sourceClockProvider.overrideWithValue(() => now),
+        ]);
+
+    now = now.add(const Duration(hours: 5));
+    var container = start()..listen(financeProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(container.read(financeProvider).record, isNotNull);
+    expect((finance.fetches, container.read(financeProvider).refreshing), (0, false));
+    await container.read(financeProvider.notifier).load();
+    expect(finance.fetches, 1);
+
+    // 刚打开、还在看存着的那份时就刷新：也要取。
+    container = start()..listen(financeProvider, (_, _) {});
+    final gentle = container.read(financeProvider.notifier).load(maxAge: const Duration(hours: 6));
+    await container.read(financeProvider.notifier).load();
+    await gentle;
+    expect(finance.fetches, 2);
+
+    now = now.add(const Duration(hours: 2));
+    start().listen(financeProvider, (_, _) {});
+    await pumpEventQueue();
+    expect(finance.fetches, 3);
+  });
+
+  test('校历、本月账单存着：重开 App 时没过期不联网，过了月的账单不用', () async {
+    final disk = MemorySnapshots();
+    final portal = _Portal();
+    final card = _Card();
+    Future<(TermCalendar, MonthlyBill)> open() async {
+      final c = ProviderContainer(retry: (_, _) => null, overrides: [
+        portalRepositoryProvider.overrideWithValue(portal),
+        smartcardRepositoryProvider.overrideWithValue(card),
+        snapshotStoreProvider.overrideWithValue(disk),
+      ]);
+      final result =
+          (await c.read(termCalendarProvider.future), await c.read(monthlyBillProvider(billMonthKey(thisMonth())).future));
+      await pumpEventQueue();
+      c.dispose();
+      return result;
+    }
+
+    await open();
+    final (term, bill) = await open();
+    expect((portal.schedules, card.bills), (1, 1));
+    expect(term.milestones.map((m) => m.kind), [MilestoneKind.termStart, MilestoneKind.vacation]);
+    expect((bill.total, bill.items.single.category), (1200, '餐饮消费'));
+
+    final old = disk.files['monthlyBill']!;
+    final body = old.value! as Map<String, Object?>;
+    disk.files['monthlyBill'] = Cached(
+      value: {...body, 'data': {...body['data']! as Map<String, Object?>, 'month': '2020-01'}},
+      fetchedAt: old.fetchedAt,
+    );
+    await open();
+    expect(card.bills, 2);
+  });
+
   test('报修：取到时记下报过修、还有没有在办的', () async {
     final prefs = MemoryPrefs();
     final repo = _Repairs();
@@ -130,7 +195,13 @@ void main() {
 class _Card implements SmartcardRepository {
   /// 现在绑着的房间，只有它查得到电量。
   String? room = '532';
-  int bindings = 0, powers = 0;
+  int bindings = 0, powers = 0, bills = 0;
+
+  @override
+  Future<MonthlyBill> monthlyBill(String month) async {
+    bills++;
+    return const MonthlyBill(total: 1200, items: [BillItem(category: '餐饮消费', amount: 1200)]);
+  }
 
   @override
   Future<MyDorm?> myDorm() async {
@@ -221,8 +292,41 @@ class _Exams implements UndergraduateRepository {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('没用到 ${invocation.memberName}');
 }
 
-class _Portal implements PortalRepository {
+class _Finance implements FinanceRepository {
+  _Finance(this.stored);
+
+  final FinanceRecord stored;
   int fetches = 0;
+
+  @override
+  Future<FinanceRecord?> cached() async => stored;
+
+  @override
+  Future<FinanceRecord> fetch() async {
+    fetches++;
+    return stored;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('没用到 ${invocation.memberName}');
+}
+
+class _Portal implements PortalRepository {
+  int fetches = 0, schedules = 0;
+
+  @override
+  Future<List<ScheduleDay>> schedule({required DateTime from, required DateTime to}) async {
+    schedules++;
+    final now = DateTime.now(), today = DateTime(now.year, now.month, now.day);
+    ScheduleDay day(DateTime day, String title) => ScheduleDay(day: day, events: [
+          ScheduleEvent(title: title, location: '', note: '', category: '', categoryId: CalendarNotes.category, from: day, to: day),
+        ]);
+    return [
+      day(today.subtract(const Duration(days: 30)), '学期开始'),
+      day(today.add(const Duration(days: 30)), '学生寒假开始'),
+    ];
+  }
+
   Cached<CalendarNotes>? _stored;
 
   @override

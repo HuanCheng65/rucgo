@@ -141,10 +141,27 @@ final monthlyBillProvider = FutureProvider.family<MonthlyBill, String>(
   (ref, month) => ref.plugged(
     billData,
     month,
-    ref.source(Sources.monthlyBill, () => _repo(ref).monthlyBill(month), argument: month, plugs: const [billData]),
+    ref.source(
+      Sources.monthlyBill,
+      () => _repo(ref).monthlyBill(month),
+      argument: month,
+      // 只存本月的，「今天」页要用。
+      snapshot: month == billMonthKey(thisMonth()) ? _monthlyBillSnapshot : null,
+      plugs: const [billData],
+    ),
   ),
   name: Sources.monthlyBill.name,
   dependencies: const [],
+);
+
+/// 存着的是哪个月的账单写在里面，读到别的月份的当作没有。
+final _monthlyBillSnapshot = SnapshotCodec<MonthlyBill>(
+  encode: (bill) => {'month': billMonthKey(thisMonth()), 'bill': monthlyBillCodec.encode(bill)},
+  decode: (json) {
+    final m = json as Map<String, dynamic>;
+    if (m['month'] != billMonthKey(thisMonth())) throw FormatException('存着的是 ${m['month']} 的账单');
+    return monthlyBillCodec.decode(m['bill']);
+  },
 );
 
 /// 账单接口认的月份写法，如 `2026-11`。
