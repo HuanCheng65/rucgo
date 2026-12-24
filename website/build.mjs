@@ -33,11 +33,19 @@ const font = (name) => {
   }
   return `/fonts/${fontFiles[name]}`;
 };
+// 中文用 MiSans（与海报一致）。直接用 npm 包 misans 里按小米官方切片范围分好的 woff2，
+// 原样放在站内、不改字形；浏览器按 unicode-range 只下载用到的切片。官方要求注明使用了 MiSans，见页脚。
+const MISANS = 'node_modules/misans/lib/Normal';
+const misansFiles = [];
+const misansFaces = [[400, 'Regular'], [500, 'Medium'], [600, 'Semibold'], [700, 'Bold']].map(([w, name]) => {
+  const css = readFileSync(`${MISANS}/MiSans-${name}.min.css`, 'utf8');
+  return css.replace(/\/\*\[\d+\]\*\//g, '')
+    .replace(/font-weight:\d+/g, `font-weight:${w}`)
+    .replace(/url\('([^']+\.woff2)'\)/g, (m, f) => { misansFiles.push(f); return `url(/fonts/misans/${f})`; });
+}).join('\n');
 const faces = [
   `@font-face{font-family:Manrope;font-weight:200 800;font-display:swap;src:url(${font('manrope')}) format("woff2")}`,
-  ...[400, 500, 600, 700].map(
-    (w) => `@font-face{font-family:"Noto Sans SC";font-weight:${w};font-display:swap;src:url(${font(`notosc-${w}`)}) format("woff2")}`,
-  ),
+  misansFaces,
   `@font-face{font-family:"Material Symbols Rounded";font-weight:400;font-display:block;src:url(${font('symbols')}) format("woff2")}`,
 ].join('\n');
 swap('<style>', `<style>\n${faces}`);
@@ -120,6 +128,8 @@ writeFileSync('dist/index.html', s);
 writeFileSync('dist/releases.html', r);
 mkdirSync('dist/fonts');
 for (const [name, file] of Object.entries(fontFiles)) cpSync(`fonts/${name}.woff2`, `dist/fonts/${file}`);
+mkdirSync('dist/fonts/misans');
+for (const f of new Set(misansFiles)) cpSync(`${MISANS}/${f}`, `dist/fonts/misans/${f}`);
 cpSync('favicon.svg', 'dist/favicon.svg');
 writeFileSync('dist/_headers', '/fonts/*\n  Cache-Control: public, max-age=31536000, immutable\n');
 console.log(`dist/ 已生成，二维码指向 ${site}/download`);
