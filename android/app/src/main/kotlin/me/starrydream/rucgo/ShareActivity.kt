@@ -3,6 +3,7 @@ package me.starrydream.rucgo
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import es.antonborri.home_widget.HomeWidgetLaunchIntent
@@ -23,6 +24,16 @@ import kotlin.concurrent.thread
  * 无关；存下的待办在同一份文件里，App 回到前台时重读。
  */
 class ShareActivity : FlutterActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ShaderCache.restore(applicationContext)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        ShaderCache.save(applicationContext)
+    }
+
     override fun getDartEntrypointFunctionName() = "shareMain"
 
     override fun getBackgroundMode() = BackgroundMode.transparent
