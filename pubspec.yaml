@@ -226,6 +226,8 @@ flutter:
     - assets/miniapp/tsc/
     # 各版本的更新说明：关于页「本次更新」读当前版本的那份 .md。
     - docs/release-notes/
+    # 图文版的更新说明，只留当前这一版。
+    - assets/whats_new/
     # 「关于」页上的应用图标，取自安卓启动图标（mipmap 里的图 Flutter 读不到）。
     - assets/icon/app.png
     # 「开源许可」页要列出 Manrope 的许可证原文。

@@ -795,6 +795,7 @@ class RucButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.icon,
+    this.detail,
     this.primary = false,
     this.muted = false,
     this.busy = false,
@@ -808,6 +809,9 @@ class RucButton extends StatelessWidget {
   /// 清空、删除这类，字用人大红。
   final bool danger;
   final IconData? icon;
+
+  /// 跟在字后面、淡一档的一个数（安装包的大小）。
+  final String? detail;
   final VoidCallback? onPressed;
   final bool primary;
 
@@ -870,6 +874,15 @@ class RucButton extends StatelessWidget {
                             ],
                             Text(label,
                                 style: context.type.button.copyWith(color: fg)),
+                            if (detail case final detail?) ...[
+                              const SizedBox(width: Gap.s),
+                              Flexible(
+                                child: Text(detail,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
+                              ),
+                            ],
                           ],
                         ),
                   ),
