@@ -514,7 +514,13 @@ Future<TaskRunResult> _run(
   final texts = [for (final w in words) w.text];
   final images = c.read(imageInputStoreProvider).support(llm);
   // 任务自己的 /work：后台每一遍与任务对话共用，这一遍跑完就关。
-  final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts, skills: prompt.skills);
+  final workspace = ChatWorkspace(
+    shell: loadShell,
+    workDir: store.workDir(task.id),
+    filesDir: store.filesDir(task.id),
+    apps: UserApps.sourceMounts,
+    skills: prompt.skills,
+  );
   final box = ToolBox(
     prompt.tools,
     deferred: prompt.deferred,

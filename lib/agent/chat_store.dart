@@ -155,6 +155,9 @@ abstract interface class ChatStore {
   /// 为空：工作区放在内存里。
   String? workDir(String id);
 
+  /// 用户在这段对话里发来的文件（工作区的 /files）放在哪，删对话时一起删。不存在磁盘上的为空。
+  String? filesDir(String id);
+
   Future<void> delete(String id);
 
   /// 删光（退出登录、用户在存储空间页删除）。
@@ -176,6 +179,9 @@ class MemoryChatStore implements ChatStore {
 
   @override
   String? workDir(String id) => null;
+
+  @override
+  String? filesDir(String id) => null;
 
   @override
   Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, value)]);
@@ -231,6 +237,9 @@ class FileChatStore implements ChatStore {
 
   @override
   String workDir(String id) => '${directory.path}/$id.work';
+
+  @override
+  String filesDir(String id) => '${_filesOf(id).path}/sent';
 
   /// 文件名只认字母、数字、下划线与点，免得记录里的名字指到目录外面去。
   File _attached(String id, String name) {
