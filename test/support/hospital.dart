@@ -52,13 +52,15 @@ String hospitalBookingBlock({
   String at = '2026-12-28 09:20',
   bool cancel = true,
 }) => '''
-<div id="sub0" class="block12"><div class="block12a"><div>
+<div id="block12a" class="block12a"><div>
 <div class="block12d">就诊人：张三&nbsp;&nbsp;状态：$state</div><div class="block12d">门诊号码：1234567890</div>
 <div class="block12d">$department&nbsp;&nbsp;-&nbsp;&nbsp;普通门诊</div><div class="block12d">建议候诊时间：$at</div>
 <div class="block12d">预约序号：32614</div>${cancel ? '''<input onclick="cancel('77','88','900001');">''' : ''}<!-- onclick="cancel('1','2','3');" -->
-</div></div></div>''';
+</div></div>''';
 
-String hospitalBookings(List<String> blocks) => '<form><input name="startday"></form>${blocks.join()}';
+/// 几条记录都在同一个 `.block12` 里（2026-12-25 看学校网页确认）。
+String hospitalBookings(List<String> blocks) =>
+    '<form><input name="startday"></form><div id="sub0" class="block12">${blocks.join()}</div>';
 
 const hospitalMedical = '''
 <form><input name="startday"></form><table><tr><td>姓名：张三</td></tr><tr><td>科室</td><td>性质</td><td>日期</td></tr>
@@ -73,8 +75,10 @@ const hospitalInvoice = '''
 <tr><td>张三</td><td>糠酸莫米松乳膏</td><td>1</td><td>18.6元</td></tr><tr><td>张三</td><td>氯雷他定片</td><td>2</td><td>13.8元</td></tr></table>''';
 
 const hospitalCheckups = '''
-<form><input name="startday"></form><h1>体检报告</h1><div id="sub0" class="block12"><div class="block12d">体检人员：张三</div>
-<div class="block12d">检测编号：T2026</div><div class="block12d">报告日期：2026-09-08</div></div>''';
+<form><input name="startday"></form><h1>体检报告</h1><div id="sub0" class="block12"><div><div class="block12d">体检人员：张三</div>
+<div class="block12d">检测编号：T2026</div><div class="block12d">报告日期：2026-09-08</div></div>
+<div><div class="block12d">体检人员：张三</div><div class="block12d">检测编号：T2025</div>
+<div class="block12d">报告日期：2025-09-09</div></div></div>''';
 
 final hospitalCheckup = '<script>PDFJS.getDocument("data:application/pdf;base64,${base64.encode(utf8.encode('%PDF-1.4'))}")</script>';
 

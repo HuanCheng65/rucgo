@@ -50,6 +50,14 @@ tool/build_release.sh --target-platform android-arm64   # 只要 arm64，包小�
 
 脚本要求工作区干净，否则提交号对不上包里的内容。没传提交号的 release 构建会失败；debug 包不对外发，版本名是 `+dev`。
 
+## 还原堆栈
+
+release 包不带函数名与行号，日志里的 Dart 堆栈只有地址。`tool/build_release.sh` 把符号文件放在 `build/symbols/`，`ci.yml` 作为名字以 `symbols-` 开头的产物另存 14 天，发版时附在 GitHub Release 里。符号文件要与包来自同一次打包、同一架构：
+
+```sh
+flutter symbolize -d app.android-arm64.symbols -i 堆栈.txt
+```
+
 ## 签名
 
 release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.android/`：
@@ -76,7 +84,7 @@ release 包用正式证书签，证书与密码不进仓库，放在本机 `~/.a
 1. 改 `pubspec.yaml` 的 `version`，写好更新说明：`docs/release-notes/<版本名>.md` 是分组的完整版（`## 分组`、`- **要点** 一句说明`），0.1.0-beta.3 起的更新面板与关于页「本次更新」按组显示；`docs/release-notes/<版本名>.txt` 是逐行的简版（一行一条），留给还不认分组的旧版应用。一起单独提交（`chore(release): 0.1.0-beta.1`）。功能较多的版本再做图文版，见下面「图文版更新说明」。
 2. 给这个提交打标签 `v` 加版本名（`v0.1.0-beta.1`），与 main 一起推到 GitHub（`git push origin main v0.1.0-beta.1`）。
 
-推到 main 触发 `.github/workflows/ci.yml`：跑静态分析与测试，通过后三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），留作产物 14 天。
+推到 main 触发 `.github/workflows/ci.yml`：跑静态分析与测试，同时三台机器各打一个架构的包（`tool/build_release.sh --split-per-abi --target-platform …`），留作产物 14 天。
 
 推标签触发 `.github/workflows/release.yml`，不再另打一遍包：
 

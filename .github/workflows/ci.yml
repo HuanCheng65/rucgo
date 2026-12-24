@@ -1,4 +1,4 @@
-# 日常构建：推到 main、开 PR、手动触发时跑静态分析与测试，再按安卓架构各打一个
+# 日常构建：推到 main、开 PR、手动触发时跑静态分析与测试，同时按安卓架构各打一个
 # 正式签名的包，作为 Actions 产物保留 14 天，方便直接装来试。发版时 release.yml
 # 不再另打，直接取这里为同一提交打的包。
 #
@@ -24,15 +24,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  analyze:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
 
       - uses: subosito/flutter-action@v2
         with:
@@ -49,14 +44,39 @@ jobs:
       - name: 静态分析
         run: flutter analyze
 
+  # 测试按文件分三份，三台机器同时跑。不用 --total-shards：它把每个文件里的测试拆开，
+  # 每台机器仍要编译全部文件，省不下多少时间。
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.2
+          channel: stable
+          cache: true
+
+      - name: 取依赖、生成本地化
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter gen-l10n
+
       - name: 测试
         run: |
           # 规则引擎与迷你应用的测试要加载 QuickJS 的动态库，先在本机编一份。
           bash packages/flutter_qjs_next/tool/build_test_lib.sh
-          LD_LIBRARY_PATH="$PWD/packages/flutter_qjs_next/build-test" flutter test
+          # 默认只用核数减二，托管机 4 核会闲着两个。
+          mapfile -t files < <(find test -name '*_test.dart' | LC_ALL=C sort | awk 'NR % 3 == ${{ matrix.shard }}')
+          LD_LIBRARY_PATH="$PWD/packages/flutter_qjs_next/build-test" \
+            flutter test -j "$(nproc)" "${files[@]}"
 
+  # 与检查同时进行，不等它。检查不过时整次运行算失败，release.yml 不会取这次的包。
   build:
-    needs: check
     # 来自 fork 的 PR 拿不到签名机密，只做检查不打包。
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -78,15 +98,25 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Gradle 依赖按 ABI 各存一份：三个 ABI 要的引擎产物不同，共用一个键时只有先存的那个
-      # ABI 的产物进得了缓存，另外两个每次都要现下。键里带上 pubspec.lock，加插件时也会重存。
-      - uses: actions/cache@v4
+      # 缓存只由 main 上的运行存，别的分支只取。仓库的缓存一共 10 GB，一份 Gradle 依赖就有
+      # 1.7 GB，各分支各存一份会把 main 的挤掉，结果谁都要从头下载。
+      # 依赖只存 arm64 那一份，另外两个架构取来后只需补下自己的引擎产物。
+      # 键里带上 pubspec.lock，加插件时也会重存。
+      - uses: actions/cache/restore@v4
+        id: gradle-deps
         with:
           path: |
             ~/.gradle/caches/modules-2
             ~/.gradle/wrapper
-          key: gradle-${{ matrix.abi }}-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/*/android/build.gradle*', 'pubspec.lock') }}
-          restore-keys: gradle-${{ matrix.abi }}-
+          key: gradle-deps-${{ hashFiles('android/**/*.gradle*', 'android/gradle/wrapper/gradle-wrapper.properties', 'packages/*/android/build.gradle*', 'pubspec.lock') }}
+          restore-keys: gradle-deps-
+
+      # 各插件编译的结果。每次打完另存一份，下次取最近的那份，没变的插件不用重新编译。
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-build-${{ matrix.abi }}-${{ github.run_id }}
+          restore-keys: gradle-build-${{ matrix.abi }}-
 
       - name: Maven Central 换镜像
         # 托管机常被 Maven Central 回 429，见脚本里的说明。
@@ -131,7 +161,8 @@ jobs:
 
       # Flutter 3.47.2 要的 NDK r28c 托管机上没有，每次打包都要现下 1 GB 多。
       # 升级 Flutter 时 NDK 版本可能跟着变，这里要一起改。
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: ndk
         with:
           path: /usr/local/lib/android/sdk/ndk/28.2.13676358
           key: android-ndk-28.2.13676358
@@ -174,3 +205,34 @@ jobs:
           path: ${{ env.APK_NAME }}.apk
           retention-days: 14
           if-no-files-found: error
+
+      # 还原堆栈用，见 docs/release.md。
+      - uses: actions/upload-artifact@v4
+        with:
+          name: symbols-${{ env.APK_NAME }}
+          path: build/symbols/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: 存 Gradle 依赖
+        if: github.ref == 'refs/heads/main' && matrix.abi == 'arm64-v8a' && steps.gradle-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-deps.outputs.cache-primary-key }}
+
+      - name: 存 NDK
+        if: github.ref == 'refs/heads/main' && matrix.abi == 'arm64-v8a' && steps.ndk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.2.13676358
+          key: android-ndk-28.2.13676358
+
+      - name: 存编译结果
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: gradle-build-${{ matrix.abi }}-${{ github.run_id }}

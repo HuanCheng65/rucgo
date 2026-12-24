@@ -2,7 +2,7 @@
 // 一个文件 assets/miniapp/shell.js。Remi 用文件工具、App 里写应用时都在单独的 QuickJS 里加载它。
 //
 // just-bash 的浏览器版引了 node:zlib（gzip 命令用），这里换成一个会报错的桩：我们不开放 gzip。
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { sdkIndex } from './sdk-index.mjs';
 import { uiProps } from './ui-props.mjs';
 import { dirname, join } from 'node:path';
@@ -44,10 +44,12 @@ console.log(`sdk → assets/miniapp/sdk.json（${Object.keys(sdk).length} 个文
 const tsLib = join(here, '..', 'node_modules', 'typescript', 'lib');
 const tscOut = join(here, '..', '..', 'assets', 'miniapp', 'tsc');
 mkdirSync(tscOut, { recursive: true });
-writeFileSync(
-  join(tscOut, 'tsc.js'),
+// 压缩后安装包小 0.6 MB。按普通脚本处理，全局的 ts 与 __tscCheck 不会改名。
+const tsc = await transform(
   readFileSync(join(tsLib, 'typescript.js'), 'utf8') + '\n' + readFileSync(join(here, 'tsc-driver.js'), 'utf8'),
+  { minify: true, target: 'es2022', charset: 'utf8', legalComments: 'none' },
 );
+writeFileSync(join(tscOut, 'tsc.js'), tsc.code);
 const libs = {};
 const addLib = (name) => {
   const file = `/lib/lib.${name}.d.ts`;
