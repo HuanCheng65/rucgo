@@ -14,6 +14,7 @@ import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/intent_check.dart';
 import 'package:rucgo/agent/terms.dart';
 import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/state/activities.dart' show ScoreBreakdown;
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/evaluation.dart' show EvaluationRound;
@@ -514,6 +515,8 @@ class FakeData implements AssistantData {
   Future<RepairIdentity> Function()? onRepairIdentity;
   Future<RepairRoute> Function(RepairKind kind)? onRepairRoute;
 
+  Future<String> Function(String path, String name)? onRepairUpload;
+
   /// 不给时当作没有报修单：查申请进度的测试大多与报修无关。
   Future<List<RepairTicket>> Function()? onRepairTickets;
   Future<void> Function(RepairKind kind, Map<String, Object> body)? onSubmitRepair;
@@ -525,6 +528,8 @@ class FakeData implements AssistantData {
   @override
   Future<RepairRoute> repairRoute(RepairKind kind) => _need(onRepairRoute, 'repairRoute')(kind);
   @override
+  Future<String> repairUpload(String path, String name) => _need(onRepairUpload, 'repairUpload')(path, name);
+  @override
   Future<List<RepairTicket>> repairTickets() => onRepairTickets?.call() ?? Future.value(const []);
   @override
   Future<void> submitRepair(RepairKind kind, Map<String, Object> body) => _need(onSubmitRepair, 'submitRepair')(kind, body);
@@ -535,8 +540,16 @@ final testNow = DateTime(2026, 11, 30, 10);
 
 /// 测试里的工具上下文。授权设置默认是「自动办理可撤销的操作」：可撤销的直接办，撤不回
 /// 的放卡片，与授权关出现以前的行为相同，不调核对模型。
-ToolContext contextWith(FakeData data, {RefTable? refs, HallFillings? fillings, AuthStore? auth, HallHistory? history}) =>
+ToolContext contextWith(
+  FakeData data, {
+  RefTable? refs,
+  HallFillings? fillings,
+  AuthStore? auth,
+  HallHistory? history,
+  ChatWorkspace? workspace,
+}) =>
     ToolContext(
+      workspace: workspace,
       data: data,
       refs: refs ?? RefTable(),
       now: testNow,

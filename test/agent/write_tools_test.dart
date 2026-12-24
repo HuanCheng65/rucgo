@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/actions.dart';
@@ -12,6 +13,7 @@ import 'package:rucgo/agent/views.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
 import 'package:rucgo/agent/tools/hall_fill.dart';
 import 'package:rucgo/agent/tools/space_book.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
 import 'package:rucgo/systems/hall/engine.dart';
@@ -1043,7 +1045,7 @@ void main() {
       ];
       const auth = {'File_3': 'front_readonly'};
 
-      test('附件不进 missing，列在 attachments；助手填不了；hall_submit 说还缺哪份', () async {
+      test('附件不进 missing，列在 attachments；只能填用户发来的文件；hall_submit 说还缺哪份', () async {
         final fillings = HallFillings();
         addTearDown(fillings.dispose);
         final context = contextWith(data(launch(withFiles, auth: auth)), fillings: fillings);
@@ -1058,14 +1060,14 @@ void main() {
         expect(out['missing'], isEmpty);
         // 只读的附件栏（经办人上传）不是文件位。
         expect(out['attachments'], [
-          {'name': '签章文件', 'required': true, 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'count': '最多 1 个', 'picked': 0},
-          {'name': '其他材料', 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'picked': 0},
+          {'id': 'f3', 'name': '签章文件', 'required': true, 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'count': '最多 1 个'},
+          {'id': 'f4', 'name': '其他材料', 'format': 'jpg、pdf', 'size': '单个不超过 10 MB'},
         ]);
-        expect(out['not_filled'].single, contains('由用户在卡片上选文件'));
+        expect(out['not_filled'].single, contains('用户没有发来「协议.pdf」'));
         final submit = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
         expect(submit['missing'], isNull);
         expect(submit['missing_attachments'], ['签章文件']);
-        expect(submit['next'], contains('附件由用户在卡片上选择'));
+        expect(submit['next'], contains('附件用 hall_fill 填用户发来的文件'));
       });
 
       test('选文件只记下、不发请求；不合限制的拒掉；按提交才上传，挂成 {name, url, id}', () async {
@@ -1110,7 +1112,7 @@ void main() {
         // 草稿里附件栏还空着：选了文件的不算「必填未填」。
         final problems = await filling.problems(missing: (l) => l, missingInRow: (r, l) => l, tooShort: (l, _) => l, tooLong: (l, _) => l);
         expect([for (final p in problems) p.message], isNot(contains('签章文件')));
-        expect(_json(await _run(const HallFillTool(), context, {'matter': ref}))['attachments'][0]['picked'], 1);
+        expect(_json(await _run(const HallFillTool(), context, {'matter': ref}))['attachments'][0]['picked_by_user'], 1);
 
         // 第一次提交被拒：文件已传，再按不重传。
         await expectLater(filling.submit(), throwsA(isA<StateError>()));
@@ -1125,6 +1127,37 @@ void main() {
           {'name': 'd.jpg', 'url': 'https://service.ruc.edu.cn/site/attach/auth-download?file_id=2', 'id': 2},
         ]);
         expect(filling.state, HallFillState.submitted);
+      });
+
+      test('填用户发来的文件：路径写进附件栏，再填就换掉，用户在卡片上选的留着；不合限制的拒掉', () async {
+        final tmp = Directory.systemTemp.createTempSync('sent');
+        addTearDown(() => tmp.deleteSync(recursive: true));
+        for (final name in ['协议.pdf', '说明.pdf', '表.xlsx']) {
+          File('${tmp.path}/$name').writeAsStringSync(name);
+        }
+        final fillings = HallFillings();
+        addTearDown(fillings.dispose);
+        final context = contextWith(
+          data(launch(withFiles, auth: auth)),
+          fillings: fillings,
+          workspace: ChatWorkspace(shell: () async => '', filesDir: tmp.path),
+        );
+        final ref = context.refs.put('m', 'false:354', matter);
+        Future<Map<String, dynamic>> fill(Map<String, Object?> fields) async =>
+            _json(await _run(const HallFillTool(), context, {'matter': ref, 'fields': fields}));
+        final out = await fill({'f3': '/files/协议.pdf', '其他材料': ['/files/说明.pdf']});
+        expect(out['not_filled'], isNull);
+        expect([for (final a in out['attachments'] as List) a['files']], [['/files/协议.pdf'], ['/files/说明.pdf']]);
+        final filling = fillings.open(matter.id)!;
+        expect(filling.missingAttachments, isEmpty);
+        final [_, other] = filling.attachments;
+        filling.pick(other, HallPickedFile(path: '/x/c.jpg', name: 'c.jpg', size: 1));
+
+        final refused = await fill({'f3': ['/files/协议.pdf', '/files/说明.pdf'], 'f4': '/files/表.xlsx'});
+        expect(refused['not_filled'], ['「签章文件」最多 1 个文件', '「其他材料」只收 jpg、pdf 格式的文件']);
+        expect([for (final f in filling.filesOf(other)) f.name], ['说明.pdf', 'c.jpg']);
+        final changed = await fill({'f4': <String>[]});
+        expect(changed['attachments'][1], allOf(containsPair('picked_by_user', 1), isNot(contains('files'))));
       });
 
       test('规则藏起来的附件栏不上传', () async {
@@ -1206,7 +1239,7 @@ void main() {
         });
         expect(run.failure, isNull, reason: run.content);
         final out = _json(run);
-        expect(out['tables'].single['columns'].last, containsPair('source', 'card'));
+        expect(out['tables'].single['columns'].last, containsPair('kind', '附件'));
         expect([for (final a in out['attachments'] as List) a['name']], ['经历第 1 行的上传材料', '经历第 2 行的上传材料']);
         final filling = (run.output!.cards.single as HallFillCard).filling;
         expect(filling.missingAttachments, hasLength(2));
@@ -1220,14 +1253,14 @@ void main() {
           'rows': {'经历': [{'内容': '赵六'}, {'内容': '张三'}, {'内容': '王五'}]},
         }));
         expect(again['attachments_cleared'], ['经历第 2 行的上传材料']);
-        expect([for (final a in again['attachments'] as List) a['picked']], [0, 1, 0]);
+        expect([for (final a in again['attachments'] as List) a['picked_by_user']], [null, 1, null]);
         expect([for (final a in filling.missingAttachments) filling.attachmentLabel(a)], ['经历第 1 行的上传材料', '经历第 3 行的上传材料']);
 
         final model = _json(await _run(const HallFillTool(), context, {
           'matter': ref,
           'rows': {'经历': [{'内容': '赵六', '上传材料': 'x.pdf'}]},
         }));
-        expect(model['not_filled'].single, contains('由用户在卡片上为每一行选文件'));
+        expect(model['not_filled'].single, contains('在 fields 中按 attachments 里的 id 填写'));
 
         for (final a in filling.missingAttachments) {
           filling.pick(a, HallPickedFile(path: '/x/${a.row}.pdf', name: '${a.row}.pdf', size: 1));

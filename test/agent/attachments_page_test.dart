@@ -28,9 +28,11 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/repair/repair.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/attachments.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
+import 'package:rucgo/ui/repair/repair_photos.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 import '../support/reminders.dart' show MemoryPrefs;
@@ -83,21 +85,24 @@ void main() {
     }
   }
 
-  Future<void> show(WidgetTester tester, {Brightness brightness = Brightness.light}) async {
+  Future<void> show(WidgetTester tester, {Brightness brightness = Brightness.light, List<List<ChatDelta>>? replies, FakeData? data}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
     addTearDown(tester.view.reset);
-    model = ScriptedModel([
-      [const TextDelta('收到了，报告共 3 页。'), done],
-    ]);
+    model = ScriptedModel(
+      replies ??
+          [
+            [const TextDelta('收到了，报告共 3 页。'), done],
+          ],
+    );
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         assistantConfigProvider.overrideWith(_Ready.new),
         chatModelFactoryProvider.overrideWithValue((_) => model),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
-        assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
+        assistantDataProvider.overrideWithValue((_) => data ?? FakeData(level: () async => StudyLevel.undergraduate)),
         chatStoreProvider.overrideWithValue(FileChatStore(Directory('${tmp.path}/chats'))),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
@@ -230,5 +235,51 @@ void main() {
     await add(tester, [for (var i = 0; i < 12; i++) 'mixed.pdf']);
     expect(find.text('每条消息最多添加 $maxSentFiles 个'), findsOneWidget);
     expect(tester.widget<AttachButton>(find.byType(AttachButton)).files.files, hasLength(maxSentFiles));
+  });
+
+  testWidgets('让 Remi 拿发来的照片填报修单：卡片上有照片，能移除', (tester) async {
+    const field = RepairField.new;
+    final data = FakeData(level: () async => StudyLevel.undergraduate, matters: () async => const [])
+      ..onRepairForm = ((kind) async => kind != RepairKind.network
+          ? throw StateError('只有网络报修')
+          : RepairForm(
+              id: 281,
+              name: '网络报修',
+              description: '',
+              department: '信息技术中心',
+              fields: [
+                field(control: 'Input', type: RepairFieldType.text, name: 'Input_1', label: '故障地点', required: true),
+                field(control: 'TextArea', type: RepairFieldType.longText, name: 'TextArea_1', label: '故障描述', required: true),
+                field(control: 'UploadFiles', type: RepairFieldType.files, name: 'Files_1', label: '上传附件', required: false, accept: ['.jpg']),
+              ],
+            ))
+      ..onRepairIdentity = (() async => const RepairIdentity(idCode: '1', fullName: '张三', contacts: {}));
+    await show(tester, data: data, replies: [
+      [calls([('c1', 'hall_search', {'query': '网络报修'})])],
+      [
+        calls([
+          ('c2', 'hall_fill', {
+            'matter': 'm_1',
+            'fields': {'故障地点': '知行1号楼 532', '故障描述': '墙上网口松脱，插上网线没反应', '上传附件': ['/files/port.jpg']},
+          }),
+        ]),
+      ],
+      [const TextDelta('报修单已填好，照片附在「上传附件」，提交前请核对。'), done],
+    ]);
+    await add(tester, ['port.jpg']);
+    await tester.enterText(find.byType(TextField), '寝室墙上的网口松了，帮我报修');
+    await settle(tester);
+    await tester.tap(send());
+    for (var i = 0; i < 4; i++) {
+      await settle(tester);
+    }
+    expect(find.byType(RepairPhotoGrid), findsOneWidget);
+    expect(find.bySemanticsLabel('删除照片'), findsOneWidget);
+    await _shot(tester, '9-repair');
+    await tester.ensureVisible(find.bySemanticsLabel('删除照片'));
+    await tester.tap(find.bySemanticsLabel('删除照片'));
+    await settle(tester);
+    expect(find.bySemanticsLabel('删除照片'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }
