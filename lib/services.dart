@@ -18,8 +18,10 @@ import 'capabilities/general/files.dart' show PluginFolders;
 import 'agent/hall_history.dart';
 import 'agent/tasks/task_store.dart';
 import 'auth/session_manager.dart';
+import 'auth/session_cipher.dart';
 import 'auth/session_store.dart';
 import 'auth/token_vault.dart';
+import 'auth/topology.dart' show SystemId;
 import 'calendar/calendar_port.dart';
 import 'calendar/calendar_sync.dart';
 import 'design/tokens.dart';
@@ -169,7 +171,7 @@ class AppServices {
       store: store,
       http: http,
       webView: webView,
-      // 与 Cookie 罐同在应用私有目录，见 TokenVault。
+      // 与 Cookie 罐同在应用私有目录、同一把密钥加密，见 TokenVault。
       tokens: FileTokenVault(File('$support/storage-tokens.json')),
     );
     final downloads = Downloads(http);
@@ -258,6 +260,25 @@ class AppServices {
       await pruneChats(chats, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
     } on Object catch (error) {
       developer.log('清理或迁移对话记录失败：$error', name: 'services');
+    }
+  }
+
+  /// 以前版本留下的明文登录状态换成密文。各处用到时自己会换，这里补上用不到的：
+  /// 不再打开的迷你应用、早已过期的教务凭据。
+  Future<void> sealEarlierSessions() async {
+    try {
+      await sessions.tokens.read(SystemId.undergraduate);
+      final cipher = await SessionCipher.shared();
+      final apps = Directory('$support/capabilities');
+      if (cipher == null || !await apps.exists()) return;
+      await for (final app in apps.list()) {
+        final cookies = Directory('${app.path}/cookies');
+        if (app is Directory && await cookies.exists()) {
+          await SealedCookieStorage(cookies.path, cipher: () async => cipher).init(true, false);
+        }
+      }
+    } on Object catch (error) {
+      developer.log('加密以前的登录状态失败：$error', name: 'services');
     }
   }
 

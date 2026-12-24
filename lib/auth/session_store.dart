@@ -5,6 +5,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart' as webview;
 import 'package:path_provider/path_provider.dart';
 
 import '../net/webvpn.dart';
+import 'session_cipher.dart';
 
 /// 原生侧的 Cookie 罐，以及把 WebView 里的登录态搬运过来的通道。
 ///
@@ -22,7 +23,7 @@ class SessionStore {
       // 校内各系统的登录态几乎都是会话 Cookie。不落盘则每次冷启动都要重新
       // 登录，这个应用就失去了意义。
       persistSession: true,
-      storage: FileStorage('${dir.path}/cookies/'),
+      storage: SealedCookieStorage('${dir.path}/cookies'),
     );
     return SessionStore._(LatestValueJar(jar));
   }
@@ -136,6 +137,14 @@ class LatestValueJar implements CookieJar {
 
   final PersistCookieJar _inner;
 
+  /// 罐子只从磁盘载入一次，载完才放行。cookie_jar 自己不挡：几个请求同时第一次用到时
+  /// 各载一遍，后载完的会把先到的请求刚写进去的盖掉。取密钥要等一会儿，更容易撞上。
+  Future<void>? _loaded;
+  Future<void> _ready() => _loaded ??= _inner.forceInit().onError((Object error, StackTrace stack) {
+        _loaded = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+
   /// 按主机串行写入：避免并发请求同时改写同一个 host 的内存表与落盘文件。
   final _hostLocks = <String, Future<void>>{};
 
@@ -143,7 +152,10 @@ class LatestValueJar implements CookieJar {
   bool get ignoreExpires => _inner.ignoreExpires;
 
   @override
-  Future<List<io.Cookie>> loadForRequest(Uri uri) => _inner.loadForRequest(uri);
+  Future<List<io.Cookie>> loadForRequest(Uri uri) async {
+    await _ready();
+    return _inner.loadForRequest(uri);
+  }
 
   @override
   Future<void> saveFromResponse(Uri uri, List<io.Cookie> cookies) {
@@ -160,6 +172,7 @@ class LatestValueJar implements CookieJar {
   }
 
   Future<void> _save(Uri uri, List<io.Cookie> cookies) async {
+    await _ready();
     // 先读一次，把该主机存在磁盘上的那批载进内存。PersistCookieJar 是懒加载的，
     // 少了这一步，下面清理的是一张还没填的表，旧值会在写入之后原样回来。
     await _inner.loadForRequest(uri);
@@ -212,9 +225,14 @@ class LatestValueJar implements CookieJar {
   }
 
   @override
-  Future<void> delete(Uri uri, [bool withDomainSharedCookie = false]) =>
-      _inner.delete(uri, withDomainSharedCookie);
+  Future<void> delete(Uri uri, [bool withDomainSharedCookie = false]) async {
+    await _ready();
+    await _inner.delete(uri, withDomainSharedCookie);
+  }
 
   @override
-  Future<void> deleteAll() => _inner.deleteAll();
+  Future<void> deleteAll() async {
+    await _ready();
+    await _inner.deleteAll();
+  }
 }
