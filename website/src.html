@@ -628,18 +628,29 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .bx.kend{display:flex;flex-direction:column;justify-content:flex-end}
 .k-mail{grid-column:1/3;grid-row:span 2}
 .k-todo,.k-wid{grid-column:span 2}
-/* mail: a large crop of the inbox */
-.mv{position:absolute;left:34px;right:-60px;bottom:-40px;top:200px;border-radius:28px 0 0 0;background:var(--bg);padding:22px 0 0 22px;box-shadow:inset 0 0 0 1px var(--bd)}
-.mv .pd{display:inline-flex;align-items:center;gap:10px;height:44px;padding:0 18px 0 14px;border-radius:22px;background:var(--inv);color:var(--invT);font-size:16px;font-weight:600}
-.mv .pd .ms{font-size:22px}
-.mv .pd em{font:800 18px Manrope,sans-serif;font-style:normal;margin-left:4px}
-.mr{display:grid;grid-template-columns:52px minmax(0,1fr);gap:3px 16px;margin-top:14px;padding:18px 22px;border-radius:22px 0 0 22px;background:var(--sf)}
-.mr i{grid-row:span 3;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:600 20px MiSans,sans-serif;font-style:normal;color:#fff}
-.mr b{font-size:19px;font-weight:700}
-.mr span{font-size:17px;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mr small{font-size:15px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mr .ktg{display:inline-block;margin-right:8px;padding:0 9px;border-radius:8px;font-size:14px;line-height:26px;font-weight:600;font-style:normal;background:var(--brandMu);color:var(--brand)}
-.mr .ktg.ktr{background:var(--mu);color:var(--t2)}
+/* mail: a crop of the real inbox, a bit larger than life */
+.mv{position:absolute;left:34px;right:-1px;bottom:-1px;top:190px;border-radius:30px 0 0 0;background:var(--bg);padding:22px 0 0 0;overflow:hidden;box-shadow:inset 1px 1px 0 var(--bd)}
+.mv .klb{padding:0 22px 10px 26px;font-size:15px;font-weight:600;color:var(--t2)}.mv .klb em{font-style:normal;color:var(--t3);margin-left:6px}
+.tcs{display:flex;gap:12px;padding-left:22px}
+.tc{flex:none;width:300px;height:176px;border-radius:22px;background:var(--sf);padding:18px 16px 14px 18px;display:flex;flex-direction:column}
+.tc .kfr{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--t2)}
+.tc .kfr i{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:600 11px MiSans,sans-serif;font-style:normal;color:#fff}
+.tc b{flex:1;margin-top:10px;font-size:19px;line-height:1.35;font-weight:600}
+.tc .kft{display:flex;align-items:center;gap:8px;font:500 14px Manrope,MiSans,sans-serif;color:var(--t2)}
+.tc .kft .ku{color:var(--brand)}
+.tc .kft span:last-child{margin-left:auto;height:34px;padding:0 14px;border-radius:17px;background:var(--mu);color:var(--t1);display:inline-flex;align-items:center;font:600 14px MiSans,sans-serif}
+.mv .dh{padding:22px 26px 8px;font-size:15px;font-weight:600;color:var(--t2)}
+.ml{margin-left:22px;border-radius:22px 0 0 22px;background:var(--sf)}
+.mr{position:relative;display:grid;grid-template-columns:46px minmax(0,1fr) 26px;gap:0 14px;align-items:center;padding:14px 16px 14px 20px}
+.mr+.mr::before{content:"";position:absolute;left:80px;right:0;top:0;border-top:1px solid var(--bd)}
+.mr.ku::after{content:"";position:absolute;left:6px;top:50%;width:8px;height:8px;margin-top:-4px;border-radius:50%;background:var(--brand)}
+.mr i{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font:600 18px MiSans,sans-serif;font-style:normal;color:#fff}
+.mr .tx2{display:grid;gap:1px}
+.mr .knm{display:flex;gap:8px;font-size:16.5px}.mr .knm time{margin-left:auto;font:500 14px Manrope,MiSans,sans-serif;color:var(--t3)}
+.mr.ku .knm b{font-weight:700}.mr .knm b{font-weight:500}
+.mr .sj{font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mr.ku .sj{font-weight:600}
+.mr .kpv{font-size:14.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mr .st{font-size:22px;color:var(--t3)}
 /* todo: dark, typed */
 .qv{position:absolute;left:34px;right:34px;bottom:34px}
 .kqi{display:flex;align-items:center;gap:12px;height:64px;padding:0 10px 0 24px;border-radius:32px;background:#ffffff14;font-size:20px;color:#fff}
@@ -652,8 +663,8 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 .qc .ck{width:24px;height:24px;border-radius:50%;border:2.5px solid #A9A098;flex:none}
 .qc small{margin-left:auto;font:700 16px Manrope,MiSans,sans-serif;color:#8C1D24;white-space:nowrap}
 /* big figures */
-.kbig{display:flex;align-items:baseline;gap:8px;margin-bottom:auto}
-.kbig b{font:800 clamp(120px,12vw,168px)/.86 Manrope,sans-serif;letter-spacing:-.06em;background:linear-gradient(180deg,light-dark(#C13A44,#F09AA2),light-dark(#7A1A20,#C8505A));-webkit-background-clip:text;background-clip:text;color:transparent}
+.kbig{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin-bottom:auto;container-type:inline-size;width:100%}
+.kbig b{font:800 min(150px,56cqw)/1.02 Manrope,sans-serif;letter-spacing:-.05em;padding-right:.06em;background:linear-gradient(180deg,light-dark(#C13A44,#F09AA2),light-dark(#7A1A20,#C8505A));-webkit-background-clip:text;background-clip:text;color:transparent}
 .kbig span{font-size:24px;font-weight:700;color:var(--brand);white-space:nowrap}
 .kbig.gr b{background-image:linear-gradient(180deg,light-dark(#3C9A63,#9BE0B3),light-dark(#1F5C38,#4FA872))}
 .kbig.gr span{color:var(--pos)}
@@ -679,9 +690,9 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
 @media(hover:hover){.bx.in{transition:opacity .8s var(--ease),transform .5s var(--ease)}.bx.in:hover{transform:scale(1.012)}}
 @media(max-width:1099px){.bto{grid-template-columns:repeat(2,minmax(0,1fr))}.k-mail{grid-row:auto;min-height:560px}}
 @media(max-width:620px){.bto{gap:12px;margin-top:40px;grid-auto-rows:minmax(220px,auto)}.bx{border-radius:26px;padding:22px}.cp{font-size:16.5px}.kend .cp{font-size:15px}.k-mail{min-height:470px}.k-todo{min-height:290px}.k-wid{min-height:300px}
-.mv{left:22px;top:150px}.mr{grid-template-columns:42px minmax(0,1fr);padding:14px 16px}.mr i{width:42px;height:42px;font-size:17px}.mr b{font-size:16.5px}.mr span{font-size:15px}.mr small{font-size:13.5px}
+.mv{left:18px;top:150px;padding-top:16px}.tc{width:240px;height:144px;padding:14px}.tc b{font-size:16px}.tc .kft{font-size:12.5px}.tc .kft span:last-child{height:28px;font-size:12.5px;padding:0 10px}.mr{grid-template-columns:40px minmax(0,1fr) 22px;gap:0 12px;padding:12px 12px 12px 16px}.mr+.mr::before{left:68px}.mr i{width:40px;height:40px;font-size:16px}.mr .knm,.mr .sj{font-size:15px}.mr .kpv{font-size:13px}.mr .st{font-size:20px}
 .qv{left:22px;right:22px;bottom:22px}.kqi{height:54px;font-size:16.5px;padding-left:18px}.kqi .go{width:40px;height:40px}.qc{height:54px;font-size:16px;padding:0 18px}.qc small{font-size:14px}
-.kbig b{font-size:96px}.kbig span{font-size:18px}.ico{width:68px;height:68px;border-radius:20px}.ico .ms{font-size:36px}.calg{width:76px;border-radius:20px}.calg small{font-size:12px;line-height:24px}.calg b{font-size:40px;line-height:56px}
+.kbig b{font-size:min(96px,56cqw)}.kbig span{font-size:18px}.ico{width:68px;height:68px;border-radius:20px}.ico .ms{font-size:36px}.calg{width:76px;border-radius:20px}.calg small{font-size:12px;line-height:24px}.calg b{font-size:40px;line-height:56px}
 .wv{left:22px;right:22px}.wv .w2{display:none}.wv .kw{padding:16px 18px 30px}}
 @media(prefers-reduced-motion:reduce){.bx{transition:none;opacity:1;transform:none}}
 </style>
@@ -760,10 +771,17 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
     <article class="bx k-mail">
       <p class="cp"><b>邮件。</b>需要办理的事单独列出，外文邮件译成中文，学校邮箱和其他邮箱都能添加。</p>
       <div class="mv">
-        <div class="pd"><span class="ms">task_alt</span>待处理<em>2</em></div>
-        <div class="mr"><i style="background:#3E6EA8">王</i><b>王老师</b><span><em class="ktg">待处理</em>课程报告请于本周五前提交</span><small>同学们好，本学期的课程报告请统一提交至课程邮箱……</small></div>
-        <div class="mr"><i style="background:#2E7A4E">L</i><b>Lin, Wei</b><span><em class="ktg ktr">已译成中文</em>暑期科研项目：后续安排</span><small>感谢你的申请。请在 1 月 15 日前提交成绩单……</small></div>
-        <div class="mr"><i style="background:#8C1D24">教</i><b>教务处</b><span>期末考试安排的通知</span><small>各位同学：2026–2027 学年第一学期期末考试……</small></div>
+        <div class="klb">待处理<em>2</em></div>
+        <div class="tcs">
+          <div class="tc"><div class="kfr"><i style="background:#3E5F93">王</i>王老师</div><b>提交数据库课程报告</b><div class="kft"><span class="ku">周五 18:00截止</span><span>加入待办</span></div></div>
+          <div class="tc"><div class="kfr"><i style="background:#47695A">L</i>Lin, Wei</div><b>提交成绩单与研究陈述</b><div class="kft"><span>1月15日截止</span><span>加入待办</span></div></div>
+        </div>
+        <div class="dh">今天</div>
+        <div class="ml">
+          <div class="mr ku"><i style="background:#3E5F93">王</i><div class="tx2"><div class="knm"><b>王老师</b><time>10:24</time></div><div class="sj">数据库系统课程报告提交要求</div><div class="kpv">同学们好，本学期的课程报告请于本周五 18:00 前提交……</div></div><span class="ms st">star</span></div>
+          <div class="mr ku"><i style="background:#47695A">L</i><div class="tx2"><div class="knm"><b>Lin, Wei</b><time>09:12</time></div><div class="sj">Summer Research Program: next steps</div><div class="kpv">Thank you for applying. Please submit your transcript……</div></div><span class="ms st">star</span></div>
+          <div class="mr"><i style="background:#8C1D24">教</i><div class="tx2"><div class="knm"><b>教务处</b><time>08:30</time></div><div class="sj">关于期末考试安排的通知</div><div class="kpv">各位同学：2026–2027 学年第一学期期末考试……</div></div><span class="ms st">star</span></div>
+        </div>
       </div>
     </article>
     <article class="bx kdk k-todo">
@@ -774,7 +792,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       </div>
     </article>
     <article class="bx kend k-exam">
-      <div class="kbig"><b class="fig">2</b><span>天</span></div>
+      <div class="kbig"><b class="fig">2</b><span>天后开考</span></div>
       <p class="cp"><b>考试。</b>按时间排好，写明考场与座位。</p>
     </article>
     <article class="bx kend k-crs">
@@ -795,7 +813,7 @@ footer{padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));font-size
       <p class="cp"><b>系统日历。</b>日程与考试同步过去，在别处也看得到。</p>
     </article>
     <article class="bx kend k-act">
-      <div class="kbig gr"><b class="fig">12</b><span>个名额</span></div>
+      <div class="kbig gr"><b class="fig">12</b><span>个名额未满</span></div>
       <p class="cp"><b>活动。</b>标明名额与参与分，可只看未满的。</p>
     </article>
   </div>
