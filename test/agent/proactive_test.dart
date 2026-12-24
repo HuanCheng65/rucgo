@@ -14,6 +14,7 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/agent/prompt.dart' show commonToolMakers, deferredTools;
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
@@ -35,7 +36,7 @@ import 'package:rucgo/plugins/builtin/ally/past_chats.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/plugins/builtin/ally/settings.dart';
-import 'package:rucgo/state/tasks.dart' show PrefsTaskBudget;
+import 'package:rucgo/state/tasks.dart' show PrefsTaskBudget, taskStoreProvider;
 import 'package:rucgo/state/triggers.dart';
 import 'package:rucgo/systems/activities/activities_repository.dart';
 import 'package:rucgo/systems/activities/activity.dart';
@@ -175,6 +176,7 @@ void main() {
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
         chatStoreProvider.overrideWithValue(store),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         preferencesProvider.overrideWithValue(prefs),
         triggersReloadProvider.overrideWithValue(() async => false),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
