@@ -33,3 +33,21 @@ abstract interface class TimetableSource {
   /// 上次取回来的那个学期的课表。没存过返回 null。
   Future<Cached<TermTimetable>?> cachedTimetable(Term term);
 }
+
+/// 研究生的本学期。研究生系统不标哪个是本学期，清单（新的在前）里的第一个可能是提前
+/// 开放的下学期：按 [today] 取开学日（[start]，取课表的第一周星期一）已到的、开学最晚
+/// 的那个。清单新的在前，所以就是第一个开学日已到的。最多看前 [lookahead] 个；都拿
+/// 不到开学日（课表还没排）时才退回清单第一个。
+Future<Term?> graduateCurrentTerm(
+  List<Term> terms,
+  DateTime today,
+  Future<DateTime?> Function(Term) start, {
+  int lookahead = 3,
+}) async {
+  final day = DateTime(today.year, today.month, today.day);
+  for (final term in terms.take(lookahead)) {
+    final monday = await start(term);
+    if (monday != null && !monday.isAfter(day)) return term;
+  }
+  return terms.firstOrNull;
+}
