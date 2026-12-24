@@ -376,7 +376,8 @@ class BaiduScholar extends PaperSource {
 
   final OpenPage open;
 
-  static const _result = '.paper-wrap .paper-title';
+  /// 手机版与电脑版各一种。
+  static const _result = '.result h3.c-title, .paper-wrap .paper-title';
 
   @override
   String get name => '百度学术';
@@ -393,7 +394,7 @@ class BaiduScholar extends PaperSource {
     final ({Uri url, String html}) opened;
     try {
       opened = await open(
-        Uri.https('xueshu.baidu.com', '/ndscholar/browse/search', {
+        Uri.https('xueshu.baidu.com', '/s', {
           'wd': [if (query.author case final String author) 'author:($author)', query.words].join(' ').trim(),
         }),
         until: _result,
@@ -402,33 +403,39 @@ class BaiduScholar extends PaperSource {
       throw const PaperSourceFailure('打不开');
     }
     final page = html.parse(opened.html);
-    if (opened.url.host != 'xueshu.baidu.com' || (page.querySelector('title')?.text ?? '').contains('安全验证')) {
+    if (opened.url.host.startsWith('wappass.') ||
+        opened.url.host.startsWith('seccaptcha') ||
+        (page.querySelector('title')?.text ?? '').contains('安全验证')) {
       throw const PaperSourceFailure('要求验证');
     }
+    if (opened.url.host != 'xueshu.baidu.com') throw const PaperSourceFailure('打不开');
     return [
-      for (final box in page.querySelectorAll('.paper-wrap'))
+      for (final box in page.querySelectorAll('.paper-wrap, .result'))
         if (_paper(box) case final Paper paper
             when query.since == null || (paper.date?.year ?? 0) >= query.since!.year)
           paper,
     ];
   }
 
-  static final _cited = RegExp(r'被引量：\s*(\d+)');
+  static final _cited = RegExp(r'被引量[：:]\s*(\d+)');
   static final _year = RegExp(r'(\d{4})\s*年\s*$');
   static final _venue = RegExp(r'《([^》]+)》');
 
   /// 能免费看全文、信息也全的在前。掌桥科研、道客这类收费或转载的不用。
   static const _pages = ['www.ncpssd.cn', 'kns.cnki.net', 'www.cnki.com.cn', 'd.wanfangdata.com.cn', 'qikan.cqvip.com'];
 
+  static final _site = Uri.https('xueshu.baidu.com');
+
   static Paper? _paper(Element box) {
-    final link = box.querySelector('.paper-title a');
+    final link = box.querySelector('.paper-title a, .c-title a');
     final title = clean(link?.text ?? '');
-    final own = webAddress(link?.attributes['href']);
+    // 手机版的链接不带 `https:`。
+    final own = webAddress(_site.resolve(link?.attributes['href']?.trim() ?? '').toString());
     if (title.isEmpty || own == null) return null;
     final sources = [
-      for (final a in box.querySelectorAll('.paper-source a')) ?webAddress(a.attributes['href']),
+      for (final a in box.querySelectorAll('.paper-source a, .sc_info a.c-gray')) ?webAddress(a.attributes['href']),
     ];
-    final info = box.querySelector('.paper-info');
+    final info = box.querySelector('.paper-info, .sc_info');
     final text = clean(info?.text ?? '');
     return Paper(
       title: title,
@@ -438,13 +445,13 @@ class BaiduScholar extends PaperSource {
           if (a.attributes['href']!.contains('wd=author')) clean(a.text),
       ],
       // 只写了年份。
-      date: switch (_year.firstMatch(text)) {
+      date: switch (_year.firstMatch(text) ?? RegExp(r'(\d{4})').firstMatch(box.querySelector('.sc_time')?.text ?? '')) {
         final RegExpMatch m => DateTime(int.parse(m[1]!)),
         null => null,
       },
       venue: _venue.firstMatch(text)?[1],
-      cited: int.tryParse(_cited.firstMatch(text)?[1] ?? ''),
-      abstract: clean(box.querySelector('.paper-abstract')?.text ?? ''),
+      cited: int.tryParse(_cited.firstMatch(clean(box.text))?[1] ?? ''),
+      abstract: clean(box.querySelector('.paper-abstract, .c-abstract')?.text ?? ''),
     );
   }
 }

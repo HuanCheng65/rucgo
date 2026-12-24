@@ -25,6 +25,9 @@ class _Engine extends WebEngine {
   @override
   bool asksToVerify(Document page, Uri at) => at.path == '/verify';
   @override
+  String get result => 'a';
+
+  @override
   Iterable<WebHit?> read(Document page, Uri at) => [
     for (final a in page.querySelectorAll('a')) hitOf(title: a, url: webAddress(a.attributes['href']), snippet: null),
   ];
@@ -68,7 +71,7 @@ void main() {
     final asked = <String>[];
     final searcher = WebSearcher(
       engines: const [_Engine('fast'), _Engine('stuck'), _Engine('spare', spare: true)],
-      open: (url) {
+      open: (url, {until}) {
         asked.add(url.host);
         if (url.host == 'stuck.test') return Completer<({Uri url, String html})>().future;
         return Future.value((url: url, html: _links([for (var i = 0; i < 6; i++) 'https://a.com/$i'])));
@@ -98,7 +101,7 @@ void main() {
     final searcher = WebSearcher(
       engines: const [_Engine('main'), _Engine('spare', spare: true)],
       now: () => now,
-      open: (url) async {
+      open: (url, {until}) async {
         asked.add(url.host);
         return url.host == 'main.test'
             ? (url: Uri.parse('https://main.test/verify'), html: '')
@@ -118,9 +121,9 @@ void main() {
 
   test('没搜到与搜不了分开', () async {
     WebSearcher of(OpenResults open) => WebSearcher(engines: const [_Engine('one')], open: open);
-    expect((await of((url) async => (url: url, html: '')).search(query)).hits, isEmpty);
+    expect((await of((url, {until}) async => (url: url, html: '')).search(query)).hits, isEmpty);
     await expectLater(
-      of((_) async => throw StateError('断网')).search(query),
+      of((_, {until}) async => throw StateError('断网')).search(query),
       throwsA(isA<WebSearchUnavailable>().having((e) => e.reason, 'reason', 'one打不开')),
     );
   });
@@ -166,7 +169,7 @@ void main() {
     const engine = _Engine('a');
     final searcher = WebSearcher(
       engines: const [engine],
-      open: (address) async => (
+      open: (address, {until}) async => (
         url: verified ? address : Uri.https('a.test', '/verify'),
         html: _links(const ['https://x.com/1']),
       ),

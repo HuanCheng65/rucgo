@@ -18,6 +18,39 @@ void main() {
     );
   });
 
+  test('手机版：必应的标题在链接里，百度的网址在 data-log，360 的在 data-pcurl，Google 的标题是 heading', () {
+    expect(
+      _read(const BingEngine(), 'https://cn.bing.com/search?q=x', '''
+<li class="b_algo"><div class="b_tpcn"><a class="tilk" href="https://cumcm.cnki.net/cumcm/">cnki.net</a></div>
+<div class="b_algoheader"><a href="https://cumcm.cnki.net/cumcm/"><h2><strong>数学建模</strong> - CNKI</h2></a></div>
+<div class="b_caption"><p class="b_lineclamp3">9月7日截止</p></div></li>'''),
+      [('数学建模 - CNKI', 'https://cumcm.cnki.net/cumcm/', '9月7日截止', null)],
+    );
+    expect(
+      _read(const BaiduEngine(), 'https://www.baidu.com/s?wd=x', '''
+<div class="c-result result" tpl="www_index" data-log="{&quot;order&quot;:1,&quot;mu&quot;:&quot;https://cet.neea.edu.cn/a.htm&quot;}">
+<h3><span class="cos-tag">官方</span><span>六级<em>考试</em></span></h3><span class=" summary-text_15QGa">12月12日举行</span><span>中国教育考试网</span></div>
+<div class="c-result result" data-log="{&quot;mu&quot;:&quot;https://haokan.baidu.com/v?vid=1&quot;}"><h3>视频</h3></div>
+<div class="c-result result" data-log="{&quot;mu&quot;:&quot;&quot;}"><h3>大家还在搜</h3></div>
+<div class="c-result result" data-log="坏"><h3>坏</h3></div>'''),
+      [('六级考试', 'https://cet.neea.edu.cn/a.htm', '12月12日举行', null)],
+    );
+    expect(
+      _read(const So360Engine(), 'https://m.so.com/s?q=x', '''
+<div class="g-card res-list" data-pcurl="https://ai.so.com/search/1"><h3>AI</h3></div>
+<div class="g-card res-list mso" data-pcurl="https://a.example.com/1"><a class="alink" href="https://m.so.com/jump?u=1"><h3 class="res-title">考试</h3></a><div class="summary">说明</div></div>
+<div class="g-card res-list"><h3>相关推荐</h3></div>'''),
+      [('考试', 'https://a.example.com/1', '说明', null)],
+    );
+    final google = const GoogleEngine().parse(Uri.parse('https://www.google.com/search?q=x'), '''
+<div><div><a href="/goto?url=CAES"><div>北京大学</div><span role="text">https://cs.pku.edu.cn › info</span><div role="heading"><span>夏令营通知</span></div></a><div>2026年6月24日 — 报名条件</div></div>
+<div><a href="https://b.example.com/2"><div role="heading">乙</div></a><div>二</div><div role="heading">用户还搜索了</div></div></div>''', _today);
+    expect([for (final h in google.hits) (h.title, h.site, h.snippet, h.date)], [
+      ('夏令营通知', 'cs.pku.edu.cn', '报名条件', DateTime(2026, 6, 24)),
+      ('乙', 'b.example.com', '二', null),
+    ]);
+  });
+
   test('百度：网址取自 mu，去掉百度自己的推荐，「几天前」换成日期', () {
     expect(
       _read(const BaiduEngine(), 'https://www.baidu.com/s?wd=x', '''

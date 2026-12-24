@@ -1,5 +1,8 @@
-/// 各家搜索引擎的适配。选择器按 2026-12-25 在电脑上打开的结果页写。
+/// 各家搜索引擎的适配。选择器按 2026-12-25 打开的手机版结果页写，电脑版的也认：网站给
+/// 哪一版由它自己决定。
 library;
+
+import 'dart:convert';
 
 import 'package:html/dom.dart';
 
@@ -33,10 +36,14 @@ class BingEngine extends WebEngine {
       DateTime.utc(day.year, day.month, day.day).millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
 
   @override
+  String get result => 'li.b_algo';
+
+  /// 手机版的标题在链接里面（`a > h2`），电脑版的链接在标题里面（`h2 > a`）。
+  @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
-    for (final box in page.querySelectorAll('li.b_algo')) {
-      final link = box.querySelector('h2 a');
-      yield hitOf(title: link, url: webAddress(link?.attributes['href']), snippet: box.querySelector('p'));
+    for (final box in page.querySelectorAll(result)) {
+      final link = box.querySelector('.b_algoheader a, h2 a');
+      yield hitOf(title: box.querySelector('h2'), url: webAddress(link?.attributes['href']), snippet: box.querySelector('p'));
     }
   }
 
@@ -68,17 +75,43 @@ class BaiduEngine extends WebEngine {
   static int _seconds(DateTime time) => time.millisecondsSinceEpoch ~/ 1000;
 
   /// 百度自己的占位、推荐与小程序，不是网页。
-  static const _own = {'nourl.ubs.baidu.com', 'ikan.baidu.com', 'lightapp.baidu.com', 'www.baidu.com', 'm.baidu.com'};
+  static const _own = {
+    'nourl.ubs.baidu.com',
+    'ikan.baidu.com',
+    'lightapp.baidu.com',
+    'aistudy.baidu.com',
+    'haokan.baidu.com',
+    'www.baidu.com',
+    'm.baidu.com',
+  };
+
+  @override
+  String get result => '#content_left .c-container[mu], .c-result[data-log]';
+
+  /// 原网址：电脑版在 `mu`，手机版在 `data-log` 这段 JSON 里。
+  static Uri? _address(Element box) {
+    if (box.attributes['mu'] case final String mu) return webAddress(mu);
+    try {
+      final log = jsonDecode(box.attributes['data-log'] ?? '');
+      return log is Map && log['mu'] is String ? webAddress(log['mu'] as String) : null;
+    } on FormatException {
+      return null;
+    }
+  }
 
   @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
-    for (final box in page.querySelectorAll('#content_left .c-container[mu]')) {
-      final url = webAddress(box.attributes['mu']);
+    for (final box in page.querySelectorAll(result)) {
+      final url = _address(box);
       if (url == null || _own.contains(url.host) || url.host.endsWith('.recommend_list.baidu.com')) continue;
       final title = box.querySelector('h3');
+      // 标题前的「官方」等标记。
+      for (final tag in title?.querySelectorAll('.cos-tag') ?? const <Element>[]) {
+        tag.remove();
+      }
       final name = clean(title?.text ?? '');
       // 摘要的类名每次改版都变，取整块文字，再去掉开头的标题。
-      final text = clean(box.text);
+      final text = clean((box.querySelector('[class*="summary-text"]') ?? box).text);
       if (name.isEmpty) continue;
       yield WebHit(
         url: url,
@@ -91,7 +124,7 @@ class BaiduEngine extends WebEngine {
 
   @override
   bool asksToVerify(Document page, Uri at) =>
-      at.host.startsWith('wappass.') || at.host.startsWith('seccaptcha') || _title(page).contains('安全验证');
+      at.host.startsWith('wappass.') || at.host.startsWith('seccaptcha') || _pageTitle(page).contains('安全验证');
 }
 
 /// Google。结果好，但手机的网络不一定连得上。
@@ -114,10 +147,16 @@ class GoogleEngine extends WebEngine {
     if (query.since case final DateTime since) 'tbs': 'cdr:1,cd_min:${since.month}/${since.day}/${since.year}',
   });
 
+  /// 链接里的标题：电脑版是 `h3`，手机版是 `role="heading"`。
+  static const _title = 'h3, [role="heading"]';
+
+  @override
+  String get result => 'a h3, a [role="heading"]';
+
   @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
     for (final link in page.querySelectorAll('a[href]')) {
-      final title = link.querySelector('h3');
+      final title = link.querySelector(_title);
       if (title == null) continue;
       final url = _target(webAddress(at.resolve(link.attributes['href']!).toString()));
       if (url == null) continue;
@@ -140,20 +179,20 @@ class GoogleEngine extends WebEngine {
   /// 地址是跳转时，从标题下面写的网址（`https://cet.neea.edu.cn › html1`）取网站。
   static String? _site(Element link, Uri url) {
     if (!_isGoogle(url)) return null;
-    final shown = clean(link.querySelector('cite')?.text ?? '').split(RegExp(r'[\s›]')).first;
+    final shown = clean(link.querySelector('cite, [role="text"]')?.text ?? '').split(RegExp(r'[\s›]')).first;
     return webAddress(shown)?.host ?? webAddress('https://$shown')?.host;
   }
 
   /// 摘要没有稳定的类名：从标题往外找到只含这一条结果的最大一块，取标题链接以外的文字。
-  static String _snippet(Element link, Element title) {
+  String _snippet(Element link, Element title) {
     Element box = link;
     for (var i = 0; i < 8; i++) {
       final parent = box.parent;
-      if (parent == null || parent.localName == 'body' || parent.querySelectorAll('a h3').length != 1) break;
+      if (parent == null || parent.localName == 'body' || parent.querySelectorAll(result).length != 1) break;
       box = parent;
     }
     final copy = box.clone(true);
-    for (final e in copy.querySelectorAll('a, h1, h2, h3, cite')) {
+    for (final e in copy.querySelectorAll('a, h1, h2, h3, cite, [role="heading"]')) {
       e.remove();
     }
     return clean(copy.text);
@@ -199,6 +238,9 @@ class SogouEngine extends WebEngine {
       if (range != null) ...{'s_from': range, 'tsn': '1'},
     });
   }
+
+  @override
+  String get result => '.vrwrap h3 a, .rb h3 a';
 
   @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
@@ -255,7 +297,17 @@ class So360Engine extends WebEngine {
   });
 
   @override
+  String get result => 'li.res-list h3 a, [data-pcurl] h3';
+
+  @override
   Iterable<WebHit?> read(Document page, Uri at) sync* {
+    // 手机版：原网址在 `data-pcurl`。
+    for (final box in page.querySelectorAll('[data-pcurl]')) {
+      final url = webAddress(box.attributes['data-pcurl']);
+      // 360 自己拼的 AI 回答，不是网页。
+      if (url?.host == 'ai.so.com') continue;
+      yield hitOf(title: box.querySelector('h3'), url: url, snippet: box.querySelector('.summary'));
+    }
     for (final box in page.querySelectorAll('li.res-list')) {
       final link = box.querySelector('h3 a');
       // `href` 是 360 的跳转地址，原网址在 `data-mdurl`；没有这一项的是图片、问答等推荐。
@@ -268,7 +320,7 @@ class So360Engine extends WebEngine {
   }
 
   @override
-  bool asksToVerify(Document page, Uri at) => at.host.startsWith('qcaptcha.') || _title(page).contains('验证');
+  bool asksToVerify(Document page, Uri at) => at.host.startsWith('qcaptcha.') || _pageTitle(page).contains('验证');
 }
 
-String _title(Document page) => page.querySelector('title')?.text ?? '';
+String _pageTitle(Document page) => page.querySelector('title')?.text ?? '';

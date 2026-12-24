@@ -62,6 +62,9 @@ abstract class WebEngine {
 
   Uri address(WebQuery query, DateTime today);
 
+  /// 一条结果的选择器。见到它就不用再等整页加载完。
+  String get result;
+
   /// 结果页里的每一条，从上到下。
   Iterable<WebHit?> read(Document page, Uri at);
 

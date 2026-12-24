@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import '../agent/campus/session.dart' show CampusSession;
 import 'engine.dart';
 
-/// 在不可见的浏览器里打开结果页，交回最后停在的地址和整页 HTML。
-typedef OpenResults = Future<({Uri url, String html})> Function(Uri address);
+/// 在不可见的浏览器里打开结果页，见到 [until] 就算画好，交回最后停在的地址和整页 HTML。
+typedef OpenResults = Future<({Uri url, String html})> Function(Uri address, {String? until});
 
 /// 从哪里搜：手机上的几家搜索引擎，或一个搜索接口。
 abstract interface class WebSearch {
@@ -83,7 +83,7 @@ class WebSearcher implements WebSearch {
     final address = blocked.value[engine];
     if (address == null) return true;
     try {
-      final opened = await open(address).timeout(patience);
+      final opened = await open(address, until: engine.result).timeout(patience);
       if (engine.parse(opened.url, opened.html, now()).verify) return false;
     } on Object {
       return false;
@@ -129,7 +129,7 @@ class WebSearcher implements WebSearch {
       asked.add(() async {
         EnginePage? page;
         try {
-          final opened = await open(engine.address(query, now())).timeout(patience);
+          final opened = await open(engine.address(query, now()), until: engine.result).timeout(patience);
           page = engine.parse(opened.url, opened.html, now());
         } on Object {
           // 连不上、超时、网页打开失败都一样：这家这次用不上，其余几家照常。

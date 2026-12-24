@@ -141,7 +141,7 @@ void main() {
   });
 
   testWidgets('搜索引擎要求验证时给出入口，恢复后收起', (tester) async {
-    final searcher = WebSearcher(engines: searchEngines, open: (url) async => (url: url, html: ''));
+    final searcher = WebSearcher(engines: searchEngines, open: (url, {until}) async => (url: url, html: ''));
     await open(tester, searcher: searcher);
     expect(find.text('前往验证'), findsNothing);
     searcher.blocked.value = <WebEngine, Uri>{searchEngines[1]: Uri.parse('https://www.baidu.com/s?wd=a')};

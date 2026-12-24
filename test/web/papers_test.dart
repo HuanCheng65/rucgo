@@ -98,6 +98,21 @@ void main() {
     expect(asked.single.queryParameters['wd'], 'author:(黄益平) 数字经济');
   });
 
+  test('百度学术手机版', () async {
+    final scholar = BaiduScholar(open: (address, {until}) async => (url: address, html: '''
+<div class="result normal_result" mu="https://d.wanfangdata.com.cn/periodical/1"><div class="sc_content">
+<h3 class="c-title"><a href="//xueshu.baidu.com/usercenter/paper/show?paperid=1">区位<em>数字经济</em></a></h3>
+<div class="sc_info"><span><a href=" /s?wd=authoruri%3A1">陈梦根</a> ， ...</span>&nbsp;-&nbsp;<span><a href=" /s?wd=journaluri"> 《中国软科学》 </a></span>&nbsp;-&nbsp;<span class="sc_time">2026</span>
+<a href="https://d.wanfangdata.com.cn/periodical/1" class="c-gray"> 万方 </a><a></a></div>
+<div class="c-abstract"><a href="//x">摘要</a></div></div><div class="sc_ext"><span> 被引量: 3 </span></div></div>
+<div class="result"><h3 class="c-title"><a href="//xueshu.baidu.com/usercenter/paper/show?paperid=2">没有全文</a></h3></div>'''));
+    final got = await scholar.search(const PaperQuery(words: '数字经济'));
+    final p = got.first;
+    expect((p.title, p.authors.single, p.venue, p.cited, p.date?.year, p.abstract, '${p.page}'),
+        ('区位数字经济', '陈梦根', '中国软科学', 3, 2026, '摘要', 'https://d.wanfangdata.com.cn/periodical/1'));
+    expect('${got.last.page}', 'https://xueshu.baidu.com/usercenter/paper/show?paperid=2');
+  });
+
   test('百度学术要求验证时说明原因', () async {
     final scholar = BaiduScholar(open: (_, {until}) async => (url: Uri.parse('https://wappass.baidu.com/x'), html: ''));
     await expectLater(
