@@ -126,6 +126,30 @@ void main() {
           repairTicketsProvider.overrideWith((ref) async => const []),
         ]);
 
+    test('报修：有没办完的才取', () async {
+      Future<int> fetches(Map<String, Object> saved) async {
+        var fetched = 0;
+        final c = ProviderContainer(retry: (_, _) => null, overrides: [
+          preferencesProvider.overrideWithValue(MemoryPrefs(saved)),
+          reminderSchedulerProvider.overrideWithValue(_scheduler(FakeNotifications(), MemoryPrefs())),
+          taskStoreProvider.overrideWithValue(MemoryTaskStore()),
+          repairTicketsProvider.overrideWith((ref) async {
+            fetched++;
+            return const [];
+          }),
+        ]);
+        addTearDown(c.dispose);
+        await builtinRefreshSteps.firstWhere((s) => s.id == 'repairs').run(c);
+        return fetched;
+      }
+
+      expect(await fetches({}), 0);
+      expect(await fetches({RepairKeys.submitted: true, RepairKeys.pending: false}), 0);
+      expect(await fetches({RepairKeys.submitted: true, RepairKeys.pending: true}), 1);
+      // 升级前报过修、没记过有没有办完的。
+      expect(await fetches({RepairKeys.submitted: true}), 1);
+    });
+
     test('都取到了就是 done', () async {
       final c = container(FakeNotifications(), card: () => _account(1000));
       addTearDown(c.dispose);

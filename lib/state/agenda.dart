@@ -354,7 +354,7 @@ final _feeTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((re
   return ref.watch(owedFeesProvider).whenData((owed) => feeTodos(owed, (y, item) => l10n.agendaFee('$y', item)));
 }, name: 'agendaFees');
 
-/// 只对在 App 里报过修的人去取，与「今天」页一样。
+/// 只对报过修的人去取，与「今天」页一样。
 final _repairTodosProvider = Provider.autoDispose<AsyncValue<List<AgendaTodo>>>((ref) {
   if (!ref.watch(repairSubmittedProvider)) return const AsyncData([]);
   final l10n = ref.watch(_l10nProvider);
