@@ -375,7 +375,8 @@ Map<int, _DateParts> _dateStyles(XmlDocument styles) {
 String _cell(XmlElement c, List<String> shared, Map<int, _DateParts> formats, bool from1904) {
   final v = _children(c, 'v').firstOrNull?.innerText ?? '';
   final raw = switch (c.getAttribute('t')) {
-    's' => shared.elementAtOrNull(int.tryParse(v) ?? -1) ?? '',
+    // 问卷导出的表格里，没填的格子也标成共用文字，却没有编号。
+    's' => switch (int.tryParse(v)) { final at? when at >= 0 => shared.elementAtOrNull(at) ?? '', _ => '' },
     'inlineStr' => _all(c, 't').map((t) => t.innerText).join(),
     'b' => v == '1' ? 'TRUE' : 'FALSE',
     'str' || 'e' || 'd' => v,

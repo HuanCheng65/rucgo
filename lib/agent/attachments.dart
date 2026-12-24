@@ -113,7 +113,9 @@ Future<PickedFile> inspectFile(File source, {required String name}) async {
         return (source: source, info: info(SentKind.text));
       case FileKind.other:
         final legacy = bytes.length > 4 && bytes[0] == 0xD0 && bytes[1] == 0xCF && bytes[2] == 0x11 && bytes[3] == 0xE0;
-        fail(legacy ? UnreadableFile.legacyOffice : UnreadableFile.unsupported);
+        // 设了密码的新版文件也是这种外壳。
+        final locked = legacy && RegExp(r'\.(docx|xlsx|pptx)$', caseSensitive: false).hasMatch(name);
+        fail(locked ? UnreadableFile.broken : legacy ? UnreadableFile.legacyOffice : UnreadableFile.unsupported);
     }
   } on UnreadableFileException {
     rethrow;
