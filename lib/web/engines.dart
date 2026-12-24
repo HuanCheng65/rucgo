@@ -6,7 +6,7 @@ import 'package:html/dom.dart';
 import '../agent/campus/outline.dart' show clean;
 import 'engine.dart';
 
-const webEngines = <WebEngine>[BingEngine(), BaiduEngine(), GoogleEngine(), So360Engine()];
+const webEngines = <WebEngine>[BingEngine(), BaiduEngine(), GoogleEngine(), SogouEngine(), So360Engine()];
 
 /// 必应。官网、论文和英文技术文档靠前。
 class BingEngine extends WebEngine {
@@ -162,6 +162,66 @@ class GoogleEngine extends WebEngine {
   @override
   bool asksToVerify(Document page, Uri at) =>
       at.host == 'sorry.google.com' || at.path.startsWith('/sorry') || page.querySelector('#captcha-form') != null;
+}
+
+/// 搜狗。在电脑上每次都直接要求验证，没有见到真实的结果页：选择器照公开资料写，
+/// 手机上测过再决定它是不是仍作备用。
+class SogouEngine extends WebEngine {
+  const SogouEngine();
+
+  @override
+  String get id => 'sogou';
+
+  @override
+  String get name => '搜狗';
+
+  @override
+  bool get spare => true;
+
+  @override
+  double weight(WebQuery query) => hasChinese(query.text) ? 0.6 : 0.3;
+
+  /// 时间范围只有一天、一周、一月、一年几档，取能盖住 [WebQuery.since] 的最小一档。
+  @override
+  Uri address(WebQuery query, DateTime today) {
+    final range = switch (query.since) {
+      null => null,
+      final DateTime since => switch (today.difference(since).inDays) {
+        <= 1 => 'inttime_day',
+        <= 7 => 'inttime_week',
+        <= 30 => 'inttime_month',
+        <= 365 => 'inttime_year',
+        _ => null,
+      },
+    };
+    return Uri.https('www.sogou.com', '/web', {
+      'query': query.words,
+      if (range != null) ...{'s_from': range, 'tsn': '1'},
+    });
+  }
+
+  @override
+  Iterable<WebHit?> read(Document page, Uri at) sync* {
+    for (final box in page.querySelectorAll('.vrwrap, .rb')) {
+      final link = box.querySelector('h3 a[href]');
+      if (link == null) continue;
+      // `href` 多是搜狗的跳转地址，原网址在 `data-url`；没有时留着跳转地址，读的时候跟着走。
+      final original = webAddress(box.querySelector('[data-url]')?.attributes['data-url']);
+      final url = original ?? webAddress(at.resolve(link.attributes['href']!).toString());
+      if (url == null || (_isSogou(url) && url.path != '/link')) continue;
+      yield hitOf(
+        title: link,
+        url: url,
+        site: _isSogou(url) ? clean(box.querySelector('cite')?.text ?? '').split(RegExp(r'[\s›/-]')).first : null,
+        snippet: box.querySelector('.space-txt, .attribute-centent, .ft'),
+      );
+    }
+  }
+
+  static bool _isSogou(Uri url) => url.host == 'sogou.com' || url.host.endsWith('.sogou.com');
+
+  @override
+  bool asksToVerify(Document page, Uri at) => at.path.startsWith('/captcha') || at.path.startsWith('/antispider');
 }
 
 /// 360 搜索。商业网站和转载多，只作备用。

@@ -51,10 +51,24 @@ void main() {
     );
   });
 
+  test('搜狗：优先取原网址，没有时留着跳转地址，自己的其他频道不算', () {
+    expect(
+      _read(const SogouEngine(), 'https://www.sogou.com/web?query=x', '''
+<div class="vrwrap"><h3 class="vr-title"><a href="/link?url=abc">考试</a></h3><div data-url="https://cet.neea.edu.cn/a.htm"></div><p class="space-txt">2026-9-14 报名</p></div>
+<div class="rb"><h3 class="pt"><a href="/link?url=def">通知</a></h3><cite>教育部 - moe.gov.cn</cite><div class="ft">说明</div></div>
+<div class="vrwrap"><h3><a href="https://pic.sogou.com/pics?query=x">图片</a></h3></div>'''),
+      [
+        ('考试', 'https://cet.neea.edu.cn/a.htm', '报名', DateTime(2026, 9, 14)),
+        ('通知', 'https://www.sogou.com/link?url=def', '说明', null),
+      ],
+    );
+  });
+
   test('认得出要求验证的页面', () {
     final pages = {
       const BaiduEngine(): 'https://wappass.baidu.com/static/captcha/',
       const GoogleEngine(): 'https://www.google.com/sorry/index',
+      const SogouEngine(): 'https://www.sogou.com/captcha/',
       const So360Engine(): 'https://qcaptcha.so.com/',
     };
     for (final MapEntry(key: engine, value: at) in pages.entries) {
@@ -69,6 +83,7 @@ void main() {
     expect(of(const BingEngine())['filters'], 'ex1:"ez5_20697_20812"');
     expect(of(const BaiduEngine())['gpc'], matches(r'^stf=\d+,\d+\|stftype=1$'));
     expect(of(const GoogleEngine())['tbs'], 'cdr:1,cd_min:9/1/2026');
+    expect(of(const SogouEngine())['s_from'], 'inttime_year');
     expect(of(const So360Engine())['adv_t'], 'y');
   });
 }
