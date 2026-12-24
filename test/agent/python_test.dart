@@ -221,4 +221,50 @@ void main() {
     expect(await running, contains('python 已停止'));
     expect(await bash(ws, 'echo 好'), '好\n');
   });
+
+  test('占用按 Python 与库分开量；清库、删除；正在运行时都不删', () async {
+    final running = Completer<PythonOutcome>();
+    final process = FakeProcess((_) => running.future);
+    final server = _Server(zip);
+    final python = Python(
+      process: process,
+      bundle: bundle,
+      dio: Dio()..httpClientAdapter = server,
+      support: () async => tmp,
+    );
+    expect((await python.usage()).total, 0);
+
+    await python.download();
+    final site = '${tmp.path}/python/user-3.13/lib/python3.13/site-packages';
+    void write(String path, String text) => File('$site/$path')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(text);
+    write('numpy/core.so', '0' * 3000);
+    write('numpy-2.6.0rc1.dist-info/METADATA', 'Metadata-Version: 2.4\nName: numpy\n');
+    write('numpy-2.6.0rc1.dist-info/RECORD', 'numpy/core.so,sha256=x,3000\n"numpy/没有,了.py",,\n');
+    write('six.py', '0' * 200);
+    write('six-1.17.dist-info/METADATA', 'Name: six\n');
+    write('six-1.17.dist-info/RECORD', 'six.py,sha256=x,200\n');
+    final usage = await python.usage();
+    expect(usage.runtime, zip.length);
+    expect(usage.libraries, greaterThan(3200));
+    expect(usage.installed, [(name: 'numpy', bytes: 3000), (name: 'six', bytes: 200)]);
+
+    final run = python.run(['-V'], mounts: const [], cwd: '/work');
+    while (process.calls.isEmpty) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(await python.clearLibraries(), isFalse);
+    expect(await python.remove(), isFalse);
+    running.complete((code: 0, ended: null));
+    await run;
+
+    expect(await python.clearLibraries(), isTrue);
+    expect((await python.usage()).libraries, 0);
+    expect((await python.run(['-V'], mounts: const [], cwd: '/work')).exitCode, 0);
+    expect(await python.remove(), isTrue);
+    expect((await python.usage()).total, 0);
+    await python.download();
+    expect((await python.usage()).runtime, zip.length);
+  });
 }

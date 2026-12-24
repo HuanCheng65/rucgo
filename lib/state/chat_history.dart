@@ -96,5 +96,8 @@ final chatListProvider = FutureProvider.autoDispose<List<ChatSummary>>((ref) asy
   return store.all();
 }, name: 'chatList');
 
-/// 对话记录占了多少字节，存储空间页用。
-final chatStorageProvider = FutureProvider.autoDispose<int>((ref) => ref.watch(chatStoreProvider).size(), name: 'chatStorage');
+/// 各段对话连同其中的文件占了多少字节，按编号，存储空间页用。
+final chatStorageProvider = FutureProvider.autoDispose<Map<String, int>>(
+  (ref) => ref.watch(chatStoreProvider).sizes(),
+  name: 'chatStorage',
+);

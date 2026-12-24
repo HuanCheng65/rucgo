@@ -47,6 +47,10 @@ import 'package:rucgo/ui/settings/account_page.dart';
 import 'package:rucgo/ui/settings/settings_page.dart';
 import 'package:rucgo/ui/settings/settings_entries.dart';
 import 'package:rucgo/ui/settings/settings_widgets.dart';
+import 'package:rucgo/agent/tasks/task_log.dart' show ChatTurnEntry, ChatTurnStatus;
+import 'package:rucgo/python/python.dart';
+import 'package:rucgo/state/python.dart';
+import 'package:rucgo/ui/assistant/python_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart';
 
 import 'agent/fake_data.dart' show FixedAuthSettings, NoCheckModel;
@@ -73,6 +77,47 @@ class _Snapshots implements SnapshotStore {
   dynamic noSuchMethod(Invocation invocation) => throw StateError('存储空间页不该用到 ${invocation.memberName}');
 }
 
+/// 不碰磁盘的 Python：装了四个库。
+class _Python extends Python {
+  _Python() : super(support: () async => throw StateError('不该读磁盘'));
+
+  static const _mb = 1024 * 1024;
+  var now = const PythonUsage(
+    runtime: 68 * _mb,
+    libraries: 105 * _mb,
+    installed: [
+      (name: 'pandas', bytes: 48 * _mb),
+      (name: 'numpy', bytes: 31 * _mb),
+      (name: 'matplotlib', bytes: 24 * _mb),
+      (name: 'six', bytes: _mb),
+      (name: 'cycler', bytes: _mb),
+    ],
+  );
+  var busy = false;
+
+  @override
+  Future<bool> clearLibraries() async {
+    if (busy) return false;
+    now = PythonUsage(runtime: now.runtime);
+    return true;
+  }
+
+  @override
+  Future<bool> remove() async {
+    if (busy) return false;
+    now = const PythonUsage();
+    return true;
+  }
+
+  @override
+  Future<void> download() async => downloading.value = 0.4;
+
+  void finish() {
+    now = const PythonUsage(runtime: 68 * _mb);
+    downloading.value = null;
+  }
+}
+
 class _FixedUsage implements LocalDataUsage {
   @override
   Future<Map<LocalDataKind, int>> measure() async => {
@@ -82,7 +127,13 @@ class _FixedUsage implements LocalDataUsage {
         LocalDataKind.offline: 800 * 1024,
         LocalDataKind.finance: 0,
         LocalDataKind.exchangeLog: 0,
+        LocalDataKind.mail: 0,
+        LocalDataKind.courses: 0,
+        LocalDataKind.updates: 0,
       };
+
+  @override
+  Future<void> clearTemporary() async {}
 }
 
 const _student = Identity(
@@ -160,6 +211,12 @@ void main() {
   setUpAll(_loadFonts);
 
   late _Snapshots snapshots;
+  late MemoryChatStore chats;
+  late _Python python;
+  setUp(() {
+    chats = MemoryChatStore();
+    python = _Python();
+  });
 
   Future<ProviderContainer> show(WidgetTester tester, {
     bool developer = false,
@@ -181,7 +238,10 @@ void main() {
         authGateProvider.overrideWithValue(AuthGate(FakeAuth())),
         assistantConfigProvider.overrideWith(_Chat.new),
         voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
-        chatStoreProvider.overrideWithValue(MemoryChatStore()),
+        chatStoreProvider.overrideWithValue(chats),
+        pythonProvider.overrideWithValue(python),
+        pythonUsageProvider.overrideWith((_) async => python.now),
+        pythonSupportedProvider.overrideWith((_) async => true),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -243,7 +303,7 @@ void main() {
     }
     expect(find.text('DeepSeek · deepseek-flash'), findsOneWidget);
     expect(find.text('跟随系统'), findsNWidgets(2));
-    expect(find.text('3.8 MB'), findsOneWidget);
+    expect(find.text('177 MB'), findsOneWidget);
     // 通知默认开着上课、考试、预约、活动、电量、申请有结果、自动任务七项，余额低默认
     // 关；这个身份是研究生，还有新成绩一项。
     expect(find.text('已开启 11 项'), findsOneWidget);
@@ -430,36 +490,127 @@ void main() {
     expect(find.text('Simplified Chinese'), findsOneWidget);
   });
 
-  testWidgets('存储空间按类列出大小', (tester) async {
-    await show(tester);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
+  Future<void> open(WidgetTester tester, String text) async {
+    await tester.ensureVisible(find.text(text));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('存储空间'));
+    await tester.tap(find.text(text));
     await tester.pumpAndSettle();
+  }
 
-    expect(find.text('头像与卡面照片'), findsOneWidget);
-    expect(find.text('1.5 KB'), findsOneWidget);
-    expect(find.text('3.8 MB'), findsOneWidget);
-    expect(find.text('3.0 MB'), findsOneWidget);
-    expect(find.text('800 KB'), findsOneWidget);
+  Future<void> addChat(String id, String question, int bytes) async {
+    await chats.append(id, ChatTurnEntry(DateTime(2026, 12, 25), question: question, answer: '好', steps: const [], cards: const [], status: ChatTurnStatus.done));
+    await chats.putFile(id, 'a.xlsx', Uint8List(bytes));
+  }
+
+  testWidgets('存储空间：总数算全部，各项大的在前，没有占用的不列', (tester) async {
+    await addChat('a', '统计问卷', 9 * 1024 * 1024);
+    await show(tester, home: const StoragePage());
+    await _shot(tester, 'storage');
+
+    expect(find.text('186 MB'), findsOneWidget);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('Python'), lessThan(top('对话记录')));
+    expect(top('对话记录'), lessThan(top('缓存')));
+    expect(find.text('迷你应用'), findsNothing);
   });
 
-  testWidgets('离线数据能单独清：点那一行，只清快照', (tester) async {
-    await show(tester);
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('存储空间'));
-    await tester.pumpAndSettle();
+  testWidgets('缓存：按类列出；离线数据能单独清，别的点了不动', (tester) async {
+    await show(tester, home: const StoragePage());
+    await open(tester, '缓存');
+    await _shot(tester, 'storage-cache');
+    expect(find.text('头像与卡面照片'), findsOneWidget);
+    expect(find.text('1.5 KB'), findsOneWidget);
+    expect(find.text('3.0 MB'), findsOneWidget);
+    expect(find.text('800 KB'), findsOneWidget);
+    expect(find.text('课表与校历'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('通知附件')).dy,
+      lessThan(tester.getTopLeft(find.text('离线数据')).dy),
+    );
 
-    await tester.tap(find.text('离线数据'));
-    await tester.pumpAndSettle();
+    await open(tester, '离线数据');
     expect(snapshots.cleared, 1);
     expect(find.text('已清理离线数据'), findsOneWidget);
-
-    // 别的类不能单独清：点了不动。
-    await tester.tap(find.text('通知附件'));
-    await tester.pumpAndSettle();
+    await open(tester, '通知附件');
     expect(snapshots.cleared, 1);
+  });
+
+  testWidgets('对话记录：大的在前，删一段、删全部都先确认', (tester) async {
+    await addChat('a', '今天有什么课', 100);
+    await addChat('b', '统计问卷', 9 * 1024 * 1024);
+    await addChat('c', '做一份汇报', 2 * 1024 * 1024);
+    await show(tester, home: const StoragePage());
+    await open(tester, '对话记录');
+    await _shot(tester, 'storage-chats');
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(top('统计问卷'), lessThan(top('做一份汇报')));
+    expect(top('做一份汇报'), lessThan(top('今天有什么课')));
+
+    await open(tester, '统计问卷');
+    expect(find.text('将删除「统计问卷」及其中的文件，共 9.0 MB。删除后无法恢复。'), findsOneWidget);
+    await _shot(tester, 'storage-chat-delete');
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('统计问卷'), findsNothing);
+    expect(await chats.sizes(), hasLength(2));
+
+    await open(tester, '删除全部对话记录');
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无对话记录'), findsOneWidget);
+    expect(await chats.sizes(), isEmpty);
+  });
+
+  for (final (name, page) in [('storage', const StoragePage()), ('python', const PythonPage())]) {
+    testWidgets('截图 $name dark', skip: _shots == null, (tester) async {
+      await addChat('a', '统计问卷', 9 * 1024 * 1024);
+      await show(tester, home: page, brightness: Brightness.dark);
+      await _shot(tester, '$name-dark');
+    });
+  }
+
+  testWidgets('Python：从 Remi 设置进，看占用，清库、删除、再下载', (tester) async {
+    await show(tester, home: const AssistantSettingsPage());
+    await tester.ensureVisible(find.text('Python'));
+    await _shot(tester, 'remi-python');
+    expect(find.text('173 MB'), findsOneWidget);
+    await open(tester, 'Python');
+    await _shot(tester, 'python');
+    expect(find.text('matplotlib'), findsOneWidget);
+    expect(find.text('six'), findsNothing);
+    await open(tester, '显示全部 5 个');
+    expect(find.text('six'), findsOneWidget);
+
+    python.busy = true;
+    await open(tester, '清除已安装的库');
+    expect(find.text('将删除 5 个库，共 105 MB。Remi 再次用到时重新下载。'), findsOneWidget);
+    await tester.tap(find.text('清除'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remi 正在使用 Python，请稍后再试'), findsOneWidget);
+    expect(find.text('pandas'), findsOneWidget);
+
+    python.busy = false;
+    await open(tester, '清除已安装的库');
+    await tester.tap(find.text('清除'));
+    await tester.pumpAndSettle();
+    expect(find.text('pandas'), findsNothing);
+    expect(find.text('清除已安装的库'), findsNothing);
+
+    await open(tester, '删除 Python');
+    expect(find.text('将删除 Python，共 68.0 MB。再次使用时需重新下载。'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    await _shot(tester, 'python-missing');
+
+    await tester.tap(find.textContaining('下载').last);
+    await tester.pumpAndSettle();
+    expect(find.text('正在下载'), findsOneWidget);
+    await _shot(tester, 'python-downloading');
+    python.finish();
+    await tester.pumpAndSettle();
+    expect(find.text('删除 Python'), findsOneWidget);
   });
 
   test('按目录量出各类的大小，不存在的目录算 0', () async {
@@ -478,13 +629,20 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsBytesSync(List.filled(999, 0));
 
-    final usage = await LocalDataUsage(support).measure();
+    File('${support.path}/临时/mail/1-0/名单.xlsx')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List.filled(700, 0));
+    final data = LocalDataUsage(support, () async => Directory('${support.path}/临时'));
+    final usage = await data.measure();
 
     expect(usage[LocalDataKind.photos], 2000);
     expect(usage[LocalDataKind.attachments], 0);
     expect(usage[LocalDataKind.offline], 300);
     // 身份记录不算缓存。
-    expect(usage.values.fold(0, (a, b) => a + b), 2300);
+    expect(usage.values.fold(0, (a, b) => a + b), 3000);
+    expect(usage[LocalDataKind.mail], 700);
+    await data.clearTemporary();
+    expect((await data.measure()).values.fold(0, (a, b) => a + b), 2300);
   });
 
   test('字节数的写法', () {

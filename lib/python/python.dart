@@ -8,6 +8,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
@@ -17,6 +18,17 @@ import 'package:remi_python/remi_python.dart';
 
 import '../update/manifest.dart' show updateBaseUrl;
 import '../update/update_failure.dart' show classifyNetworkError;
+
+/// 占用的空间。[runtime] 是 Python 本身，[libraries] 是 pip 装的全部，[installed] 是其中的每个库，大的在前。
+class PythonUsage {
+  const PythonUsage({this.runtime = 0, this.libraries = 0, this.installed = const []});
+
+  final int runtime;
+  final int libraries;
+  final List<({String name, int bytes})> installed;
+
+  int get total => runtime + libraries;
+}
 
 /// 一条 python 命令的结果。
 typedef PythonResult = ({Uint8List stdout, String stderr, int exitCode});
@@ -34,7 +46,7 @@ class Python {
   static const current = (sha256: 'b5633a0f4385246970ac730a76ad9f888fcb13353501f182ca334de022a6c878', size: 24547790);
 
   /// 标准库按次版本分开放，pip 装的库也是：换了次版本，以前装的不能再用。
-  static const _version = '3.13';
+  static const version = '3.13';
 
   static const _limit = Duration(seconds: 120);
 
@@ -53,6 +65,7 @@ class Python {
   final ValueNotifier<double?> downloading = ValueNotifier(null);
 
   Future<Directory>? _home;
+  var _running = 0;
   var _next = 1;
 
   /// 运行一次 `python [arguments]`。用不了、下载不下来也写成一条命令的结果，由模型告诉用户。
@@ -66,6 +79,22 @@ class Python {
     Future<void>? stopped,
   }) async {
     if (!await process.supported()) return _failed('这部手机不能运行 Python，需要 64 位的安卓系统。');
+    _running++;
+    try {
+      return await _run(arguments, mounts: mounts, cwd: cwd, environment: environment, stdin: stdin, stopped: stopped);
+    } finally {
+      _running--;
+    }
+  }
+
+  Future<PythonResult> _run(
+    List<String> arguments, {
+    required List<PythonMount> mounts,
+    required String cwd,
+    required Map<String, String> environment,
+    required Uint8List? stdin,
+    required Future<void>? stopped,
+  }) async {
     final Directory home;
     try {
       home = await _install();
@@ -88,7 +117,7 @@ class Python {
       final outcome = await process.run(
         id: id,
         mounts: [
-          (at: '/python/user', folder: '${home.parent.path}/user-$_version', writable: true),
+          (at: '/python/user', folder: '${home.parent.path}/user-$version', writable: true),
           (at: '/python', folder: home.path, writable: false),
           ...mounts,
         ],
@@ -118,6 +147,38 @@ class Python {
     }
   }
 
+  /// 提前下载。没下载成的抛出。
+  Future<void> download() => _install();
+
+  Future<PythonUsage> usage() async => _measure((await _root()).path);
+
+  /// 删掉 pip 装的库。有命令正在运行时不删，返回 false。
+  Future<bool> clearLibraries() async {
+    if (_running > 0) return false;
+    final root = await _root();
+    await for (final folder in root.list()) {
+      if (_isUser(folder.path)) await folder.delete(recursive: true);
+    }
+    // 装好的 Python 认为它一直在。
+    await Directory('${root.path}/user-$version').create();
+    return true;
+  }
+
+  /// 连同库一起删掉，下次用到时重新下载。有命令正在运行时不删，返回 false。
+  Future<bool> remove() async {
+    if (_running > 0 || downloading.value != null) return false;
+    _home = null;
+    final root = await _root();
+    if (!await root.exists()) return true;
+    // 先改名：删到一半退出时，剩下的不会被当成完整的 Python。
+    final home = Directory('${root.path}/${bundle.sha256}');
+    if (await home.exists()) await home.rename('${root.path}/removed');
+    await root.delete(recursive: true);
+    return true;
+  }
+
+  Future<Directory> _root() async => Directory('${(await _support()).path}/python');
+
   static PythonResult _failed(String why) => (stdout: Uint8List(0), stderr: '$why\n', exitCode: 127);
 
   static Future<Uint8List> _read(File file) async {
@@ -138,13 +199,13 @@ class Python {
   }
 
   Future<Directory> _fetch() async {
-    final root = Directory('${(await _support()).path}/python');
+    final root = await _root();
     final home = Directory('${root.path}/${bundle.sha256}');
-    await Directory('${root.path}/user-$_version').create(recursive: true);
+    await Directory('${root.path}/user-$version').create(recursive: true);
     if (await home.exists()) return home;
     // 没下完的、以前的版本。
     await for (final old in root.list()) {
-      if (!old.path.endsWith('/user-$_version')) await old.delete(recursive: true);
+      if (!old.path.endsWith('/user-$version')) await old.delete(recursive: true);
     }
     final zip = File('${root.path}/download.zip');
     downloading.value = 0;
@@ -165,4 +226,48 @@ class Python {
       if (await zip.exists()) await zip.delete();
     }
   }
+}
+
+bool _isUser(String path) => path.split('/').last.startsWith('user-');
+
+/// 几千个文件，放到别的 isolate 里量。
+Future<PythonUsage> _measure(String root) => Isolate.run(() {
+  int size(FileSystemEntity entity) {
+    if (entity is File) return entity.existsSync() ? entity.lengthSync() : 0;
+    if (entity is! Directory) return 0;
+    return entity.listSync(recursive: true, followLinks: false).whereType<File>().fold(0, (sum, f) => sum + f.lengthSync());
+  }
+
+  if (!Directory(root).existsSync()) return const PythonUsage();
+  var runtime = 0, libraries = 0;
+  for (final folder in Directory(root).listSync(followLinks: false)) {
+    _isUser(folder.path) ? libraries += size(folder) : runtime += size(folder);
+  }
+  final packages = Directory('$root/user-${Python.version}/lib/python${Python.version}/site-packages');
+  final installed = <({String name, int bytes})>[
+    if (packages.existsSync())
+      for (final info in packages.listSync(followLinks: false).whereType<Directory>())
+        if (info.path.endsWith('.dist-info')) ?_library(packages, info),
+  ];
+  return PythonUsage(
+    runtime: runtime,
+    libraries: libraries,
+    installed: installed..sort((a, b) => b.bytes.compareTo(a.bytes)),
+  );
+});
+
+/// 一个装好的库：名字在 METADATA 里，它的每个文件列在 RECORD 里。
+({String name, int bytes})? _library(Directory packages, Directory info) {
+  final metadata = File('${info.path}/METADATA'), record = File('${info.path}/RECORD');
+  if (!metadata.existsSync() || !record.existsSync()) return null;
+  final name = metadata.readAsLinesSync().firstWhere((line) => line.startsWith('Name: '), orElse: () => '');
+  if (name.isEmpty) return null;
+  var bytes = 0;
+  for (final line in record.readAsLinesSync()) {
+    // 「路径,校验,大小」，路径里有逗号时带引号。
+    final path = line.startsWith('"') ? line.substring(1, line.lastIndexOf('"')) : line.split(',').first;
+    final file = File('${packages.path}/$path');
+    if (path.isNotEmpty && file.existsSync()) bytes += file.lengthSync();
+  }
+  return (name: name.substring('Name: '.length).trim(), bytes: bytes);
 }
