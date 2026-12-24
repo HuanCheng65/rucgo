@@ -74,6 +74,8 @@ private class Entry(
     val title: String,
     val place: String,
     val allDay: Boolean,
+    /** 为 false 时只知道几点开始（考试），[to] 只用来判断有没有过去，不写出来。 */
+    val endKnown: Boolean,
     val surface: ColorProvider,
     val text: ColorProvider,
 )
@@ -84,7 +86,8 @@ private fun JSONObject.objects(key: String): List<JSONObject> =
 /** 几份快照拼成一份：课用课程的颜色，考试反色，其余浅底。 */
 private fun entries(prefs: SharedPreferences): List<Entry> {
     fun entry(e: JSONObject, title: String, surface: ColorProvider, text: ColorProvider) = Entry(
-        e.getLong("from"), e.getLong("to"), title, e.optString("place"), e.optBoolean("allDay"), surface, text,
+        e.getLong("from"), e.getLong("to"), title, e.optString("place"), e.optBoolean("allDay"),
+        e.optBoolean("endKnown", true), surface, text,
     )
     val classes = prefs.json(Keys.CLASSES)?.objects("days").orEmpty().flatMap { it.objects("events") }.map {
         val (surface, text) = courseColors(it.getJSONObject("tint"))
@@ -205,7 +208,7 @@ private fun ColumnScope.Large(context: Context, next: Pair<LocalDate, List<Entry
     Spacer(GlanceModifier.height(10.dp))
     next.second.take(4).forEachIndexed { i, entry ->
         if (i > 0) Spacer(GlanceModifier.height(8.dp))
-        Block(entry, time = if (entry.allDay) startText(context, entry) else "${clock(entry.from)}–${clock(entry.to)}", modifier = GlanceModifier.fillMaxWidth())
+        Block(entry, time = if (entry.allDay || !entry.endKnown) startText(context, entry) else "${clock(entry.from)}–${clock(entry.to)}", modifier = GlanceModifier.fillMaxWidth())
     }
 }
 

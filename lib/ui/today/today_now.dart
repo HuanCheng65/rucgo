@@ -223,7 +223,7 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
         : peek(examsProvider, within: Sources.exams.maxAge);
     for (final (batch, exams) in batches ?? const <(ExamBatch, List<Exam>)>[]) {
       for (final exam in exams) {
-        final slot = examSlot(exam.time);
+        final slot = exam.slot;
         if (slot == null || (slot.day != today && slot.day != tomorrow)) continue;
         final start = slot.day.add(slot.from);
         if (!slot.day.add(slot.to).isAfter(now)) continue;
@@ -233,7 +233,9 @@ List<NowItem> nowItems(WidgetRef ref, L10n l10n, DateTime now) {
           icon: Icons.edit_note_rounded,
           line: line(
               l10n.nowExam,
-              start.difference(now) <= const Duration(hours: 1)
+              !start.isAfter(now)
+                  ? l10n.nowExamStarted
+                  : start.difference(now) <= const Duration(hours: 1)
                   ? until(start)
                   : slot.day == today
                       ? l10n.nowToday(clock(start))

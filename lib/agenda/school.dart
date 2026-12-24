@@ -77,7 +77,7 @@ List<ScheduleDay> timetableDays(Timetable timetable, CalendarNotes notes, DateTi
   final unreadable = <String>[];
   for (final (batch, exams) in batches) {
     for (final exam in exams) {
-      final slot = examSlot(exam.time);
+      final slot = exam.slot;
       if (slot == null) {
         unreadable.add('${exam.course} ${exam.time}');
         continue;
@@ -91,6 +91,7 @@ List<ScheduleDay> timetableDays(Timetable timetable, CalendarNotes notes, DateTi
         kind: EventKind.exam,
         start: slot.day.add(slot.from),
         end: slot.day.add(slot.to),
+        endKnown: slot.endKnown,
         place: exam.room,
         about: [if (className != null) AgendaLink(to: courseId(className), title: exam.course)],
         open: 'exams',

@@ -444,7 +444,7 @@
    }
   ]
  },
- "_note": "batches 与 emptyTable 是 2026-11-28 从本科教务取的真实回包（研究生账号，本学期尚未排考），批次里的考场规则 HTML 已删。filledTable 是照网页模板的字段合成的：真实的有考试的回包还没见过，考试时间 newformatkssj 的写法是猜的，代码只原样显示、不解析。",
+ "_note": "batches 与 emptyTable 是 2026-11-28 从本科教务取的真实回包（研究生账号，本学期尚未排考），批次里的考场规则 HTML 已删。filledTable 是合成的：字段含义照网页的文案文件（kcmc 是考场名称，kc 是课程），考试时间的写法照 2026-12-24 同学发来的真实页面（只有开考时刻）。",
  "filledTable": {
   "errorCode": "success",
   "errorMessage": "success",
@@ -454,11 +454,11 @@
     "sjjdcode": "1-1",
     "xq2": [
      {
-      "kc_name": "公共教学二楼2101",
+      "kc_name": "数据结构",
       "kth": "XXXXXXXX",
       "ktmc": "数据结构01班",
-      "newformatkssj": "2027-01-05 08:00-10:00",
-      "kcmc_name": "数据结构",
+      "newformatkssj": "2027-01-05 08:00",
+      "kcmc_name": "公共教学二楼2101",
       "zwh": "12",
       "sfct": "0"
      }
@@ -476,31 +476,31 @@
     "xq2": "",
     "xq1": [
      {
-      "kc_name": "公共教学一楼1105",
+      "kc_name": "概率论与数理统计",
       "kth": "XXXXXXXX",
       "ktmc": "概率论与数理统计02班",
-      "newformatkssj": "2027-01-04 14:00-16:00",
-      "kcmc_name": "概率论与数理统计",
+      "newformatkssj": "2027-01-04 14:00",
+      "kcmc_name": "公共教学一楼1105",
       "zwh": "7",
       "sfct": "0"
      }
     ],
     "xq4": [
      {
-      "kc_name": null,
+      "kc_name": "大学英语",
       "kth": "XXXXXXXX",
       "ktmc": "大学英语05班",
-      "newformatkssj": "2027-01-07 14:00-16:00",
-      "kcmc_name": "大学英语",
+      "newformatkssj": "2027-01-07 14:00",
+      "kcmc_name": null,
       "zwh": null,
       "sfct": "1"
      },
      {
-      "kc_name": "明德主楼0301",
+      "kc_name": "中国近现代史纲要",
       "kth": "XXXXXXXX",
       "ktmc": "中国近现代史纲要03班",
-      "newformatkssj": "2027-01-07 14:00-16:00",
-      "kcmc_name": "中国近现代史纲要",
+      "newformatkssj": "2027-01-07 14:00",
+      "kcmc_name": "明德主楼0301",
       "zwh": "30",
       "sfct": "1"
      }

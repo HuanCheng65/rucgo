@@ -1525,6 +1525,10 @@ class TimetableGrid extends StatelessWidget {
                         _Block(
                           place: event.place ?? '',
                           title: event.title,
+                          // 块画到半天为止，读不出考多久，把开考时刻写出来。
+                          time: event.endKnown
+                              ? null
+                              : '${clockText(event.start)}\n${L10n.of(context).agendaExamStarts}',
                           look: eventLook(c, event, planned.tintOf(event)),
                           onTap: () => planned.onEvent(event),
                         ),
@@ -1767,10 +1771,14 @@ class _Block extends StatelessWidget {
     required this.title,
     required this.look,
     required this.onTap,
+    this.time,
   });
 
   final String place;
   final String title;
+
+  /// 位置说不清时刻的才写，如只知道几点开考的考试。
+  final String? time;
 
   /// 底色与字色。同一门课在整张表上是同一种。
   final ({Color surface, Color text}) look;
@@ -1802,6 +1810,13 @@ class _Block extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 2),
+              if (time case final time?)
+                Text(
+                  time,
+                  style: t.cellMeta.copyWith(color: look.text.withValues(alpha: 0.75)),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               Text(
                 place,
                 // 教室也走这门课的字色，只是淡一档：底色有二十种，一律用中性灰会

@@ -475,35 +475,10 @@ List<Reminder> planActivities({
   ]);
 }
 
-/// 从考试时间的文字里读出开考时刻：日期加其后第一个「时:分」。读不出返回 null。
-///
-/// 考试时间是服务端拼好的展示文字（`newformatkssj`），有考试的真实回包还没见过，
-/// 格式只能猜：「2026-12-25 08:30-10:30」「2026/12/25 08:30~10:30」
-/// 「2026年12月25日(星期四) 08:30-10:30」「2026-12-25(周四)08:30-10:30」都认。
-/// 读不出时不抛：一场考试的时间格式出乎意料，不该让其余考试的提醒都排不上。这一场
-/// 不排提醒，并记一条日志（见 `ReminderScheduler.syncExams`），等见到真实回包再补。
-DateTime? examStart(String time) {
-  final date = _examDate.firstMatch(time);
-  if (date == null) return null;
-  final clock = _examClock.firstMatch(time.substring(date.end));
-  if (clock == null) return null;
-  final year = int.parse(date.group(1)!);
-  final month = int.parse(date.group(2)!);
-  final day = int.parse(date.group(3)!);
-  final hour = int.parse(clock.group(1)!);
-  final minute = int.parse(clock.group(2)!);
-  if (hour > 23 || minute > 59) return null;
-  final at = DateTime(year, month, day, hour, minute);
-  // DateTime 会把 2 月 30 日悄悄进位成 3 月 2 日，进了位就是日期本身不成立。
-  if (at.month != month || at.day != day) return null;
-  return at;
-}
-
-/// 年、月、日，分隔符是「-」「/」「.」或「年」「月」（「日」可有可无）。
-final _examDate = RegExp(r'(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})');
-
-/// 时:分，冒号可以是全角的。
-final _examClock = RegExp(r'(\d{1,2})\s*[:：]\s*(\d{2})');
+/// 一场考试的开考时刻，读不出是 null（见 [Exam.slot]）。读不出时不抛：一场考试的时间出乎
+/// 意料，不该让其余考试的提醒都排不上，这一场不排，并记一条日志（见
+/// `ReminderScheduler.syncExams`）。
+DateTime? examStart(Exam exam) => switch (exam.slot) { final slot? => slot.day.add(slot.from), null => null };
 
 /// 考试：每场两条。考前一晚 20:00 一条，标题「明天 08:30 数值分析」，正文是考场与
 /// 座位；开考前 [lead] 一条，标题「08:30 数值分析」，正文「明德楼 0302 · 座位 23 ·
@@ -522,7 +497,7 @@ List<Reminder> planExams({
   final leadBody = l10n.reminderExamBody(reminderLeadText(l10n, lead));
   return _number(ReminderKind.exams, now, [
     for (final e in exams)
-      if (examStart(e.time) case final start?) ...[
+      if (examStart(e) case final start?) ...[
         (
           at: DateTime(start.year, start.month, start.day - 1, 20),
           // 标题写的是「明天」，过了零点就不对了。

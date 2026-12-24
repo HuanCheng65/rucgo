@@ -389,7 +389,7 @@ Suggestion? examsRule(List<(ExamBatch, List<Exam>)>? batches, DateTime now, L10n
   final coming = <(DateTime, Exam)>[
     for (final (_, exams) in batches)
       for (final exam in exams)
-        if (examSlot(exam.time) case final slot?)
+        if (exam.slot case final slot?)
           if (slot.day.difference(today).inDays >= 2 && slot.day.difference(today).inDays <= 7)
             (slot.day.add(slot.from), exam),
   ]..sort((a, b) => a.$1.compareTo(b.$1));

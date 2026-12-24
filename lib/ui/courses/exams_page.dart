@@ -11,13 +11,15 @@ import '../../reminders/reminder_plan.dart';
 import '../../state/academic.dart';
 import '../../state/reminders.dart';
 import '../../systems/undergraduate/exams.dart';
+import '../agenda/agenda_format.dart' show clockText, weekdayName;
 import '../async_view.dart';
+import '../format.dart';
 import '../settings/reminders_page.dart';
 
 /// 考试安排：本学期各批次（通常就一个「期末考试」）的考试，按时间先后列。
 ///
-/// 网页是一张「场次 × 星期」的大表，手机上横着放不下。这里按场次分组、组内按
-/// 星期排，每场一行：课程、时间、考场与座位。教务处写在批次上的说明（冲突课程何时
+/// 网页是一张「场次 × 星期」的大表，手机上横着放不下。这里按日期分组、从早到晚排，
+/// 每场一行：几点开考、课程、考场与座位。时间读不出的单独一组放在最后，照写原文。教务处写在批次上的说明（冲突课程何时
 /// 补考、几点开考）放在最上面，那是考前最要紧的几句话。
 ///
 /// 研究生的考试不在本科教务里排，研究生身份下这一页多半是空的。
@@ -78,10 +80,11 @@ class _Batch extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
-    // 按场次分组，场次的先后就是接口给的先后。
-    final sessions = <String, List<Exam>>{};
+    final l10n = L10n.of(context);
+    // 接口那边已经从早到晚排好，读不出时间的在最后（键是 null）。
+    final days = <DateTime?, List<Exam>>{};
     for (final exam in exams) {
-      (sessions[exam.session] ??= []).add(exam);
+      (days[exam.slot?.day] ??= []).add(exam);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -99,11 +102,15 @@ class _Batch extends StatelessWidget {
                 ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
             child: Text(note, style: t.body.copyWith(color: c.textSecondary)),
           ),
-        for (final MapEntry(key: session, value: list) in sessions.entries) ...[
+        for (final MapEntry(key: day, value: list) in days.entries) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(
                 pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-            child: Text(session, style: t.label),
+            child: Text(
+                day == null
+                    ? l10n.examsUndated
+                    : l10n.agendaFullDay(formatDate(l10n, day, now: day), weekdayName(l10n, day.weekday)),
+                style: t.label),
           ),
           for (final (i, exam) in list.indexed)
             RucGroupedItem(
@@ -127,6 +134,7 @@ class _ExamRow extends StatelessWidget {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
+    final slot = exam.slot;
     final where = [
       ?exam.room,
       if (exam.seat case final seat?) l10n.examsSeat(seat),
@@ -137,11 +145,11 @@ class _ExamRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 44,
-            child: Text(_weekday(l10n, exam.weekday),
-                style: t.rowMeta.copyWith(color: c.textSecondary)),
-          ),
+          if (slot != null)
+            SizedBox(
+              width: 58,
+              child: Text(clockText(slot.day.add(slot.from)), style: t.figureS),
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -165,9 +173,11 @@ class _ExamRow extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: Gap.xs),
-                Text(exam.time, style: t.rowMeta),
-                if (where.isNotEmpty) ...[
+                if (slot == null || slot.endKnown) ...[
+                  Text(slot == null ? exam.time : examClockText(slot), style: t.rowMeta),
                   const SizedBox(height: 2),
+                ],
+                if (where.isNotEmpty) ...[
                   Text(where,
                       style: t.rowMeta.copyWith(color: c.textSecondary)),
                 ] else
@@ -180,14 +190,4 @@ class _ExamRow extends StatelessWidget {
       ),
     );
   }
-
-  static String _weekday(L10n l10n, int weekday) => [
-        l10n.weekdayMon,
-        l10n.weekdayTue,
-        l10n.weekdayWed,
-        l10n.weekdayThu,
-        l10n.weekdayFri,
-        l10n.weekdaySat,
-        l10n.weekdaySun,
-      ][weekday - 1];
 }

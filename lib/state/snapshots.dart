@@ -28,7 +28,7 @@ import '../systems/undergraduate/transcript.dart';
 import '../systems/activities/activity.dart';
 
 /// 快照的格式号。任何一种快照的格式改了就加一。
-const snapshotVersion = 1;
+const snapshotVersion = 2;
 
 /// 一种数据怎么存、怎么读回来。
 class SnapshotCodec<T> {

@@ -26,6 +26,7 @@ import 'package:crypto/crypto.dart';
 import '../systems/hall/hall.dart';
 import '../systems/portal/notice.dart';
 import '../systems/reserve/reserve.dart' show ReserveApproval;
+import '../systems/undergraduate/exams.dart' show examSlot;
 import '../systems/visitor/visitor.dart' show VisitorStatus;
 import 'actions.dart';
 import 'campus/session.dart';
@@ -216,6 +217,9 @@ class ExamItem extends ViewItem {
   final String time;
   final String? place;
   final String? seat;
+
+  @override
+  DateTime? get start => switch (examSlot(time)) { final s? => s.day.add(s.from), null => null };
 
   @override
   Map<String, Object?> toJson() => {'type': 'exam', 'course': course, 'time': time, 'place': ?place, 'seat': ?seat};

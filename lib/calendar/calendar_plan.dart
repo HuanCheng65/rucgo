@@ -280,6 +280,9 @@ class ExamPlan {
   final List<({String key, String course, String time})> unreadable;
 }
 
+String _clockText(Duration at) =>
+    '${'${at.inHours}'.padLeft(2, '0')}:${'${at.inMinutes % 60}'.padLeft(2, '0')}';
+
 ExamPlan planExams(List<(ExamBatch, List<Exam>)> batches, L10n l10n) {
   final events = <PlannedEvent>[];
   final unreadable = <({String key, String course, String time})>[];
@@ -292,20 +295,23 @@ ExamPlan planExams(List<(ExamBatch, List<Exam>)> batches, L10n l10n) {
       if (!seen.add(key)) {
         throw StateError('「${batch.name}」里「${exam.className ?? exam.course}」有两场考试，认不出哪一场是哪一场');
       }
-      final slot = examSlot(exam.time);
+      final slot = exam.slot;
       if (slot == null) {
         unreadable.add((key: key, course: exam.course, time: exam.time));
         continue;
       }
-      final (:day, :from, :to) = slot;
+      final (:day, :from, :to, :endKnown) = slot;
       events.add(PlannedEvent(
         key: key,
-        title: l10n.calendarExamTitle(exam.course),
+        title: endKnown
+            ? l10n.calendarExamTitle(exam.course)
+            : l10n.calendarExamTitleFrom(exam.course, _clockText(from)),
         location: exam.room,
         notes: [
           if (exam.seat case final seat?) l10n.calendarExamSeat(seat),
           ?exam.className,
           batch.name,
+          if (!endKnown) l10n.calendarExamNoEnd,
         ].join('\n'),
         start: beijingTime(day, from),
         end: beijingTime(day, to),

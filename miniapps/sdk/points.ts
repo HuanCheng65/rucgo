@@ -174,6 +174,8 @@ export interface AgendaEvent {
   /** 同 start；全天的是最后一天（含） */
   end: string;
   allDay: boolean;
+  /** 只知道几点开始（考试），end 是预留到几点；知道结束时间的不带 */
+  endUnknown?: boolean;
   /** 地点 */
   place?: string;
 }

@@ -228,13 +228,15 @@ void main() {
     test('时间、考场、座位号写进去', () {
       final plan = planExams([(batch, exams)], l10n);
       expect(plan.unreadable, isEmpty);
-      final ds = plan.events.firstWhere((e) => e.title == '数据结构考试');
+      final ds = plan.events.firstWhere((e) => e.title == '数据结构考试（08:00 开考）');
       expect(ds.start, DateTime.utc(2027, 1, 5, 0, 0));
-      expect(ds.end, DateTime.utc(2027, 1, 5, 2, 0));
+      // 学校没给结束时间：占到中午，备注里说清楚。
+      expect(ds.end, DateTime.utc(2027, 1, 5, 4, 0));
+      expect(ds.notes, contains('学校未公布结束时间，按半天预留'));
       expect(ds.location, '公共教学二楼2101');
       expect(ds.notes, contains('座位号 12'));
       // 还没排考场的那场没有地点。
-      expect(plan.events.firstWhere((e) => e.title == '大学英语考试').location, isNull);
+      expect(plan.events.firstWhere((e) => e.title == '大学英语考试（14:00 开考）').location, isNull);
     });
 
     test('时间读不懂的那场不写，记下来', () {

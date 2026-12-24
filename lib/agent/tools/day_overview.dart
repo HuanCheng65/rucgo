@@ -242,12 +242,13 @@ class DayOverviewTool extends AgentTool {
               'id': id,
               'course': exam.course,
               'time': exam.time,
+              ..._examEnd(exam),
               'batch': batch.name,
               'place': ?exam.room,
               'seat': ?exam.seat,
               if (exam.conflict) 'conflict': '与其他考试时间冲突',
             };
-            final day = _examDay(exam.time);
+            final day = exam.slot?.day;
             if (day == null) {
               undated.add(entry);
             } else if (days.containsKey(day)) {
@@ -318,7 +319,7 @@ class DayOverviewTool extends AgentTool {
         if (view.isNotEmpty) 'view': view.join('\n'),
         'days': days.values.toList(),
         if (overdue.isNotEmpty) 'overdue_todos': overdue,
-        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
+        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，或日期与星期对不上，原样列出', 'items': undated},
         if (community.isNotEmpty)
           'community_reservations': {'note': '成长空间的预约记录不带日期，这里是还在生效的几条', 'items': community},
         if (missing.isNotEmpty) 'unavailable': missing,
@@ -378,7 +379,7 @@ class DayOverviewTool extends AgentTool {
     final items = <String, ViewItem>{};
     for (final (batch, exams) in batches) {
       for (final exam in exams) {
-        final day = _examDay(exam.time);
+        final day = exam.slot?.day;
         if (day != null && range != null && (day.isBefore(range.$1) || day.isAfter(range.$2))) continue;
         final id = context.refs.name('ex', '${exam.course} ${exam.time}');
         items[id] = ExamItem(course: exam.course, time: exam.time, place: exam.room, seat: exam.seat);
@@ -387,6 +388,7 @@ class DayOverviewTool extends AgentTool {
           'course': exam.course,
           if (day != null) 'date': '${ymd(day)}（${weekdayName(day)}）',
           'time': exam.time,
+          ..._examEnd(exam),
           'batch': batch.name,
           'place': ?exam.room,
           'seat': ?exam.seat,
@@ -411,7 +413,7 @@ class DayOverviewTool extends AgentTool {
         if (range != null) 'range': '${ymd(range.$1)} 至 ${ymd(range.$2)}',
         if (ids.isNotEmpty) 'view': viewLine(ViewLayout.list, ids, title: '考试安排'),
         'exams': [for (final (_, _, e) in dated) e],
-        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，原样列出', 'items': undated},
+        if (undated.isNotEmpty) 'exams_without_date': {'note': '学校系统给的考试时间里认不出日期，或日期与星期对不上，原样列出', 'items': undated},
         if (total == 0)
           'note': range == null
               ? '学校系统里还没有排出考试'
@@ -432,10 +434,11 @@ class DayOverviewTool extends AgentTool {
   static String? _teacher(String note) =>
       RegExp(r'老师[:：]\s*([^;；]+)').firstMatch(note)?.group(1)?.trim();
 
-  /// 考试时间是服务端拼好的一句话，写法没有见过真实的。只认里面明写的年月日。
-  static DateTime? _examDay(String time) {
-    final m = RegExp(r'(\d{4})\s*[-/年.]\s*(\d{1,2})\s*[-/月.]\s*(\d{1,2})').firstMatch(time);
-    if (m == null) return null;
-    return DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
-  }
+  /// 学校不给结束时间的，告诉模型这半天按占用算，免得它推算几点考完、把后面当成空闲。
+  static Map<String, Object?> _examEnd(Exam exam) => switch (exam.slot) {
+        (:final to, endKnown: false, day: _, from: _) => {
+            'end': '学校未公布，以老师通知为准；${clockOf(to)} 前按占用处理',
+          },
+        _ => const {},
+      };
 }

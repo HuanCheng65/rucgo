@@ -483,7 +483,12 @@ class _TimelineEntry extends StatelessWidget {
           c.textTertiary,
         ),
       ExamItem(:final course, :final time, :final place, :final seat) =>
-        ('', course, [time, ?place, ?seat].join(' · '), c.warning),
+        (
+          item.start == null ? '' : _clock(item.start!),
+          course,
+          [if (item.start == null) time, ?place, ?seat].join(' · '),
+          c.warning,
+        ),
       ReservationItem(:final place, :final status, :final date, :final from, :final to, :final periodText) => (
           from == null ? '' : clockText(from),
           place,

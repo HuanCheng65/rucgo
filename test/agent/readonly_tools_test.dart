@@ -29,7 +29,7 @@ Future<ToolRun> runThrough(AgentTool tool, FakeData data, Map<String, Object?> r
     ToolBox([tool], context: contextWith(data)).run(ToolCall(id: 'c', name: tool.name, arguments: jsonEncode(raw)));
 
 Exam _exam(String course, String time) =>
-    Exam(course: course, time: time, session: '', weekday: 1, room: null, seat: null, className: null, conflict: false);
+    Exam(course: course, time: time, session: '', weekday: examSlot(time)?.day.weekday ?? 1, room: null, seat: null, className: null, conflict: false);
 
 void main() {
   group('day_overview 只查考试', () {
