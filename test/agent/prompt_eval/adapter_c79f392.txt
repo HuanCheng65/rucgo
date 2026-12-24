@@ -1,0 +1,102 @@
+/// main c79f392（spawn_agent 以前）的接法。对比旧版时：在那个提交的工作区里放上整个 prompt_eval
+/// 文件夹，再用这一份盖掉 adapter.dart。
+library;
+
+import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/memory.dart';
+import 'package:rucgo/agent/opening.dart';
+import 'package:rucgo/agent/prompt.dart';
+import 'package:rucgo/agent/tasks/task.dart' show UserWords;
+import 'package:rucgo/agent/terms.dart';
+import 'package:rucgo/agent/tool.dart';
+import 'package:rucgo/agent/tools/build_app.dart';
+import 'package:rucgo/systems/graduate/timetable.dart' show Term;
+import 'package:rucgo/systems/portal/identity.dart';
+
+import 'package:rucgo/agent/authorization.dart';
+import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/agent/workspace.dart';
+import 'package:rucgo/agent/hall_filling.dart';
+import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/agent/hall_history.dart';
+
+import '../assistant_tools.dart';
+import '../fake_data.dart';
+import 'world.dart';
+
+typedef EvalPrompt = ({String system, List<AgentTool> tools, List<AgentTool> deferred});
+
+const evalFeatures = {'booking': '空间预约', 'evaluation': '评教', 'finance': '缴费与发放'};
+
+const evalAlly = false;
+
+Future<EvalPrompt> evalPrompt(MemoryStore? memory) async => (
+      system: systemPrompt(memory: true, features: evalFeatures),
+      tools: assistantTools(memory: true, store: memory, directory: testDirectory),
+      deferred: deferredTools,
+    );
+
+/// 启动制作只记下来，不真的做。
+class EvalAgents implements AppBuildStarter {
+  EvalAgents(this.world);
+
+  final World world;
+
+  ToolContext context({
+    required FakeData data,
+    required RefTable refs,
+    required DateTime now,
+    required AuthStore auth,
+    required ChatWorkspace workspace,
+    required HallFillings fillings,
+    required TaskStore tasks,
+    required CampusSession campus,
+    required HallHistory history,
+    required List<String> said,
+    required List<UserWords> words,
+  }) => ToolContext(
+        data: data, refs: refs, now: now, auth: auth, workspace: workspace, fillings: fillings, tasks: tasks,
+        campus: campus, history: history, said: said, words: words, builds: this,
+      );
+
+
+  @override
+  Future<String> start({required String request, required String name, List<UserWords> words = const []}) async {
+    world.done.add('启动 build $name $request');
+    return 'p1';
+  }
+
+  @override
+  Future<({String project, String name})> edit({required String app, required String request, List<UserWords> words = const []}) async {
+    world.done.add('启动 build /apps/$app $request');
+    return (project: 'p1', name: app);
+  }
+}
+
+const _term = CurrentTerm(term: Term(code: '20261', name: '2026-2027学年 第一学期'), code: '2026-2027-1', week: 13);
+
+/// 一段对话里各条用户消息的写法，照 `state/assistant.dart`：资料头一条写全，之后只写变化。
+class EvalMessages {
+  final _told = ToldOpening();
+
+  ({List<OpeningBlock> opening, List<String> updates}) _next(List<MemoryEntry> memories) => _told.next([
+        contextBlock(level: StudyLevel.graduate, organization: '信息学院', term: _term, places: const {'宿舍': '品园3楼'}),
+        memoryBlock(memories),
+      ]);
+
+  String user(String text, {required DateTime now, required List<MemoryEntry> memories}) {
+    final (:opening, :updates) = _next(memories);
+    return userMessage(now: now, week: 13, opening: opening, updates: updates, text: text);
+  }
+
+  /// 用户回答了 ask_user。
+  String answer(String text, {required DateTime now, required List<MemoryEntry> memories}) {
+    final (:opening, :updates) = _next(memories);
+    assert(opening.isEmpty);
+    return encodeToolResult({
+      'answer': text,
+      'now': nowText(now, week: 13),
+      if (updates.isNotEmpty) 'updates': updates,
+    });
+  }
+}

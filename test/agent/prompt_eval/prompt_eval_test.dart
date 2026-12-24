@@ -8,7 +8,7 @@
 ///
 /// EVAL_CASES 只跑几道（逗号隔开），EVAL_JOBS 同时跑几道。结果写进 EVAL_OUT：report.md、
 /// summary.json，每道每遍一份过程。旧版的跑法：把这个文件夹拷到旧提交里，只换 adapter.dart
-/// （见 adapter_b7351b85.txt）。
+/// （见 adapter_c79f392.txt）。EVAL_ALLY=1 换成启用 Remi Ally 时的提示与工具。
 library;
 
 import 'dart:async';
@@ -22,13 +22,12 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/capabilities/general/files.dart' show MemoryFileArea;
-import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/workspace.dart';
+import 'package:rucgo/workspace/workspace.dart' show DirMount;
 
-import '../assistant_tools.dart';
 import '../fake_data.dart';
 import '../scripted_model.dart';
 import 'adapter.dart';
@@ -36,6 +35,19 @@ import 'cases.dart';
 import 'world.dart';
 
 Future<String> _runtime() => File('assets/miniapp/runtime.js').readAsString();
+/// 用户装着的一个应用：改应用的题用它。
+DirMount _app() {
+  final dir = Directory.systemTemp.createTempSync('prompt-eval-app');
+  File('${dir.path}/app.json').writeAsStringSync('{"id": "ledger", "name": "记账", "version": 1}');
+  File('${dir.path}/App.tsx').writeAsStringSync(r"""
+const bills = stored('bills', [] as { name: string, amount: number }[])
+export default () => <Page title="记账">
+  <List>{bills.map(b => <Row title={b.name} value={`¥${b.amount}`} />)}</List>
+</Page>
+""");
+  return DirMount('/apps/ledger', dir.path, readOnly: true);
+}
+
 Future<String> _shell() => File('assets/miniapp/shell.js').readAsString();
 
 class _Outcome {
@@ -69,9 +81,9 @@ class _Outcome {
       };
 }
 
-ToolBox _box(ToolContext context, [MemoryStore? memory]) => ToolBox(
-      assistantTools(memory: true, store: memory, directory: testDirectory),
-      deferred: deferredTools,
+ToolBox _box(ToolContext context, EvalPrompt prompt) => ToolBox(
+      prompt.tools,
+      deferred: prompt.deferred,
       context: context,
       authorization: testAuthSession(context.auth),
       codeRuntime: _runtime,
@@ -84,12 +96,15 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
   for (final m in c.memories) {
     await memory.save(text: m, now: testNow);
   }
-  final workspace = ChatWorkspace(shell: _shell);
+  final prompt = await evalPrompt(memory);
+  final agents = EvalAgents(world);
+  final app = _app();
+  final workspace = ChatWorkspace(shell: _shell, apps: () async => [app]);
   final refs = RefTable();
   final auth = MemoryAuthStore(AuthSettings(mode: c.ask ? AuthMode.ask : AuthMode.reversible));
   final base = contextWith(world.data);
   final messages = EvalMessages();
-  final history = <ChatMessage>[ChatMessage.system(evalSystem())];
+  final history = <ChatMessage>[ChatMessage.system(prompt.system)];
   String? asked;
   try {
     for (final (i, say) in c.say.indexed) {
@@ -101,7 +116,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
           : ChatMessage.tool(callId: asked, content: messages.answer(say, now: now, memories: memories)));
       asked = null;
       out.transcript.writeln('## 用户\n\n$say\n');
-      final context = ToolContext(
+      final context = agents.context(
         data: world.data, refs: refs, now: now, auth: auth, workspace: workspace,
         fillings: base.fillings, tasks: base.tasks, campus: base.campus, history: base.history,
         said: c.say.sublist(0, i + 1),
@@ -109,7 +124,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
       );
       final text = StringBuffer();
       final started = <String, ToolCall>{};
-      final loop = AgentLoop(model: model, tools: _box(context, memory), maxRounds: 12);
+      final loop = AgentLoop(model: model, tools: _box(context, prompt), maxRounds: 12);
       await for (final e in loop.run([...history], cancelled: Completer<void>().future).timeout(const Duration(minutes: 4))) {
         switch (e) {
           case AgentText(text: final t):
@@ -154,6 +169,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
     out.error = '$e';
   } finally {
     workspace.dispose();
+    Directory(app.path).deleteSync(recursive: true);
   }
   return out;
 }
@@ -182,7 +198,7 @@ void main() {
       said: const ['评教都给最高档，讲课很清楚', '电话 13800000000，集体户，办护照用'],
       words: [UserWords(text: '奖学金的通知一出来就告诉我', at: testNow)],
     );
-    final box = _box(context);
+    final box = _box(context, await evalPrompt(null));
     Future<Map<String, dynamic>> call(String name, [Map<String, Object?> args = const {}]) async {
       final run = await box.run(ToolCall(id: name, name: name, arguments: jsonEncode(args)));
       expect(run.failure, isNull, reason: '$name：${run.content}');
@@ -223,6 +239,9 @@ void main() {
       expect(world.did(what), isTrue, reason: '$what 不在 ${world.done}');
     }
     expect({for (final c in evalCases) c.id}.length, evalCases.length);
+    final names = {for (final t in (await evalPrompt(null)).tools) t.name};
+    expect(names.contains('build_app'), !evalAlly);
+    expect(names.contains('spawn_agent'), evalAlly);
   });
 
   test('不连模型的一遍：追问的回答接得上，记忆的变化告诉了模型，skill 读得到', () async {
@@ -255,7 +274,7 @@ void main() {
     final jobs = [
       for (var round = 1; round <= (int.tryParse(env['EVAL_REPEAT'] ?? '') ?? 1); round++)
         for (final c in evalCases)
-          if (only == null || only.contains(c.id)) (c, round),
+          if ((evalAlly || !c.ally) && (only == null || only.contains(c.id))) (c, round),
     ];
     final all = <_Outcome>[];
     final queue = jobs.iterator;

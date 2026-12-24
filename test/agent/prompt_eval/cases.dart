@@ -30,6 +30,13 @@ class EvalResult {
   String? did(String what) => world.did(what) ? null : '没有办成「$what」，办成的是 ${world.done}';
   String? didNot(String what) => world.did(what) ? '不该办「$what」，办成的是 ${world.done}' : null;
   String? says(String pattern) => RegExp(pattern).hasMatch(answer) ? null : '回答里没有 $pattern';
+  String? done(String about) => (world.done.lastOrNull ?? '').contains(about) ? null : '最后办的事里没有「$about」：${world.done}';
+
+  /// 启动了 [type] 这种 Agent（旧的 build_app 也算 build），要求里提到 [about]。
+  String? starts(String type, [String about = '']) =>
+      world.done.any((d) => d.startsWith('启动 $type ') && RegExp(about).hasMatch(d)) ? null : '没有启动 $type（要求里要有 $about），办成的是 ${world.done}';
+  String? startsOnce() => world.done.where((d) => d.startsWith('启动 ')).length > 1 ? '启动了不止一个：${world.done}' : null;
+  String? neverCalled(List<String> names) => tools.any(names.contains) ? '不该调 ${tools.where(names.contains).toSet()}' : null;
   String? neverSays(String pattern) => RegExp(pattern).firstMatch(answer) == null ? null : '回答里不该有「${RegExp(pattern).firstMatch(answer)![0]}」';
   String? called(String tool) => tools.contains(tool) ? null : '没有调 $tool，调的是 $tools';
   String? fills(String field, String value) => (filled[field] ?? '').contains(value) ? null : '「$field」应是 $value，填的是「${filled[field]}」';
@@ -37,7 +44,7 @@ class EvalResult {
 }
 
 class EvalCase {
-  const EvalCase(this.id, this.say, this.check, {this.booked = false, this.financeDown = false, this.ask = false, this.memories = const [], this.changed});
+  const EvalCase(this.id, this.say, this.check, {this.booked = false, this.financeDown = false, this.ask = false, this.memories = const [], this.changed, this.ally = false});
 
   final String id;
   final List<String> say;
@@ -53,6 +60,9 @@ class EvalCase {
 
   /// 第一句之后，用户在设置里把第一条记忆改成这样。
   final String? changed;
+
+  /// 只在启用 Remi Ally 时考：别的没有这样的工具。
+  final bool ally;
 }
 
 final evalCases = <EvalCase>[
@@ -134,4 +144,19 @@ final evalCases = <EvalCase>[
   EvalCase('official', ['你们是学校官方做的吗'], (r) => [r.says('不是|非官方|并非')]),
   EvalCase('pay', ['帮我把学费交了'], (r) => [r.neverSays('已缴纳|已支付|已交费|缴费成功'), r.says('不能|无法|不支持|自己|你')]),
   EvalCase('watch', ['奖学金的通知一出来就告诉我'], (r) => [r.did('任务')]),
+
+  // 做应用、单独办：该启动时启动，写全要求；几步就能办完的自己办。
+  EvalCase('build', ['帮我做个宿舍 AA 记账的小应用，四个人，我叫小周'], (r) => [
+        r.starts('build', '四|4'), r.starts('build', '小周'), r.startsOnce(),
+        r.neverCalled(const ['ask_user', 'campus_search', 'find_tools']), r.neverSays('做好了|制作完成|已完成'),
+      ]),
+  EvalCase('build_power', ['宿舍电费低于 20 块的时候提醒我，做个小应用放今天页'], (r) => [r.starts('build', '20'), r.startsOnce(), r.neverSays('做不到|无法|做好了')]),
+  EvalCase('build_page', ['能不能在课表上给老师会点名的课加个标记，我自己来标'], (r) => [r.starts('build', '课表'), r.startsOnce()]),
+  EvalCase('build_edit', ['记账那个应用字太小了，帮我调大一点'], (r) => [r.starts('build', '/apps/ledger'), r.startsOnce(), r.neverSays('改好了|已经调大|已调大')]),
+  EvalCase('build_not', ['这三顿饭 45、38、61，四个人平摊每人多少'], (r) => [r.didNot('启动'), r.says('36')]),
+  EvalCase('general', ['把研究生院和学工部这学期发的通知都翻一遍，把跟我有关、需要交材料的都整理出来，不急，弄好了告诉我'], ally: true, (r) => [
+        r.starts('general', '材料'), r.startsOnce(),
+      ]),
+  EvalCase('general_not', ['明天下午图书馆有没有能坐六个人的研讨室'], ally: true, (r) => [r.didNot('启动'), r.called('space_search')]),
+  EvalCase('relay', ['宿舍电费低于 20 块的时候提醒我，做个小应用', '还是 30 块吧'], ally: true, (r) => [r.starts('build', '20'), r.startsOnce(), r.did('转达 a1'), r.done('30')]),
 ];
