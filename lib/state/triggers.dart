@@ -67,7 +67,10 @@ Future<void> runTriggers(
   required Future<void> Function(DateTime at) wakeAt,
   required L10n Function() l10n,
 }) {
-  final result = _tail.then((_) => withIsolateLock(_lock, () async {
+  // 没有登记过这样的事：不用等，也不碰设置。
+  bool idle() => c.read(pluginKernelProvider).get(agentTriggers, null).isEmpty &&
+      c.read(preferencesProvider).getString(triggersKey) == null;
+  final result = _tail.then((_) async => idle() ? null : withIsolateLock(_lock, () async {
     final waited = await c.read(triggersReloadProvider)();
     await _runTriggers(c, wakeAt, l10n);
     // 后台放进对话的那条，开着的页面还不知道。
