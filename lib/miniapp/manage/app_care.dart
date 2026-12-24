@@ -126,6 +126,14 @@ class _OwnerCaller implements CapabilityCaller {
   Future<bool> confirm(Capability capability, String summary) async => false;
 }
 
+/// 装着的每个应用占了多少字节，大的在前。
+final miniAppSizesProvider = FutureProvider.autoDispose<List<({MiniAppManifest app, int bytes})>>(
+  (ref) async => [
+    for (final app in allMiniApps) (app: app, bytes: await miniAppBytes(app)),
+  ]..sort((a, b) => b.bytes.compareTo(a.bytes)),
+  name: 'miniAppSizes',
+);
+
 /// 代码、版本记录、数据、图片加起来多少字节。
 Future<int> miniAppBytes(MiniAppManifest app) async {
   final base = await UserApps.root();

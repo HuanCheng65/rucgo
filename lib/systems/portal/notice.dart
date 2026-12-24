@@ -66,6 +66,20 @@ class Notice {
         'external': ?external?.toString(),
       };
 
+  /// 同一条，标成已读。
+  Notice asRead() => read
+      ? this
+      : Notice(
+          id: id,
+          articleId: articleId,
+          title: title,
+          org: org,
+          publishedAt: publishedAt,
+          pinned: pinned,
+          read: true,
+          external: external,
+        );
+
   factory Notice.fromRecord(Map<String, dynamic> j) => Notice(
         id: j['id'] as int,
         articleId: j['articleId'] as int,
@@ -87,6 +101,14 @@ class NoticePage {
 
   final List<Notice> items;
   final int total;
+
+  /// [ids]（[Notice.id]）里的都标成已读。
+  NoticePage withRead(Set<int> ids) => ids.isEmpty
+      ? this
+      : NoticePage(
+          items: [for (final n in items) ids.contains(n.id) ? n.asRead() : n],
+          total: total,
+        );
 }
 
 /// 一个附件。

@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:developer' show log;
 
@@ -18,6 +19,7 @@ import 'identity.dart' show accountProvider;
 import 'my_courses.dart';
 import 'obe_book.dart';
 import 'portal.dart' show storedTermProvider;
+import 'snapshots.dart';
 import 'sources.dart';
 
 /// 安全存储里的键。值是 JSON：学号对账号。同一个人的本科、研究生身份各有各的 OBE 账号，
@@ -108,26 +110,111 @@ final obeContentProvider = FutureProvider.autoDispose<List<ObeCourseContent>>(
     final number = await ref.watch(obeAccountProvider.selectAsync((a) => a?.number));
     if (number == null) return const [];
     final client = ref.watch(obeClientProvider);
+    final store = ref.read(snapshotStoreProvider);
     final now = ref.read(sourceClockProvider)();
     // 教学班号以开课那年打头。往期的课只多不少，不必逐门去取。
     final year = DateTime(now.year, now.month - 8).year;
-    return Future.wait([
+    final courses = [
       for (final course in await client.courses())
-        if ((int.tryParse(course.id.substring(0, course.id.length.clamp(0, 4))) ?? year) >= year) _content(client, course),
+        if ((int.tryParse(course.id.substring(0, course.id.length.clamp(0, 4))) ?? year) >= year) course,
+    ];
+    final kept = store == null ? null : await readSnapshot(store, _outlinesKey, _outlinesCodec);
+    final outlines = {...?kept?.value};
+    final turns = _Turns(_atOnce);
+    final contents = await Future.wait([
+      for (final course in courses) _content(client, course, turns, outlines, now),
     ]);
+    if (store != null) {
+      final current = {for (final c in courses) c.id: ?outlines[c.id]};
+      await writeSnapshot(store, _outlinesKey, _outlinesCodec, current, now);
+    }
+    return contents;
   }),
   name: Sources.obe.name,
   // 要重新登录、被拒，自己重试没有用。
   retry: (_, _) => null,
 );
 
-Future<ObeCourseContent> _content(ObeClient client, ObeCourse course) async {
-  final homeworks = client.homeworks(course.id), documents = client.documents(course.id);
-  // 大纲只用来对课表，取不到时按名字对，不连累作业与课件。
-  final outline = client.outline(course.id).onError((error, stack) {
-    log('${course.name}的大纲没取到', name: 'obe', error: error, stackTrace: stack);
-    return (course: '', teacher: '');
-  });
+/// 同时最多向平台发几个请求。
+const _atOnce = 4;
+
+/// 排队：同时只跑 [_free] 个。有一个失败了，还没轮到的就不再发，这一遍反正要重来。
+class _Turns {
+  _Turns(this._free);
+
+  int _free;
+  final _waiting = Queue<Completer<void>>();
+  Object? _failure;
+
+  Future<T> run<T>(Future<T> Function() job) async {
+    if (_free > 0) {
+      _free--;
+    } else {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future;
+    }
+    try {
+      if (_failure case final failure?) throw failure;
+      return await job();
+    } on Object catch (error) {
+      _failure ??= error;
+      rethrow;
+    } finally {
+      _waiting.isEmpty ? _free++ : _waiting.removeFirst().complete();
+    }
+  }
+}
+
+/// 存着的各门课的大纲，教学班号对大纲与取到的时候。大纲一学期基本不变，隔几天再取；
+/// 老师还没填的，隔一天再看。
+typedef _KeptOutline = ({ObeOutline outline, DateTime at});
+
+const _outlinesKey = 'obeOutlines';
+
+final _outlinesCodec = SnapshotCodec<Map<String, _KeptOutline>>(
+  encode: (all) => {
+    for (final MapEntry(:key, value: (:outline, :at)) in all.entries)
+      key: {'course': outline.course, 'teacher': outline.teacher, 'at': at.toIso8601String()},
+  },
+  decode: (json) => {
+    for (final MapEntry(:key, :value) in (json as Map<String, dynamic>).entries)
+      key: (
+        outline: (course: (value as Map)['course'] as String, teacher: value['teacher'] as String),
+        at: DateTime.parse(value['at'] as String),
+      ),
+  },
+);
+
+Duration _outlineAge(ObeOutline outline) =>
+    outline.course.isEmpty && outline.teacher.isEmpty ? const Duration(days: 1) : const Duration(days: 7);
+
+Future<ObeCourseContent> _content(
+  ObeClient client,
+  ObeCourse course,
+  _Turns turns,
+  Map<String, _KeptOutline> outlines,
+  DateTime now,
+) async {
+  final homeworks = turns.run(() => client.homeworks(course.id));
+  final documents = turns.run(() => client.documents(course.id));
+  // 大纲只用来对课表，取不到时用存着的，没有就按名字对，不连累作业与课件。
+  Future<ObeOutline> freshOutline() async {
+    final kept = outlines[course.id];
+    if (kept != null && now.difference(kept.at) < _outlineAge(kept.outline)) return kept.outline;
+    return turns.run(() async {
+      try {
+        final outline = await client.outline(course.id);
+        outlines[course.id] = (outline: outline, at: now);
+        return outline;
+      } on Object catch (error, stack) {
+        log('${course.name}的大纲没取到', name: 'obe', error: error, stackTrace: stack);
+        return kept?.outline ?? (course: '', teacher: '');
+      }
+    });
+  }
+
+  final outline = freshOutline()..ignore();
   // 不用 `(…).wait`：它把错误包成一层，界面就认不出要登录、没网这几种。
   await Future.wait([homeworks, documents]);
   return ObeCourseContent(

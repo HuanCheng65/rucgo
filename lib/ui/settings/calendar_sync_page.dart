@@ -90,7 +90,7 @@ class _CalendarSyncPageState extends ConsumerState<CalendarSyncPage> {
                 ),
                 SettingsGroup(
                   footer: _skippedText(l10n, sync.skipped),
-                  children: [_StatusTile(sync: sync, onRetry: notifier.syncAll)],
+                  children: [_StatusTile(sync: sync, onRetry: () => notifier.syncAll(force: true))],
                 ),
               ],
             ),

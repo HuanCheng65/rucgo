@@ -167,8 +167,8 @@ abstract interface class ChatStore {
   /// 删光（退出登录、用户在存储空间页删除）。
   Future<void> clear();
 
-  /// 占了多少字节。
-  Future<int> size();
+  /// 各段对话连同附带的文件占了多少字节，按编号。
+  Future<Map<String, int>> sizes();
 }
 
 class MemoryChatStore implements ChatStore {
@@ -211,10 +211,11 @@ class MemoryChatStore implements ChatStore {
   }
 
   @override
-  Future<int> size() async =>
-      _logs.values.fold<int>(
-          0, (sum, log) => sum + log.fold<int>(0, (s, e) => s + utf8.encode(jsonEncode(e.toJson())).length + 1)) +
-      _files.values.fold<int>(0, (sum, files) => sum + files.values.fold<int>(0, (s, b) => s + b.length));
+  Future<Map<String, int>> sizes() async => {
+        for (final id in {..._logs.keys, ..._files.keys})
+          id: (_logs[id] ?? const []).fold<int>(0, (s, e) => s + utf8.encode(jsonEncode(e.toJson())).length + 1) +
+              (_files[id] ?? const {}).values.fold<int>(0, (s, b) => s + b.length),
+      };
 }
 
 List<ChatSummary> _sorted(List<ChatSummary> all) => all..sort((a, b) => b.updated.compareTo(a.updated));
@@ -334,13 +335,19 @@ class FileChatStore implements ChatStore {
       });
 
   @override
-  Future<int> size() => _serial(() async {
-        if (!await directory.exists()) return 0;
-        var total = 0;
-        await for (final f in directory.list(recursive: true)) {
-          if (f is File) total += await f.length();
+  Future<Map<String, int>> sizes() => _serial(() async {
+        final sizes = <String, int>{};
+        if (!await directory.exists()) return sizes;
+        // 一段对话的记录、图与文件、工作区，见 [_file]、[_filesOf]、[workDir]。
+        final suffix = RegExp(r'\.(jsonl|files|work)$');
+        await for (final entry in directory.list(followLinks: false)) {
+          final id = entry.path.substring(directory.path.length + 1).replaceFirst(suffix, '');
+          final files = entry is Directory ? entry.list(recursive: true, followLinks: false) : Stream.value(entry);
+          await for (final f in files) {
+            if (f is File) sizes[id] = (sizes[id] ?? 0) + await f.length();
+          }
         }
-        return total;
+        return sizes;
       });
 }
 

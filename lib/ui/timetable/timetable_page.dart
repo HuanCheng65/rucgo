@@ -182,6 +182,9 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// [_shownNotes] 对应的是哪一段日期。
   (DateTime, DateTime)? _notesRange;
 
+  /// [_shownNotes] 是什么时候取的。没有是 null。
+  DateTime? _notesAt;
+
   /// 正在取的是哪一段。课表分两步画（先缓存后联网），两步都会来要校历——没有这个
   /// 记号，第一次进页面会为同一个学期打两次服务端。
   (DateTime, DateTime)? _notesLoadingRange;
@@ -189,10 +192,10 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(null);
     // 在别处登录完成后，课表与校历一起重取。
     ref.listenManual(
-        signInEpochProvider, (_, _) => _load(_shown?.timetable.term, true));
+        signInEpochProvider, (_, _) => _load(_shown?.timetable.term, restart: true, force: true));
     // 改课表的插件装上、撤掉、改了主意：照存着的原样重画，不联网，也不翻页。
     ref.listenManual(serviceRevisionProvider(timetableData), (_, _) => unawaited(_replug()));
     if (widget.controller case final TabScrollController tab) tab.home = _goHome;
@@ -275,6 +278,9 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   Future<void>? _inFlight;
   String? _inFlightTerm;
 
+  /// 正在跑的那一次已经在联网了。
+  bool _online = false;
+
   /// 第几次加载。换学期会另起一次，旧的那次回来时已经不是最新的，结果不能再上屏。
   int _generation = 0;
 
@@ -291,7 +297,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   Future<void> _pull(Term? term) async {
     setState(() => _pulling = true);
     try {
-      await _load(term);
+      await _load(term, force: true);
     } finally {
       if (mounted) setState(() => _pulling = false);
     }
@@ -299,16 +305,21 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
 
   /// [restart] 为 true 时不接着等正在跑的那次，另起一次：登录刚完成，正在跑的那次
   /// 多半就卡在等登录上。
-  Future<void> _load([Term? term, bool restart = false]) {
+  ///
+  /// 存着的还新鲜（[timetableMaxAge]）就不联网。[force] 时一定联网：下拉刷新、点刷新、
+  /// 点重试。
+  Future<void> _load(Term? term, {bool restart = false, bool force = false}) {
     final running = _inFlight;
     if (!restart &&
         running != null &&
+        (!force || _online) &&
         (term == null || term.code == _inFlightTerm)) {
       return running;
     }
     final generation = ++_generation;
     _inFlightTerm = term?.code;
-    final future = _loadOnce(term, generation).catchError((Object error, StackTrace stack) {
+    _online = false;
+    final future = _loadOnce(term, generation, force).catchError((Object error, StackTrace stack) {
       // 哪一步意外抛了都要把圈收起来、把错摆出来；漏掉一处，页面就永远转圈。
       if (mounted && _generation == generation) {
         setState(() {
@@ -323,7 +334,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     return future;
   }
 
-  Future<void> _loadOnce(Term? term, int generation) async {
+  Future<void> _loadOnce(Term? term, int generation, bool force) async {
     final source = widget.source;
     setState(() => _refreshing = true);
     bool current() => mounted && _generation == generation;
@@ -367,9 +378,25 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     // 缓存顶上来的表也要标。等联网那一步回来再取校历的话，第一屏总是先画一张
     // 没有备注的表，一秒后再冒出来。
     final onScreen = _shown;
-    if (onScreen != null) unawaited(_loadNotes(onScreen.timetable));
+    if (onScreen != null) unawaited(_loadNotes(onScreen.timetable, force: force));
+
+    final now = DateTime.now();
+    if (!force &&
+        onScreen != null &&
+        onScreen.timetable.term.code == chosen?.code &&
+        cachedTerms != null &&
+        timetableFresh(cachedTerms.fetchedAt, now) &&
+        timetableFresh(onScreen.fetchedAt, now)) {
+      setState(() {
+        _refreshing = false;
+        _refresh = const AsyncData(null);
+      });
+      _heldWeek = null;
+      return;
+    }
 
     // 第二步：联网要新的。
+    _online = true;
     final fresh = await AsyncValue.guard(() => () async {
       final terms = await source.terms();
       if (terms.isEmpty) {
@@ -421,8 +448,9 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
 
   /// 取这学期的校历备注。
   ///
-  /// 与课表分开取、分开失败：两边是两个系统，门户下线时课表照样该画出来。
-  Future<void> _loadNotes(Timetable timetable) async {
+  /// 与课表分开取、分开失败：两边是两个系统，门户下线时课表照样该画出来。手上的还新鲜
+  /// 就不联网，除非 [force]。
+  Future<void> _loadNotes(Timetable timetable, {bool force = false}) async {
     final monday = timetable.firstMonday;
     // 推不出第一周的日期就无从对应哪一天，那时表头上本来也不写日期。
     if (monday == null) {
@@ -444,13 +472,23 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       setState(() {
         // 换了学期，上学期的假期不能留在新学期的表上。
         _shownNotes = const CalendarNotes.empty();
+        _notesAt = null;
         _notesRefresh = null;
         _notesRange = range;
       });
       final cached =
           await portal.cachedCalendarNotes(from: range.$1, to: range.$2);
       if (!mounted || _notesRange != range) return;
-      if (cached != null) setState(() => _shownNotes = cached.value);
+      if (cached != null) {
+        setState(() {
+          _shownNotes = cached.value;
+          _notesAt = cached.fetchedAt;
+        });
+      }
+    }
+    if (_notesAt case final at? when !force && timetableFresh(at, DateTime.now())) {
+      _notesLoadingRange = null;
+      return;
     }
 
     final fresh = await AsyncValue.guard(
@@ -461,6 +499,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       switch (fresh) {
         case AsyncData(value: final notes):
           _shownNotes = notes;
+          _notesAt = DateTime.now();
           _notesRefresh = const AsyncData(null);
         case AsyncError(:final error, :final stackTrace):
           _notesRefresh = AsyncError(error, stackTrace);
@@ -527,7 +566,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
             icon: Icons.refresh,
             tooltip: l10n.actionRefresh,
             busy: _refreshing,
-            onPressed: () => _load(shown.timetable.term),
+            onPressed: () => _load(shown.timetable.term, force: true),
           ),
         if (plan.dated) ...[
           RucBarTextAction(label: l10n.agendaToday, shown: _away, onPressed: _goHome),
@@ -622,7 +661,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         AsyncData() => RucMessage(text: l10n.timetableEmpty),
         AsyncError(error: SessionExpired(:final system)) => RucNeedsLogin(
             system: system, onSignIn: () => _signIn(system)),
-        AsyncError(:final error) => RucFailure(error: error, onRetry: _load),
+        AsyncError(:final error) => RucFailure(error: error, onRetry: () => _load(null, force: true)),
       };
   }
 
@@ -650,7 +689,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         AsyncError(:final error) when isOffline(error) => null,
         AsyncError(:final error) => RucFailure(
             error: error,
-            onRetry: () => _load(_shown!.timetable.term),
+            onRetry: () => _load(_shown!.timetable.term, force: true),
           ),
       };
 
@@ -672,7 +711,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           l10n.actionLogin,
           () => _signIn(system)
         ),
-      AsyncError() => (l10n.actionRetry, () => _loadNotes(timetable)),
+      AsyncError() => (l10n.actionRetry, () => _loadNotes(timetable, force: true)),
     };
     if (label == null) return null;
 

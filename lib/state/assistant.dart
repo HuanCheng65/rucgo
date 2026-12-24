@@ -323,6 +323,7 @@ class AssistantChat extends Notifier<ChatState> {
     await ref.read(chatStoreProvider).delete(id);
     ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
+    ref.invalidate(chatStorageProvider);
   }
 
   /// 删掉全部对话记录（存储空间页）。开着的那段一起没了，换成新对话：接着写只会留下

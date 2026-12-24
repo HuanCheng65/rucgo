@@ -11,7 +11,8 @@
 /// - **同一时刻同一个源只有一次请求。**一个 provider 本来就只有一份在取；后台刷新
 ///   遇到正在取的，等它，不另起一次。
 /// - **失败了退避。**失败后隔 30 秒、1 分钟、2 分钟……（不超过新鲜期）才会因为
-///   「有人重新看」而再试；点「重试」、下拉刷新不受限制。
+///   「有人重新看」而再试；点「重试」、下拉刷新不受限制。因为连不上而失败的，网络恢复
+///   时提前重试，见 [SourceLedger.networkBack]。
 ///
 /// 变化不快的几样（日程、余额、电量、成绩、考试、评教、申请、活动积分）连同取到的
 /// 时刻落盘，冷启动先读盘：没过期就不发请求，过期了先给旧的再补，见 `snapshots.dart`。
@@ -25,6 +26,7 @@ library;
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:dio/dio.dart' show DioException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 
@@ -145,8 +147,15 @@ class _Entry {
   /// 不管新鲜期还剩多少。没有是 null。
   DateTime? expiresAt;
 
-  /// 上一次失败是连不上（[isOffline]）：网络回来时不等退避，立刻重试。
+  /// 上一次失败是连不上（[isOffline]）：网络回来时不等退避，见 [SourceLedger.networkBack]。
   bool offline = false;
+
+  /// 连不上的是哪个主机，失败时一共发出过多少个请求（[RequestLog.sent]）。
+  String? offlineHost;
+  int failedAfter = 0;
+
+  /// 这一轮失败里，已经因为别的主机有回应提前重试过一次。取到就清掉。
+  bool nudged = false;
 
   /// 上一次取到的原样，和当时插件的版次（见 [SourceRef.source] 的 plugs）。
   Object? value;
@@ -180,7 +189,7 @@ class SourceLedger extends Notifier<int> {
     _entries.clear();
     _alive = true;
     // 不另装网络状态的插件：哪个请求拿到了回应，就是网络回来了。
-    final back = requestLog.responses.listen((_) => networkBack());
+    final back = requestLog.answers.listen(networkBack);
     ref.onDispose(() {
       _alive = false;
       back.cancel();
@@ -252,17 +261,27 @@ class SourceLedger extends Notifier<int> {
     return !e.source.staleIsWorse || !_stale(e);
   }
 
-  /// 网络回来了（有一个请求拿到了回应）：因为连不上而失败的那些不再退避；有人看着的
+  /// 有主机回应了：因为连不上而失败的，看它说不说明那边也通了，是就不再退避，有人看着的
   /// 立刻重试。
-  void networkBack() {
+  ///
+  /// 连不上的就是它，或者它刚才也连不上：网络恢复了。别的主机一直好好的，说明多半是那一个
+  /// 网站自己坏了，它回应多少次都不作数；只在头一次提前试一次，断网时没碰过这个主机的靠它
+  /// 恢复。失败之前就发出的请求，回应来得再晚也说明不了什么。
+  void networkBack(HostAnswer answer) {
     for (final e in _entries.values) {
-      if (!e.offline || e.failures == 0) continue;
-      e
-        ..failures = 0
-        ..failedAt = null
-        ..offline = false;
+      if (!e.offline || e.failures == 0 || e.loading || answer.sent <= e.failedAfter) continue;
+      if (answer.recovered || answer.host == e.offlineHost) {
+        e
+          ..failures = 0
+          ..offline = false;
+      } else if (e.nudged) {
+        continue;
+      } else {
+        e.nudged = true;
+      }
+      e.failedAt = null;
       final r = e.ref;
-      if (r != null && r.mounted && !r.isPaused && !e.loading) r.invalidateSelf();
+      if (r != null && r.mounted && !r.isPaused) r.invalidateSelf();
     }
   }
 
@@ -298,6 +317,7 @@ extension SourceRef on Ref {
   ///
   /// 交回的是学校给的原样，插件的改动由调用处接着套（[PluggedRef.plugged]）。[plugs] 写会套哪几个
   /// 服务：那几个的插件变了，这个 provider 重算，但不为此联网，用手上那份原样再套一遍。
+  /// [local] 是本机会改的另一份（看过哪些通知），它变了也一样；要与 [plugs] 一起给。
   Future<T> source<T>(
     Source source,
     Future<T> Function() fetch, {
@@ -306,6 +326,7 @@ extension SourceRef on Ref {
     String? snapshotKey,
     DateTime? Function(T value)? expiresAt,
     List<Service> plugs = const [],
+    Object? local,
   }) async {
     final ledger = read(sourceLedgerProvider.notifier);
     final store = snapshot == null ? null : read(snapshotStoreProvider);
@@ -313,7 +334,7 @@ extension SourceRef on Ref {
     // 读盘的那一趟不调 [fetch]，也就不会 watch 到登录代次：这里替它 watch，重新登录
     // 以后照样重取。
     if (store != null || plugs.isNotEmpty) watch(signInEpochProvider);
-    final revisions = [for (final s in plugs) watch(serviceRevisionProvider(s))].join(',');
+    final revisions = [for (final s in plugs) watch(serviceRevisionProvider(s)), ?local].join(',');
     final entry = ledger._enter(source, argument);
     // 只是插件变了：上一次取到的还新鲜就用它，正在取的等它取完。
     final replug = entry.plugged != null && entry.plugged != revisions;
@@ -410,7 +431,8 @@ extension SourceRef on Ref {
           ..fromDisk = false
           ..failures = 0
           ..failedAt = null
-          ..offline = false;
+          ..offline = false
+          ..nudged = false;
         watchDue(value);
         if (store != null) {
           unawaited(
@@ -426,7 +448,9 @@ extension SourceRef on Ref {
         entry
           ..failures += 1
           ..failedAt = ledger._now()
-          ..offline = isOffline(error);
+          ..offline = isOffline(error)
+          ..offlineHost = error is DioException ? error.requestOptions.uri.host : null
+          ..failedAfter = requestLog.sent;
         if (entry.offline) {
           retry = Timer(ledger._backoff(entry), () {
             if (self.mounted && entry.ref == self && !self.isPaused && !entry.loading) self.invalidateSelf();

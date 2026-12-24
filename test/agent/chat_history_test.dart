@@ -71,12 +71,21 @@ void main() {
       all = await store.all();
       expect([for (final c in all) c.id], ['a', 'b']);
       expect(all.last.title, '查余额');
-      expect(await store.size(), greaterThan(0));
+      File('${store.filesDir('a')}/名单.xlsx')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List.filled(4000, 0));
+      File('${store.workDir('b')}/统计/图.png')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(List.filled(9000, 0));
+      final sizes = await store.sizes();
+      expect(sizes.keys, unorderedEquals(['a', 'b']));
+      expect(sizes['a'], inInclusiveRange(4001, 8999));
+      expect(sizes['b'], greaterThan(9000));
       await store.delete('a');
       expect([for (final c in await store.all()) c.id], ['b']);
       await store.clear();
       expect(await store.all(), isEmpty);
-      expect(await store.size(), 0);
+      expect(await store.sizes(), isEmpty);
     });
 
     test('文件里有写了一半的残行：跳过损坏行，正常读取其余记录', () async {

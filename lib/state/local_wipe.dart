@@ -73,6 +73,8 @@ final builtinWipes = [
   LocalWipe('avatars', _cache, (c) => c.read(portalRepositoryProvider).forgetAvatars()),
   LocalWipe('photos', _cached, (c) => c.read(smartcardRepositoryProvider).forgetPhotos()),
   LocalWipe('downloads', _cache, (c) => c.read(downloadsProvider).clear()),
+  // 打开过的邮件与课程附件、下载的安装包。
+  LocalWipe('temporary', _cache, (c) => c.read(localDataUsageProvider).clearTemporary()),
   LocalWipe('graduate', _cached, (c) => c.read(graduateRepositoryProvider).clearCache()),
   LocalWipe('undergraduate', _cached, (c) => c.read(undergraduateRepositoryProvider).clearCache()),
   LocalWipe('portal', _cached, (c) => c.read(portalRepositoryProvider).clearCache()),

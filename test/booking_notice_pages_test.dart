@@ -77,6 +77,7 @@ class _Portal implements PortalRepository {
 /// 记着哪几条被看过的门户：打开详情就把那条标成已读，列表照实返回。
 class _ReadTracking implements PortalRepository {
   final opened = <int>{};
+  int lists = 0;
 
   @override
   Future<NoticePage> notices({
@@ -84,6 +85,7 @@ class _ReadTracking implements PortalRepository {
     int rows = 20,
     NoticeQuery query = const NoticeQuery(),
   }) async {
+    lists++;
     final body = _fixture('notices');
     for (final row in body['result']['data'] as List) {
       if (opened.contains(row['siteArticleId'])) row['read'] = 1;
@@ -180,6 +182,7 @@ void _readTrackingTests() {
 
     final again = await container.read(noticePreviewProvider.future);
     expect(again.items.first.read, isTrue);
+    expect(portal.lists, 1, reason: '只在本机标，不重取列表');
     preview.close();
   });
 }
