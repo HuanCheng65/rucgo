@@ -10,9 +10,12 @@ import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/state/snapshots.dart';
+import 'package:rucgo/state/sources.dart';
 import 'package:rucgo/systems/obe/obe.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 
+import '../support/snapshots.dart';
 import '../voice/fake_voice.dart' show MemorySecrets;
 
 const _menu = '<li class="dropdown" id="header-course"><ul class="dropdown-menu">'
@@ -22,6 +25,11 @@ const _menu = '<li class="dropdown" id="header-course"><ul class="dropdown-menu"
 /// 会话认 Cookie；请求过哪些地址都记下。
 class _Site implements HttpClientAdapter {
   final asked = <String>[];
+
+  /// 正在处理的有几个，最多时有几个。
+  int _open = 0, most = 0;
+
+  int count(String part) => asked.where((p) => p.contains(part)).length;
 
   /// 这些地址打不开。
   Set<String> broken = {};
@@ -34,6 +42,17 @@ class _Site implements HttpClientAdapter {
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? body, Future<void>? cancel) async {
+    _open++;
+    if (_open > most) most = _open;
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+    try {
+      return await _answer(options);
+    } finally {
+      _open--;
+    }
+  }
+
+  Future<ResponseBody> _answer(RequestOptions options) async {
     final path = options.uri.path;
     asked.add(path);
     if (path == '/index/login/login.html') {
@@ -66,9 +85,11 @@ class _Site implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-ProviderContainer _open(_Site site) {
+ProviderContainer _open(_Site site, {SnapshotStore? disk, DateTime Function()? clock}) {
   final container = ProviderContainer.test(retry: (_, _) => null, overrides: [
     secretStoreProvider.overrideWithValue(MemorySecrets()),
+    if (disk != null) snapshotStoreProvider.overrideWithValue(disk),
+    if (clock != null) sourceClockProvider.overrideWithValue(clock),
     accountProvider.overrideWith((ref) async => const Account(identities: [], currentCode: '2026000000')),
     obeClientProvider.overrideWith((ref) => ObeClient(
           RucHttp(jar: CookieJar(), userAgent: 'test', adapter: site),
@@ -87,6 +108,44 @@ void main() {
     await container.read(obeAccountProvider.notifier).signIn('2026000000', 'x', remember: true);
     final contents = await container.read(obeContentProvider.future);
     expect(contents.map((c) => (c.homeworks.length, c.documents.length, c.outline)), [(1, 2, (course: '', teacher: '')), (1, 2, (course: '', teacher: ''))]);
+  });
+
+  test('同时最多发 4 个；大纲存着，7 天以后再取', () async {
+    final site = _Site();
+    final disk = MemorySnapshots();
+    var now = DateTime(2026, 12, 25, 9);
+    final container = _open(site, disk: disk, clock: () => now);
+    await container.read(obeAccountProvider.notifier).signIn('2026000000', 'x', remember: true);
+    await container.read(obeContentProvider.future);
+    expect(site.most, 4);
+    expect((site.count('/Outline/'), site.count('/homework/')), (2, 2));
+
+    // 大纲没填的隔一天再看。
+    now = now.add(const Duration(hours: 20));
+    await container.refresh(obeContentProvider.future);
+    expect((site.count('/Outline/'), site.count('/homework/')), (2, 4));
+    now = now.add(const Duration(hours: 5));
+    await container.refresh(obeContentProvider.future);
+    expect(site.count('/Outline/'), 4);
+
+    // 填了的隔七天。
+    await writeSnapshot(
+      disk,
+      'obeOutlines',
+      SnapshotCodec<Object?>(encode: (v) => v, decode: (v) => v),
+      {
+        for (final id in ['2026aaaa', '2026bbbb'])
+          id: {'course': '数据库系统概论', 'teacher': '某某', 'at': now.toIso8601String()},
+      },
+      now,
+    );
+    now = now.add(const Duration(days: 6));
+    final contents = await container.refresh(obeContentProvider.future);
+    expect(contents.first.outline.course, '数据库系统概论');
+    expect(site.count('/Outline/'), 4);
+    now = now.add(const Duration(days: 2));
+    await container.refresh(obeContentProvider.future);
+    expect(site.count('/Outline/'), 6);
   });
 
   test('作业页打不开：报错写明是哪个地址', () async {
