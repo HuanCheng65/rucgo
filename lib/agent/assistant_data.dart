@@ -33,6 +33,7 @@ import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
 import '../systems/visitor/visitor.dart';
+import '../web/access.dart';
 import 'campus/session.dart';
 import 'terms.dart';
 
@@ -103,6 +104,9 @@ abstract interface class AssistantData {
   /// HTML（UTF-8）与最后落在的地址。只给内容由脚本生成、[campusFetch] 取回来没有
   /// 字的页面用：要起一个 WebView，慢。
   Future<CampusResponse> campusRender(Uri url);
+
+  /// 搜索和读校外网页要用的几样；用户关闭了联网时为空。每次用时现取，设置改了下一次就生效。
+  Future<WebAccess?> web();
 
   Future<CardAccount> cardAccount();
 

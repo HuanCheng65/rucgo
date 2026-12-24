@@ -160,4 +160,26 @@ void main() {
       expect(sent, isEmpty);
     });
   });
+
+  test('要求验证的一家：用户验证后恢复，没验证好的继续停用', () async {
+    var verified = false;
+    const engine = _Engine('a');
+    final searcher = WebSearcher(
+      engines: const [engine],
+      open: (address) async => (
+        url: verified ? address : Uri.https('a.test', '/verify'),
+        html: _links(const ['https://x.com/1']),
+      ),
+    );
+    await expectLater(
+      searcher.search(query),
+      throwsA(isA<WebSearchUnavailable>().having((e) => e.blocked, 'blocked', engine)),
+    );
+    expect(searcher.blocked.value.keys, [engine]);
+    expect(await searcher.recheck(engine), isFalse);
+    verified = true;
+    expect(await searcher.recheck(engine), isTrue);
+    expect(searcher.blocked.value, isEmpty);
+    expect((await searcher.search(query)).hits, hasLength(1));
+  });
 }

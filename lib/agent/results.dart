@@ -95,6 +95,7 @@ sealed class StepTopic {
       'grades' => const GradesTopic(),
       'campusSearch' => CampusSearchTopic(s('query'), site: s('site')),
       'campusRead' => CampusReadTopic(s('title')),
+      'webSearch' => WebSearchTopic(s('query'), papers: b('papers')),
       'campusImage' => CampusImageTopic(s('title')),
       'card' => CardTopic(month: d('month')),
       'credit' => const CreditProgressTopic(),
@@ -206,7 +207,18 @@ class CampusSearchTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'campusSearch', 'query': ?query, 'site': ?site};
 }
 
-/// 读学校网站上的一页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
+/// 搜索互联网。[papers] 是搜学术论文。
+class WebSearchTopic extends StepTopic {
+  const WebSearchTopic(this.query, {this.papers = false});
+
+  final String? query;
+  final bool papers;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'webSearch', 'query': ?query, if (papers) 'papers': true};
+}
+
+/// 读一个网页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
 class CampusReadTopic extends StepTopic {
   const CampusReadTopic(this.title);
 

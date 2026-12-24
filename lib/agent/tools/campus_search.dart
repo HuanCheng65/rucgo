@@ -39,8 +39,8 @@ class CampusSearchTool extends AgentTool {
 - web 全站搜索：各学院、部门网站上的通知、公示、讲座、办事指南和规章。按相关度排序。
 query 用标题中可能出现的短词；不传时返回最新的门户通知。
 默认只搜索近一年。查询往年的内容或结果太少时，把 since 提前，或传 all。
-正文用 campus_read 读取。
-结果中的 units 是可能负责这件事的单位。结果不够时，用 site 只搜索其中一个单位，或用 campus_read 读取「目录:<id>」查看它的通知列表、栏目和电话。units 中没有合适的，再从目录中选择。
+正文用 web_fetch 读取。
+结果中的 units 是可能负责这件事的单位。结果不够时，用 site 只搜索其中一个单位，或用 web_fetch 读取「目录:<id>」查看它的通知列表、栏目和电话。units 中没有合适的，再从目录中选择。
 目录（id 名称）：
 ${directory.brief}''';
 
@@ -77,7 +77,7 @@ ${directory.brief}''';
       entry.urls.forEach(session.allow);
       return ToolOutput(data: {
         'note': '${entry.name}不在全站搜索中${entry.searchNote == null ? '' : '（${entry.searchNote}）'}。'
-            '用 campus_read 读取它的${entry.notices != null ? '通知列表' : '首页'}，在其中查找。',
+            '用 web_fetch 读取它的${entry.notices != null ? '通知列表' : '首页'}，在其中查找。',
         'read': (entry.notices ?? entry.home).toString(),
       });
     }
@@ -146,7 +146,6 @@ ${directory.brief}''';
         'date': ymd(n.publishedAt),
         if (n.pinned) 'pinned': true,
         if (!n.read) 'unread': true,
-        if (n.external case final Uri u when !CampusSession.isCampus(u)) 'open_only': _openOnly(u),
       });
     }
     for (final h in hits ?? const <SearchHit>[]) {
@@ -160,7 +159,6 @@ ${directory.brief}''';
         'site': h.site,
         if (h.date != null) 'date': ymd(h.date!),
         if (h.summary.isNotEmpty) 'summary': clip(h.summary, 80),
-        if (!CampusSession.isCampus(h.url)) 'open_only': _openOnly(h.url),
       });
     }
     final shown = views.keys.toList();
@@ -174,7 +172,7 @@ ${directory.brief}''';
         if (notices != null) 'portal': {'count': portalEntries.length, 'results': portalEntries},
         if (hits != null) 'web': {'count': webEntries.length, 'results': webEntries},
         if (shown.isEmpty)
-          'note': '没有找到。换一个说法再搜索，或用 site 只搜索负责的单位，或用 campus_read 读取它的通知列表。',
+          'note': '没有找到。换一个说法再搜索，或用 site 只搜索负责的单位，或用 web_fetch 读取它的通知列表。',
         if (months != null) 'range': '全站搜索只包含近 $months 个月。需要更早的内容时，把 since 提前或传 all。',
         if (units.isNotEmpty) 'units': [for (final u in units) {'id': u.id, 'name': u.name, 'does': u.does}],
         if (missingEntries.isNotEmpty) 'unavailable': missingEntries,
@@ -221,9 +219,6 @@ ${directory.brief}''';
       });
     return merged.take(portalRows).toList();
   }
-
-  static String _openOnly(Uri url) =>
-      url.host == 'mp.weixin.qq.com' ? '公众号文章，无法读取。需要用户查看原文时，在句末标注编号。' : '不是学校网站，无法读取。需要用户查看原文时，在句末标注编号。';
 
   /// 一页全站搜索。挂搜索页的几个站轮换：一个连不上、出错或者回来的页面认不出，换下一个。
   Future<List<SearchHit>> _search(

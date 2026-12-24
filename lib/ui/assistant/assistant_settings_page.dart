@@ -16,6 +16,7 @@ import '../../state/chat_history.dart';
 import '../../state/mail.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
+import '../../state/web_access.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
@@ -24,8 +25,9 @@ import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'remi_mail_page.dart';
 import 'tasks_page.dart';
 import 'remi.dart';
+import 'web_settings_page.dart';
 
-/// Remi 的设置总览：思考、记忆、对话记录、可查看的内容、外部工具、授权。
+/// Remi 的设置总览：思考、记忆、对话记录、可查看的内容、联网、外部工具、授权。
 ///
 /// 设置首页的「Remi」一行与对话页右上角进这一页。模型与语音识别服务别处也用，在设置首页的
 /// 「模型」（[ModelSettingsPage]）。
@@ -131,6 +133,11 @@ class _Groups extends ConsumerWidget {
         // 用户自己加的 MCP 服务单独一页。
         SettingsGroup(
           children: [
+            SettingsTile(
+              title: l10n.webTitle,
+              value: webValue(l10n, ref.watch(webSettingsProvider)),
+              onTap: () => push(const WebSettingsPage()),
+            ),
             SettingsTile(
               title: l10n.externalToolsGroup,
               value: switch (externalToolsOn(ref)) {

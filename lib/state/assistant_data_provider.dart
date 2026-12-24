@@ -62,6 +62,8 @@ import 'smartcard.dart';
 import 'sports.dart';
 import 'term_calendar.dart';
 import 'visitor.dart';
+import 'web_access.dart';
+import '../web/access.dart';
 import 'plugged.dart';
 
 /// 成长空间所在的那个预约大厅，与服务页「成长空间」打开的是同一个。
@@ -218,6 +220,9 @@ class ProviderAssistantData implements AssistantData {
       bytes: utf8.encode(page.html),
     );
   }
+
+  @override
+  Future<WebAccess?> web() => _container.read(webAccessProvider.future);
 
   @override
   Future<CardAccount> cardAccount() => _get(cardAccountProvider.future);

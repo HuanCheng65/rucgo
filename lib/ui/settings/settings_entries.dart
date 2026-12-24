@@ -41,6 +41,7 @@ import '../assistant/assistant_model_page.dart';
 import '../assistant/assistant_settings_page.dart';
 import '../assistant/assistant_voice_page.dart';
 import '../assistant/external_tools_page.dart';
+import '../assistant/web_settings_page.dart';
 import '../assistant/remi.dart';
 import '../assistant/remi_mail_page.dart';
 import '../assistant/usage_page.dart';
@@ -384,8 +385,16 @@ final builtinSettings = [
           l10n.chatSettingsSave,
           l10n.chatSettingsKeep,
           if (mailboxes.isNotEmpty) l10n.remiMail,
+          l10n.webTitle,
           l10n.externalToolsGroup,
           for (final p in authPages) p.title(l10n),
+        ]),
+        ..._page([...remi, l10n.webTitle], WebSettingsPage.new, [
+          l10n.webAllow,
+          l10n.webWay,
+          l10n.webEngines,
+          l10n.webPapers,
+          l10n.webOpenAlexKey,
         ]),
         ..._page([...remi, l10n.externalToolsGroup], ExternalToolsPage.new, [l10n.mcpAdd]),
         if (mailboxes.isNotEmpty)

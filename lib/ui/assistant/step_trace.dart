@@ -289,7 +289,7 @@ String? traceHeadline(L10n l10n, List<StepView> steps) {
   return headlineLabel(l10n, first);
 }
 
-/// 读到了的学校网页有几个（同一页读了几次算一个）。
+/// 读到了的网页有几个（同一页读了几次算一个）。
 int _readCount(List<StepView> steps) => {
       for (final s in steps)
         if (s.topic is CampusReadTopic && s.run?.output != null) _readId(s) ?? s.id,
@@ -414,7 +414,7 @@ class _Entry extends StatelessWidget {
   }
 
   static IconData _icon(StepView step) => switch (step.topic) {
-        CampusSearchTopic() => Icons.search_rounded,
+        CampusSearchTopic() || WebSearchTopic() => Icons.search_rounded,
         CampusImageTopic() => Icons.image_outlined,
         CampusReadTopic() => switch (step.run?.output?.items[_readId(step)]) {
             PageItem(page: CampusPage(attachment: true)) => Icons.description_outlined,
@@ -485,7 +485,7 @@ class _StepBody extends StatelessWidget {
     final t = context.type;
     final title = stepDone(l10n, step.topic);
     final output = step.run?.output;
-    final hits = (step.topic is CampusSearchTopic || step.topic is MailSearchTopic) && output != null
+    final hits = (step.topic is CampusSearchTopic || step.topic is WebSearchTopic || step.topic is MailSearchTopic) && output != null
         ? [
             for (final MapEntry(:key, :value) in output.items.entries)
               if (value is NoticeItem || value is PageItem || value is MailItem) (key, value),

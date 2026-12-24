@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 import '../agent/campus/session.dart' show CampusSession;
 import 'engine.dart';
 
@@ -36,9 +38,12 @@ enum EngineFailure {
 
 /// 搜不了。与搜了没有结果分开，不能说成「没有」。
 class WebSearchUnavailable implements Exception {
-  const WebSearchUnavailable(this.reason);
+  const WebSearchUnavailable(this.reason, {this.blocked});
 
   final String reason;
+
+  /// 其中要求验证的一家。用户完成验证后可以再搜。
+  final WebEngine? blocked;
 
   @override
   String toString() => '无法搜索：$reason';
@@ -70,6 +75,24 @@ class WebSearcher implements WebSearch {
 
   final _restUntil = <String, DateTime>{};
 
+  /// 要求验证、现在停用着的几家，和当时要打开的结果页。
+  final blocked = ValueNotifier<Map<WebEngine, Uri>>(const {});
+
+  /// 用户在 [engine] 的网页上完成验证以后再打开一次，能用了就恢复。
+  Future<bool> recheck(WebEngine engine) async {
+    final address = blocked.value[engine];
+    if (address == null) return true;
+    try {
+      final opened = await open(address).timeout(patience);
+      if (engine.parse(opened.url, opened.html, now()).verify) return false;
+    } on Object {
+      return false;
+    }
+    _restUntil.remove(engine.id);
+    blocked.value = {...blocked.value}..remove(engine);
+    return true;
+  }
+
   @override
   Future<WebResults> search(WebQuery query) async {
     final pages = <WebEngine, EnginePage>{};
@@ -81,7 +104,10 @@ class WebSearcher implements WebSearch {
       hits = mergeHits(query, pages);
     }
     if (pages.isEmpty) {
-      throw WebSearchUnavailable([for (final MapEntry(:key, :value) in failed.entries) '$key${value.label}'].join('，'));
+      throw WebSearchUnavailable(
+        [for (final MapEntry(:key, :value) in failed.entries) '$key${value.label}'].join('，'),
+        blocked: engines.where(blocked.value.containsKey).firstOrNull,
+      );
     }
     return WebResults(hits.take(limit).toList(), failed: failed);
   }
@@ -97,7 +123,7 @@ class WebSearcher implements WebSearch {
     var closed = false;
     for (final engine in group) {
       if (_restUntil[engine.id]?.isAfter(now()) ?? false) {
-        failed[engine.name] = EngineFailure.resting;
+        failed[engine.name] = blocked.value.containsKey(engine) ? EngineFailure.verify : EngineFailure.resting;
         continue;
       }
       asked.add(() async {
@@ -111,6 +137,11 @@ class WebSearcher implements WebSearch {
         final failure = page == null ? EngineFailure.unreachable : (page.verify ? EngineFailure.verify : null);
         if (failure != null) {
           _restUntil[engine.id] = now().add(page == null ? unreachableRest : verifyRest);
+        }
+        if (failure == EngineFailure.verify) {
+          blocked.value = {...blocked.value, engine: engine.address(query, now())};
+        } else if (failure == null && blocked.value.containsKey(engine)) {
+          blocked.value = {...blocked.value}..remove(engine);
         }
         // 已经交出结果了，晚到的只用来记停用。
         if (closed) return;

@@ -1334,8 +1334,10 @@ export interface Replaceable {
   'remi.tools.grades_search': true;
   /** Remi 的工具：搜学校各网站的通知、规章、办事指南。 */
   'remi.tools.campus_search': true;
-  /** Remi 的工具：读学校网页与附件的正文，campus_search 查到的靠它读。 */
-  'remi.tools.campus_read': true;
+  /** Remi 的工具：搜索互联网上的网页与学术论文。 */
+  'remi.tools.web_search': true;
+  /** Remi 的工具：读网页与附件的正文，campus_search 和 web_search 查到的靠它读。 */
+  'remi.tools.web_fetch': true;
   /** Remi 的工具：查校园卡余额、流水与宿舍电量。 */
   'remi.tools.card_overview': true;
   /** Remi 的工具：查校内外的地点与店铺。 */

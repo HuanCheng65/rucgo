@@ -41,7 +41,7 @@ class ActivitySearchTool extends AgentTool {
   String get name => 'activity_search';
 
   @override
-  String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, seats_left?: boolean, points?: number}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}；传 activity：{activity: {id: string, name: string, time: string, place?: string, kind?: string, needs_registration: boolean, registration_opens?: string, registration_closes?: string, team_only?: boolean, points?: number, contacts?: string, summary?: string, content?: string, poster?: string /* img_ 编号，用 campus_read 查看 */, more?: Record<string, string>}, notice: string, view: string}';
+  String get returns => 'scope=upcoming 或 joined：{activities: {id: string, name: string, time: string, place: string, kind: string, registration?: string, seats_left?: boolean, points?: number}[], note?: string, view?: string /* 放进回答的组件标签 */}；scope=scores：{total: number, by_kind: {kind: string, points: number, records: number}[]}；传 activity：{activity: {id: string, name: string, time: string, place?: string, kind?: string, needs_registration: boolean, registration_opens?: string, registration_closes?: string, team_only?: boolean, points?: number, contacts?: string, summary?: string, content?: string, poster?: string /* img_ 编号，用 web_fetch 查看 */, more?: Record<string, string>}, notice: string, view: string}';
 
   @override
   String get description => '''
@@ -136,7 +136,7 @@ seats_left 为 false 表示名额已满。points 是参加后得到的素拓积�
 
   static final _site = Uri.parse('https://xwzx.ruc.edu.cn/');
 
-  /// 一个活动的简介。正文里的链接、图片和海报都给编号，图片可以用 campus_read 看。
+  /// 一个活动的简介。正文里的链接、图片和海报都给编号，图片可以用 web_fetch 看。
   static Future<ToolOutput> _detail(String ref, ToolContext context) async {
     final id = context.refs.get<ActivityRef>(ref, '活动').id;
     final (detail, kinds) = await (context.data.activityDetail(id), context.data.activityTypeNames()).wait;

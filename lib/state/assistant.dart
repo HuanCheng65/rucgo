@@ -802,7 +802,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
     // （find_tools 找、run_code 调）。
     final external = services?.tools ?? await _externalTools();
-    // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
+    // 用户发来的学校网址可以读（web_fetch 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final system = prompt.system;
     final images = ref.read(imageInputStoreProvider).support(config);
