@@ -20,11 +20,14 @@ import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/reminders/reminder_plan.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/assistant_prefill.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/state/shared.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
@@ -235,6 +238,31 @@ void main() {
     await add(tester, [for (var i = 0; i < 12; i++) 'mixed.pdf']);
     expect(find.text('每条消息最多添加 $maxSentFiles 个'), findsOneWidget);
     expect(tester.widget<AttachButton>(find.byType(AttachButton)).files.files, hasLength(maxSentFiles));
+  });
+
+  testWidgets('从别的应用分享过来：只认自己缓存里的那一份，按先后放进输入条，写到一半的话留着', (tester) async {
+    for (final (i, name) in ['report.docx', 'mixed.pdf'].indexed) {
+      File('${tmp.path}/shared/17/$i/$name')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(File('test/fixtures/documents/$name').readAsBytesSync());
+    }
+    final target = ReminderTarget.decode(const OpenAsk('17', '帮我看看').encode()) as OpenAsk;
+    expect((target.files, target.text), ('17', '帮我看看'));
+    final (files, outside) = (await tester.runAsync(
+      () async => (await sharedFiles('17', cache: tmp), await sharedFiles('../shared/17', cache: tmp)),
+    ))!;
+    expect([for (final f in files) f.name], ['report.docx', 'mixed.pdf']);
+    expect(outside, isEmpty);
+
+    await show(tester);
+    await tester.enterText(find.byType(TextField), '写到一半');
+    container.read(assistantPrefillProvider.notifier).ask('', files: files);
+    await settle(tester);
+    expect(find.text('report.docx'), findsOneWidget);
+    expect(find.text('4 页'), findsOneWidget);
+    expect(find.text('写到一半'), findsOneWidget);
+    expect(container.read(assistantPrefillProvider), isNull);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('让 Remi 拿发来的照片填报修单：卡片上有照片，能移除', (tester) async {

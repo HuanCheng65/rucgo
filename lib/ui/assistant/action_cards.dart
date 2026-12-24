@@ -889,7 +889,7 @@ class _RepairPhotos extends StatelessWidget {
   Widget build(BuildContext context) {
     final photos = filling.photosOf(field);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.xl, Gap.s),
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.s),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
