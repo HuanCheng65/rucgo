@@ -173,8 +173,9 @@ class OneChatPlugin extends Plugin {
 
   Stream<ChatDelta> _withEarlier(ModelRequest request, Stream<ChatDelta> Function(ModelRequest) next) async* {
     final conversation = _ref.read(assistantChatProvider.notifier).conversation;
-    // 压缩时的摘要不看旧话：摘要只写这一段，旧话以后照样带着。
-    if (conversation == null || request.purpose == ModelPurpose.summary) {
+    // 只管对话里的每一轮。压缩时的摘要只写这一段，旧话以后照样带着；对话以外单独问的（翻译邮件、
+    // 整理待办）与旧话无关，写交接单、转述的自己带。
+    if (conversation == null || request.purpose != ModelPurpose.round) {
       yield* next(request);
       return;
     }

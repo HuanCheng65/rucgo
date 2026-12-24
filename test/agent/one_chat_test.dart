@@ -233,6 +233,23 @@ void main() {
     expect(firstUser(model.requests.last), isNot(contains('用户 09:00')));
   });
 
+  test('对话以外单独问的（翻译邮件、整理待办）不带旧话', () async {
+    await make([
+      for (final t in ['答一', '答二', '译文']) [TextDelta(t), done],
+    ]);
+    await start();
+    await say('周五下午别约我');
+    now = now.add(const Duration(hours: 6));
+    await say('在吗');
+    expect(firstUser(model.requests.last), contains('周五下午别约我'));
+
+    final single = container.read(singleModelProvider)(const LlmConfig(baseUrl: '', apiKey: '', model: ''));
+    await single
+        .stream([ChatMessage.system('翻译'), ChatMessage.user('Hello')], const [], cancelled: Completer<void>().future)
+        .drain<void>();
+    expect(firstUser(model.requests.last), 'Hello');
+  });
+
   test('线按价格与窗口定', () {
     expect(splitLines(cheapHits: true, window: 1000000), (rest: 100000, force: 200000));
     expect(splitLines(cheapHits: false, window: 1000000), (rest: 60000, force: 200000));
