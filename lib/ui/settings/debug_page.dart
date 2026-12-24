@@ -25,6 +25,7 @@ import '../../miniapp/studio/studio_debug_page.dart';
 import '../../miniapp_spike/spike_page.dart';
 import '../../state/developer_mode.dart';
 import '../../state/settings.dart' show appVersionProvider;
+import '../../debug/python_probe_page.dart';
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
 import '../welcome/welcome_page.dart';
@@ -65,6 +66,10 @@ class DebugPage extends ConsumerWidget {
           SettingsGroup(
             footer: l10n.settingsDebugFooter,
             children: [
+              SettingsTile(
+                title: 'Python 测速',
+                onTap: () => push(const PythonProbePage()),
+              ),
               SettingsTile(
                 title: l10n.actionSessionDebug,
                 subtitle: l10n.settingsSessionDebugHint,

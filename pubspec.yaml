@@ -119,6 +119,9 @@ dependencies:
   # 读短信、收到短信时叫醒后台（迷你应用）。做成插件，后台引擎里也注册得上。
   rucgo_device:
     path: packages/rucgo_device
+  # 测速用，不进正式版：比较两种在手机上跑 Python 的办法。
+  python_probe:
+    path: packages/python_probe
 
   # 内置浏览器里交给系统的三件事：用系统浏览器打开、打开支付宝等外部应用的链接
   # （url_launcher），调起系统分享面板（share_plus），把网页里的图片存进相册
