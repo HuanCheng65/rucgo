@@ -79,7 +79,7 @@
   - 记录、备注、开关这类要操作的：加进详情（名字以 .detail@1 结尾，如课程、日程、待办、作业、成绩、通知、活动、申请、报修、访客），几行 Row、一组 Section 或一两个按钮直接写在 Original 里面：wrap('agenda.lesson.detail@1', (c, Original) => <Original><Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} /></Original>)。
   - 改原来写着的字、变淡、划掉、换课程颜色：<Original {...lesson} room="立德楼 302" dimmed />。只改这一处显示的，能改哪些见 Edits；要让提醒、磁贴、日历一起变的用 after 改数据。
   - 用户要换掉一条的样子时，才不用 Original，自己画：底色 <Box bg={lesson.color}>，点开原来的详情 onPress={Original.open}。
-  - 日程页的周视图和按天看是同一个组件，写一次两边都有。
+  - 日程页三栏里的一块和展开当天后的一条是同一个组件，写一次两边都有。三栏里的一块约三分之一屏宽，加的东西要短。
   - 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
   - 能改的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
   - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
