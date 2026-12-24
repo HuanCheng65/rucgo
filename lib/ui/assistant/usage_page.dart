@@ -52,6 +52,7 @@ enum UsageSource {
   build,
   apps,
   write,
+  translate,
   add,
   test,
   other,
@@ -66,6 +67,7 @@ enum UsageSource {
     ModelUseKind.build => build,
     ModelUseKind.apps => apps,
     ModelUseKind.write => write,
+    ModelUseKind.translate => translate,
     ModelUseKind.add => add,
     ModelUseKind.test => test,
     ModelUseKind.voice || ModelUseKind.other => other,
@@ -85,6 +87,7 @@ enum UsageSource {
     build => l10n.usageBuild,
     apps => l10n.usageApps,
     write => l10n.usageWrite,
+    translate => l10n.usageTranslate,
     add => l10n.usageAdd,
     test => l10n.usageTest,
     briefing => l10n.proactiveBriefing,
@@ -742,6 +745,7 @@ class UsageSourcePage extends ConsumerWidget {
     UsageSource.task => (l10n.tasksTitle, const TasksPage()),
     UsageSource.apps => (l10n.usageAppsPermission, const PermissionAppsPage(permission: AppPermission.ai)),
     UsageSource.mail => (l10n.mailListTasks, const MailPrefsPage()),
+    UsageSource.translate => (l10n.mailTranslateAuto, const MailPrefsPage()),
     _ => null,
   };
 

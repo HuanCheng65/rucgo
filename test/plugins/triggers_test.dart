@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/chat_store.dart' show MemoryChatStore;
+import 'package:rucgo/agent/tasks/task_log.dart' show PostedEntry;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/auth/topology.dart' show portalSystem;
 import 'package:rucgo/l10n/l10n.dart';
@@ -14,6 +16,8 @@ import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/triggers.dart';
 import 'package:rucgo/state/assistant.dart';
+import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/conversations.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/plugins.dart';
@@ -54,11 +58,13 @@ void main() {
   late ScriptedModel model;
   late DateTime now;
   late List<DateTime> wakes;
+  late Future<bool> Function() reload;
 
   Future<void> make([List<List<ChatDelta>> replies = const []]) async {
     model = ScriptedModel(replies);
     now = DateTime(2026, 12, 2, 7);
     wakes = [];
+    reload = () async => false;
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -69,6 +75,8 @@ void main() {
         assistantClockProvider.overrideWithValue(() => now),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
+        chatStoreProvider.overrideWithValue(MemoryChatStore()),
+        triggersReloadProvider.overrideWithValue(() => reload()),
       ],
     );
     addTearDown(container.dispose);
@@ -97,6 +105,29 @@ void main() {
     expect(fired, hasLength(2));
     expect(fired.last.due, DateTime(2026, 12, 6, 7, 30));
     expect(wakes.last, DateTime(2026, 12, 7, 7, 30));
+  });
+
+  test('后台的那遍刚做完这一次：重读以后不再做，放进对话的那条报给开着的页面', () async {
+    await make();
+    final fired = <TriggerFire>[];
+    await kernel().install(_Plugin(const DailyAt(7, 30), (f) async => fired.add(f)));
+    await pass();
+    now = DateTime(2026, 12, 3, 7, 31);
+    reload = () async {
+      await container.read(preferencesProvider).setString(
+        triggersKey,
+        '{"test.briefing":{"at":"2026-12-03T07:30:00.000","tries":0}}',
+      );
+      await container.read(chatStoreProvider).append('c', PostedEntry(now, source: 's', key: 'k', text: '简报'));
+      return true;
+    };
+    final arrived = <String>[];
+    final sub = container.read(conversationsProvider).arrivals.listen(arrived.add);
+    addTearDown(sub.cancel);
+    await pass();
+    await pumpEventQueue();
+    expect(fired, isEmpty);
+    expect(arrived, ['c']);
   });
 
   test('隔一阵一次：从上次做完算起，不攒着', () async {

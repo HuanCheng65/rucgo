@@ -25,6 +25,9 @@ enum ModelUseKind {
   /// 写邮件。
   write,
 
+  /// 翻译邮件，点了「翻译」或打开信时自动译。
+  translate,
+
   /// 从文字、图片添加日程与待办，整理待办。
   add,
 

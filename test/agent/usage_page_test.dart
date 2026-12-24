@@ -90,6 +90,12 @@ final _shots = Platform.environment['USAGE_SHOTS'];
 void main() {
   late ProviderContainer container;
 
+  test('翻译邮件单列一项，算在主动使用里', () {
+    final source = UsageSource.of(const ModelUse(ModelUseKind.translate));
+    expect(source, UsageSource.translate);
+    expect(source.automatic, isFalse);
+  });
+
   setUpAll(() async {
     if (_shots == null) return;
     Future<ByteData> read(String path) => File(path).readAsBytes().then(ByteData.sublistView);

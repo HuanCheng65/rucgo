@@ -159,6 +159,13 @@ class Conversations {
     return target;
   }
 
+  /// 后台的 isolate 往里放过东西，这边不知道：把最近那段报出来，开着的页面补上。
+  Future<void> sync() async {
+    final latest = _open(await _store.all()).firstOrNull;
+    if (latest == null || latest.posted.isEmpty || _arrivals.isClosed) return;
+    if (latest.id != _ref.read(assistantChatProvider.notifier).conversation) _arrivals.add(latest.id);
+  }
+
   /// 能往里接的：启用着 Remi Ally 时只有它自己的那些。
   List<ChatSummary> _open(List<ChatSummary> all) =>
       _ref.read(allyOnProvider) ? _ref.read(allyChatsProvider.notifier).of(all) : all;

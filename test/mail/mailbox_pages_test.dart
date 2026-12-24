@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/model_usage.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassButton;
 import 'package:rucgo/design/floating.dart';
@@ -280,6 +281,9 @@ class _Translator implements ChatModel {
   }
 }
 
+/// 最近一次连模型时写明的用途。
+ModelUse? _use;
+
 Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, ChatModel? model, Brightness brightness = Brightness.light, MailPrefs? prefs, List<MailAccount> accounts = const [rucMail, qqMail], Future<void> Function(Uri link)? post, MailStore? store}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -298,7 +302,10 @@ Future<ProviderContainer> _show(WidgetTester tester, {FakeMailClient? client, Ch
       assistantConfigProvider.overrideWith(_Config.new),
       voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
       voiceRecorderProvider.overrideWithValue(FakeRecorder()),
-      chatModelFactoryProvider.overrideWithValue((_) => model ?? _Reader()),
+      chatModelFactoryProvider.overrideWithValue((config) {
+        _use = config.use;
+        return model ?? _Reader();
+      }),
       assistantClockProvider.overrideWithValue(() => mailNow),
       languageDetectorProvider.overrideWithValue((text) async => RegExp(r'[\u4e00-\u9fff]').hasMatch(text) ? 'zh' : 'en'),
       if (store != null) mailStoreProvider.overrideWithValue(store),
@@ -766,6 +773,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
       await _settle(tester);
       expect(find.text('重新翻译'), findsOneWidget);
+      expect(_use, const ModelUse(ModelUseKind.translate));
       await _shotPage(tester, 'translate-menu$dark');
       await tester.tapAt(const Offset(20, 400));
       await _settle(tester);

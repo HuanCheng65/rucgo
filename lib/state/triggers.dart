@@ -9,6 +9,7 @@ import 'dart:convert';
 import 'dart:developer' show log;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../agent/agent_loop.dart';
 import '../agent/agent_run.dart';
@@ -20,6 +21,7 @@ import '../agent/model_usage.dart';
 import '../agent/prompt.dart' show commonTools, deferredTools;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
+import '../background/isolate_lock.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
 import '../plugins/agent_services.dart';
@@ -28,6 +30,7 @@ import 'agent_log.dart';
 import 'assistant.dart';
 import 'chat_log.dart';
 import 'chat_recorder.dart';
+import 'conversations.dart';
 import 'dependencies.dart';
 import 'hall_history.dart';
 import 'places.dart';
@@ -37,8 +40,23 @@ import 'tasks.dart' show PrefsTaskBudget;
 /// 每件事跑到哪一次：编号 → 上次做完的时刻、这一次试过几回。
 const triggersKey = 'triggers.handled';
 
+/// 后台那遍正写着简报时用户打开了 App，前台的这遍要等它写完，否则同一份会写两遍。
+const _lock = 'rucgo.lock.triggers';
+
 /// 一个接一个地跑：打开 App 时的那遍与后台的那遍可能挨在一起。
 Future<void> _tail = Future.value();
+
+/// 跑到哪一次在后台的 isolate 里改过时，把设置重新读一遍，返回改没改过。各 isolate 的设置是各自打开时
+/// 读进内存的一份。没改过就不重读：重读会盖掉正在写的设置。
+final triggersReloadProvider = Provider<Future<bool> Function()>(
+  (ref) => () async {
+    final prefs = ref.read(preferencesProvider);
+    if (await SharedPreferencesAsync().getString(triggersKey) == prefs.getString(triggersKey)) return false;
+    await prefs.reloadCache();
+    return true;
+  },
+  name: 'triggersReload',
+);
 
 /// 看一遍有没有到点的，到了就跑。[wakeAt] 排下一次叫醒。
 ///
@@ -49,7 +67,12 @@ Future<void> runTriggers(
   required Future<void> Function(DateTime at) wakeAt,
   required L10n Function() l10n,
 }) {
-  final result = _tail.then((_) => _runTriggers(c, wakeAt, l10n));
+  final result = _tail.then((_) => withIsolateLock(_lock, () async {
+    final waited = await c.read(triggersReloadProvider)();
+    await _runTriggers(c, wakeAt, l10n);
+    // 后台放进对话的那条，开着的页面还不知道。
+    if (waited) await c.read(conversationsProvider).sync();
+  }));
   _tail = result.then((_) {}, onError: (Object _) {});
   return result;
 }

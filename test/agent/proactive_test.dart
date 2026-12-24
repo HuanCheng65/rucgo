@@ -177,6 +177,7 @@ void main() {
         assistantMemoryProvider.overrideWithValue(memory),
         chatStoreProvider.overrideWithValue(store),
         preferencesProvider.overrideWithValue(prefs),
+        triggersReloadProvider.overrideWithValue(() async => false),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         assistantClockProvider.overrideWithValue(() => now),
         reminderSchedulerProvider.overrideWithValue(
