@@ -46,37 +46,6 @@ class ArchivedFailure implements Exception {
   String toString() => text;
 }
 
-/// 能按的数据背后是哪个东西，与 [AssistantCard] 的对上（同一个对象）。
-Object? _itemKey(ViewItem item) => switch (item) {
-      BookedItem(:final booking) => booking,
-      FillingItem(:final card) => card.filling,
-      CancelItem(:final card) => card.cancellation,
-      PendingBookingItem(:final card) => card.booking,
-      PendingActionItem(:final card) => card.action,
-      RepairFillItem(:final card) => card.filling,
-      TaskItem(:final card) => card.handle,
-      ActionResultItem(:final card) => card.result,
-      ConfirmItem(:final card) => card.confirm,
-      DeclarationItem(:final card) => card.declaration,
-      MailDraftItem(:final card) => card.draft,
-      _ => null,
-    };
-
-Object? _cardKey(AssistantCard card) => switch (card) {
-      SpaceBookedCard(:final booking) => booking,
-      HallFillCard(:final filling) => filling,
-      CancelBookingCard(:final cancellation) => cancellation,
-      PendingBookingCard(:final booking) => booking,
-      PendingActionCard(:final action) => action,
-      RepairFillCard(:final filling) => filling,
-      TaskCard(:final handle) => handle,
-      ActionResultCard(:final result) => result,
-      TaskConfirmCard(:final confirm) => confirm,
-      DeclarationCard(:final declaration) => declaration,
-      MailDraftCard(:final draft) => draft,
-      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || ChildCard() => null,
-    };
-
 /// 把一问记下。[cards] 是这一问的 [ReplyTurn.toolCards] 里的卡，按快照分组记在别处，
 /// 这里按下标引用。[putImage] 收下要另存的图（文件名、字节）。
 Map<String, Object?> archiveReply(
@@ -85,15 +54,14 @@ Map<String, Object?> archiveReply(
   required List<AssistantCard> cards,
   required void Function(String name, Uint8List bytes) putImage,
 }) {
-  int? cardIndex(Object? key) {
-    if (key == null) return null;
-    final i = cards.lastIndexWhere((c) => identical(_cardKey(c), key));
+  int? cardIndex(CardAction action) {
+    final i = cards.lastIndexWhere((c) => c is ActionCard && identical(c.action, action));
     return i < 0 ? null : i;
   }
 
   Map<String, Object?>? item(ViewItem item) {
-    if (item.acts || item is DeclarationItem) {
-      final i = cardIndex(_itemKey(item));
+    if (item.action case final action?) {
+      final i = cardIndex(action);
       return i == null ? null : {'type': 'card', 'card': i};
     }
     if (item case final FigureItem figure) putImage(figure.file, figure.bytes);
@@ -101,8 +69,13 @@ Map<String, Object?> archiveReply(
   }
 
   Map<String, Object?>? card(AssistantCard card) {
-    if (card case final DisplayCard display) return display.toJson();
-    final i = cardIndex(_cardKey(card));
+    final int? i;
+    switch (card) {
+      case DisplayCard():
+        return card.toJson();
+      case ActionCard(:final action):
+        i = cardIndex(action);
+    }
     // 同一份申请填了几次，只留最后一张（见 [ReplyTurn.toolCards]）：前面那几张不记。
     if (i == null || !identical(cards[i], card)) return null;
     return {'card': i};
@@ -186,14 +159,6 @@ ReplyTurn? restoreReply(
 }) {
   if (json['v'] != replyArchiveFormat) return null;
 
-  ViewItem? wrap(AssistantCard card) => switch (card) {
-        final ActionResultCard c => ActionResultItem(c),
-        final HallFillCard c => FillingItem(c),
-        final TaskConfirmCard c => ConfirmItem(c),
-        final MailDraftCard c => MailDraftItem(c),
-        _ => null,
-      };
-
   Map<String, ViewItem> items(Map<String, dynamic> json) {
     final out = <String, ViewItem>{};
     for (final MapEntry(:key, :value) in json.entries) {
@@ -203,7 +168,7 @@ ReplyTurn? restoreReply(
         // 一张待确认卡按下以后换上了几张（约下的预约、要接着填的申请）：第一张占它的
         // 编号，其余的另起编号，由排版接在回答最后。
         for (final (i, card) in group.indexed) {
-          if (wrap(card) case final ViewItem item) out[i == 0 ? key : '$key~$i'] = item;
+          if (card is ActionCard) out[i == 0 ? key : '$key~$i'] = CardItem(card);
         }
       } else if (ViewItem.fromJson(v, image: (file) => images[file]) case final ViewItem item) {
         out[key] = item;

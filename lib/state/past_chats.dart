@@ -7,12 +7,9 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/actions.dart';
 import '../agent/agent_session.dart' show AgentSession;
 import '../agent/chat_store.dart';
-import '../agent/hall_filling.dart';
 import '../agent/mail_draft.dart';
-import '../agent/repair_filling.dart';
 import '../agent/results.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';
@@ -298,19 +295,6 @@ CardSnapshot _settled(CardSnapshot card) => switch (card.record) {
 
 /// 最后一问还有没办完的卡片。别处放进来的不算一问，它的卡片跟着自己的任务走。
 bool hasOpenCards(List<ChatTurn> turns) => switch (turns.whereType<ReplyTurn>().where((r) => r.source == null).lastOrNull) {
-      final ReplyTurn reply => reply.cards.any(_open),
+      final ReplyTurn reply => reply.cards.any((card) => card is ActionCard && card.open),
       null => false,
-    };
-
-bool _open(AssistantCard card) => switch (card) {
-      HallFillCard(:final filling) => filling.state == HallFillState.filling || filling.state == HallFillState.submitting,
-      RepairFillCard(:final filling) =>
-        filling.state == RepairFillState.filling || filling.state == RepairFillState.submitting,
-      MailDraftCard(:final draft) => draft.state != MailDraftState.sent,
-      PendingActionCard(:final action) => action.state == PendingActionState.pending || action.busy,
-      PendingBookingCard(:final booking) =>
-        booking.state == PendingBookingState.pending || booking.state == PendingBookingState.booking,
-      CancelBookingCard(:final cancellation) =>
-        cancellation.state == CancellationState.pending || cancellation.state == CancellationState.cancelling,
-      _ => false,
     };

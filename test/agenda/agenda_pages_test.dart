@@ -1444,7 +1444,7 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
       undo: () async => undone = true,
     ));
     await _show(tester, ListView(padding: const EdgeInsets.fromLTRB(20, 80, 20, 20), children: [
-      ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [ActionResultItem(card)])),
+      ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [CardItem(card)])),
       const SizedBox(height: 16),
       ViewComponent(
         part: ComponentPart(layout: ViewLayout.list, title: '待办', items: [

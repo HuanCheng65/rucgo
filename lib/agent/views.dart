@@ -155,8 +155,11 @@ sealed class ViewItem {
     };
   }
 
-  /// 带操作（撤销、提交、取消）：模型没摆进任何标签时也要接在回答最后。
-  bool get acts => false;
+  /// 背后能按的东西（撤销、提交、取消），没有为空。
+  CardAction? get action => null;
+
+  /// 带操作：模型没摆进任何标签时也要接在回答最后。
+  bool get acts => action != null;
 
   /// 在时间线上的位置：某天的某一刻。没有确切时刻的为空，排在最后。
   DateTime? get start => null;
@@ -267,7 +270,7 @@ class BookedItem extends ViewItem {
   final SpaceBooking booking;
 
   @override
-  bool get acts => true;
+  CardAction get action => booking;
 
   @override
   DateTime get start => booking.slot.date.add(booking.slot.from);
@@ -425,14 +428,14 @@ class MailItem extends ViewItem {
   Map<String, Object?> toJson() => {'type': 'mail', ...mail.toJson()};
 }
 
-/// 一封起草中的邮件：编辑、发送。
-class MailDraftItem extends ViewItem {
-  const MailDraftItem(this.card);
+/// 一张能按的卡：等用户确认的、代填的申请与报修单、邮件草稿、自动任务、办成的一件事。
+class CardItem extends ViewItem {
+  const CardItem(this.card);
 
-  final MailDraftCard card;
+  final ActionCard card;
 
   @override
-  bool get acts => true;
+  CardAction get action => card.action;
 
   /// 能按：不在这里记，见 [ViewItem.toJson]。
   @override
@@ -562,20 +565,6 @@ class ApplicationItem extends ViewItem {
   Map<String, Object?> toJson() => {'type': 'application', ...application.toRecord()};
 }
 
-/// 一份代填的申请，卡上能补栏、能提交。
-class FillingItem extends ViewItem {
-  const FillingItem(this.card);
-
-  final HallFillCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
 /// 学务中心的一个活动：名称、起止、地点。
 class ActivityItem extends ViewItem {
   const ActivityItem(this.name, {required this.begin, required this.end, required this.place});
@@ -632,118 +621,6 @@ class EvaluationItem extends ViewItem {
 
   @override
   Map<String, Object?> toJson() => {'type': 'evaluation', 'course': course, 'teacher': teacher, 'progress': progress.name, 'score': ?score};
-}
-
-/// 等用户按「预约」的一段。
-class PendingBookingItem extends ViewItem {
-  const PendingBookingItem(this.card);
-
-  final PendingBookingCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 等用户确认的一件事（报名、访客预约、挂失、提交评教）。
-class PendingActionItem extends ViewItem {
-  const PendingActionItem(this.card);
-
-  final PendingActionCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 办成的一件事，卡上能撤回。
-class ActionResultItem extends ViewItem {
-  const ActionResultItem(this.card);
-
-  final ActionResultCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 等用户确认的须知与声明。
-class DeclarationItem extends ViewItem {
-  const DeclarationItem(this.card);
-
-  final DeclarationCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 一个自动任务。
-class TaskItem extends ViewItem {
-  const TaskItem(this.card);
-
-  final TaskCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 一张代填的报修单。
-class RepairFillItem extends ViewItem {
-  const RepairFillItem(this.card);
-
-  final RepairFillCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 重开的旧对话里一张待确认卡（已过期、已办或暂不办理），见 `reply_archive.dart`。
-class ConfirmItem extends ViewItem {
-  const ConfirmItem(this.card);
-
-  final TaskConfirmCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
-}
-
-/// 等用户按「取消预约」的一条预约。
-class CancelItem extends ViewItem {
-  const CancelItem(this.card);
-
-  final CancelBookingCard card;
-
-  @override
-  bool get acts => true;
-
-  /// 能按：不在这里记，见 [ViewItem.toJson]。
-  @override
-  Map<String, Object?>? toJson() => null;
 }
 
 // ---------------------------------------------------------------------------
@@ -1028,20 +905,7 @@ class AnswerLayout {
 
 /// 同一个可按的东西（同一份申请、同一条预约）在几次工具结果里各有一条：认它们是同
 /// 一件。
-Object _identity(ViewItem item) => switch (item) {
-      BookedItem(:final booking) => booking,
-      FillingItem(:final card) => card.filling,
-      CancelItem(:final card) => card.cancellation,
-      PendingBookingItem(:final card) => card.booking,
-      DeclarationItem(:final card) => card.declaration,
-      PendingActionItem(:final card) => card.action,
-      RepairFillItem(:final card) => card.filling,
-      TaskItem(:final card) => card.handle,
-      ActionResultItem(:final card) => card.result,
-      ConfirmItem(:final card) => card.confirm,
-      MailDraftItem(:final card) => card.draft,
-      _ => item,
-    };
+Object _identity(ViewItem item) => item.action ?? item;
 
 /// 一条数据对应的页面，`<open>` 用。没有页面的（课、成绩）为空。
 AppLink? pageOf(ViewItem item) => switch (item) {

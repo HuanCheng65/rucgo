@@ -90,7 +90,7 @@ class CardLossTool extends WriteTool {
       );
       final card = ActionResultCard(result);
       return ToolOutput(
-        items: {id: ActionResultItem(card)},
+        items: {id: CardItem(card)},
         cards: [card],
         data: {
           'status': 'done',
@@ -107,7 +107,7 @@ class CardLossTool extends WriteTool {
         final pending = PendingAction(kind: kind, title: holder.name, lines: lines, confirm: confirm, describe: describe, run: run);
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {id: PendingActionItem(card)},
+          items: {id: CardItem(card)},
           cards: [card],
           data: {
             ...waiting(unloss ? '解挂' : '挂失'),

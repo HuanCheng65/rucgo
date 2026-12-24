@@ -518,7 +518,7 @@ Future<TaskRunResult> _run(
     thread.close();
   }
   final reply = thread.turns.last as ReplyTurn;
-  final records = [for (final (card, tool) in reply.toolCards) ?recordOf(card, tool: tool)];
+  final records = [for (final (card, tool) in reply.toolCards) ?card.taskRecord(tool)];
   final toMain = run.last();
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。

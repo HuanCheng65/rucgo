@@ -271,7 +271,7 @@ class ChatTurnEntry extends TaskLogEntry {
   final String? headline;
   final List<String> steps;
 
-  /// 这一问放出的卡（只供看的不记），见 [chatSnapshots]。
+  /// 这一问放出的卡（只供看的不记），见 [AssistantCard.snapshot]。
   final List<CardSnapshot> cards;
 
   final ChatTurnStatus status;

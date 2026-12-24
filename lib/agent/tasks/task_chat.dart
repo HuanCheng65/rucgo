@@ -1,4 +1,4 @@
-/// 任务对话的卡片：后台那一次放出的卡记成数据（[recordOf]），打开任务对话时由数据重建
+/// 任务对话的卡片：后台那一次放出的卡记成数据（[AssistantCard.taskRecord]），打开任务对话时由数据重建
 /// （[rebuildCard]），并把按下以后的结局记回记录。
 library;
 
@@ -16,50 +16,6 @@ import 'task.dart';
 import 'task_application.dart';
 import 'task_log.dart';
 import 'task_store.dart';
-
-/// 后台一步放出的一张卡记成什么。[tool] 是放出它的工具。只供看的（课表、成绩、余额）
-/// 与随申请卡一起的须知不记，为空。
-///
-/// 报修单不在后台办：任务原话里要报修的，后台放出了报修单就是出了错，直接报出来。
-TaskCardRecord? recordOf(AssistantCard card, {required String tool}) => switch (card) {
-      SpaceBookedCard(:final booking) => BookedRecord(
-          place: booking.slot.place,
-          date: booking.slot.date,
-          from: booking.slot.from,
-          to: booking.slot.to,
-          people: booking.slot.people,
-          reservationId: switch (booking.record) {
-            RoomRecord(:final reservation) => reservation.id,
-            _ => null,
-          },
-        ),
-      ActionResultCard(:final result) => DoneRecord(title: result.title, lines: result.lines, action: result.kind.name),
-      PendingActionCard(:final action) =>
-        ConfirmRecord(tool: tool, intent: action.confirm.intent, title: action.title, lines: action.lines),
-      PendingBookingCard(:final booking) => ConfirmRecord(
-          tool: tool,
-          intent: booking.confirm.intent,
-          title: booking.slot.place,
-          lines: [cardSpan(dayOf(booking.slot.date).add(booking.slot.from), dayOf(booking.slot.date).add(booking.slot.to))],
-        ),
-      CancelBookingCard(:final cancellation) => switch (cancellation.pending) {
-          final pending? => ConfirmRecord(tool: tool, intent: pending.intent, title: cancellation.place, lines: [cancellation.periodText]),
-          null => DoneRecord(title: cancellation.place, lines: [cancellation.periodText], action: ActionKind.bookingCancel.name),
-        },
-      HallFillCard(:final filling) => filling.state == HallFillState.submitted
-          ? DoneRecord(title: filling.matter.name, lines: const [], action: ActionKind.applicationSubmit.name)
-          : ApplicationRecord(
-              matterId: filling.matter.id,
-              matter: filling.matter.name,
-              appointmentId: filling.reserveId,
-              form: snapshotForm(filling),
-            ),
-      TaskCard(:final handle) => DoneRecord(title: handle.task.name, lines: const [], action: ActionKind.taskCreate.name),
-      MailDraftCard() => throw StateError('后台放出了邮件草稿：自动任务里没有邮箱的工具'),
-      RepairFillCard() => throw StateError('后台放出了报修单：报修不在自动任务里办'),
-      TaskConfirmCard() => throw StateError('后台放出了任务待确认卡：它只由记录重建'),
-      CoursesCard() || GradesCard() || BalanceCard() || DeclarationCard() || LocationOffCard() || ChildCard() => null,
-    };
 
 /// 由一条记录重建卡片。[of] 与 [index] 认出这张卡（结局记回记录时用），[outcome] 是它
 /// 后来的结局，没有为空。

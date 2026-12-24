@@ -121,7 +121,7 @@ class TaskCreateTool extends WriteTool {
       }
       final card = TaskCard(TaskHandle(task: task, store: context.tasks));
       return ToolOutput(
-        items: {id: TaskItem(card)},
+        items: {id: CardItem(card)},
         cards: [card],
         data: {
           'status': 'done',
@@ -155,7 +155,7 @@ class TaskCreateTool extends WriteTool {
         );
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {id: PendingActionItem(card)},
+          items: {id: CardItem(card)},
           cards: [card],
           data: {
             ...waiting('创建任务'),

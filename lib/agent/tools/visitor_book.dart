@@ -261,7 +261,7 @@ class VisitorBookTool extends WriteTool {
       );
       final card = ActionResultCard(result);
       return ToolOutput(
-        items: {id: ActionResultItem(card)},
+        items: {id: CardItem(card)},
         cards: [card],
         counts: {DataKind.visitorBookings: added.length},
         data: {
@@ -292,7 +292,7 @@ class VisitorBookTool extends WriteTool {
         );
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {id: PendingActionItem(card)},
+          items: {id: CardItem(card)},
           cards: [card],
           data: {
             ...waiting('预约'),

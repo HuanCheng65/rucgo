@@ -227,7 +227,7 @@ class AppActionTool extends WriteTool with _AppExport {
         );
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {id: PendingActionItem(card)},
+          items: {id: CardItem(card)},
           cards: [card],
           data: {
             ...waiting('执行'),

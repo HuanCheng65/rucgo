@@ -221,7 +221,7 @@ void main() {
     ];
     for (final card in cards) {
       final first = _json(card.toJson());
-      expect(_json((DisplayCard.fromJson(first)! as DisplayCard).toJson()), first);
+      expect(_json(DisplayCard.fromJson(first)!.toJson()), first);
     }
   });
 }

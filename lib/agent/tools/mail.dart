@@ -318,7 +318,7 @@ class MailDraftTool extends _MailTool {
         'view': viewLine(ViewLayout.list, [id]),
       },
       cards: [card],
-      items: {id: MailDraftItem(card)},
+      items: {id: CardItem(card)},
     );
   }
 

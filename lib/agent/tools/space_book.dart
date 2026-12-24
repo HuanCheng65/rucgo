@@ -145,7 +145,7 @@ status 为 held 时，按结果中的 next 继续填写申请表，不要让用�
     final card = PendingBookingCard(pending);
     final id = context.refs.name('bk', 'pending:${slot.describe}');
     return ToolOutput(
-      items: {id: PendingBookingItem(card)},
+      items: {id: CardItem(card)},
       cards: [card],
       data: {
         ...waiting('预约'),

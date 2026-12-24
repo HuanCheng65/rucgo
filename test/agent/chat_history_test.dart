@@ -431,10 +431,10 @@ void main() {
       final notifier = container.read(assistantChatProvider.notifier);
       await notifier.openChat('y', l10n: _zh, mainCampus: '中关村');
       final reply = container.read(assistantChatProvider).turns.last as ReplyTurn;
-      final item = reply.items['bk_1'] as ActionResultItem;
-      expect(identical(item.card, reply.cards.single), isTrue);
-      expect(item.card.result.canUndo, isTrue);
-      await item.card.result.undoIt();
+      final card = (reply.items['bk_1'] as CardItem).card as ActionResultCard;
+      expect(identical(card, reply.cards.single), isTrue);
+      expect(card.result.canUndo, isTrue);
+      await card.result.undoIt();
       await Future<void>.delayed(Duration.zero);
       expect(cancelled?.id, 'r1');
       final last = (await store.log('y')).last as ChatCardsEntry;
@@ -446,7 +446,7 @@ void main() {
       await notifier.openChat('y', l10n: _zh, mainCampus: '中关村');
       final again = container.read(assistantChatProvider).turns.last as ReplyTurn;
       expect(again.trace.whereType<ActionItem>().single.kind, CardActionKind.undoAction);
-      expect((again.items['bk_1'] as ActionResultItem).card.result.state, ActionResultState.undone);
+      expect(((again.items['bk_1'] as CardItem).card as ActionResultCard).result.state, ActionResultState.undone);
     });
 
     test('迁来的只有文字的对话：重开接着问后再重开，前面拼出来的历史还在', () async {

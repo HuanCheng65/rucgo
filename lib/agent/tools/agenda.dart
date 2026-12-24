@@ -248,7 +248,7 @@ class AgendaChangeTool extends AgentTool {
     final card = ActionResultCard(action);
     final id = context.refs.name('ag', card);
     return ToolOutput(
-      items: {id: ActionResultItem(card), for (final s in shown) if (s.ref case (final id, final item)) id: item},
+      items: {id: CardItem(card), for (final s in shown) if (s.ref case (final id, final item)) id: item},
       cards: [card],
       data: {
         'status': 'done',

@@ -17,7 +17,6 @@ import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/ui.dart';
-import '../mail/mail_draft_card.dart';
 import '../mail/mail_page.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../card/card_format.dart';
@@ -71,16 +70,7 @@ class ViewComponent extends StatelessWidget {
 
   /// 单独成卡的数据：预约只有一条、不在时间线里时用原来的预约卡（能改用途）。
   Widget? _ownCard(ViewItem item) => switch (item) {
-        FillingItem(:final card) => HallFillView(card),
-        CancelItem(:final card) => CancelBookingView(card),
-        PendingBookingItem(:final card) => PendingBookingView(card),
-        DeclarationItem(:final card) => DeclarationView(card),
-        PendingActionItem(:final card) => PendingActionView(card),
-        ActionResultItem(:final card) => ActionResultView(card),
-        RepairFillItem(:final card) => RepairFillView(card),
-        TaskItem(:final card) => TaskCardView(card),
-        ConfirmItem(:final card) => TaskConfirmView(card),
-        MailDraftItem(:final card) => MailDraftView(card),
+        CardItem(:final card) => ResultCard(card: card),
         final FigureItem figure => FigureView(item: figure, title: part.items.length == 1 ? part.title : null),
         final PlaceItem place when part.items.length == 1 => PlaceView(item: place),
         final RouteItem route => RouteView(item: route),
@@ -141,7 +131,7 @@ class ViewComponent extends StatelessWidget {
         EvaluationItem() => l10n.assistantCardEvaluation,
         BalanceItem() => l10n.assistantCardBalance,
         PowerItem() => l10n.assistantCardPower,
-        ApplicationItem() || MatterItem() || FillingItem() => l10n.assistantCardApplication,
+        ApplicationItem() || MatterItem() => l10n.assistantCardApplication,
         _ => '',
       };
 }
@@ -258,16 +248,7 @@ class ItemRow extends ConsumerWidget {
         _Row(title: application.name, meta: join([application.statusText, application.node])),
       // 单独成卡，见 [ViewComponent._ownCard]；不会排到这里。
       PluginCardItem() ||
-      FillingItem() ||
-      CancelItem() ||
-      PendingBookingItem() ||
-      DeclarationItem() ||
-      PendingActionItem() ||
-      ActionResultItem() ||
-      RepairFillItem() ||
-      TaskItem() ||
-      ConfirmItem() ||
-      MailDraftItem() ||
+      CardItem() ||
       RouteItem() ||
       WeatherItem() ||
       FigureItem() =>

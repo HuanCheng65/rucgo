@@ -1945,26 +1945,8 @@ class _Appear extends StatelessWidget {
 }
 
 /// 只读的结果卡：放不放由模型用组件决定，不再自动接在回答下面。
-bool _readOnly(AssistantCard card) => card is CoursesCard || card is GradesCard || card is BalanceCard;
+bool _readOnly(AssistantCard card) => card is DisplayCard && !card.standalone;
 
-/// 没有对应组件、又带按钮的卡：模型放不进组件，答完接在最后。其余带按钮的卡都有对应
-/// 组件，没摆进去的由 trailing 接上；只有旧记录重开时（没有组件数据，见 reply_archive）
-/// 才直接画卡。
-bool _standalone(AssistantCard card) => switch (card) {
-      LocationOffCard() || ChildCard() => true,
-      TaskConfirmCard() ||
-      CoursesCard() ||
-      GradesCard() ||
-      BalanceCard() ||
-      SpaceBookedCard() ||
-      PendingBookingCard() ||
-      PendingActionCard() ||
-      ActionResultCard() ||
-      DeclarationCard() ||
-      CancelBookingCard() ||
-      RepairFillCard() ||
-      MailDraftCard() ||
-      TaskCard() ||
-      HallFillCard() =>
-        false,
-    };
+/// 没有对应组件的卡，答完接在最后。带按钮的都有对应组件，没摆进去的由 trailing 接上；只有旧记录重开时
+/// （没有组件数据，见 reply_archive）才直接画卡。
+bool _standalone(AssistantCard card) => card is DisplayCard && card.standalone;

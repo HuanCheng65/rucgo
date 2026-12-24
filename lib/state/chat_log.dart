@@ -10,7 +10,6 @@ library;
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/chat.dart';
-import '../agent/chat_cards.dart' show chatSnapshots;
 import '../agent/children.dart';
 import '../agent/citations.dart';
 import '../agent/followups.dart';
@@ -551,13 +550,13 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
     return reply.withRestored([
       for (final (i, (card, _)) in reply.toolCards.indexed)
         if (actionsOf(card).any((a) => identical(a, action)))
-          ...chatSnapshots([card], [_toolOf(restored[i])])
+          ...card.snapshot(_toolOf(restored[i]))
         else
           restored[i],
     ]);
   }
 
-  /// 重建的卡原来是哪个工具放的：只有待确认卡要它（见 [chatSnapshots]），重建出来的
+  /// 重建的卡原来是哪个工具放的：只有待确认卡要它（见 [AssistantCard.snapshot]），重建出来的
   /// 待确认卡已过期、按不了；申请表重开后还能交，记成交表的工具。
   static String _toolOf(CardSnapshot snapshot) => switch (snapshot.record) {
         ConfirmRecord(:final tool) => tool,
@@ -631,8 +630,8 @@ List<AssistantCard> cardsOf(ChatTurn turn) => switch (turn) {
 
 /// 一张卡背后能按的东西，连同待确认的预约约成后换上的那几张卡里的。
 Iterable<CardAction> actionsOf(AssistantCard card) sync* {
-  final action = actionOf(card);
-  if (action == null) return;
+  if (card is! ActionCard) return;
+  final action = card.action;
   yield action;
   if (action case ResultingAction(:final ToolOutput result)) {
     for (final inner in result.cards) {
@@ -641,19 +640,3 @@ Iterable<CardAction> actionsOf(AssistantCard card) sync* {
   }
 }
 
-/// 卡片背后能按的东西。逐类写全，不留缺省：新加一种卡要在这里接上，否则它的按键
-/// 到不了模型、过程与核对记录。
-CardAction? actionOf(AssistantCard card) => switch (card) {
-      SpaceBookedCard(:final booking) => booking,
-      CancelBookingCard(:final cancellation) => cancellation,
-      HallFillCard(:final filling) => filling,
-      RepairFillCard(:final filling) => filling,
-      TaskCard(:final handle) => handle,
-      PendingBookingCard(:final booking) => booking,
-      PendingActionCard(:final action) => action,
-      ActionResultCard(:final result) => result,
-      DeclarationCard(:final declaration) => declaration,
-      TaskConfirmCard(:final confirm) => confirm,
-      MailDraftCard(:final draft) => draft,
-      CoursesCard() || GradesCard() || BalanceCard() || LocationOffCard() || ChildCard() => null,
-    };

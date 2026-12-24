@@ -211,7 +211,7 @@ class ReplyTurn extends ChatTurn {
   /// 一张：前面那几张已经过时，留着只会多出「已在下方更新」的空行。
   List<AssistantCard> get cards => [for (final (card, _) in toolCards) card];
 
-  /// 同上，连同放出每张卡的工具名（记进对话记录要用，见 [chatSnapshots]）。
+  /// 同上，连同放出每张卡的工具名（记进对话记录要用，见 [AssistantCard.snapshot]）。
   List<(AssistantCard, String)> get toolCards {
     final all = [
       for (final s in steps)
@@ -220,18 +220,14 @@ class ReplyTurn extends ChatTurn {
     ];
     return [
       for (final (i, (card, tool)) in all.indexed)
-        if (_reused(card) case final Object shared
-            when all.skip(i + 1).any((later) => identical(_reused(later.$1), shared))) ...[] else
+        if (card case ActionCard(reissued: true, :final action)
+            when all.skip(i + 1).any((later) => switch (later.$1) {
+                  ActionCard(action: final next) => identical(next, action),
+                  _ => false,
+                })) ...[] else
           (card, tool),
     ];
   }
-
-  /// 会放出好几张卡的同一个东西：一份申请、一封邮件草稿。别的卡为空。
-  static Object? _reused(AssistantCard card) => switch (card) {
-        HallFillCard(:final filling) => filling,
-        MailDraftCard(:final draft) => draft,
-        _ => null,
-      };
 
   /// 本次回答里给了编号的数据，后来的覆盖先前的（同一编号再查一次是新的那份），见
   /// [mergeItems]。

@@ -332,7 +332,7 @@ class EvaluationSubmitTool extends WriteTool {
       final result = ActionResult(kind: ActionKind.evaluationSubmit, title: batch.name, lines: lines, describe: describe);
       final card = ActionResultCard(result);
       return ToolOutput(
-        items: {id: ActionResultItem(card)},
+        items: {id: CardItem(card)},
         cards: [card],
         data: {'status': 'done', 'courses': [for (final c in targets) evaluationLabel(c)], 'view': viewLine(ViewLayout.group, [id])},
       );
@@ -352,7 +352,7 @@ class EvaluationSubmitTool extends WriteTool {
         );
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {id: PendingActionItem(card)},
+          items: {id: CardItem(card)},
           cards: [card],
           data: {
             ...waiting('提交评教'),

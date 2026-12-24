@@ -924,39 +924,18 @@ class AssistantChat extends Notifier<ChatState> {
 
   void _hookCards(List<AssistantCard> cards) {
     for (final card in cards) {
-      if (actionOf(card) case final CardAction action) action.onActed = (acted) => _acted(action, acted);
+      if (card case ActionCard(:final action)) action.onActed = (acted) => _acted(action, acted);
       if (card case TaskConfirmCard(:final confirm)) confirm.onPress = _press;
       // 用户在写信页里改过草稿：那一问的卡重记一遍，重开时是改过的样子。
       if (card case MailDraftCard(:final draft)) draft.onSettled = () => _resave(draft);
       // 待确认卡片上勾了「始终允许」、办成了：记一条规则。
-      if (_pendingOf(card) case final PendingConfirm pending) {
+      if (card case ActionCard(confirming: final pending?)) {
         pending.onConfirmed = (p) {
           if (p.allow && p.scope != null) unawaited(ref.read(authSettingsProvider.notifier).addRule(p.scope!));
         };
       }
     }
   }
-
-  /// 卡片上的「始终允许」确认部分。逐类写全，不留缺省：新加一种卡要在这里决定它有没有。
-  static PendingConfirm? _pendingOf(AssistantCard card) => switch (card) {
-        PendingBookingCard(:final booking) => booking.confirm,
-        PendingActionCard(:final action) => action.confirm,
-        CancelBookingCard(:final cancellation) => cancellation.pending,
-        HallFillCard(:final filling) => filling.pending,
-        RepairFillCard(:final filling) => filling.pending,
-        CoursesCard() ||
-        GradesCard() ||
-        BalanceCard() ||
-        LocationOffCard() ||
-        ChildCard() ||
-        SpaceBookedCard() ||
-        ActionResultCard() ||
-        DeclarationCard() ||
-        TaskCard() ||
-        MailDraftCard() ||
-        TaskConfirmCard() =>
-          null,
-      };
 
   /// 把没查到的那一步再跑一次。取到了，过程行恢复正常、结果卡补上；下一问时告诉模型
   /// 这一次取到了什么（历史里那次失败的结果不改写）。

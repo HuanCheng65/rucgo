@@ -5,7 +5,6 @@ library;
 import 'dart:typed_data';
 
 import '../agent/chat.dart';
-import '../agent/chat_cards.dart';
 import '../agent/citations.dart';
 import '../agent/tasks/task_log.dart';
 import '../l10n/l10n.dart';
@@ -178,7 +177,7 @@ class ChatLogWriter {
   }
 
   static ({List<CardSnapshot> cards, List<int> groups}) _snapshots(ReplyTurn reply) {
-    final grouped = [for (final (c, t) in reply.toolCards) chatSnapshots([c], [t])];
+    final grouped = [for (final (c, t) in reply.toolCards) c.snapshot(t)];
     return (cards: [for (final g in grouped) ...g], groups: [for (final g in grouped) g.length]);
   }
 }

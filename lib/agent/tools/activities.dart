@@ -226,7 +226,7 @@ class ActivityJoinTool extends WriteTool {
       );
       final card = ActionResultCard(result);
       return ToolOutput(
-        items: {ref: ActionResultItem(card)},
+        items: {ref: CardItem(card)},
         cards: [card],
         data: {
           'status': 'done',
@@ -256,7 +256,7 @@ class ActivityJoinTool extends WriteTool {
         );
         final card = PendingActionCard(pending);
         return ToolOutput(
-          items: {ref: PendingActionItem(card)},
+          items: {ref: CardItem(card)},
           cards: [card],
           data: {
             ...waiting(label),

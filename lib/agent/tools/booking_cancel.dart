@@ -98,7 +98,7 @@ class BookingCancelTool extends WriteTool {
         return ToolOutput(
           data: {'status': 'done', 'booking': describe, 'view': viewLine(ViewLayout.group, [ref])},
           cards: [card],
-          items: {ref: CancelItem(card)},
+          items: {ref: CardItem(card)},
         );
       },
       card: (confirm) {
@@ -109,7 +109,7 @@ class BookingCancelTool extends WriteTool {
             'view': viewLine(ViewLayout.group, [ref]),
           },
           cards: [card],
-          items: {ref: CancelItem(card)},
+          items: {ref: CardItem(card)},
         );
       },
     );

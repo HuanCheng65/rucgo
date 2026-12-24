@@ -174,7 +174,7 @@ class HallFillTool extends AgentTool {
               'view': viewLine(ViewLayout.group, [id]),
             },
             cards: [card],
-            items: {id: FillingItem(card)},
+            items: {id: CardItem(card)},
           );
         }
       } on ToolArgumentError catch (error) {
@@ -243,7 +243,7 @@ class HallFillTool extends AgentTool {
             '现在只是填写，没有提交。用户要求提交时用 hall_submit。',
       },
       cards: [card],
-      items: {id: FillingItem(card)},
+      items: {id: CardItem(card)},
     );
   }
 }
@@ -463,7 +463,7 @@ Future<ToolOutput> _fillRepair(RepairMatterRef repair, String ref, ToolArgs args
   filling.version++;
   final card = RepairFillCard(filling, filling.version);
   return ToolOutput(
-    items: {ref: RepairFillItem(card)},
+    items: {ref: CardItem(card)},
     cards: [card],
     data: {
       'matter': repair.form.name,
@@ -509,7 +509,7 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
   if (missing.isNotEmpty) {
     final c = card();
     return NoAction(ToolOutput(
-      items: {ref: RepairFillItem(c)},
+      items: {ref: CardItem(c)},
       cards: [c],
       data: {'status': 'incomplete', 'missing': missing, 'next': '没有提交。问清 missing 中的内容，用 hall_fill 填写后再提交。'},
     ));
@@ -526,7 +526,7 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
       await filling.submit(pressed: false);
       final c = card();
       return ToolOutput(
-        items: {ref: RepairFillItem(c)},
+        items: {ref: CardItem(c)},
         cards: [c],
         data: {
           'status': 'done',
@@ -539,7 +539,7 @@ Prepared _submitRepair(RepairMatterRef repair, String ref, ToolContext context) 
       filling.pending = confirm;
       final c = card();
       return ToolOutput(
-        items: {ref: RepairFillItem(c)},
+        items: {ref: CardItem(c)},
         cards: [c],
         data: {
           ...waiting('提交报修'),
@@ -609,7 +609,7 @@ class HallSubmitTool extends WriteTool {
     NoAction hold(Map<String, Object?> data, {List<AssistantCard> extra = const [], Map<String, ViewItem> items = const {}}) {
       final c = card();
       return NoAction(ToolOutput(
-        items: {id: FillingItem(c), ...items},
+        items: {id: CardItem(c), ...items},
         data: {'status': 'incomplete', 'view': viewLine(ViewLayout.group, [id, ...items.keys]), ...data},
         cards: [c, ...extra],
       ));
@@ -653,7 +653,7 @@ class HallSubmitTool extends WriteTool {
           'next': '没有提交。用户需要先在确认卡上按「确认」，同意须知和本人声明，再调用 hall_submit。',
         },
         extra: [declaration],
-        items: {declarationId: DeclarationItem(declaration)},
+        items: {declarationId: CardItem(declaration)},
       );
     }
     final settings = await context.auth.read();
@@ -668,7 +668,7 @@ class HallSubmitTool extends WriteTool {
         await filling.submit(pressed: false);
         final c = card();
         return ToolOutput(
-          items: {id: FillingItem(c)},
+          items: {id: CardItem(c)},
           data: {
             'status': 'done',
             'note': '「${matter.name}」已提交${filling.number == null ? '' : '，申请号 ${filling.number}'}'
@@ -682,7 +682,7 @@ class HallSubmitTool extends WriteTool {
         filling.pending = confirm;
         final c = card();
         return ToolOutput(
-          items: {id: FillingItem(c)},
+          items: {id: CardItem(c)},
           data: {
             ...waiting('提交申请'),
             'view': viewLine(ViewLayout.group, [id]),

@@ -757,7 +757,7 @@ void main() {
     });
 
     test('只由记录重建的卡放出来就是错', () {
-      expect(() => recordOf(TaskConfirmCard(TaskConfirm(tool: 't', intent: 'i', title: 't', lines: const [])), tool: 't'), throwsStateError);
+      expect(() => TaskConfirmCard(TaskConfirm(tool: 't', intent: 'i', title: 't', lines: const [])).taskRecord('t'), throwsStateError);
     });
   });
 
