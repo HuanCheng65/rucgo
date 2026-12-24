@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' show log;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -232,7 +233,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       ref.read(timetableWeekRequestProvider.notifier).clear();
       _heldWeek = requested;
     }
-    return _heldWeek?.clamp(1, timetable.weekCount < 1 ? 1 : timetable.weekCount);
+    return _heldWeek?.clamp(1, math.max(1, _weeks(timetable)));
   }
 
   /// 当前学期结束以后再往后排几周：假期里也有考试、预约与自己的安排。
@@ -246,7 +247,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
 
   /// 一共排几周。
   int _weeks(Timetable timetable) =>
-      timetable.weekCount + (timetable.firstMonday != null && _isCurrent(timetable) ? _afterTerm : 0);
+      teachingWeeksOf(timetable, _shownNotes) + (timetable.firstMonday != null && _isCurrent(timetable) ? _afterTerm : 0);
 
   /// 没有课的学期没有第一周可言：从本周起按日期看。有课而推不出第一周的，随便给一个星期一
   /// （[_nowhere]），只用来排版，不写出来。
@@ -550,6 +551,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           now: _now,
           controller: _controller,
           notice: _notice(shown, timetable),
+          intro: shown.timetable.courses.isEmpty ? Text(l10n.timetableEmpty, style: context.type.rowMeta) : null,
           onAdd: plan.dated ? (day, from, to) => EventEditor.add(context, day, from: from, to: to) : null,
           onSettled: _settled,
           week: _topWeek,
@@ -694,24 +696,20 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     );
   }
 
-  /// 哪里没取到，排在今天上面。都好好的时候什么都没有。
+  /// 哪里没取到，写在今天那一行里。都好好的时候什么都没有。
   Widget _notice(_Shown shown, Timetable timetable) {
     final l10n = L10n.of(context);
     final lines = [
       ?_caption(l10n),
       ?_failureNote(l10n),
       if (shown.timetable.firstMonday != null) ?_notesFailure(l10n, shown.timetable),
-      if (shown.timetable.courses.isEmpty) Text(l10n.timetableEmpty, style: context.type.rowMeta),
     ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final line in lines) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.xs), child: line),
-          if (timetable.firstMonday != _nowhere) AgendaSourceNotes(sources: ref.watch(agendaOthersProvider(_range(timetable))).sources),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final line in lines) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.xs), child: line),
+        if (timetable.firstMonday != _nowhere) AgendaSourceNotes(sources: ref.watch(agendaOthersProvider(_range(timetable))).sources),
+      ],
     );
   }
 
@@ -770,7 +768,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     return SchedulePlan(
       firstMonday: monday,
       weeks: _weeks(timetable),
-      teachingWeeks: timetable.weekCount,
+      teachingWeeks: teachingWeeksOf(timetable, notes),
       dated: dated,
       events: {
         for (final e in events)

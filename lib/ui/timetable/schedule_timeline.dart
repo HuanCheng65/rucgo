@@ -46,7 +46,16 @@ class _NoticeItem extends _Item {
   Object get key => _notice;
 }
 
+/// 排在最前面的一句话，如「本学期没有课表」。
+class _IntroItem extends _Item {
+  const _IntroItem() : super(1);
+
+  @override
+  Object get key => _intro;
+}
+
 const _notice = 'notice';
+const _intro = 'intro';
 
 /// 一行最矮多高，用来估前后有没有那么多可滑的。
 const _leastRow = 38.0;
@@ -63,6 +72,7 @@ class ScheduleTimeline extends StatefulWidget {
     required this.now,
     required this.controller,
     required this.notice,
+    this.intro,
     required this.onAdd,
     required this.onSettled,
     required this.week,
@@ -74,8 +84,11 @@ class ScheduleTimeline extends StatefulWidget {
   final DateTime now;
   final ScrollController controller;
 
-  /// 哪里没取到的说明，排在今天上面。没有时不占地方。
+  /// 哪里没取到的说明，写在今天那一行里；今天不在这学期的排在最前面。没有时不占地方。
   final Widget notice;
+
+  /// 整条时间线的说明，排在最前面，打开时从这里看起。
+  final Widget? intro;
 
   /// null 是不能添加。
   final void Function(DateTime day, DateTime from, DateTime to)? onAdd;
@@ -96,7 +109,10 @@ class ScheduleTimeline extends StatefulWidget {
 
 class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderStateMixin {
   /// 零点是哪一项。
-  late Object _anchor = widget.initialWeek ?? _notice;
+  late Object _anchor = widget.initialWeek ?? _home;
+
+  /// 平常停在哪一项。
+  Object get _home => widget.intro != null ? _intro : _thisWeek == null ? 1 : _today;
 
   /// 点过、与默认不同的日子：今天默认展开，别的默认收着。
   final _toggled = <DateTime>{};
@@ -151,7 +167,10 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
     final thisWeek = _thisWeek;
     final l10n = L10n.of(context);
     bool blank(int week) => week != thisWeek && !_shown.contains(week) && plan.blankWeek(week);
-    final items = <_Item>[if (thisWeek == null) const _NoticeItem(1)];
+    final items = <_Item>[
+      if (widget.intro != null) const _IntroItem(),
+      if (thisWeek == null) const _NoticeItem(1),
+    ];
     for (var week = 1; week <= plan.weeks; week++) {
       if (blank(week)) {
         var to = week;
@@ -167,7 +186,6 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
       items.add(_WeekItem(week));
       for (var i = 0; i < 7; i++) {
         final day = addDays(plan.mondayOfWeek(week), i);
-        if (week == thisWeek && day == _today) items.add(_NoticeItem(week));
         items.add(_DayItem(week, day));
       }
     }
@@ -209,7 +227,7 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
     _anchor = key;
   }
 
-  void goToday() => _go(_thisWeek == null ? 1 : _notice);
+  void goToday() => _go(_home);
 
   void goWeek(int week) => week == _thisWeek ? goToday() : _go(week.clamp(1, widget.plan.weeks));
 
@@ -387,7 +405,8 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
   }
 
   Widget _build(_Item item) => switch (item) {
-    _NoticeItem() => widget.notice,
+    _IntroItem() => Padding(padding: const EdgeInsets.symmetric(horizontal: Gap.l), child: widget.intro),
+    _NoticeItem() => Padding(padding: const EdgeInsets.symmetric(horizontal: Gap.l), child: widget.notice),
     _WeekItem() => _WeekHead(
       plan: widget.plan,
       week: item.week,
@@ -406,6 +425,7 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
       now: widget.now,
       open: _moving[day] ?? (_isOpen(day) ? kAlwaysCompleteAnimation : kAlwaysDismissedAnimation),
       onToggle: () => _toggle(day),
+      notice: _thisWeek != null && day == _today ? widget.notice : null,
       adding: _adding?.day == day ? _adding!.part : null,
       onPick: (part) => _pick(day, part),
       onAdd: switch (widget.onAdd) {

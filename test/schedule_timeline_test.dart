@@ -50,7 +50,8 @@ final _line = GlobalKey<ScheduleTimelineState>();
 final _week = ValueNotifier(0);
 final _away = ValueNotifier(false);
 
-Future<List<(DateTime, DateTime)>> _pump(WidgetTester tester, SchedulePlan plan, DateTime now, {int? week}) async {
+Future<List<(DateTime, DateTime)>> _pump(WidgetTester tester, SchedulePlan plan, DateTime now,
+    {int? week, Widget notice = const SizedBox.shrink(), Widget? intro}) async {
   _phone(tester);
   final added = <(DateTime, DateTime)>[];
   final controller = ScrollController();
@@ -60,7 +61,8 @@ Future<List<(DateTime, DateTime)>> _pump(WidgetTester tester, SchedulePlan plan,
     plan: plan,
     now: now,
     controller: controller,
-    notice: const SizedBox.shrink(),
+    notice: notice,
+    intro: intro,
     onAdd: (_, from, to) => added.add((from, to)),
     onSettled: (_) {},
     week: _week,
@@ -149,6 +151,16 @@ void main() {
     expect(plan.notesOn(day(5, 6)), ['上星期三的课']);
   });
 
+  // 2026-12-24 真机：位图三十位，学期面板画到了第 30 周。
+  test('一学期到放假为止，不照位图的长度', () {
+    expect(timetable.weekCount, 30);
+    expect(teachingWeeksOf(timetable, const CalendarNotes.empty()), 16);
+    final exams = {for (var w = 17; w <= 18; w++) for (var d = 1; d <= 5; d++) day(w, d): '考试周'};
+    expect(teachingWeeksOf(timetable, _notes(exams)), 18);
+    expect(teachingWeeksOf(timetable, _notes({...exams, day(19, 1): '学生寒假开始'})), 18);
+    expect(teachingWeeksOf(timetable, _notes({...exams, day(19, 6): '学生寒假开始'})), 19);
+  });
+
   test('点空处默认的时间：避开已有的安排', () {
     final d = day(1, 6);
     DateTime at(int h, [int m = 0]) => DateTime(d.year, d.month, d.day, h, m);
@@ -229,6 +241,21 @@ void main() {
     expect(_in(day(1, 1), '${day(1, 1).day}'), findsNothing);
     expect(find.text('第 1 周', findRichText: true), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('没取到的说明写在今天那一行里，不把一周断开', (tester) async {
+    final today = day(6, 4);
+    await _pump(tester, planOf(timetable), today, notice: const Text('考试安排加载失败'));
+    expect(_in(today, '考试安排加载失败'), findsOneWidget);
+    expect(find.text('考试安排加载失败'), findsOneWidget);
+  });
+
+  testWidgets('整个学期没有课表：说明在最前面，打开从那里看起', (tester) async {
+    await _pump(tester, planOf(timetable), day(1, 4), intro: const Text('本学期没有课表'));
+    final said = tester.getTopLeft(find.text('本学期没有课表')).dy;
+    expect(said, greaterThan(barHeight));
+    expect(said, lessThan(_top(tester, day(1, 1))));
+    expect(_row(day(1, 4)), findsOneWidget);
   });
 
   testWidgets('点空处先摆出加号，再点才添加；点别处收掉', (tester) async {

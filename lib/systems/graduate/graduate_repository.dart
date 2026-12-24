@@ -198,14 +198,17 @@ class GraduateRepository implements TimetableSource, CourseCatalog, EvaluationSo
 
   static final _courses = Uri.parse('https://yjs2.ruc.edu.cn/gsapp/sys/kbcxapp/');
 
-  /// 当前学期就是清单第一条，见 [terms]。
+  /// 本学期的代码，读学期清单时认好，[defaultTerm] 要用。
+  String? _currentTerm;
+
   @override
-  Term defaultTerm(List<Term> terms) => terms.first;
+  Term defaultTerm(List<Term> terms) =>
+      terms.where((t) => t.code == _currentTerm).firstOrNull ?? terms.first;
 
   /// 已开放课表的学年学期，新的在前。
   ///
-  /// **当前学期就取第一条**，不自己按日期推。学校的网页也是这么做的，而「现在是
-  /// 哪个学期」在放假与学期交界那几周并没有一个能算出来的答案。
+  /// **第一条不一定是本学期**：第十六周时第二学期就已经在清单最前面，还一门课都没有
+  /// （2026-12-24）。按开学日期认，见 [graduateCurrentTerm]；放假时仍是刚结束的那个学期。
   @override
   Future<List<Term>> terms() async {
     final response = await _sessions.postForm(
@@ -216,7 +219,23 @@ class GraduateRepository implements TimetableSource, CourseCatalog, EvaluationSo
 
     final body = asJsonObject(response.data);
     await _cache.write(_termsKey, body);
-    return _parseTerms(body);
+    return _recognize(_parseTerms(body), (term) async =>
+        await _storedStart(term) ?? (await timetable(term)).timetable.firstMonday);
+  }
+
+  /// 认出 [terms] 里哪个是本学期，记下来。
+  Future<List<Term>> _recognize(List<Term> terms, Future<DateTime?> Function(Term) start) async {
+    _currentTerm = (await graduateCurrentTerm(terms, DateTime.now(), start))?.code;
+    return terms;
+  }
+
+  /// 存着的课表里写的开学日。没存过、读不懂时为 null。
+  Future<DateTime?> _storedStart(Term term) async {
+    try {
+      return (await cachedTimetable(term))?.value.timetable.firstMonday;
+    } on FormatException {
+      return null;
+    }
   }
 
   /// 上次取回来的学期清单。没存过返回 null。
@@ -225,7 +244,9 @@ class GraduateRepository implements TimetableSource, CourseCatalog, EvaluationSo
   @override
   Future<Cached<List<Term>>?> cachedTerms() async {
     final cached = await _cache.read(_termsKey);
-    return cached?.map((body) => _parseTerms(asJsonObject(body)));
+    if (cached == null) return null;
+    final terms = await _recognize(_parseTerms(asJsonObject(cached.value)), _storedStart);
+    return Cached(value: terms, fetchedAt: cached.fetchedAt);
   }
 
   /// 某个学期的整份课表。

@@ -10,6 +10,8 @@ library;
 
 import '../systems/graduate/timetable.dart';
 
+export '../systems/graduate/timetable_source.dart' show graduateCurrentTerm;
+
 /// 统一代码末尾序号的含义，照本科教务学期字典（`JwPublicXnxq`）里的代码与名字：
 /// `2026-2027-1`「2026-2027学年秋季学期」、`-2`「春季学期」、`-3`「2026-2027-寒假」、
 /// `-4`「国际小学期」。研究生系统只见过第一、第二学期，分别对上 1 与 2。
@@ -42,24 +44,6 @@ String? graduateTermCode(Term term) {
   if (!_bare(term.name).contains(n == '1' ? '第一学期' : '第二学期')) return null;
   final year = int.parse(m[1]!);
   return '$year-${year + 1}-$n';
-}
-
-/// 研究生的本学期。研究生系统不标哪个是本学期，清单（新的在前）里的第一个可能是提前
-/// 开放的下学期：按 [today] 取开学日（[start]，取课表的第一周星期一）已到的、开学最晚
-/// 的那个。清单新的在前，所以就是第一个开学日已到的。最多看前 [lookahead] 个；都拿
-/// 不到开学日（课表还没排）时才退回清单第一个。
-Future<Term?> graduateCurrentTerm(
-  List<Term> terms,
-  DateTime today,
-  Future<DateTime?> Function(Term) start, {
-  int lookahead = 3,
-}) async {
-  final day = DateTime(today.year, today.month, today.day);
-  for (final term in terms.take(lookahead)) {
-    final monday = await start(term);
-    if (monday != null && !monday.isAfter(day)) return term;
-  }
-  return terms.firstOrNull;
 }
 
 /// 学期名比较时不计空白：研究生的名字里「学年」与「第一学期」之间有个空格。

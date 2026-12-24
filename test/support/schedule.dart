@@ -28,8 +28,8 @@ SchedulePlan planOf(
   };
   return SchedulePlan(
     firstMonday: monday,
-    weeks: timetable.weekCount + 4,
-    teachingWeeks: timetable.weekCount,
+    weeks: teachingWeeksOf(timetable, notes) + 4,
+    teachingWeeks: teachingWeeksOf(timetable, notes),
     dated: dated,
     events: [
       for (final e in schoolEvents(timetableDays(timetable, notes, monday, timetable.lastSunday(monday)),

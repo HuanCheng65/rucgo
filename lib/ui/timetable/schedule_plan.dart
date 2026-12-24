@@ -6,6 +6,8 @@ import '../../agenda/repeat.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/points.dart';
+import '../../systems/graduate/timetable.dart';
+import '../../systems/portal/schedule.dart';
 
 /// 一天分三栏，按开始的时刻放：12:00 以前、18:00 以前、再往后。
 enum DayPart {
@@ -37,6 +39,28 @@ int minuteOn(DateTime day, DateTime t) => t.isBefore(day)
     : dateOf(t) != day
     ? 24 * 60
     : t.hour * 60 + t.minute;
+
+final _breakStarts = RegExp('[寒暑]假开始');
+
+/// 这学期到第几周：校历写了哪天放寒暑假的到那天为止，没写的到最后一个考试周，再没有就到最后一次课。
+///
+/// **不能用 [Timetable.weekCount]**：研究生系统的周次位图不管哪学期都是三十位，课只到第十六周。
+int teachingWeeksOf(Timetable timetable, CalendarNotes notes) {
+  var last = 0;
+  for (final m in timetable.meetings) {
+    final week = m.weeks.lastIndexOf('1') + 1;
+    if (week > last) last = week;
+  }
+  final monday = timetable.firstMonday;
+  if (monday == null) return last;
+  for (var i = last * 7; i < timetable.weekCount * 7; i++) {
+    final on = notes.on(addDays(monday, i));
+    // 星期一开始放假的，那一周已经是假期。
+    if (on.any(_breakStarts.hasMatch)) return (i + 6) ~/ 7;
+    if (on.contains('考试周')) last = i ~/ 7 + 1;
+  }
+  return last;
+}
 
 class SchedulePlan {
   SchedulePlan({

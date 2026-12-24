@@ -65,6 +65,7 @@ class DayRow extends StatelessWidget {
     this.adding,
     required this.onPick,
     required this.onAdd,
+    this.notice,
   });
 
   final DateTime day;
@@ -83,6 +84,9 @@ class DayRow extends StatelessWidget {
 
   /// 添加日程，时间已经定好。null 是不能添加（对不上日期的课表）。
   final void Function(DateTime from, DateTime to)? onAdd;
+
+  /// 哪里没取到的说明，写在这一天的最上面。
+  final Widget? notice;
 
   @override
   Widget build(BuildContext context) {
@@ -115,6 +119,7 @@ class DayRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ?notice,
                 for (final note in notes) _Note(note),
                 for (final e in allDay) _AllDay(event: e, plan: plan, past: _past(e)),
                 AnimatedBuilder(
