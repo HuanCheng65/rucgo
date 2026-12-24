@@ -14,14 +14,14 @@ import zipfile
 
 ROOT = "/python"
 # 隔离进程里用不上，或离开了界面、网络就没有意义的。
-SKIP = re.compile(r"^(test|tests|idlelib|tkinter|turtledemo|ensurepip|lib2to3|venv|pydoc_data|chaquopy|bin)(/|$)|/tests?/|\.dist-info/")
+SKIP = re.compile(r"^(test|tests|idlelib|tkinter|turtledemo|ensurepip|lib2to3|venv|turtle.py|_pyrepl|pydoc_data|chaquopy|bin)(/|$)|/tests?/|\.dist-info/")
 SKIP_NATIVE = {"_ssl", "_hashlib", "_sqlite3", "_xxtestfuzz", "xxlimited", "xxlimited_35", "xxsubtype"}
 
 
 def collect(files):
     modules, data = {}, {}
     for name, content in files:
-        if SKIP.search(name) or name.endswith((".pyc", ".pyi", ".so")):
+        if SKIP.search(name) or name.endswith((".pyc", ".pyi", ".pyx", ".pxd", ".pxi", ".h", ".c", ".so")) or ".so." in name:
             continue
         path = f"{ROOT}/{name}"
         if not name.endswith(".py"):
@@ -51,6 +51,8 @@ def main(stdlib, site, dynload, bundle, native_out):
     for base in (dynload, site):
         for path in sorted(base.rglob("*.so*")):
             relative = path.relative_to(base)
+            if base == dynload:
+                relative = pathlib.Path(path.name)
             if relative.parts[0] == "chaquopy":
                 # 别的扩展要连接的普通动态库，名字不能变。
                 shutil.copy(path, native_out / path.name)

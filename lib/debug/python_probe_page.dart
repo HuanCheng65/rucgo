@@ -75,7 +75,8 @@ class _PythonProbePageState extends State<PythonProbePage> {
           '内存 ${run['memory']} MB';
 
   static String _isolatedText(Map<String, String> got) => got['error'] ??
-      '读 App 的文件：${got['files']}\n联网：${got['network']}\n装载 Python：${got['library']}\n读安装包里的资源：${got['assets']}';
+      '读 App 的文件：${got['files']}\n联网：${got['network']}\n装载 Python：${got['library']}\n读安装包里的资源：${got['assets']}\n运行 Python：${got['python']}'
+      '${got['start'] == null ? '' : '\n启动 ${_seconds(got['start'])}（开进程 ${_seconds(got['wait'])}），第一次读 Office ${_seconds(got['read'])}，再读一次 ${_seconds(got['again'])}，内存 ${got['memory']} MB\n现装一个库：${got['install']}'}';
 
   String get _report => [
         for (final MapEntry(:key, :value) in _runs.entries)

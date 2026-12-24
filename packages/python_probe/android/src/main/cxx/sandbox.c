@@ -51,7 +51,8 @@ const char *sandbox_start(const char *bootstrap, const char *bundle, Py_ssize_t 
     if (failed(status)) return failure;
 
     PyObject *scope = PyDict_New();
-    PyObject *bytes = PyBytes_FromStringAndSize(bundle, size);
+    // 不复制：bootstrap 执行时就全部读成了对象，之后调用方可以放掉这块内存。
+    PyObject *bytes = PyMemoryView_FromMemory((char *)bundle, size, PyBUF_READ);
     PyObject *path = PyUnicode_FromString(native);
     PyDict_SetItemString(scope, "__builtins__", PyEval_GetBuiltins());
     PyDict_SetItemString(scope, "__name__", PyUnicode_InternFromString("rucgo_bootstrap"));
@@ -124,7 +125,7 @@ static jobject text_of(JNIEnv *env, const char *text) {
 
 JNIEXPORT jobject JNICALL Java_me_starrydream_python_1probe_Sandbox_start(
     JNIEnv *env, jobject self, jbyteArray bootstrap, jbyteArray bundle, jstring native) {
-    // 两份都要以 0 结尾或给长度：启动脚本由 Kotlin 那边补好结尾的 0。
+    // 启动脚本以 0 结尾，由 Kotlin 那边补好。
     jbyte *script = (*env)->GetByteArrayElements(env, bootstrap, NULL);
     jbyte *data = (*env)->GetByteArrayElements(env, bundle, NULL);
     const char *path = (*env)->GetStringUTFChars(env, native, NULL);
