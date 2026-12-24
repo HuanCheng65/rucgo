@@ -114,6 +114,7 @@ Future<void> main() async {
       developer.log('登记后台刷新失败：$e', name: 'main');
     }));
     unawaited(services.maintainChats());
+    unawaited(services.sealEarlierSessions());
     if (hadCachedUa) {
       unawaited(InAppWebViewController.getDefaultUserAgent().then((fresh) async {
         if (fresh.isNotEmpty && fresh != preferences.getString(SettingKeys.userAgent)) {

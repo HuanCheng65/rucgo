@@ -25,6 +25,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 
+import '../../auth/session_cipher.dart';
 import '../../auth/session_store.dart' show LatestValueJar;
 import '../../auth/topology.dart';
 import '../../net/credential_scope.dart';
@@ -522,7 +523,7 @@ class NetFetcher {
     final safe = caller.replaceAll(RegExp(r'[^A-Za-z0-9_.-]'), '_');
     final dir = Directory('${(await _root()).path}/$safe/cookies');
     await dir.create(recursive: true);
-    return LatestValueJar(PersistCookieJar(persistSession: true, storage: FileStorage('${dir.path}/')));
+    return LatestValueJar(PersistCookieJar(persistSession: true, storage: SealedCookieStorage(dir.path)));
   }
 }
 
