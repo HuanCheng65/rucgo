@@ -5,11 +5,12 @@ library;
 import 'package:flutter/foundation.dart' show ValueListenable, VoidCallback;
 
 import '../capabilities/campus/common.dart' show ymd;
+import '../design/tokens.dart' show CoursePalette;
 import 'blocks.dart';
 import 'details.dart';
 import 'ui.dart';
 
-/// 一节课：课表周网格上的一块、按天看的一行用同一份数据。
+/// 日程页的一节课。
 class LessonProps {
   const LessonProps({
     required this.name,
@@ -22,6 +23,7 @@ class LessonProps {
     this.code,
     this.date,
     this.week,
+    this.tint,
   });
 
   final String name;
@@ -40,6 +42,9 @@ class LessonProps {
   /// 哪一天的、第几周；推不出日期的课表没有。
   final DateTime? date;
   final int? week;
+
+  /// 这门课用色板里的第几个。
+  final int? tint;
 }
 
 Object? _lessonJson(LessonProps p) => {
@@ -53,6 +58,7 @@ Object? _lessonJson(LessonProps p) => {
   'code': ?p.code,
   'date': ?_ymd(p.date),
   'week': ?p.week,
+  if (p.tint case final tint?) 'color': 'course$tint',
 };
 
 String? _ymd(DateTime? d) => d == null ? null : ymd(d);
@@ -60,7 +66,7 @@ String? _ymd(DateTime? d) => d == null ? null : ymd(d);
 Object? _none(void _) => null;
 
 /// [LessonProps] 交给插件的样子。
-const lessonShape = {
+final lessonShape = {
   'name': {'string': '课程名'},
   'room': {'string': '教室，没有时是空的'},
   'teachers': {'string': '老师，几位之间用顿号隔开'},
@@ -71,37 +77,37 @@ const lessonShape = {
   'code': {'optional': {'string': '课程代码'}},
   'date': {'optional': {'string': '哪一天的课，YYYY-MM-DD；认一节课用 course + date + fromPeriod'}},
   'week': {'optional': {'number': '第几周'}},
+  'color': {
+    'optional': {
+      'oneOf': [for (var i = 0; i < CoursePalette.count; i++) 'course$i'],
+    },
+  },
 };
 
 const _lesson = {'ref': 'Lesson'};
 
-/// 课表周网格上的一块课。地方小，插件加东西要放得下。
-const timetableBlock = WrapPoint<LessonProps>(
-  'timetable.block@1',
+/// 日程页的一节课：周视图的一块、按天看的一条都是它。
+const agendaLesson = ItemPoint<LessonProps>(
+  'agenda.lesson@1',
   toJson: _lessonJson,
   type: _lesson,
-  describe: '课表周网格上的一块课。地方小，加的东西要放得下。',
-);
-
-/// 按天看时的一节课。
-const timetableLesson = WrapPoint<LessonProps>(
-  'timetable.lesson@1',
-  toJson: _lessonJson,
-  type: _lesson,
-  describe: '按天看课表时的一节课。',
+  describe: '日程页的一节课，周视图、按天看都是它。周视图的一块很小，加的东西要短。',
+  edits: ['name', 'room', 'teachers', 'color'],
+  corner: true,
 );
 
 /// Remi 设置里一个空插槽：插件往里放自己的设置分组。
 const remiSettings = SlotPoint<void>('remi.settings@1', toJson: _none, describe: 'Remi 设置里的一个空位：放这个应用自己的一组设置。');
 
-/// App 的各个整页。编号与服务页的功能（ui/services/features.dart）、`page.open` 的一致。
+/// App 的各个整页。编号与服务页的功能（ui/services/features.dart）、`page.open` 的一致，只有日程页在
+/// 那两处仍叫 timetable（已发布的应用在用）。
 /// 打开页面都要经它们的 [PagePoint.of]，test/plugins/pages_test.dart 查有没有漏的。
 ///
 /// 设置页不在里面：插件把别的页面换坏了，用户总要有一处原样的地方能停用它。
 abstract final class AppPages {
   static const today = PlainPage('page.today@1', describe: '今天页。');
   static const services = PlainPage('page.services@1', describe: '服务页。');
-  static const timetable = PlainPage('page.timetable@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
+  static const agenda = PlainPage('page.agenda@1', describe: '日程页：课程、考试、预约与自己添加的日程。');
   static const todos = PlainPage('page.todos@1', describe: '待办页。');
   static const myCourses = PlainPage('page.myCourses@1', describe: '我的课程页。');
   static const mail = PlainPage('page.mail@1', describe: '邮件页（收件箱）。');
@@ -157,7 +163,7 @@ abstract final class AppPages {
   );
 
   static const all = <PagePoint<Object?>>[
-    today, services, timetable, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
+    today, services, agenda, todos, myCourses, mail, grades, exams, evaluation, courseSearch, freeRooms, creditProgress, card, payCode, trades, bill, power, repair, canteen, booking, sports, reservations, notices, news, activities, hall, applications, visitor, fees, income,
     reserveHall, reserveRoom, hallApply, remi,
   ];
 }
@@ -215,8 +221,8 @@ class AboveBarProps {
 Object? _aboveJson(AboveBarProps p) => {'tab': p.tab};
 
 /// 开放给迷你应用包的界面组件。SDK 里的 WrapPoints 由它生成（plugin_types.dart）。
-const openWrapPoints = <WrapPoint<Object?>>[
-  timetableBlock, timetableLesson, remiSettings, remiButton, aboveBar,
+final openWrapPoints = <WrapPoint<Object?>>[
+  agendaLesson, remiSettings, remiButton, aboveBar,
   ...dataBlocks, ...listItems, ...detailSlots, ...AppPages.all,
 ];
 
@@ -226,11 +232,10 @@ final miniAppWrapPoints = {for (final p in openWrapPoints) p.name};
 /// 检查模式（rucgo check）试画 wrap 用的样例数据：每个包装点几份。整页只有一份，没列在 [_pageSamples] 里的不带数据。
 final wrapSamples = <String, List<Object?>>{
   for (final p in AppPages.all) p.name: [_pageSamples[p.name]],
-  'timetable.block@1': [_earlyLesson, _lateLesson],
-  'timetable.lesson@1': [_earlyLesson, _lateLesson],
-  'remi.settings@1': [null],
+  agendaLesson.name: [_earlyLesson, _lateLesson],
   ...dataBlockSamples,
   ...detailSamples,
+  'remi.settings@1': [null],
   'remi.button@1': [{'listening': false}, {'listening': true}],
   'shell.above-bar@1': [{'tab': 'today'}],
 };
@@ -246,6 +251,7 @@ const _earlyLesson = {
   'code': 'ML101',
   'date': '2026-03-02',
   'week': 1,
+  'color': 'course3',
 };
 
 const _lateLesson = {
@@ -255,6 +261,7 @@ const _lateLesson = {
   'weekday': 3,
   'fromPeriod': 7,
   'toPeriod': 9,
+  'color': 'course11',
 };
 
 const _pageSamples = <String, Object?>{

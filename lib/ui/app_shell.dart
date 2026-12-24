@@ -30,6 +30,7 @@ import '../miniapp/user_apps.dart' show UserApps;
 import '../plugins/switches.dart' show PluginSwitches;
 import '../reminders/reminder_plan.dart';
 import 'agenda/todos_page.dart';
+import 'assistant/usage_page.dart';
 import '../state/handin.dart' show handinBookProvider;
 import '../state/obe_book.dart' show obeBookProvider;
 import 'courses/my_courses_page.dart';
@@ -209,6 +210,7 @@ class _AppShellState extends ConsumerState<AppShell>
     final liveChannel = ref.read(liveChannelProvider);
     _liveTaps = liveChannel.taps.listen((tap) => _openReminder(tap.target, action: tap.action));
     openTabbedMiniApp = _openTabbedApp;
+    openRemiTab = _openAssistant;
     _lifecycle = AppLifecycleListener(
         onResume: () {
           ref.read(sourceLedgerProvider.notifier).revalidate();
@@ -324,6 +326,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _live.stop();
     unawaited(_liveTaps.cancel());
     if (openTabbedMiniApp == _openTabbedApp) openTabbedMiniApp = null;
+    if (openRemiTab == _openAssistant) openRemiTab = null;
     _lifecycle.dispose();
     _voice.removeListener(_onVoice);
     _pillHeld.dispose();
@@ -373,7 +376,7 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   late final _nav = TodayNav(
-    openTimetable: () => _go('timetable', () => AppPages.timetable(const TimetablePage())),
+    openTimetable: () => _go('timetable', () => AppPages.agenda(const TimetablePage())),
     openCard: () => _go('card', () => AppPages.card(const CardPage(active: true))),
     openAssistant: _openAssistant,
   );
@@ -439,6 +442,8 @@ class _AppShellState extends ConsumerState<AppShell>
         }
       case OpenModelSettings():
         ModelSettingsPage.open(context);
+      case OpenUsage():
+        unawaited(UsagePage.open(context));
       case OpenTimetable():
         _nav.openTimetable();
       case OpenCard():
@@ -566,7 +571,7 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 外壳里的一页。
   Widget _page(String tab, MediaQueryData media) => switch (tab) {
         'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
-        'timetable' => AppPages.timetable(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
+        'timetable' => AppPages.agenda(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
         'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
         'news' => AppPages.news(const NewsFeedPage()),
         'services' => AppPages.services(ServicesPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),

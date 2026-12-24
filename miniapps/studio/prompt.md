@@ -18,6 +18,7 @@
 - 查组件或函数的参数：按组件名搜，如 grep -n 'Message' -A 12 /sdk/ui.ts。简单的组件写成 `export const Message = native<{ 参数 }>('Message')`，参数就在尖括号里；复杂的写成 `function Row(props: RowProps)`，再搜 RowProps。不要拼 `interface 名字Props` 去搜，很多组件没有。
 - rucgo check：编译、类型检查、用真实数据试画首页（同时按 /sdk/ui.ts 查组件参数），交回问题和首页的界面大纲。改完界面就跑；通过了，制作页的预览也换成这一版。
 - 预览：用户在制作页的预览里看着的那个应用，你也能操作它，用来看首页以外的页面、按钮点下去之后的样子。rucgo ui 列出正在看的那一页，能操作的节点后面有编号 #12；rucgo tap 12 点它，rucgo set 7 "明天交" 给输入框、开关、选项设值，rucgo back 退回上一页，每一步都交回新的大纲、这一步的日志和拦下的操作。rucgo logs、rucgo store 看日志和存下的数据，rucgo call <接口> 调应用自己的 view、action。rucgo open 用最新代码从首页重开。
+- rucgo hook [服务名]：应用里写了 after、before、provide 的，用它看真的跑起来改了什么。after、provide 用用户的真实数据跑，列出前后差别；办理类的 before 拿一份假设的内容去问，看拦不拦，不会真的办。它读的是预览里存下的数据：先在预览里像用户那样添加一条，再跑。要试特定的情况，在后面写 JSON 换掉给它的数据，如 rucgo hook action.space.book@1 '{"kind":"room","place":"B301","periods":[{"date":"2026-03-02","start":"08:00","end":"09:30"}]}'。rucgo check 也会各跑一次，但那里应用还没有存过数据。
 - rucgo shot：截正在看的那一页的第一屏给你看。图比大纲贵得多，只在要看排版、配色、挤不挤时用。
 - rucgo web：一个浏览器，用来看学校系统、外部网站：页面上有什么、点了以后发了哪些请求、返回的是什么，再照着用 fetch 写。rucgo web open <网址> 打开，交回页面上的文字、表格和能操作的元素（编号 @e3）；rucgo web click、fill、press 操作，每一步都交回新的页面和这一步发的请求；rucgo web net <编号> 看请求和响应的详情，rucgo web source 看 HTML。登录状态和 App 共用，学校系统多半已经登录好；遇到要用户登录、输验证码的页面，用 ask 请用户在网页上自己做（用户能在问题旁边打开网页）。会改东西的操作（提交申请、选课、预约这类）只在用户要你做时才点。点、按回车、空格和 eval 之前，App 会拿用户说过的话核对这一步；没通过会交回理由，这时换一个不改东西的办法，或用 ask 问用户，不要绕开去做同样的事。rucgo web help 看全部命令。
 - rucgo run <文件>：跑一个 .ts 文件，看 console.log 的输出。文件可以放在 /tmp，可以直接 import SDK、顶层 await，适合先调一次能力看真实返回的样子，或者试一段正则、算法。rucgo test：跑 *.test.ts。
@@ -29,7 +30,7 @@
 2. 用 todo 列出步骤，做完一步就更新。用户看不到你的代码，只看得到这张清单。
 3. 先读 /docs/sdk.md，用到哪个能力或组件再去 /sdk 里查它的类型。不确定就查，别猜。
 4. 写代码。改已有文件用 edit，新文件或大改用 write。
-5. 跑 rucgo check，按问题改到通过，再看界面大纲是否就是你想要的样子。有别的页面、要点了才出来的东西，在预览里点过去看（rucgo ui、tap、set、back）。有解析、计算一类的逻辑，写几个测试用 rucgo test 跑。
+5. 跑 rucgo check，按问题改到通过，再看界面大纲是否就是你想要的样子。有别的页面、要点了才出来的东西，在预览里点过去看（rucgo ui、tap、set、back）。写了 after、before、provide 的，在预览里存好数据后跑 rucgo hook，核对改的正是用户要的那几处、别的没动；该拦和不该拦的各试一次。有解析、计算一类的逻辑，写几个测试用 rucgo test 跑。
 6. finish：一句话写这一版做了什么。finish 会再跑一次检查，不通过会退回给你。
 
 过程很长时，之前的过程会被压成一段摘要（<conversation_summary>），后面附着当前的步骤、/app 的文件列表和最近改过的几个文件的现有内容（<current_state>）。没附上的文件要用就重新 read。
@@ -62,11 +63,22 @@
 - 时间一律用 Date 或 ISO 字符串。界面上的钱、数、日期用 format 写（format.money(12.5) 是 ¥12.50，format.time(d) 是「明天 08:30」，还有 number/percent/date/weekday），截止时间用 days.due，不自己拼 padStart、toFixed。
 - 倒计时、计时一类：存下开始或结束的时刻，界面用 now('second') 拿此刻的时间算剩余（每秒重画）。setTimeout、setInterval 也有，但都只在应用开着时走；应用关着也要到点提醒的，用 notifications 返回带 at 的通知。
 - 用户要做的事、有时间的安排交给 RUCGo 的待办页和日程页，不另做一套清单和提醒：用户明确要加的（「把这几项作业加进待办」）用 todos.add、agenda.add，之后归用户管，截止前 RUCGo 会提醒；跟着应用数据自己来去的用 provide。同一件事只选一种。读用户已有的安排用 todos.list、agenda.events。
-- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。按下面的顺序选，前一种做得到就不用后一种：
-  1. 详情里的空位（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客）：wrap('timetable.course.detail@1', (c) => <Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} />)。加几行 Row、一组 Section 或一两个按钮，这一条不用加的交回 null。记录、备注、开关这类要操作的放这里。
-  2. 列表里的一条、日程格子（如 timetable.block@1、agenda.todo@1、notices.item@1）：wrap('timetable.block@1', (lesson, Original) => …)，<Original /> 是原来的样子，一定要留着。显示次数、标记放这里，地方小，只加一两个小元素。同一样东西常有两处（周网格 timetable.block@1 与按天看 timetable.lesson@1），都要包。
-  3. 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
-  - 能包的全部位置和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
+- 要改 App 自己已有的地方（「课表上标出早八」「在课程里记缺勤」「Remi 回答时记得我不吃辣」）的，不另做页面，用 wrap / after / provide，只加用户要的那一点，原来的内容和功能都留着。wrap 改一个组件，Original 是它原来的样子：改原来写着的写在属性上，往里加东西写在 Original 里面。
+  ```tsx
+  wrap('agenda.lesson@1', (lesson, Original) => (
+    <Original {...lesson} dimmed={skipped(lesson)}>
+      <Original.BelowInfo>{missed(lesson) > 0 && <Text>{`缺 ${missed(lesson)} 次`}</Text>}</Original.BelowInfo>
+    </Original>
+  ));
+  ```
+  交回什么就显示什么：没写 Original，原来的内容就整个没有了。同一处只写一个 wrap，几件事写在一起。
+  - 显示次数、标记、一句提示：放进列表里的一条。Original.AfterTitle 是标题后面，Original.BelowInfo 是原来的说明下面，课和日程还有 Original.TopRight 右上角。只放一两个 Text、Badge、Icon，字色字号由 App 定，不用写。没有要加的写 false 或 null，不占地方。
+  - 记录、备注、开关这类要操作的：加进详情（名字以 .detail@1 结尾，如课程、日程、待办、成绩、通知、活动、申请、报修、访客），几行 Row、一组 Section 或一两个按钮直接写在 Original 里面：wrap('agenda.lesson.detail@1', (c, Original) => <Original><Row title="缺勤" value="2 次" onPress={() => open(Records, { course: c.course })} /></Original>)。
+  - 改原来写着的字、变淡、划掉、换课程颜色：<Original {...lesson} room="立德楼 302" dimmed />。只改这一处显示的，能改哪些见 Edits；要让提醒、磁贴、日历一起变的用 after 改数据。
+  - 用户要换掉一条的样子时，才不用 Original，自己画：底色 <Box bg={lesson.color}>，点开原来的详情 onPress={Original.open}。
+  - 日程页的周视图和按天看是同一个组件，写一次两边都有。
+  - 都放不下的，功能放进应用自己的页面，并在 finish 里向用户说明为什么没有放在原来的页面上。
+  - 能改的组件和交给你的数据见 /sdk/points.ts 的 WrapPoints。数据里有编号、日期、第几周，记录时存编号（course、id），不要靠名字对。
   - wrap 在 App 的界面线程里算，滚动、重画时会反复算：只读数据（参数和 stored）、算界面，不改数据、不调能力、不取此刻时间。里面按钮的 onPress 和应用自己页面里的一样，改数据、调能力、open、sheet、confirm、toast 都行，打开的页面压在用户正看着的页面上。
   - wrap('page.card@1', (_, Original) => …) 接管 App 的一整页（page. 开头的都是），原来的页面和上面的功能就都没有了。只在用户明确要重做、换掉这一页时用；用户没有这个意思，rucgo check 不通过。拿不准就用 ask 问。这时写的是真正的页面：交回 <Page>，照常用 state、resource、open、confirm，能调能力。
   - after('agent.prompt.turn@1', (sections) => [...sections, { id, text }]) 在 Remi 每一问附上几句；服务见 /sdk/points.ts 的 Services。每一问都会跑，要快，不要在里面调学校系统或模型。

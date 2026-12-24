@@ -42,6 +42,7 @@ import 'tasks.dart' show taskStoreProvider;
 import 'dependencies.dart';
 import 'snapshots.dart';
 import 'usage_log.dart';
+import 'proactive.dart' show forgetProactive;
 
 /// 这个人名下的全部身份与现在登录的那一个，各带培养层次。存在本机，见
 /// [PortalRepository.account]；仍 watch 登录代次，是为了第一次取的时候没登录、
@@ -216,6 +217,7 @@ class IdentitySwitch {
     await clearCaches();
     await portal.forgetAccount();
     await reminders.forgetIdentity();
+    await forgetProactive(preferences);
     await calendar.removeCalendar();
     await WidgetSnapshot.clear();
     await assistantMemory.clear();
@@ -261,6 +263,7 @@ class IdentitySwitch {
     smartcard.forgetLanding();
     // 上一个人的课、预约、活动的提醒不能在新身份下照响。
     await reminders.forgetIdentity();
+    await forgetProactive(preferences);
     // 系统日历里不能还留着上一个人的课与考试。开关留着，新身份登录后照常写。
     await calendar.removeCalendar();
     // 桌面上不能还摆着上一个人的余额与课程。

@@ -10,6 +10,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../agent/model_usage.dart';
 import '../events/event_log.dart';
 import '../agent/agent_loop.dart';
 import '../agent/agent_run.dart';
@@ -267,7 +268,7 @@ AuthSession taskAuthSession({
 }) => AuthSession(
   store: store,
   connect: (model) =>
-      checkModel(model == null ? llm : LlmConfig(baseUrl: llm.baseUrl, apiKey: llm.apiKey, model: model)),
+      checkModel(model == null ? llm : llm.withModel(model)),
   defaultModel: () => llm.model.trim(),
   record: taskCheckRecord(task, log),
   now: now,
@@ -279,7 +280,7 @@ AuthSession taskAuthSession({
 /// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthSession]）。
 Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String block, L10n l10n) async {
   final settings = await c.read(assistantConfigProvider.future);
-  final llm = settings.llm;
+  final llm = settings.llm.forUse(ModelUseKind.task, task.id);
   if (!llm.complete) throw StateError('助手的模型服务没有设置完整');
   final store = c.read(taskStoreProvider);
   final clock = c.read(assistantClockProvider);

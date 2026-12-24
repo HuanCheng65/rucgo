@@ -116,7 +116,12 @@ class _Batch extends StatelessWidget {
             RucGroupedItem(
               first: i == 0,
               last: i == list.length - 1,
-              child: PluginWrap(point: examBlock, rowInset: Gap.l, data: exam, child: _ExamRow(exam: exam)),
+              child: PluginWrap.item(
+                point: examBlock,
+                rowInset: Gap.l,
+                data: exam,
+                builder: (_, item) => _ExamRow(item: item, exam: exam),
+              ),
             ),
         ],
       ],
@@ -125,7 +130,9 @@ class _Batch extends StatelessWidget {
 }
 
 class _ExamRow extends StatelessWidget {
-  const _ExamRow({required this.exam});
+  const _ExamRow({required this.item, required this.exam});
+
+  final PluginItem<Exam> item;
 
   final Exam exam;
 
@@ -135,8 +142,11 @@ class _ExamRow extends StatelessWidget {
     final t = context.type;
     final c = context.colors;
     final slot = exam.slot;
+    // 左边已经写了几点开考，这里只写它说不清的：读不出的原文、有结束时间的起止、应用改过的。
+    final time = item.text('time', exam.time);
+    final when = time != exam.time || slot == null ? time : slot.endKnown ? examClockText(slot) : null;
     final where = [
-      ?exam.room,
+      if (item.text('room', exam.room ?? '') case final room when room.isNotEmpty) room,
       if (exam.seat case final seat?) l10n.examsSeat(seat),
     ].join(' · ');
 
@@ -156,7 +166,7 @@ class _ExamRow extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Flexible(child: Text(exam.course, style: t.rowTitle)),
+                    Flexible(child: Text(item.text('course', exam.course), style: item.title(t.rowTitle))),
                     if (exam.conflict) ...[
                       const SizedBox(width: Gap.s),
                       Container(
@@ -170,11 +180,12 @@ class _ExamRow extends StatelessWidget {
                             style: t.badge.copyWith(color: c.warning)),
                       ),
                     ],
+                    ?item.titleEnd(),
                   ],
                 ),
                 const SizedBox(height: Gap.xs),
-                if (slot == null || slot.endKnown) ...[
-                  Text(slot == null ? exam.time : examClockText(slot), style: t.rowMeta),
+                if (when != null) ...[
+                  Text(when, style: t.rowMeta),
                   const SizedBox(height: 2),
                 ],
                 if (where.isNotEmpty) ...[
@@ -183,6 +194,7 @@ class _ExamRow extends StatelessWidget {
                 ] else
                   Text(l10n.examsRoomPending,
                       style: t.rowMeta.copyWith(color: c.textTertiary)),
+                item.belowInfo(),
               ],
             ),
           ),

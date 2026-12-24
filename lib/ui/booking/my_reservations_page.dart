@@ -54,11 +54,12 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
                         RucGroupedItem(
                           first: i == 0,
                           last: i == records.length - 1,
-                          child: PluginWrap(
+                          child: PluginWrap.item(
                             point: bookingItem,
                             rowInset: Gap.l + 2,
                             data: record,
-                            child: _Row(
+                            builder: (_, item) => _Row(
+                              item: item,
                               record: record,
                               busy: _cancelling == record.id,
                               onCancel: () => _confirmCancel(record),
@@ -122,11 +123,13 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
 /// 一条记录：房间、日期时段、状态，以及还能取消时的取消入口。
 class _Row extends StatelessWidget {
   const _Row({
+    required this.item,
     required this.record,
     required this.busy,
     required this.onCancel,
   });
 
+  final PluginItem<Reservation> item;
   final Reservation record;
   final bool busy;
   final VoidCallback onCancel;
@@ -146,7 +149,9 @@ class _Row extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(record.roomName, style: t.rowTitle),
+                item.withAfterTitle(
+                  Text(item.text('room', record.roomName), style: item.title(t.rowTitle)),
+                ),
                 const SizedBox(height: Gap.xs),
                 Text(
                   l10n.bookingMineWhen(
@@ -158,11 +163,12 @@ class _Row extends StatelessWidget {
                 const SizedBox(height: Gap.xs + 2),
                 RucStatusTag(
                   // 状态与签到状态都用服务端给的原话，不自己映射一套说法。
-                  label: [record.statusText, record.signText]
+                  label: [item.text('status', record.statusText), record.signText]
                       .where((s) => s.isNotEmpty)
                       .join(' · '),
                   tone: record.active ? c.positive : null,
                 ),
+                item.belowInfo(padding: const EdgeInsets.only(top: Gap.xs + 2)),
               ],
             ),
           ),

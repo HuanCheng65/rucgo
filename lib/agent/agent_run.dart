@@ -400,15 +400,20 @@ class AgentConversation {
   AgentConversation._(this.kernel, this.profile);
 
   /// 在 [app] 上开一段 [profile] 对话，[app] 里装着的插件只有能进这种对话的（[Plugin.conversations]）
-  /// 看得见；[extra] 是这一段另外要装的。
-  factory AgentConversation.open(Kernel app, String profile, {List<Plugin> extra = const []}) {
+  /// 看得见；[extra] 是这一段另外要装的，[maxRounds] 不给就按这种对话的。
+  factory AgentConversation.open(Kernel app, String profile, {List<Plugin> extra = const [], int? maxRounds}) {
     final found = app.get(agentProfiles, null).where((p) => p.id == profile).firstOrNull;
     if (found == null) throw StateError('没有叫 $profile 的 Agent');
     final kernel = app.fork(admits: (p) => p.conversations?.contains(profile) ?? true);
     for (final plugin in [...found.plugins(), ...extra]) {
       unawaited(kernel.install(plugin));
     }
-    return AgentConversation._(kernel, found);
+    return AgentConversation._(
+      kernel,
+      maxRounds == null
+          ? found
+          : AgentProfile(id: found.id, plugins: found.plugins, maxRounds: maxRounds, closingNote: found.closingNote),
+    );
   }
 
   final Kernel kernel;

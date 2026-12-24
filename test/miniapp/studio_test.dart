@@ -250,9 +250,9 @@ export default function App() {
     // ignore: avoid_print
     print(r.text);
     expect(r.stdout, contains('检查通过'), reason: r.text);
-    expect(r.text, contains('包住 App 的组件：timetable.block@1、timetable.lesson@1'));
+    expect(r.text, contains('包住 App 的组件：agenda.lesson@1、agenda.lesson.detail@1'));
     expect(r.text, contains('改 App 的服务：after agent.prompt.turn@1'));
-    expect(r.text, contains('wrap timetable.block@1（样例'));
+    expect(r.text, contains('wrap agenda.lesson@1（样例'));
     expect(r.text, contains('Badge'));
 
     final bad = await open({
@@ -261,7 +261,7 @@ export default function App() {
 import { stored, wrap } from 'rucgo';
 import { Page, Badge } from 'rucgo/ui';
 const seen = stored('seen', { n: 0 });
-wrap('timetable.block@1', (lesson, Original) => {
+wrap('agenda.lesson@1', (lesson, Original) => {
   seen.n++;
   return <Badge text={lesson.room.slice(0, 2).toUpperCase().trim() || (null as any).x} />;
 });
@@ -276,11 +276,65 @@ export default function App() {
     expect(b.text, contains('用样例数据'), reason: b.text);
   });
 
+  test('rucgo check：往里加的放在有的位置、只放小东西，Original 上只能改开放的字段', () async {
+    String app(String body) => '''
+import { wrap, Original } from 'rucgo';
+import { Page, Row, Text, Box, Stack } from 'rucgo/ui';
+$body
+export default function App() {
+  return <Page title="演示" />;
+}
+''';
+    const json = '{"id": "demo", "name": "演示", "icon": "star", "description": "演示", "api": 2, "scopes": []}';
+    final bad = await open({
+      'app.json': json,
+      'App.tsx': app('''
+const O: any = Original;
+wrap('agenda.todo@1', () => <O><O.BelowInfo><Row title="一行" /></O.BelowInfo><O.TopRight><Text>右</Text></O.TopRight><Text>散着</Text></O>);
+wrap('agenda.todo.detail@1', () => <Row title="一行" />);
+wrap('agenda.event.detail@1', () => <Stack><O /><Row title="一行" /></Stack>);
+wrap('notices.item@1', () => <Text>只剩这个</Text>);
+wrap('exams.exam@1', () => <O />);
+wrap('exams.exam@1', () => <O dimmed />);
+const wrong: any = { weekday: 3 };
+wrap('agenda.lesson@1', (lesson, Original) => <Original {...lesson} {...wrong} room="302" />);
+'''),
+    });
+    addTearDown(bad.dispose);
+    final b = await bad.exec('rucgo check');
+    for (final x in [
+      'wrap agenda.todo@1：Original.BelowInfo 只放得下',
+      'wrap agenda.todo@1：这里没有 Original.TopRight，有的是：Original.AfterTitle、Original.BelowInfo',
+      'wrap agenda.todo@1：Text 没有写放在哪',
+      'wrap agenda.todo.detail@1：没有写 Original。详情只能往里加',
+      'wrap agenda.event.detail@1：详情里要加的都写在 <Original>…</Original> 里面',
+      '提醒：wrap notices.item@1 交回的界面里没有 Original',
+      'exams.exam@1 写了几个 wrap',
+    ]) {
+      expect(b.text, contains(x), reason: b.text);
+    }
+    expect(b.text, contains('Original 上不能改 weekday，能改的有：name、room、teachers、color'), reason: b.text);
+
+    final ok = await open({
+      'app.json': json,
+      'App.tsx': app('''
+wrap('agenda.todo@1', (t, O) => <O><O.BelowInfo>{t.repeats && <Text>每周</Text>}</O.BelowInfo></O>);
+wrap('agenda.lesson.detail@1', (c, O) => <O><Row title={c.name} /></O>);
+wrap('agenda.lesson@1', (lesson, Original) => lesson.week === 1
+  ? <Original {...lesson} room="302" dimmed struck />
+  : <Box bg={lesson.color} onPress={Original.open}><Text>{lesson.name}</Text></Box>);
+'''),
+    }, types: true);
+    addTearDown(ok.dispose);
+    final r = await ok.exec('rucgo check');
+    expect(r.text, contains('检查通过'), reason: r.text);
+  });
+
   test('rucgo check：把 App 的整页换掉要用户有这个意思；保留原页面的、同意过的不问', () async {
     String app(String body) => '''
 import { wrap } from 'rucgo';
 import { Page, Stack, Badge } from 'rucgo/ui';
-wrap('page.timetable@1', (_, Original) => $body);
+wrap('page.agenda@1', (_, Original) => $body);
 export default function App() {
   return <Page title="演示" />;
 }

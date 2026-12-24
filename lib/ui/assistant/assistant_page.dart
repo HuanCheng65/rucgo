@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -8,8 +9,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+import '../../plugins/builtin/one_chat/welcome.dart';
 import '../../plugins/points.dart';
 import '../entries.dart';
+import '../../agent/tools/format.dart' show hm;
 import '../../agent/agent_loop.dart' show AgentLimit;
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
@@ -23,22 +26,35 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../agent/agent_session.dart' show AgentSession;
+import '../../agent/tools/ask_user.dart' show AskUserTool;
+import '../../state/ally_back.dart';
+import '../../state/proactive.dart';
 import '../../state/assistant_prefill.dart';
+import '../../state/chat_history.dart' show chatStoreProvider;
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
+import '../../state/ally_chats.dart';
+import '../../state/past_chats.dart';
 import '../../state/tasks.dart';
 import '../failure.dart';
+import '../settings/settings_widgets.dart' show SettingsSpotlight;
 import '../../state/identity.dart';
 import '../../state/voice.dart';
 import '../../voice/voice_session.dart';
 import '../../state/term_calendar.dart';
 import '../../systems/portal/identity.dart';
 import '../today/tiles/tile_specs.dart';
+import 'ally/ally_back_view.dart';
+import 'ally/ally_intro.dart';
 import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant_settings_page.dart';
+import 'chat_search_page.dart';
 import 'chat_history_sheet.dart';
+import 'day_break.dart';
+import 'sliver_prepend.dart';
 import 'citation_views.dart';
 import 'composer.dart';
 import 'fade_in_text.dart';
@@ -55,8 +71,14 @@ import 'voice_widgets.dart';
 /// 接着问的建议、「回到最新」这类浮在输入条上方的玻璃小件的高度。
 const _chipHeight = 36.0;
 
+/// 离最上面还有这么远时，读更早的对话。
+const _loadAhead = 800.0;
+
 /// 空页大 Remi 的边长。
 const _heroSize = 88.0;
+
+/// 切到底栏上的 Remi。外壳建起来时给，没有外壳时为空。
+void Function()? openRemiTab;
 
 /// 助手。
 ///
@@ -71,7 +93,11 @@ class AssistantPage extends ConsumerStatefulWidget {
     this.task,
     this.active = true,
     this.listenRequests,
+    this.continuous = false,
   });
+
+  /// 只有一段一直延续的对话：以前的各段接在上面，按天分隔，没有「新对话」。
+  final bool continuous;
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
@@ -171,6 +197,107 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   final _introChipsHeight = ValueNotifier<double>(0);
   Animation<double>? _entrance;
 
+  /// 每一问在哪，从搜索里点一条时滚过去。按问的时刻认。
+  final _placeKeys = <DateTime, GlobalKey>{};
+  GlobalKey _placeKey(DateTime at) => _placeKeys[at] ??= GlobalKey();
+
+  /// 刚从搜索里点过来的那一问，衬一层底再褪掉。
+  final _found = ValueNotifier<DateTime?>(null);
+
+  /// 以前的各段：开着的这段逐字更新时它不跟着重建，所以留着同一个。
+  late final _pastView = _PastView(nav: widget.nav, placeKey: _placeKey, found: _found, onSettled: _wake);
+
+  /// 隔久了再打开：停在新的一屏，见 [AllyBackView]。问出一句就收起。
+  bool _back = false;
+
+  /// 那一屏正在收起：那句话淡出，Remi 飞进顶栏。
+  bool _backLeaving = false;
+
+  /// 那一屏往下滑出去了，或正在收起：顶栏写上名字。
+  final _backAway = ValueNotifier<bool>(false);
+
+  /// 从那一屏问的，或停在简报上：上面照旧空出顶栏那一段，以前的对话不露在顶栏后面。
+  bool _gap = false;
+
+  /// 顶栏里的 Remi，从那一屏飞到这里。
+  final _barRemiKey = GlobalKey();
+
+  /// 停在没看过的那条简报、变化提醒上：它排到顶上来。
+  bool _atPost = false;
+
+  late final AppLifecycleListener _lifecycle;
+
+  /// 打开、切回来、App 回到前台时：隔久了就停在新的一屏，有没看过的简报先停在简报。
+  void _arrive() {
+    if (!mounted || !widget.continuous || !widget.active || _back) return;
+    final past = ref.read(pastChatsProvider);
+    if (!past.ready || _empty) return;
+    final chat = ref.read(_chat);
+    final last = (chat.turns.lastOrNull ?? past.shown.lastOrNull?.turns.lastOrNull);
+    if (last is! ReplyTurn || chat.busy) return;
+    final at = last.started;
+    if (at == null) return;
+    final looked = ref.read(allyLookedProvider);
+    final missed = looked.missed(last.source, at);
+    unawaited(looked.mark());
+    final waits = hasOpenCards(chat.turns) || AgentSession.pendingAsk(chat.history, AskUserTool.toolName) != null;
+    final back = !missed && !waits && ref.read(assistantClockProvider)().difference(at) >= allyGap;
+    if (back == _back && missed == _atPost) return;
+    _follow = false;
+    _backAway.value = false;
+    setState(() {
+      _back = back;
+      _backLeaving = false;
+      _atPost = missed;
+      _gap = missed && chat.turns.length == 1;
+    });
+    _endPending = true;
+    _wake();
+  }
+
+  /// 对话又往下走了：那一屏让出来，新的一问就接在它原来的地方，看着的位置不动。
+  void _onChat(ChatState? before, ChatState now) {
+    _wake();
+    if (now.busy) _atPost = false;
+    if (!_back || (!now.busy && now.turns.length == before?.turns.length)) return;
+    if (!now.busy && now.turns.lastOrNull is! ReplyTurn) return;
+    _spacer.value = AllyBackView.heightOf(MediaQuery.of(context), bottom: _reserved);
+    setState(() {
+      _back = false;
+      _backLeaving = false;
+      _gap = now.busy;
+    });
+    // 别处发来的一条：滚过去看它。
+    if (!now.busy) _endPending = true;
+  }
+
+  /// 第一次见面：大 Remi 先打个招呼，过一会儿飞进标题、开始介绍自己。
+  Timer? _meeting;
+
+  void _meet(bool due) {
+    if (!due) {
+      _meeting?.cancel();
+      _meeting = null;
+      return;
+    }
+    _meeting ??= Timer(const Duration(milliseconds: 1500), () {
+      _fly();
+      _follow = true;
+      _wake();
+      unawaited(ref.read(allyWelcomeProvider.notifier).introduce(L10n.of(context)));
+    });
+  }
+
+  /// 一句话都没说过。
+  bool _isEmpty(ChatState chat, PastChats? past) =>
+      chat.turns.isEmpty && (past == null || (past.ready && past.shown.isEmpty && past.more.isEmpty));
+  bool get _empty => _isEmpty(ref.read(_chat), widget.continuous ? ref.read(pastChatsProvider) : null);
+
+  Future<void> _startPast() {
+    final l10n = L10n.of(context);
+    return ref.read(pastChatsProvider.notifier).start(l10n: l10n, mainCampus: l10n.campusMain);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -191,7 +318,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   void _greet() {
     if (!mounted || !widget.active) return;
-    final empty = ref.read(_chat).turns.isEmpty;
+    final empty = _empty || _back;
     setState(() => empty ? _introGreetings++ : _titleGreetings++);
   }
 
@@ -201,12 +328,16 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     if (widget.active == old.active) return;
     if (widget.active) {
       // 切回来：打个招呼，滚到最新。
-      SchedulerBinding.instance.addPostFrameCallback((_) => _greet());
-      if (ref.read(_chat).turns.isNotEmpty) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _arrive();
+        _greet();
+      });
+      if (!_empty) {
         _endPending = true;
         _wake();
       }
     } else {
+      if (widget.continuous) unawaited(ref.read(allyLookedProvider).mark());
       // 切走了：在说的、在识别的都不要了，收起键盘。
       if (_voice.active && _voice.origin == VoiceOrigin.composer) _voice.cancel();
       _focus.unfocus();
@@ -220,6 +351,12 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: _arrive,
+      onHide: () {
+        if (widget.continuous && widget.active) unawaited(ref.read(allyLookedProvider).mark());
+      },
+    );
     widget.listenRequests?.addListener(_onListenRequest);
     _voice.addListener(_onVoice);
     if (widget.listen) {
@@ -239,6 +376,17 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         _wake();
       });
     }
+    if (widget.continuous) {
+      SchedulerBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _startPast();
+        if (!mounted) return;
+        _endPending = true;
+        _wake();
+        _arrive();
+        if (_back) _greet();
+      });
+    }
     if (ref.read(_chat).turns.isNotEmpty) {
       _endPending = true;
       _wake();
@@ -247,6 +395,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   @override
   void dispose() {
+    _lifecycle.dispose();
+    _meeting?.cancel();
+    _backAway.dispose();
     widget.listenRequests?.removeListener(_onListenRequest);
     _voice.removeListener(_onVoice);
     // 离开助手页：这里在说的、在识别的都不要了。
@@ -260,6 +411,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     _scroll.dispose();
     _spacer.dispose();
     _behind.dispose();
+    _found.dispose();
     _composerHeight.dispose();
     _introChipsHeight.dispose();
     _flightEntry?.remove();
@@ -352,15 +504,53 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     }
   }
 
-  void _send(String text) {
+  /// 搜索里点了一条：读到那一问，滚过去。
+  Future<void> _openSearch() async {
+    final picked = await ChatSearchPage.open(context);
+    if (picked == null || !mounted) return;
+    // 启用 Remi Ally 以前的对话不在这一页里，单独打开看。
+    final chats = ref.read(allyChatsProvider.notifier).of(await ref.read(chatStoreProvider).all());
+    if (!mounted) return;
+    if (picked.chat != ref.read(_chat.notifier).conversation && !chats.any((c) => c.id == picked.chat)) {
+      return _OldChatPage.open(context, widget.nav, chat: picked.chat, at: picked.at);
+    }
+    _follow = false;
+    _found.value = null;
+    await ref.read(pastChatsProvider.notifier).loadUntil(picked.chat);
+    await SchedulerBinding.instance.endOfFrame;
+    if (!mounted) return;
+    final at = _topOf(_placeKey(picked.at));
+    if (at == null) return;
+    _found.value = picked.at;
+    final p = _scroll.position;
+    final top = _topLine;
+    p.jumpTo((p.pixels + at - top).clamp(p.minScrollExtent, p.maxScrollExtent));
+    _wake();
+  }
+
+  Future<void> _send(String text) async {
     final l10n = L10n.of(context);
     if (text.trim().isEmpty) return;
-    final first = ref.read(_chat).turns.isEmpty;
+    if (widget.continuous && !ref.read(pastChatsProvider).ready) {
+      // 最近那段还在打开：等它开好，才知道是接着说还是另起一段。
+      _input.clear();
+      await _startPast();
+      if (!mounted) return;
+    }
+    final first = _empty;
+    final back = _back;
     if (first) _fly();
     _input.clear();
+    if (back && !_backLeaving) {
+      _fly(to: _barRemiKey);
+      _backAway.value = true;
+      setState(() => _backLeaving = true);
+      if (!Motion.reduced(context)) await Future<void>.delayed(Motion.exit);
+      if (!mounted) return;
+    }
     _follow = true;
     // 第一问不往上推：大标题留在原处，大 Remi 飞进去。往后各问推到顶上。
-    _anchorPending = !first;
+    _anchorPending = !first && !back;
     _wake();
     ref.read(_chat.notifier).send(
           text,
@@ -374,19 +564,20 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   /// 大 Remi 缩小飞进标题：在原处盖上一个一样的，量到标题里那个的位置以后飞过去，
   /// 落地再把标题里的露出来。减少动态效果时不飞，标题里的直接出现。
-  void _fly() {
+  void _fly({GlobalKey? to}) {
+    final target = to ?? _titleRemiKey;
     final from = _rectOf(_heroKey);
     if (from == null || Motion.reduced(context)) return;
     final controller = _flight = AnimationController(vsync: this, duration: Motion.page);
     final curve = CurvedAnimation(parent: controller, curve: Motion.pageCurve);
-    Rect? to;
+    Rect? landing;
     final entry = OverlayEntry(
       builder: (_) => AnimatedBuilder(
         animation: curve,
         builder: (_, _) {
           // 落点每帧重量一次：标题跟着内容走，飞的途中也可能挪动。
-          to = _rectOf(_titleRemiKey) ?? to;
-          final r = Rect.lerp(from, to ?? from, curve.value)!;
+          landing = _rectOf(target) ?? landing;
+          final r = Rect.lerp(from, landing ?? from, curve.value)!;
           return Positioned.fromRect(rect: r, child: IgnorePointer(child: Remi(size: r.width)));
         },
       ),
@@ -405,8 +596,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
     // 标题这时刚开始淡入，等它排好版再量。
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      to = mounted ? _rectOf(_titleRemiKey) : null;
-      if (to == null) return land();
+      landing = mounted ? _rectOf(target) : null;
+      if (landing == null) return land();
       controller.forward().whenComplete(land);
     });
   }
@@ -422,6 +613,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
     return box.localToGlobal(Offset.zero).dy;
   }
+
+  /// 停在顶上的那一条的上沿：顶栏一直在时，也要让开它下面那段渐隐。
+  double get _topLine => MediaQuery.paddingOf(context).top + barHeight + (widget.continuous ? Gap.xl + Gap.s : Gap.s);
 
   void _animate(double to, Duration duration) {
     final p = _scroll.position;
@@ -440,7 +634,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final end = _topOf(_endKey);
     if (end == null) return;
     final media = MediaQuery.of(context);
-    final top = media.padding.top + barHeight + Gap.s;
+    final top = _topLine;
     final bottom = media.size.height - _reserved;
     var changed = false;
     final anchor = _topOf(_anchorKey);
@@ -457,6 +651,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       return;
     }
     final p = _scroll.position;
+    if (_back && !_backLeaving) _backAway.value = p.maxScrollExtent - p.pixels > 160 && p.pixels > barHeight;
     if (_endPending) {
       _endPending = false;
       p.jumpTo(p.maxScrollExtent);
@@ -467,6 +662,10 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       _animate(p.pixels + anchor - top, Motion.page);
       return;
     }
+    // 往上翻到头了：再读一批。
+    if (widget.continuous && p.pixels < _loadAhead && ref.read(pastChatsProvider).more.isNotEmpty) {
+      unawaited(ref.read(pastChatsProvider.notifier).loadMore());
+    }
     final overflow = end - bottom;
     if (_follow && overflow > 1 && !_following && !_anchorPending) {
       _animate(p.pixels + overflow, Motion.enter);
@@ -475,6 +674,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final busy = ref.read(_chat).busy;
     if (!busy && !_following && !_anchorPending && ++_quietFrames > 30) _ticker.stop();
   }
+
+  /// 上面又接了更早的几段时变一次：最早那段是哪段。
+  static Object _growth(PastChats past) => past.shown.firstOrNull?.id ?? '';
 
   void _toLatest() {
     final end = _topOf(_endKey);
@@ -492,7 +694,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final media = MediaQuery.of(context);
     final config = ref.watch(assistantConfigProvider);
     final chat = ref.watch(_chat);
-    ref.listen(_chat, (_, _) => _wake());
+    final past = widget.continuous ? ref.watch(pastChatsProvider) : null;
+    final empty = _isEmpty(chat, past);
+    ref.listen(_chat, _onChat);
     ref.listen(assistantPrefillProvider, (_, _) => _takePrefill());
     final taskName = widget.task == null
         ? null
@@ -506,13 +710,19 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     final last = chat.turns.lastOrNull;
     // 最近这一问放着一份没发出的邮件草稿：接着说的多半是怎么改它。
     final drafting = last is ReplyTurn && last.cards.any((card) => card is MailDraftCard && card.draft.editable);
+    final welcome = widget.continuous ? ref.watch(allyWelcomeProvider) : null;
+    final meeting = widget.active && ready && empty && past != null && past.ready && welcome!.stage == WelcomeStage.hello;
+    _meet(meeting);
+    final back = _back && ready && past != null && past.ready ? ref.watch(allyBackProvider(l10n)) : null;
     final suggestions = switch (last) {
+      _ when back != null => _backLeaving ? const <String>[] : back.asks,
+      ReplyTurn(source: welcomeSource || weekSource) => welcome?.suggestions ?? const <String>[],
       ReplyTurn(status: ReplyStatus.done, :final suggestions) when suggestions.isNotEmpty => suggestions,
       _ => const <String>[],
     };
     // 空页的示例：只用已经在内存里的校历，不为它去取。
     final level = ref.watch(accountProvider).value?.current.level;
-    final examples = chat.turns.isNotEmpty || widget.task != null
+    final examples = !empty || widget.task != null || welcome?.stage == WelcomeStage.hello
         ? const <String>[]
         : [
             for (final e in introExamples(
@@ -524,7 +734,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
             ))
               e.label(l10n),
           ];
-    final lastUser = chat.turns.lastIndexWhere((t) => t is UserTurn);
+    final lastUser = _atPost ? chat.turns.length - 1 : chat.turns.lastIndexWhere((t) => t is UserTurn);
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
     // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
@@ -533,6 +743,20 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     for (final turn in chat.turns) {
       earlier.add(seen);
       if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
+    }
+
+    // 接在以前的各段后面：换了一天才再写日期。
+    final breaks = widget.continuous
+        ? dayBreaks(chat.turns, after: past!.shown.lastOrNull?.turns)
+        : const <int, DateTime>{};
+    final places = widget.continuous ? _places(chat.turns, {}) : const <int, DateTime>{};
+    // 整段对话从自我介绍开始：标题就是那句招呼，当天不写「今天」。
+    final introduced = past != null &&
+        past.more.isEmpty &&
+        ((past.shown.firstOrNull?.turns ?? chat.turns).firstOrNull is ReplyTurn &&
+            ((past.shown.firstOrNull?.turns ?? chat.turns).first as ReplyTurn).source == welcomeSource);
+    if (introduced && past.shown.isEmpty && DateUtils.isSameDay(breaks[0], ref.read(assistantClockProvider)())) {
+      breaks.remove(0);
     }
 
     final children = <Widget>[
@@ -547,12 +771,14 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
           onAction: () => ModelSettingsPage.open(context),
         )
       else
-        for (final (i, turn) in chat.turns.indexed)
+        for (final (i, turn) in chat.turns.indexed) ...[
+          if (breaks[i] case final day?)
+            _atPost && i == lastUser ? KeyedSubtree(key: _anchorKey, child: DayBreak(day: day)) : DayBreak(day: day),
           _Appear(
             key: ValueKey(i),
             child: KeyedSubtree(
-              key: i == lastUser ? _anchorKey : null,
-              child: switch (turn) {
+              key: i == lastUser && !(_atPost && breaks.containsKey(i)) ? _anchorKey : null,
+              child: _place(places[i], _placeKey, _found, switch (turn) {
                 UserTurn(:final text) => _UserBubble(text),
                 TaskHeadTurn(:final card) => Padding(
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -570,11 +796,63 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onRetry: chat.busy ? null : (id) => ref.read(_chat.notifier).retry(id),
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
+                    revealIntro: welcome?.stage == WelcomeStage.looking,
                   ),
-              },
+              }),
             ),
           ),
+        ],
+      if (ready && welcome?.stage == WelcomeStage.looking && last is ReplyTurn && last.source == welcomeSource)
+        AllyRise(
+          wait: AllyWelcome.introTakes - const Duration(milliseconds: 600),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
+            child: RucShimmerText(
+              l10n.allyLooking,
+              style: context.type.body,
+              base: context.colors.textTertiary,
+              highlight: context.colors.textPrimary,
+            ),
+          ),
+        ),
     ];
+
+    final live = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_gap && back == null && chat.turns.isNotEmpty) SizedBox(height: AllyBackView.topOf(media)),
+        for (final child in children)
+          RepaintBoundary(
+            child: Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
+          ),
+        if (back != null)
+          AllyBackView(
+            now: ref.read(assistantClockProvider)(),
+            newDay: !DateUtils.isSameDay(
+              switch (chat.turns.lastOrNull ?? past!.shown.lastOrNull?.turns.lastOrNull) {
+                ReplyTurn(:final started) => started,
+                _ => null,
+              },
+              ref.read(assistantClockProvider)(),
+            ),
+            text: back.text,
+            leaving: _backLeaving,
+            remi: _flying
+                ? null
+                : _VoiceRemi(
+                    key: _heroKey,
+                    size: AllyBackView.remiSize,
+                    greetings: _introGreetings,
+                    voice: _voice,
+                    meter: _meter,
+                  ),
+          ),
+        ValueListenableBuilder(
+          valueListenable: _spacer,
+          builder: (context, h, _) => SizedBox(key: _endKey, height: chat.turns.isEmpty || back != null ? 0 : h),
+        ),
+      ],
+    );
 
     return TaskEditScope(
       onEdit: _editTask,
@@ -609,11 +887,30 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     },
                     child: RucPage(
                       title: taskName ?? l10n.assistantName,
+                      barChild: _back || (_flying && _backAway.value)
+                          ? ValueListenableBuilder(
+                              valueListenable: _backAway,
+                              builder: (context, away, _) => _BackName(
+                                shown: away,
+                                name: l10n.assistantName,
+                                remi: Opacity(
+                                  opacity: _flying ? 0 : 1,
+                                  child: _VoiceRemi(
+                                    key: _barRemiKey,
+                                    size: 24,
+                                    greetings: _titleGreetings,
+                                    voice: _voice,
+                                    meter: _meter,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : null,
                       titleLeading: _VoiceRemi(size: 24, greetings: _titleGreetings, voice: _voice, meter: _meter),
                       // 空对话不放大标题：空页的主角是中间的大 Remi。问出第一句，标题淡入，
                       // 大 Remi 飞进来。
                       largeTitle: AnimatedOpacity(
-                        opacity: chat.turns.isEmpty ? 0 : 1,
+                        opacity: empty ? 0 : 1,
                         duration: Motion.enter,
                         child: Row(
                           children: [
@@ -628,20 +925,26 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                               ),
                             ),
                             const SizedBox(width: Gap.s),
-                            Flexible(child: Text(taskName ?? l10n.assistantName, style: context.type.pageTitle)),
+                            Flexible(
+                              child: Text(
+                                taskName ?? (introduced ? l10n.assistantHello : l10n.assistantName),
+                                style: context.type.pageTitle,
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       controller: _scroll,
+                      keepBar: widget.continuous,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       actions: [
                         if (widget.task == null)
                           RucBarAction(
-                            icon: Icons.history_rounded,
-                            tooltip: l10n.chatHistoryTitle,
-                            onPressed: _openHistory,
+                            icon: widget.continuous ? Icons.search_rounded : Icons.history_rounded,
+                            tooltip: widget.continuous ? l10n.chatHistorySearch : l10n.chatHistoryTitle,
+                            onPressed: widget.continuous ? _openSearch : _openHistory,
                           ),
-                        if (chat.turns.isNotEmpty && widget.task == null)
+                        if (chat.turns.isNotEmpty && widget.task == null && !widget.continuous)
                           RucBarAction(
                             icon: Icons.add_rounded,
                             tooltip: l10n.assistantNewChat,
@@ -660,20 +963,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                       // 整段对话排成一列、一次排完，不按需懒加载：量最后一问与内容下沿的位置
                       // 要它们都排过版，滚出可见区的也一样。各条自己是重绘边界，流式长字时
                       // 只重画在长的那一条。
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final child in children)
-                              RepaintBoundary(
-                                child: Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
-                              ),
-                            ValueListenableBuilder(
-                              valueListenable: _spacer,
-                              builder: (context, h, _) => SizedBox(key: _endKey, height: chat.turns.isEmpty ? 0 : h),
-                            ),
-                          ],
-                        ),
+                      slivers: [
+                        if (ready && past != null) SliverPrepend(growth: _growth(past), child: _pastView),
+                        SliverToBoxAdapter(child: live),
                       ],
                     ),
                   ),
@@ -700,13 +992,13 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             // 对话开始后不留一个看不见的 Remi：它眨眼也要出帧。
-                            if (chat.turns.isEmpty && !_flying)
+                            if (empty && !_flying)
                               _VoiceRemi(key: _heroKey, size: _heroSize, greetings: _introGreetings, voice: _voice, meter: _meter)
                             else
                               const SizedBox.square(dimension: _heroSize),
                             const SizedBox(height: Gap.l),
                             RucSwitcher(
-                              child: chat.turns.isEmpty
+                              child: empty
                                   ? Text(
                                       key: const ValueKey('hello'),
                                       l10n.assistantHello,
@@ -723,7 +1015,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                 ),
               // 输入条上方一段由淡到浓的底色渐隐：有对话内容滚到它下面时才画，空页纯底色
               // 无需额外叠层。
-              if (ready && chat.turns.isNotEmpty)
+              if (ready && !empty)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -777,7 +1069,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                                     onTap: _send,
                                   ),
                                 (_, final l) when l.isNotEmpty => _Suggestions(
-                                    key: ValueKey(chat.turns.length),
+                                    key: ValueKey(back != null ? 'back' : chat.turns.length),
                                     suggestions: l,
                                     onTap: _send,
                                   ),
@@ -836,6 +1128,183 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         );
       },
     ),
+    );
+  }
+}
+
+/// 隔久了的那一屏上，顶栏里的名字：大 Remi 还看得见时不写。
+class _BackName extends StatelessWidget {
+  const _BackName({required this.shown, required this.name, required this.remi});
+
+  final bool shown;
+  final String name;
+  final Widget remi;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        excluding: !shown,
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: Motion.reduced(context) ? Duration.zero : Motion.enter,
+          child: Row(
+            children: [
+              remi,
+              const SizedBox(width: Gap.s),
+              Flexible(child: Text(name, style: context.type.barTitle, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        ),
+      );
+}
+
+/// 哪几条是一问的开头：第几条 → 问的时刻。时刻相同的只认先出现的，[taken] 是认过的。
+Map<int, DateTime> _places(List<ChatTurn> turns, Set<DateTime> taken) => {
+      for (final (i, turn) in turns.indexed)
+        if (switch (turn) {
+          UserTurn() => switch (turns.elementAtOrNull(i + 1)) { ReplyTurn(:final started) => started, _ => null },
+          ReplyTurn(:final started) when i == 0 || turns[i - 1] is! UserTurn => started,
+          _ => null,
+        } case final at? when taken.add(at))
+          i: at,
+    };
+
+/// 一问的开头，给它一个找得到的 key，搜索里点过来时亮一下。
+Widget _place(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifier<DateTime?> found, Widget child) {
+  if (at == null) return child;
+  final placed = KeyedSubtree(key: keyOf(at), child: child);
+  return ValueListenableBuilder(
+    valueListenable: found,
+    builder: (context, now, _) => now == at ? SettingsSpotlight(scroll: false, bleed: Gap.s, child: placed) : placed,
+  );
+}
+
+/// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
+class _PastView extends ConsumerWidget {
+  const _PastView({required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only});
+
+  /// 只看这一段，不看接在上面的各段。
+  final PastChat? only;
+
+  final TodayNav nav;
+  final GlobalKey Function(DateTime at) placeKey;
+  final ValueNotifier<DateTime?> found;
+
+  /// 又读出来一批，或某一段换了样子。
+  final VoidCallback onSettled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chats = switch (only) { final chat? => [chat], null => ref.watch(pastChatsProvider).shown };
+    ref.listen(pastChatsProvider, (_, _) => onSettled());
+    final features = {
+      for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id,
+    };
+    final children = <Widget>[];
+    final taken = <DateTime>{};
+    List<ChatTurn>? before;
+    for (final chat in chats) {
+      // 单独看一段时标题已经写了日期，点日期删当天对话也不是说它。
+      final breaks = only == null ? dayBreaks(chat.turns, after: before) : const <int, DateTime>{};
+      before = chat.turns;
+      final places = _places(chat.turns, taken);
+      var seen = <String, ViewItem>{};
+      for (final (i, turn) in chat.turns.indexed) {
+        if (breaks[i] case final day?) children.add(DayBreak(day: day));
+        children.add(
+          RepaintBoundary(
+            key: ValueKey('${chat.id}/$i'),
+            child: _place(places[i], placeKey, found, switch (turn) {
+              UserTurn(:final text) => _UserBubble(text),
+              final ReplyTurn reply => _Reply(
+                  reply: reply,
+                  earlier: seen,
+                  features: features,
+                  nav: nav,
+                  onRetry: null,
+                  onAnswer: (_) {},
+                  onOther: () {},
+                ),
+              _ => const SizedBox.shrink(),
+            }),
+          ),
+        );
+        if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final child in children) Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
+      ],
+    );
+  }
+}
+
+/// 启用 Remi Ally 以前的一段对话，从搜索里点进来，只看。
+class _OldChatPage extends ConsumerStatefulWidget {
+  const _OldChatPage({required this.nav, required this.chat, required this.at});
+
+  static Future<void> open(BuildContext context, TodayNav nav, {required String chat, required DateTime at}) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _OldChatPage(nav: nav, chat: chat, at: at)));
+
+  final TodayNav nav;
+  final String chat;
+
+  /// 点的是哪一问，打开后停在那里。
+  final DateTime at;
+
+  @override
+  ConsumerState<_OldChatPage> createState() => _OldChatPageState();
+}
+
+class _OldChatPageState extends ConsumerState<_OldChatPage> {
+  final _keys = <DateTime, GlobalKey>{};
+  final _found = ValueNotifier<DateTime?>(null);
+  late Future<PastChat?> _read = _load();
+
+  GlobalKey _key(DateTime at) => _keys[at] ??= GlobalKey();
+
+  Future<PastChat?> _load() async {
+    await Future<void>.value();
+    if (!mounted) return null;
+    final chat = await ref.read(pastChatsProvider.notifier).read(widget.chat, l10n: L10n.of(context));
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      final target = _key(widget.at).currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(target, alignment: 0.15);
+      _found.value = widget.at;
+    });
+    return chat;
+  }
+
+  @override
+  void dispose() {
+    _found.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Scaffold(
+      body: RucPage(
+        title: chatDayName(l10n, widget.at, now: ref.read(assistantClockProvider)()),
+        large: false,
+        padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
+        children: [
+          FutureBuilder(
+            future: _read,
+            builder: (context, read) => switch (read) {
+              AsyncSnapshot(:final error?) =>
+                RucFailure(error: error, onRetry: () => setState(() => _read = _load())),
+              AsyncSnapshot(data: final chat?) =>
+                _PastView(nav: widget.nav, placeKey: _key, found: _found, onSettled: () {}, only: chat),
+              AsyncSnapshot(connectionState: ConnectionState.done) => RucMessage(text: l10n.chatHistoryNoMatch),
+              _ => RucMessage.loading(),
+            },
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1068,9 +1537,13 @@ class _Reply extends StatelessWidget {
     required this.onRetry,
     required this.onAnswer,
     required this.onOther,
+    this.revealIntro = false,
   });
 
   final ReplyTurn reply;
+
+  /// 自我介绍刚说出来，一行一行出现。
+  final bool revealIntro;
   final TodayNav nav;
 
   /// 前几问给了编号的数据，见 [layoutAnswer]。
@@ -1090,12 +1563,19 @@ class _Reply extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (reply.source == welcomeSource) return AllyIntro(text: reply.text, reveal: revealIntro);
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final running = reply.status == ReplyStatus.running;
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
-    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
+    // Remi 主动说的一条：过程行写它是什么、几点说的。
+    final proactive = switch (reply.source) {
+      briefingSource => l10n.proactiveBriefing,
+      changesSource => l10n.proactiveChanges,
+      _ => null,
+    };
+    final trace = proactive != null || reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = switch (reply.status) {
@@ -1128,7 +1608,21 @@ class _Reply extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (trace)
+        if (proactive != null)
+          Padding(
+            padding: inset,
+            child: Row(
+              children: [
+                const Remi(size: 18, mood: RemiMood.done),
+                const SizedBox(width: Gap.s),
+                Text(
+                  [proactive, if (reply.started case final at?) hm(at)].join(' '),
+                  style: t.rowMeta.copyWith(color: c.textSecondary),
+                ),
+              ],
+            ),
+          )
+        else if (trace)
           Padding(
             padding: inset,
             child: StepTrace(

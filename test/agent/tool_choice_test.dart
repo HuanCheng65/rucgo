@@ -45,6 +45,8 @@ final List<_Case> _cases = [
   (say: '这学期期末都有哪些考试', expect: {'day_overview'}, args: (a) => a['include'] is List && (a['include'] as List).join() == 'exams'),
   (say: '我还差多少学分毕业', expect: {'find_tools'}, args: null),
   (say: '下学期有没有开机器学习这门课', expect: {'find_tools'}, args: null),
+  (say: '数据库的作业什么时候交', expect: {'find_tools', 'day_overview'}, args: null),
+  (say: '写个插件，某门课有作业就在课表上标记一下', expect: {'build_app'}, args: null),
   (say: '学费交清了吗', expect: {'find_tools'}, args: null),
   (say: '奖学金发下来没有', expect: {'find_tools'}, args: null),
   (say: '上个月在食堂花了多少钱', expect: {'card_overview'}, args: (a) => a['month'] == '2026-10'),

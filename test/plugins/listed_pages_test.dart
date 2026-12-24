@@ -24,6 +24,7 @@ import 'package:rucgo/ui/hall/reserve_pages.dart';
 import 'package:rucgo/ui/notices/notice_detail_page.dart';
 import 'package:rucgo/ui/visitor/visitor_page.dart';
 
+import '../support/fills.dart';
 import '../support/reminders.dart' show MemoryPrefs;
 
 final _day = DateTime.now().add(const Duration(days: 1));
@@ -118,7 +119,7 @@ void main() {
           supportedLocales: L10n.supportedLocales,
           locale: const Locale('zh'),
           theme: rucTheme(Brightness.light),
-          builder: (_, child) => PluginHost(kernel: kernel, child: child!),
+          builder: wraps.isEmpty ? fillsHost : (_, child) => PluginHost(kernel: kernel, child: child!),
           home: page,
         ),
       ),
@@ -161,4 +162,16 @@ void main() {
     expect('${tester.takeException()}', contains('InAppWebViewPlatform'), reason: '测试环境没有网页组件');
     expect(find.text('应用 放假安排'), findsOneWidget);
   });
+
+  for (final (name, page) in const [
+    ('visitors', VisitorPage()),
+    ('bookings', MyReservationsPage()),
+    ('spaces', ReserveOrdersPage()),
+  ]) {
+    testWidgets('每一条里面都能放东西：$name', (tester) async {
+      await installFills(tester);
+      await show(tester, page, const {});
+      await expectFills(tester, name, n: 1);
+    });
+  }
 }

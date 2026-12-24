@@ -1,0 +1,34 @@
+{
+  "updated": "2026-12-24",
+  "usd": 6.8,
+  "models": [
+    {
+      "host": "api.deepseek.com",
+      "names": ["deepseek-flash", "deepseek-v4-flash"],
+      "since": [{"cached": 0.02, "input": 1, "output": 4}],
+      "peak": {"times": 2, "hours": [[9, 12], [14, 18]]}
+    },
+    {
+      "host": "api.deepseek.com",
+      "names": ["deepseek-v4-pro"],
+      "since": [{"cached": 0.15, "input": 4.5, "output": 13.5}],
+      "peak": {"times": 2, "hours": [[9, 12], [14, 18]]}
+    },
+    {
+      "host": "aliyuncs.com",
+      "names": ["qwen-plus"],
+      "since": [{"cached": 0.16, "input": 0.8, "output": 2, "thinking": 8}]
+    },
+    {
+      "host": "aliyuncs.com",
+      "names": ["qwen-flash"],
+      "since": [{"cached": 0.03, "input": 0.15, "output": 1.5}]
+    },
+    {
+      "host": "api.openai.com",
+      "names": ["gpt-5.4-mini"],
+      "currency": "USD",
+      "since": [{"cached": 0.075, "input": 0.75, "output": 4.5}]
+    }
+  ]
+}

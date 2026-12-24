@@ -205,7 +205,13 @@ class SettingsHighlight extends StatelessWidget {
 
 /// 进页面时滚到中间、底色亮起再慢慢褪掉的一行，指出从别处要找的那一项。
 class SettingsSpotlight extends StatefulWidget {
-  const SettingsSpotlight({super.key, required this.child});
+  const SettingsSpotlight({super.key, this.scroll = true, this.bleed = 0, required this.child});
+
+  /// 先把它滚到中间；已经滚到位的不用。
+  final bool scroll;
+
+  /// 底色上下各比它多出多少。
+  final double bleed;
 
   final Widget child;
 
@@ -223,6 +229,7 @@ class _SpotlightState extends State<SettingsSpotlight> with SingleTickerProvider
   @override
   void initState() {
     super.initState();
+    if (!widget.scroll) return;
     // 在一屏以外的（关于页最下面的调试）先滚过来，再让它亮。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -243,9 +250,21 @@ class _SpotlightState extends State<SettingsSpotlight> with SingleTickerProvider
     final tint = context.colors.textPrimary.withValues(alpha: 0.10);
     return AnimatedBuilder(
       animation: _fade,
-      builder: (context, child) => ColoredBox(
-        color: Color.lerp(tint, tint.withValues(alpha: 0), const Interval(0.45, 1, curve: Curves.easeOut).transform(_fade.value))!,
-        child: child,
+      builder: (context, child) => Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            left: 0,
+            right: 0,
+            top: -widget.bleed,
+            bottom: -widget.bleed,
+            child: ColoredBox(
+              color: Color.lerp(tint, tint.withValues(alpha: 0), const Interval(0.45, 1, curve: Curves.easeOut).transform(_fade.value))!,
+            ),
+          ),
+          child!,
+        ],
       ),
       child: widget.child,
     );

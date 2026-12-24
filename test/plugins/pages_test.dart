@@ -245,6 +245,8 @@ void main() {
     final sources = {for (final f in files) f.path: f.readAsStringSync()};
     final pages = {for (final s in sources.values) for (final m in wrapped.allMatches(s)) m[1]!};
     expect(pages.length, AppPages.all.length);
+    // 换掉整页的自带插件：它自己就包在那一页的 AppPages 上，再经一次会没完没了地包下去。
+    const replaces = {'lib/plugins/builtin/one_chat/one_chat_plugin.dart：AssistantPage'};
     final missed = <String>[];
     for (final MapEntry(key: path, value: source) in sources.entries) {
       for (final page in pages) {
@@ -256,7 +258,8 @@ void main() {
         }
       }
     }
-    expect(missed, isEmpty);
+    expect(missed.toSet(), replaces);
+    expect(missed.length, replaces.length);
   });
 }
 

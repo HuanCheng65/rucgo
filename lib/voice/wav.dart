@@ -35,6 +35,9 @@ Uint8List wavFromPcm16(Uint8List pcm, {int sampleRate = voiceSampleRate}) {
       .takeBytes();
 }
 
+/// [wavFromPcm16] 出的一段有多少秒，不足一秒算一秒。
+int wavSeconds(Uint8List wav) => (math.max(0, wav.length - 44) / voiceBytesPerSecond).ceil();
+
 /// 一段 16 位 PCM 的响度，0 到 1。
 ///
 /// 按均方根换成 dBFS，再把 −55 到 −15 dB 线性铺到 0 到 1：安静的房间在 −55 dB 以下，

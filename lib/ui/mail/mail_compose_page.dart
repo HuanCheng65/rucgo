@@ -9,6 +9,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../agent/llm_client.dart' show ChatCancelled;
 import '../../agent/mail_draft.dart';
 import '../../agent/mail_writer.dart';
+import '../../agent/model_usage.dart';
 import '../../design/components.dart';
 import '../../design/floating.dart';
 import '../../design/menu.dart';
@@ -204,7 +205,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         name = null;
       }
       final result = await reviseMail(
-        ref.read(chatModelFactoryProvider)(config.llm),
+        ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.write)),
         body: body,
         instruction: text,
         now: ref.read(assistantClockProvider)(),

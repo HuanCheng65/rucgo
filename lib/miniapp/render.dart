@@ -88,13 +88,24 @@ class MiniRenderer {
 
   List<Widget> children(MiniNode n) => [for (final c in n.children) build(c)];
 
+  /// 放进详情时照一行画的。
+  static const _rows = {'Row', 'Toggle'};
+
+  /// 放进 App 里的几块：拆开一次交回的几块、`Original` 和它的位置，丢掉空的。
+  static Iterable<MiniNode> _loose(MiniNode n) sync* {
+    if (n.type == 'Pieces' || n.type == 'Original' || n.type.startsWith('Original.')) {
+      for (final c in n.children) {
+        yield* _loose(c);
+      }
+    } else if (n.type != 'Empty') {
+      yield n;
+    }
+  }
+
   /// 放进 App 空位里的一块（见 plugins/ui.dart 的 SlotPoint）：行自成一组，分组照所在的面板或页面画，
   /// 积木留出边距。
   Widget pieces(MiniNode root, {required bool sheet}) {
-    final items = [
-      for (final c in root.type == 'Pieces' ? root.children : [root])
-        if (c.type != 'Empty') c,
-    ];
+    final items = [..._loose(root)];
     if (items.isEmpty) return const SizedBox.shrink();
     Widget group(String? title, List<MiniNode> kids) => sheet
         ? RucSheetGroup(
@@ -125,7 +136,7 @@ class MiniRenderer {
     }
 
     for (final n in items) {
-      if (n.type == 'Row') {
+      if (_rows.contains(n.type)) {
         rows.add(n);
         continue;
       }
@@ -151,16 +162,32 @@ class MiniRenderer {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final n in root.type == 'Pieces' ? root.children : [root])
-            if (n.type == 'Row')
+          for (final n in _loose(root))
+            if (_rows.contains(n.type))
               _At(place: _Place.card, child: build(n))
-            else if (n.type != 'Empty')
+            else
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
                 child: _At(place: _Place.nested, child: build(n)),
               ),
         ],
       );
+
+  /// 放进一条里面的一个位置（课程块、列表项）：[across] 横着排，否则竖着排、靠左，都只占自己的大小。
+  Widget small(MiniNode root, {required bool across}) {
+    final kids = [
+      for (final n in _loose(root)) _At(place: _Place.inline, child: build(n)),
+    ];
+    if (kids.length == 1) return kids.single;
+    return across
+        ? Wrap(spacing: Gap.xs, runSpacing: Gap.xs, crossAxisAlignment: WrapCrossAlignment.center, children: kids)
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Gap.xs,
+            children: kids,
+          );
+  }
 
   static Key? _key(MiniNode n) => switch (n.key) {
         null => null,
@@ -414,8 +441,44 @@ Color? miniColor(RucColors c, String? name) => switch (name) {
       'warning' => c.warning,
       'accent' => c.brand,
       'onAccent' => c.surface,
-      _ => null,
+      _ => switch (courseTone(name)) {
+          final int i => c.courses[i % c.courses.length].surface,
+          null => null,
+        },
     };
+
+/// 课程的颜色 `course0`～`course19`：色板里第几个。别的名字为 null。
+int? courseTone(Object? name) =>
+    name is String && name.startsWith('course') ? int.tryParse(name.substring('course'.length))?.abs() : null;
+
+/// 有底色的一块（课程块、考试）里默认的字色与字号：应用加的字没写就用这个，才和原来的字是一套。
+class MiniInk extends InheritedWidget {
+  const MiniInk({super.key, this.ink, this.role = MiniInkRole.body, required super.child});
+
+  /// 为 null 时照平常的颜色。
+  final Color? ink;
+  final MiniInkRole role;
+
+  static MiniInk? of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<MiniInk>();
+
+  /// 写着的颜色：深浅几档的字在有底色的地方照 [ink] 取。
+  Color? tone(RucColors c, String? name) {
+    final ink = this.ink;
+    if (ink == null) return miniColor(c, name);
+    return switch (name) {
+      null || 'primary' => ink,
+      'secondary' => ink.withValues(alpha: 0.75),
+      'tertiary' => ink.withValues(alpha: 0.6),
+      _ => miniColor(c, name),
+    };
+  }
+
+  @override
+  bool updateShouldNotify(MiniInk old) => ink != old.ink || role != old.role;
+}
+
+/// 没写 role 的字多大。
+enum MiniInkRole { body, meta, cell }
 
 /// Material 3 的文字角色对到 RucTypography。
 TextStyle miniRole(RucTypography t, String? role) => switch (role) {
@@ -836,8 +899,13 @@ class _NodeView extends StatelessWidget {
       case 'Box':
         return _Box(n, r);
       case 'Text':
-        var style = miniRole(t, n.str('role'));
-        if (miniColor(c, n.str('tone')) case final Color color) {
+        final ink = MiniInk.of(context);
+        var style = switch (ink?.role) {
+          MiniInkRole.meta when n.str('role') == null => t.rowMeta,
+          MiniInkRole.cell when n.str('role') == null => t.cellMeta,
+          _ => miniRole(t, n.str('role')),
+        };
+        if (ink?.tone(c, n.str('tone')) ?? miniColor(c, n.str('tone')) case final Color color) {
           style = style.copyWith(color: color);
         } else if (_OnAccent.of(context)) {
           style = style.copyWith(color: c.surface);
@@ -872,7 +940,9 @@ class _NodeView extends StatelessWidget {
         );
       case 'Icon':
         return Icon(miniIcon(n.str('name')) ?? Icons.help_outline,
-            size: n.number('size')?.toDouble() ?? 20, color: miniColor(c, n.str('tone')) ?? c.textSecondary);
+            size: n.number('size')?.toDouble() ??
+                switch (MiniInk.of(context)?.role) { MiniInkRole.cell => 12, MiniInkRole.meta => 16, _ => 20 },
+            color: MiniInk.of(context)?.tone(c, n.str('tone')) ?? miniColor(c, n.str('tone')) ?? c.textSecondary);
       case 'Image':
         final src = Uri.tryParse(n.str('src') ?? '');
         final radius = miniRadius(n.str('radius'));
@@ -1576,19 +1646,26 @@ class _Badge extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final tone = n.str('tone');
+    // 课程、考试那样有底色的块里，橙绿红的字看不清，用那一块的字色。
+    final ink = switch (MiniInk.of(context)?.ink) { final i? when i != c.textPrimary => i, _ => null };
     final fg = switch (tone) {
+      _ when ink != null => ink,
       'warning' => c.warning,
       'positive' => c.positive,
       'neutral' => c.textSecondary,
       _ => c.brandOnMuted,
     };
     final bg = switch (tone) {
+      _ when ink != null => ink.withValues(alpha: .12),
       'warning' || 'positive' => fg.withValues(alpha: .12),
       'neutral' => c.surfaceMuted,
       _ => c.brandMuted,
     };
     return Align(
       alignment: AlignmentDirectional.centerStart,
+      // 放在一条里面（标题后面、说明下面）时只占自己的大小。
+      widthFactor: _At.of(context) == _Place.inline ? 1 : null,
+      heightFactor: _At.of(context) == _Place.inline ? 1 : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
         decoration: ShapeDecoration(color: bg, shape: rucShape(Radii.mark)),
@@ -2236,15 +2313,20 @@ class _Box extends StatelessWidget {
     );
     // 放在强调色上的字默认用反色。
     final onAccent = n.str('bg') == 'accent';
-    return _OnAccent(
-      on: onAccent,
-      child: Material(
-        color: bg ?? Colors.transparent,
-        shape: rucShape(radius),
-        clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
-        child: onPress == null ? child : InkWell(onTap: onPress, child: child),
-      ),
+    final course = courseTone(n.str('bg'));
+    Widget box = Material(
+      color: bg ?? Colors.transparent,
+      shape: rucShape(radius),
+      clipBehavior: radius > 0 ? Clip.antiAlias : Clip.none,
+      child: onPress == null ? child : InkWell(onTap: onPress, child: child),
     );
+    // 自己有底色的里面不再照外面那一块的字色；课程的颜色带着它那一套字色。
+    if (course != null) {
+      box = MiniInk(ink: c.courses[course % c.courses.length].text, child: box);
+    } else if (bg != null && MiniInk.of(context)?.ink != null) {
+      box = MiniInk(role: MiniInk.of(context)!.role, child: box);
+    }
+    return _OnAccent(on: onAccent, child: box);
   }
 }
 

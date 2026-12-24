@@ -435,3 +435,24 @@ extension SourceRef on Ref {
     }
   }
 }
+
+/// 要一份新鲜的 [provider]：没过期、或者正在取，就用手上的（等它取完）；否则作废、
+/// 再等它取完。autoDispose 的那些（预约）要有人听着才不会取到一半就被丢掉，所以
+/// 听着等。
+Future<T> freshOf<T>(ProviderContainer c, FutureProvider<T> provider) async {
+  final ledger = c.read(sourceLedgerProvider.notifier);
+  Future<T> settle() async {
+    if (!ledger.isFresh(provider) && !ledger.isLoading(provider)) c.invalidate(provider);
+    final sub = c.listen(provider.future, (_, _) {});
+    try {
+      return await sub.read();
+    } finally {
+      sub.close();
+    }
+  }
+
+  final value = await settle();
+  // 头一回取，给出来的可能是盘上的旧快照（过期了的先给旧的，见 [SourceRef.source]）：
+  // 要的是新的，再取一次。
+  return ledger.staleFromDisk(provider) ? settle() : value;
+}

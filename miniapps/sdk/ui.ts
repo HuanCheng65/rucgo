@@ -13,7 +13,9 @@ export type Gap = 'xs' | 's' | 'm' | 'l' | 'xl' | 'xxl';
 export type Radius = 'card' | 'control' | 'inner' | 'mark' | 'pill';
 export type Tone =
   | 'primary' | 'secondary' | 'tertiary' | 'surface' | 'surfaceMuted' | 'background'
-  | 'positive' | 'warning' | 'accent' | 'onAccent';
+  | 'positive' | 'warning' | 'accent' | 'onAccent'
+  /** 课程的颜色，取自课表上那节课的 color；做底色时里面的字自动用配套的字色。 */
+  | `course${number}`;
 export type TextRole =
   | 'displayLarge' | 'displayMedium' | 'displaySmall'
   | 'headlineLarge' | 'headlineMedium' | 'headlineSmall'

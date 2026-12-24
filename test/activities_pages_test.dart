@@ -13,6 +13,7 @@ import 'package:rucgo/ui/activities/activities_page.dart';
 import 'package:rucgo/ui/activities/activity_page.dart';
 import 'package:rucgo/ui/activities/scores_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'support/fills.dart';
 
 /// 活动几页用脱敏样本走一遍：列表、报名前确认联系方式、取消前确认、办不了的转网页。
 
@@ -136,6 +137,7 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo, {_Prefs? prefs}
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
+      builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: page,
@@ -383,5 +385,11 @@ void main() {
     // 另两条记录的活动查了详情里的类别，样本详情是读书活动。
     expect(repo.calls, containsAll(['type 90002', 'type 90004']));
     expect(find.text('“进学蓄德”读书活动'), findsOneWidget);
+  });
+
+  testWidgets('应用能往活动卡里放东西', (tester) async {
+    await installFills(tester);
+    await _show(tester, const ActivitiesPage(), _Repo(state: _open));
+    await expectFills(tester, 'activities');
   });
 }

@@ -216,6 +216,8 @@ flutter:
     # 资讯订阅的官网来源目录：每个学院一条配置，加学院只改这份 JSON。
     - assets/news/
     - assets/agent/
+    # 各模型的价格，算用量花了多少。更新渠道上有更新的就用那份。
+    - assets/model/
     # 迷你应用技术验证（只在验证分支上）。
     - assets/miniapp_spike/
     # 迷你应用运行时。

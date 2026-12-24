@@ -80,6 +80,12 @@ class FakeData implements AssistantData {
     );
   }
 
+  /// 作业与课件。没给的取到就抛。
+  CourseWork? work;
+
+  @override
+  Future<CourseWork> courseWork() async => work ?? (throw const NotProvided('作业'));
+
   @override
   Future<List<AgendaEvent>> agendaAhead() async => ahead;
 

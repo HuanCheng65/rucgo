@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agenda/agenda.dart';
 import '../../agent/campus/images.dart';
 import '../../agent/llm_client.dart';
+import '../../agent/model_usage.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
@@ -192,7 +193,7 @@ class _IntakeSheetState extends ConsumerState<IntakeSheet> {
         if (mounted) setState(() => _blocked = blocked);
         return;
       }
-      _model = ref.read(chatModelFactoryProvider)(config.llm);
+      _model = ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.add));
       final entries = await _ask(_model!);
       if (!mounted) return;
       for (final e in entries) {

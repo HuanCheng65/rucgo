@@ -127,7 +127,7 @@ final builtinFeatures = <AppFeature>[
     group: FeatureGroup.study,
     icon: Icons.calendar_view_week_rounded,
     label: (l10n) => l10n.tabTimetable,
-    open: (context) => _push(context, AppPages.timetable(const TimetablePage())),
+    open: (context) => _push(context, AppPages.agenda(const TimetablePage())),
     pinnable: false,
     offBarOnly: true,
   ),

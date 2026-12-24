@@ -426,6 +426,7 @@ class _Entry extends StatelessWidget {
         ExamsTopic() => Icons.edit_calendar_outlined,
         CardTopic() => Icons.credit_card_rounded,
         CreditProgressTopic() => Icons.donut_large_rounded,
+        CourseWorkTopic() => Icons.assignment_outlined,
         CourseSearchTopic() => Icons.manage_search_rounded,
         FinanceTopic() => Icons.payments_outlined,
         CrowdTopic() => Icons.groups_outlined,

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/llm_client.dart';
 import '../agent/mail_translate.dart';
+import '../agent/model_usage.dart';
 import '../mail/mail_client.dart';
 import '../mail/mail_pieces.dart';
 import 'assistant_config.dart';
@@ -183,6 +184,7 @@ class MailTranslator extends Notifier<MailTranslation> {
           apiKey: config.apiKey,
           model: config.model,
           thinking: ThinkingEffort.low,
+          use: const ModelUse(ModelUseKind.translate),
         )),
         pieces: _parts.pieces,
         target: _target,

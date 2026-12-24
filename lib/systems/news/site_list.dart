@@ -46,7 +46,7 @@ Uri? _next(Document document, SiteSystem system, Uri pageUrl, int page) {
       final next = pageUrl.resolve('index$page.htm');
       final linked = document.querySelectorAll('a[href]').any((a) {
         final href = a.attributes['href']!.trim();
-        return href.isNotEmpty && pageUrl.resolve(href) == next;
+        return href.isNotEmpty && pageUrl.resolve(href).removeFragment() == next;
       });
       return linked ? next : null;
     case SiteSystem.vsb:

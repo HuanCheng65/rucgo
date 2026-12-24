@@ -253,6 +253,21 @@ class ChatTurnEntry extends TaskLogEntry {
   /// 这一问停在 Remi 的提问上：问题与选项。重开后还能接着答。
   final ({String question, List<String> options})? ask;
 
+  /// 同一问，卡换成 [cards]。
+  ChatTurnEntry withCards(List<CardSnapshot> cards) => ChatTurnEntry(
+        at,
+        question: question,
+        answer: answer,
+        steps: steps,
+        cards: cards,
+        status: status,
+        asked: asked,
+        headline: headline,
+        ask: ask,
+        groups: groups,
+        reply: reply,
+      );
+
   /// [cards] 按放出它们的卡分组，每组几张（只供看的卡为 0）。与 [reply] 一起写；
   /// 以前的记录没有。
   final List<int>? groups;

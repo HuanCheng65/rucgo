@@ -15,7 +15,7 @@ void main() {
 
   test('整页、数据、办理前后各说各的，同名的只说一次', () {
     final lines = changeLines({
-      'wraps': ['page.today@1', 'timetable.block@1', 'timetable.lesson@1'],
+      'wraps': ['page.today@1', 'agenda.lesson@1', 'agenda.event@1'],
       'hooks': [
         {'kind': 'after', 'name': 'data.grades@1'},
         {'kind': 'before', 'name': 'action.space.book@1'},
@@ -24,7 +24,7 @@ void main() {
     });
     expect([for (final (_, text) in lines) text], [
       '接管整个页面，原内容可能不再显示：今天',
-      '改动部分界面：课表',
+      '改动部分界面：日程',
       '改动数据的内容：成绩',
       '办理前检查，可阻止办理：预约空间',
       '办理后获取结果：预约空间',

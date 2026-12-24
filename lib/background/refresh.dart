@@ -28,6 +28,7 @@ import '../state/dependencies.dart';
 import '../state/grade_watch.dart';
 import '../state/graduate.dart';
 import '../state/hall.dart';
+import '../state/model_usage.dart' show remindOfUsage;
 import '../state/identity.dart';
 import '../state/obe.dart';
 import '../state/obe_book.dart';
@@ -36,33 +37,15 @@ import '../state/portal.dart';
 import '../state/repair.dart';
 import '../state/smartcard.dart';
 import '../state/tasks.dart';
+import '../state/plugins.dart' show serviceRevisionProvider;
+import '../state/triggers.dart';
+import '../plugins/triggers.dart' show agentTriggers;
 import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../systems/smartcard/smartcard.dart' show TradeKind;
 import '../widgets/widget_snapshot.dart';
 import 'refresh_log.dart';
-import 'worker.dart' show scheduleTaskWake;
-
-/// 要一份新鲜的 [provider]：没过期、或者正在取，就用手上的（等它取完）；否则作废、
-/// 再等它取完。autoDispose 的那些（预约）要有人听着才不会取到一半就被丢掉，所以
-/// 听着等。
-Future<T> _fresh<T>(ProviderContainer c, FutureProvider<T> provider) async {
-  final ledger = c.read(sourceLedgerProvider.notifier);
-  Future<T> settle() async {
-    if (!ledger.isFresh(provider) && !ledger.isLoading(provider)) c.invalidate(provider);
-    final sub = c.listen(provider.future, (_, _) {});
-    try {
-      return await sub.read();
-    } finally {
-      sub.close();
-    }
-  }
-
-  final value = await settle();
-  // 头一回取，给出来的可能是盘上的旧快照（过期了的先给旧的，见 [SourceRef.source]）：
-  // 要的是新的，再取一次。
-  return ledger.staleFromDisk(provider) ? settle() : value;
-}
+import 'worker.dart' show scheduleTaskWake, scheduleTriggerWake;
 
 /// 冷启动首帧之后的轻量一遍：只取「今天」页的「此刻」替没放的磁贴说话要用的源（日程、
 /// 余额、电量、预约、办事大厅申请）。新鲜的、正在取的不另发请求。考试、成绩、报修
@@ -77,16 +60,20 @@ void warmUp(ProviderContainer c) {
     dormPowerProvider,
     myReservationsProvider,
   ]) {
-    _fresh(c, provider).ignore();
+    freshOf(c, provider).ignore();
   }
   // 本机的日程与待办：改了就重排提醒、重写小组件、同步系统日历。
   keepStoredAgenda(c).ignore();
   // 打开 App 时查一遍自动任务（说明：打开 App 时也会检查）。登录态没了是预料之中的：
   // 前台别处会提示重新登录，任务下一遍再查。别的错交给 Zone 的错误处理。
   unawaited(runTaskBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
+  // 插件登记的到点要做的事：错过的现在补；插件开了、关了再看一遍，排好下一次叫醒。
+  void triggers() => unawaited(runTriggerBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
+  triggers();
+  c.listen(serviceRevisionProvider(agentTriggers), (_, _) => triggers());
   // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
   // 打开过那一页的人，第一次取到时就把现在的样子当起点。
-  _fresh(c, hallApplicationsProvider)
+  freshOf(c, hallApplicationsProvider)
       .then((applications) => c.read(hallSourceProvider).start(applications, hallSeenCursor))
       .ignore();
 }
@@ -100,6 +87,8 @@ Future<RefreshOutcome> refreshAll(ProviderContainer c, {bool Function()? yieldTo
   // OBE 有自己的账号，学校那边要重新登录时照样查。
   final skip = outcome == RefreshOutcome.yielded || outcome == RefreshOutcome.offline || (yieldTo?.call() ?? false);
   if (!skip) await watchObe(c);
+  // 记账时当场看过一次；那时没有通知权限、后台进程先没了的在这里补。
+  await remindOfUsage(c);
   return outcome;
 }
 
@@ -143,12 +132,12 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
     final batches = <List<Future<void> Function()>>[
       [
         // 日程：上课提醒与课程小组件。
-        () => _fresh(c, scheduleOutlookProvider),
+        () => freshOf(c, scheduleOutlookProvider),
       ],
       [
         // 余额、电量：阈值提醒与校园卡小组件。
-        () => allowClosed(() => _fresh(c, cardAccountProvider)),
-        () => allowClosed(() => _fresh(c, dormPowerProvider)),
+        () => allowClosed(() => freshOf(c, cardAccountProvider)),
+        () => allowClosed(() => freshOf(c, dormPowerProvider)),
         // 有应用或自动任务等着新流水、新通知时，多取这两样（比出事件见 EventObserver）。
         () => allowClosed(() => _eventSources(c)),
       ],
@@ -160,7 +149,7 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
         // 预约：校友身份进不了预约系统（AccessDenied），那时没有预约可提醒。
         () async {
           try {
-            await _fresh(c, myReservationsProvider);
+            await freshOf(c, myReservationsProvider);
           } on AccessDenied {
             // 这个身份用不了预约，也就没有预约要提醒、要显示。
           }
@@ -171,7 +160,7 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
         if (level == StudyLevel.undergraduate && c.read(sessionManagerProvider).webView)
           () async {
             try {
-              await _fresh(c, examsProvider);
+              await freshOf(c, examsProvider);
             } on SessionExpired catch (e) {
               if (e.system != undergraduateSystem) rethrow;
             }
@@ -182,6 +171,10 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
       [
         // 自动任务：各自的检查、办理与通知。
         () => runTaskBatch(c),
+      ],
+      [
+        // 插件登记的到点要做的事（简报、后台检查）。
+        () => runTriggerBatch(c),
       ],
     ];
     for (final batch in batches) {
@@ -210,14 +203,14 @@ Future<RefreshOutcome> _refreshSchool(ProviderContainer c, {bool Function()? yie
 Future<void> _eventSources(ProviderContainer c) async {
   final demand = await eventDemand(c);
   if (demand.contains(EventKinds.cardTrade)) {
-    final account = await _fresh(c, cardAccountProvider);
+    final account = await freshOf(c, cardAccountProvider);
     final last = account.lastTradeAt?.toIso8601String();
     if (last != null && last != await appEventLog.mark(_lastTradeMark)) {
-      await _fresh(c, monthTradesProvider((thisMonth(), TradeKind.all)));
+      await freshOf(c, monthTradesProvider((thisMonth(), TradeKind.all)));
       await appEventLog.setMark(_lastTradeMark, last);
     }
   }
-  if (demand.contains(EventKinds.notice)) await _fresh(c, noticePreviewProvider);
+  if (demand.contains(EventKinds.notice)) await freshOf(c, noticePreviewProvider);
 }
 
 const _lastTradeMark = 'card.lastTradeAt';
@@ -234,7 +227,7 @@ Future<void> watchObe(ProviderContainer c) async {
     await c.read(storedTermProvider.future).then<void>((_) {}, onError: (_) {});
     final works = c.listen(obeWorksProvider, (_, _) {});
     try {
-      await _fresh(c, obeContentProvider);
+      await freshOf(c, obeContentProvider);
       await c.read(obeBookProvider.future);
       final matched = c.read(obeMatchedProvider).requireValue;
       final book = c.read(obeBookProvider.notifier);
@@ -264,7 +257,7 @@ Future<void> watchObe(ProviderContainer c) async {
 
 /// 与「推送过的」游标比，有新出的就发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _grades(ProviderContainer c) async {
-  await _fresh(c, gradesProvider);
+  await freshOf(c, gradesProvider);
   final records = await c.read(gradeRecordsProvider.future);
   final source = c.read(gradeSourceProvider);
   final changes = await source.changes(records, gradesNotifiedCursor);
@@ -278,7 +271,7 @@ Future<void> _grades(ProviderContainer c) async {
 
 /// 与「推送过的」游标比，有了结果的申请发一条。规矩与「我的申请」磁贴相同。
 Future<void> _applications(ProviderContainer c) async {
-  final applications = await _fresh(c, hallApplicationsProvider);
+  final applications = await freshOf(c, hallApplicationsProvider);
   final source = c.read(hallSourceProvider);
   final news = worthTelling(await source.changes(applications, hallNotifiedCursor));
   if (news.isEmpty) {
@@ -294,7 +287,7 @@ Future<void> _applications(ProviderContainer c) async {
 
 /// 与「推送过的」游标比，有了结果的报修发一条。第一次没有游标，把现在的样子当起点。
 Future<void> _repairs(ProviderContainer c) async {
-  final tickets = await _fresh(c, repairTicketsProvider);
+  final tickets = await freshOf(c, repairTicketsProvider);
   final source = c.read(repairSourceProvider);
   final news = repairNews(await source.changes(tickets, repairNotifiedCursor));
   if (news.isEmpty) {
@@ -313,6 +306,10 @@ Future<void> runTaskBatch(ProviderContainer c) async {
   final scheduler = c.read(reminderSchedulerProvider);
   return runTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
+
+/// 看一遍插件登记的到点要做的事，见 [runTriggers]。
+Future<void> runTriggerBatch(ProviderContainer c) =>
+    runTriggers(c, wakeAt: c.read(triggerWakeProvider), l10n: () => c.read(reminderSchedulerProvider).l10n);
 
 /// 有新事件了：等这几类事件的自动任务各跑一次。没有这样的任务就什么也不碰。
 Future<void> runEventTaskBatch(ProviderContainer c, Set<String> kinds) async {
@@ -343,6 +340,9 @@ Future<void> planTaskNoticeBatch(ProviderContainer c) async {
 
 /// 到点叫醒一遍后台。前台直接登记；后台那一遍换成记下、跑完再登记（见 `worker.dart`）。
 final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
+
+/// 同 [taskWakeProvider]，给插件登记的事。两边各排各的，谁也不盖掉谁。
+final triggerWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTriggerWake, name: 'triggerWake');
 
 TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
       // 设置 › 通知里关了自动任务：任务照跑、照记进任务对话，只是不发通知。

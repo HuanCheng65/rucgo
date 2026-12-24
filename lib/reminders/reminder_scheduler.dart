@@ -266,6 +266,10 @@ class ReminderScheduler {
   Future<bool> notifyCourseware(List<({String course, String name})> files) =>
       _notify(ReminderKind.courseware, files, (l10n, now) => coursewareReminder(l10n, files: files, now: now));
 
+  /// 模型这个月花的到了用户定的数。返回值同 [notifyGrades]。
+  Future<bool> notifyUsage({required int cap, required double automatic}) => _notify(
+      ReminderKind.usage, [cap], (l10n, now) => usageReminder(l10n, cap: cap, automatic: automatic, now: now));
+
   Future<bool> _notify(ReminderKind kind, List<Object?> news, Reminder Function(L10n l10n, DateTime now) reminder) =>
       _serial(kind, () async {
         if (news.isEmpty || !settings.isOn(kind)) return true;
@@ -273,6 +277,24 @@ class ReminderScheduler {
         final l10n = _l10n;
         await _deliver(reminder(l10n, _clock()), l10n);
         return true;
+      });
+
+  /// Remi 主动说了一段。[at] 在以后的排到那时，否则现在就发。[slot] 是当天第几条：不同的不互相盖掉。
+  Future<void> notifyRemi({required String title, required String body, required int slot, DateTime? at}) =>
+      _serial(ReminderKind.remi, () async {
+        if (!settings.isOn(ReminderKind.remi) || !await port.enabled()) return;
+        final l10n = _l10n;
+        final now = _clock();
+        final later = at != null && at.isAfter(now);
+        final reminder = Reminder(
+          id: ReminderKind.remi.idBase + slot,
+          kind: ReminderKind.remi,
+          at: later ? at : now,
+          title: title,
+          body: body,
+          target: const OpenRemi(),
+        );
+        later ? await port.schedule(_quiet(reminder, at), l10n) : await _deliver(reminder, l10n);
       });
 
   /// 后台取数撞上登录失效（[secondFactor] 为 true 是要二次身份验证）：发一条，当天

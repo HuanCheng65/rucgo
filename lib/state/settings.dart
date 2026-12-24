@@ -12,6 +12,8 @@ import 'activities.dart' show activityCampusKey;
 import 'assistant.dart' show AssistantKeys;
 import 'authorization.dart' show AuthKeys;
 import 'chat_history.dart' show ChatHistoryKeys;
+import 'model_usage.dart' show ModelUsageKeys;
+import 'proactive.dart' show ProactiveKeys;
 import 'dependencies.dart';
 import 'developer_mode.dart' show DeveloperKeys;
 import 'grade_watch.dart' show gradeWatchKeys;
@@ -20,6 +22,7 @@ import 'mailbox.dart' show MailboxKeys;
 import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
 import 'tasks.dart' show TaskKeys;
+import 'triggers.dart' show triggersKey;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
 import 'today_settings.dart' show TodaySettingsKeys;
@@ -134,6 +137,9 @@ abstract final class SettingKeys {
     ...VoiceKeys.all,
     ...RepairKeys.all,
     ...TaskKeys.all,
+    triggersKey,
+    ...ProactiveKeys.all,
+    ...ModelUsageKeys.all,
     visitorUsedKey,
     ...UsageKeys.all,
     ...TodaySettingsKeys.all,

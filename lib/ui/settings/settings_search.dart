@@ -13,6 +13,7 @@ import '../../state/assistant.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/mail.dart';
 import '../../state/places.dart';
+import '../../state/proactive.dart' show allyOnProvider;
 import '../../state/reminders.dart';
 import '../../state/settings.dart';
 import '../../state/today_settings.dart';
@@ -20,6 +21,7 @@ import '../../state/voice.dart';
 import '../../systems/canteen/canteen.dart';
 import '../../systems/local_data.dart';
 import '../../voice/speech_client.dart';
+import '../assistant/ally/ally_page.dart';
 import '../assistant/amap_settings_page.dart';
 import '../assistant/external_tools_page.dart';
 import '../assistant/assistant_model_page.dart';
@@ -28,6 +30,7 @@ import '../assistant/assistant_voice_page.dart';
 import '../mail/mail_account_page.dart';
 import '../mail/mail_labels.dart' show mailAccountName;
 import '../assistant/remi_mail_page.dart';
+import '../assistant/usage_page.dart';
 import '../mail/mail_prefs_page.dart';
 import 'about_page.dart';
 import 'account_page.dart';
@@ -93,6 +96,8 @@ List<SettingsEntry> settingsIndex(
   final graduate = watch(shownReminderKindsProvider)
       .contains(ReminderKind.grades);
   final obe = watch(shownReminderKindsProvider).contains(ReminderKind.homework);
+  final ally = watch(shownReminderKindsProvider).contains(ReminderKind.remi);
+  final allyOn = watch(allyOnProvider);
   final calendarOn = watch(calendarSyncProvider.select((s) => s.on));
   final chat = watch(assistantConfigProvider).value;
   final voice = watch(voiceConfigProvider).value;
@@ -131,6 +136,7 @@ List<SettingsEntry> settingsIndex(
       if (graduate) l10n.reminderGrades,
       if (obe) ...[l10n.reminderHomework, l10n.reminderCourseware],
       l10n.reminderApplications,
+      if (ally) l10n.assistantName,
       l10n.reminderTasks,
       for (final a in mailboxes) mailAccountName(l10n, a),
     ]),
@@ -188,9 +194,18 @@ List<SettingsEntry> settingsIndex(
       CampusPage.new,
       [for (final c in Campus.values) campusName(l10n, c)],
     ),
+    if (allyOn)
+      ...page([...remi, l10n.oneChatTitle], AllyPage.new, [
+        l10n.allyLevel,
+        l10n.allyNotices,
+        l10n.allyInterests,
+        l10n.allyQuiet,
+        l10n.allyOff,
+      ]),
     // Remi 的几页要等设置读出来才进得去。
     if (chat != null && voice != null) ...[
       ...page(remi, AssistantSettingsPage.new, [
+        l10n.oneChatTitle,
         l10n.assistantSettingsThinking,
         l10n.assistantMemoryUse,
         l10n.assistantMemoryListTitle,
@@ -220,6 +235,7 @@ List<SettingsEntry> settingsIndex(
         [l10n.assistantSettingsModel],
         ModelSettingsPage.new,
         [
+          l10n.usageTitle,
           l10n.assistantSettingsProvider,
           l10n.assistantSettingsBaseUrl,
           l10n.assistantSettingsApiKey,
@@ -228,6 +244,7 @@ List<SettingsEntry> settingsIndex(
           l10n.voiceSettingsService,
         ],
       ),
+      ...page([l10n.assistantSettingsModel, l10n.usageTitle], UsagePage.new, [l10n.usageCap]),
       ...page(
         [...remi, l10n.assistantSettingsThinking],
         ThinkingPage.new,

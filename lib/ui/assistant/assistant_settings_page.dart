@@ -18,6 +18,7 @@ import '../../state/voice.dart';
 import '../async_view.dart';
 import '../settings/plugin_settings.dart';
 import '../settings/settings_widgets.dart';
+import 'ally/ally_page.dart';
 import 'external_tools_page.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'remi_mail_page.dart';
@@ -71,6 +72,7 @@ class _Groups extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        SettingsHighlight(searchKey: l10n.oneChatTitle, child: const AllyEntry()),
         SettingsGroup(
           label: l10n.assistantSettingsConversation,
           children: [

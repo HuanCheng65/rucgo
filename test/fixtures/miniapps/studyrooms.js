@@ -777,9 +777,16 @@ var __app = (() => {
     return a(input);
   }
   function Original(props = {}) {
-    return g.__h("Original", props);
+    return g.__h("Original", props, props.children);
   }
+  Original.open = () => {
+  };
+  var part = (name) => (props) => g.__h(`Original.${name}`, null, props.children);
+  Original.AfterTitle = part("AfterTitle");
+  Original.BelowInfo = part("BelowInfo");
+  Original.TopRight = part("TopRight");
   var wraps = /* @__PURE__ */ new Map();
+  var twice = /* @__PURE__ */ new Set();
   function renderWrap(point, props, handlers) {
     const fn = wraps.get(point);
     if (!fn) return null;
@@ -799,6 +806,7 @@ var __app = (() => {
     return [{ t: el.type, p, c: expandWrap(el.children, handlers) }];
   }
   function handlersIn(v, handlers) {
+    if (v === Original.open) return { $h: -1 };
     if (typeof v === "function") {
       handlers.push(v);
       return { $h: handlers.length - 1 };
@@ -816,6 +824,10 @@ var __app = (() => {
     const out = {};
     for (const point of wraps.keys()) {
       if (point.startsWith("page.")) continue;
+      if (twice.has(point)) {
+        out[point] = [{ props: null, error: `${point} 写了几个 wrap，只有最后一个算数，合成一个` }];
+        continue;
+      }
       out[point] = (samples[point] ?? [null]).map((props) => {
         const before = unsaved.size;
         try {

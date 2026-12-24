@@ -204,10 +204,22 @@ class RucListRow extends StatelessWidget {
     this.badge,
     this.marked = false,
     this.trailing,
+    this.titleEnd,
+    this.below,
+    this.titleStyle,
     this.onTap,
   });
 
   final String title;
+
+  /// 跟在标题后面的；标题照旧换行。
+  final Widget? titleEnd;
+
+  /// 接在附注下面的，没有东西时自己不占高度。
+  final Widget? below;
+
+  /// 不给就是平常的标题样子。
+  final TextStyle? titleStyle;
 
   /// 标题下的附注。没有可说的就不给——空着一行只是白占位置。
   final String? meta;
@@ -227,6 +239,21 @@ class RucListRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
+    final name = Text.rich(
+                        TextSpan(children: [
+                          if (badge != null) ...[
+                            WidgetSpan(
+                              alignment: PlaceholderAlignment.middle,
+                              child: RucBadge(label: badge!),
+                            ),
+                            const TextSpan(text: ' '),
+                          ],
+                          TextSpan(text: title),
+                        ]),
+                        style: titleStyle ?? t.rowTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      );
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -251,25 +278,15 @@ class RucListRow extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text.rich(
-                        TextSpan(children: [
-                          if (badge != null) ...[
-                            WidgetSpan(
-                              alignment: PlaceholderAlignment.middle,
-                              child: RucBadge(label: badge!),
-                            ),
-                            const TextSpan(text: ' '),
-                          ],
-                          TextSpan(text: title),
-                        ]),
-                        style: t.rowTitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      if (titleEnd case final Widget end)
+                        Row(mainAxisSize: MainAxisSize.min, children: [Flexible(child: name), end])
+                      else
+                        name,
                       if (meta case final String meta when meta.isNotEmpty) ...[
                         const SizedBox(height: 3),
                         Text(meta, style: t.rowMeta),
                       ],
+                      ?below,
                     ],
                   ),
                 ),
@@ -510,6 +527,8 @@ class RucChip extends StatelessWidget {
               child: Text(
                 label,
                 key: ValueKey(label),
+                // 两种字的行高不同：撑成一样高，选中时胶囊不缩、同一排的不错开。
+                strutStyle: StrutStyle.fromTextStyle(t.rowTitle, forceStrutHeight: true),
                 style: (selected ? t.button : t.rowTitle)
                     .copyWith(color: Color.lerp(c.textPrimary, c.surface, on)),
               ),
@@ -780,6 +799,7 @@ class RucButton extends StatelessWidget {
     this.muted = false,
     this.busy = false,
     this.hug = false,
+    this.pill = false,
   });
 
   final String label;
@@ -789,6 +809,9 @@ class RucButton extends StatelessWidget {
 
   /// 按字的宽放（与别的东西排在一行里），左右留白由按钮自己带；不给就照父级的宽撑满。
   final bool hug;
+
+  /// 两头圆，给整页只有这一个动作的介绍页用。
+  final bool pill;
 
   /// 放在白底面板上的次要按钮用浅灰底：白底按钮在白底上看不出是按钮。
   final bool muted;
@@ -812,7 +835,7 @@ class RucButton extends StatelessWidget {
         enabled: enabled,
         child: Material(
           color: bg,
-          shape: rucShape(Radii.control),
+          shape: pill ? const StadiumBorder() : rucShape(Radii.control),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),

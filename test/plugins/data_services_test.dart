@@ -13,10 +13,12 @@ import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/miniapp/hosts.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/plugins/data_services.dart';
+import 'package:rucgo/plugins/hook_trial.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/assistant_data_provider.dart';
 import 'package:rucgo/state/capabilities.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/hook_inputs.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/plugged.dart';
 import 'package:rucgo/state/plugins.dart';
@@ -258,6 +260,22 @@ void main() {
     }, school);
     expect(added.meetings.single.weeksLabel, '1-2,4');
     expect(tintsFor(added, const CourseTints.empty(), slots: 8).slots, hasLength(1));
+  });
+
+  test('试跑用的真实数据是应用改之前的：装着的那一版不会先改一遍', () async {
+    await save(moved());
+    UserApps.installed = const [rescheduleApp];
+    final c = open();
+    for (final service in ['data.timetable@1', 'data.schedule@1']) {
+      final input = await realHookInput(c, service);
+      Object? given;
+      final trial = HookTrial(app: 'x', call: (_, args, result) async => given = result)..real = (_) async => input;
+      final r = await trial.run((index: 0, kind: 'after', name: service));
+      expect((r.error, r.text), (null, '没有改动。'));
+      expect('$given', contains('并行计算'));
+      if (service == 'data.timetable@1') expect('$given', isNot(contains('公教一楼1201')));
+    }
+    expect(await realHookInput(c, 'agent.prompt.turn@1'), isNull);
   });
 
   test('没有插件时交出的就是学校那一份', () async {
