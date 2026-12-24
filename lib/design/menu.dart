@@ -107,7 +107,7 @@ double _estimatedHeight(List<List<RucMenuItem>> groups, {required bool header}) 
 /// 挂在一个按钮上的菜单，点按钮打开。
 ///
 /// [triggerBuilder] 画那个按钮，点它时调交过来的 `toggle`。
-class RucMenu extends StatefulWidget {
+class RucMenu extends StatefulWidget implements RucBarItem {
   const RucMenu({
     super.key,
     required this.groups,

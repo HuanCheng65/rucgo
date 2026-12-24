@@ -9,7 +9,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../debug/render_switches.dart';
 import 'components.dart';
 import 'floating.dart';
-import 'menu.dart';
 import 'motion.dart';
 import 'motion_kit.dart';
 import 'tokens.dart';
@@ -480,7 +479,7 @@ class RucSystemBars extends StatelessWidget {
 /// 是它。
 ///
 /// 玻璃只用在浮在内容上面的这一层（顶栏按钮、底栏）；列表与卡片保持实色。
-class RucBarAction extends StatelessWidget {
+class RucBarAction extends StatelessWidget implements RucBarItem {
   const RucBarAction({
     super.key,
     required this.icon,
@@ -614,7 +613,7 @@ class RucBarAction extends StatelessWidget {
   }
 }
 
-/// 顶栏右侧多个相邻 [RucBarAction]（与打开菜单的 [RucMenu]）合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
+/// 顶栏右侧多个相邻的按钮（[RucBarItem]）合并为一枚共享液态玻璃胶囊（对齐 Apple HIG 工具栏分组）。
 class _GroupedBarActions extends StatelessWidget {
   const _GroupedBarActions(this.actions);
 
@@ -674,33 +673,58 @@ class _TopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-      // 让开时往上滑进状态栏底下，裁在状态栏下缘：不压到时间与电量上。
-      child: ClipRect(
-        child: SizedBox(
-          height: barHeight,
-          child: ValueListenableBuilder<double>(
-            valueListenable: shift,
-            builder: (context, shift, child) {
-              final hidden = (shift / barHeight).clamp(0.0, 1.0);
-              return Transform.translate(
+      child: SizedBox(
+        height: barHeight,
+        child: ValueListenableBuilder<double>(
+          valueListenable: shift,
+          builder: (context, shift, child) {
+            final hidden = (shift / barHeight).clamp(0.0, 1.0);
+            return ClipRect(
+              clipper: _BarClipper(shift),
+              clipBehavior: shift > 0 ? Clip.hardEdge : Clip.none,
+              child: Transform.translate(
                 offset: Offset(0, -shift),
                 child: Opacity(opacity: 1 - hidden, child: child),
-              );
-            },
-            child: _BarRow(
-              titleOpacity: titleOpacity,
-              title: title,
-              leading: leading,
-              actions: actions,
-              statusInset: false,
-              onClose: onClose,
-              child: child,
-            ),
+              ),
+            );
+          },
+          child: _BarRow(
+            titleOpacity: titleOpacity,
+            title: title,
+            leading: leading,
+            actions: actions,
+            statusInset: false,
+            onClose: onClose,
+            child: child,
           ),
         ),
       ),
     );
   }
+}
+
+/// 顶栏让开时往上滑进状态栏底下，裁在状态栏下缘：不压到时间与电量上。
+///
+/// 只裁上边。玻璃的阴影和按住时撑大的那一圈都超出这一行，左右和下边要留给它们；停着
+/// 不动时上边也不裁。刚开始滑的一小段里，裁切的边从阴影之外移到状态栏下缘，阴影不会
+/// 一下子少掉一截。
+class _BarClipper extends CustomClipper<Rect> {
+  const _BarClipper(this.shift);
+
+  final double shift;
+
+  /// 玻璃的阴影往上最多到这么远。
+  static const _shade = 16.0;
+
+  /// 比按住拖动时撑大的那一圈远得多，等于不裁。
+  static const _open = 400.0;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-_open, math.min(0, shift - _shade), size.width + _open, size.height + _open);
+
+  @override
+  bool shouldReclip(_BarClipper oldClipper) => oldClipper.shift != shift;
 }
 
 /// 顶栏的那一行：状态栏的高度，加上 [barHeight] 高的返回键、小标题与动作。
@@ -781,7 +805,7 @@ class _BarRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (actions.length > 1 && actions.every((a) => a is RucBarAction || a is RucMenu))
+            if (actions.length > 1 && actions.every((a) => a is RucBarItem))
               _GroupedBarActions(actions)
             else
               ...actions,

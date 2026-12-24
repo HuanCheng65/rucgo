@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/floating.dart';
 import '../../design/menu.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -23,7 +24,7 @@ import '../user_apps.dart';
 import 'build_job.dart';
 import 'build_screen.dart';
 
-class UserAppMenu extends ConsumerWidget {
+class UserAppMenu extends ConsumerWidget implements RucBarItem {
   const UserAppMenu({super.key, required this.app});
 
   final MiniAppManifest app;
