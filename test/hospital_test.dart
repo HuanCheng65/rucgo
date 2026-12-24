@@ -83,6 +83,18 @@ void main() {
       expect(() => parseBookings('<html>登录</html>'), throwsFormatException);
     });
 
+    test('前面有取消了的，后面挂上的那条照样读到，各用各的取消键', () {
+      final list = parseBookings(hospitalBookings([
+        hospitalBookingBlock(state: '取消', department: '外科', at: '2026-12-30 15:44', cancel: false),
+        hospitalBookingBlock(department: '内科', at: '2026-12-28 14:00'),
+      ]));
+      expect(list, hasLength(2));
+      final active = list.singleWhere((b) => b.active);
+      expect((active.department, active.start), ('内科', DateTime(2026, 12, 28, 14)));
+      expect(active.cancelKey, isNotNull);
+      expect(list.singleWhere((b) => !b.active).cancelKey, isNull);
+    });
+
     test('报错里没有网页原文', () {
       for (final read in [parseBookings, parseVisits, parseBills, parseCheckups, parseCheckupPdf, HospitalIdentity.fromHome]) {
         expect(
@@ -170,7 +182,9 @@ void main() {
     test('就诊记录：同一天的门诊与收费合成一条，新的在前', () async {
       final repo = _repo(HospitalServer());
       final records = await repo.records();
-      expect(records.map((r) => r.date), [DateTime(2026, 12, 9), DateTime(2026, 11, 18), DateTime(2026, 9, 8)]);
+      expect(records.map((r) => r.date), [
+        DateTime(2026, 12, 9), DateTime(2026, 11, 18), DateTime(2026, 9, 8), DateTime(2025, 9, 9), //
+      ]);
       final first = records.first as OutpatientRecord;
       expect((first.departments.single, first.cents), ('皮肤科', 4620));
       expect((records[1] as OutpatientRecord).cents, isNull);
