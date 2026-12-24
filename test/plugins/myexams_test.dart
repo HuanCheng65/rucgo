@@ -49,7 +49,7 @@ final _school = Exam(
   room: '明德楼0302',
   seat: null,
   session: '1',
-  weekday: 1,
+  weekday: _start.weekday,
   className: null,
   conflict: false,
 );

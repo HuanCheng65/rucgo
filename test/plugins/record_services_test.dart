@@ -92,6 +92,37 @@ void main() {
     );
   });
 
+  test('学校只给开考时刻的考试：不带结束时间，改日期、改考场都照样', () {
+    final (batch, first) = (school.exams.first.$1, school.exams.first.$2.first);
+    final exams = [
+      (
+        batch,
+        [
+          Exam(
+            course: '数值分析',
+            time: '2026-12-28 14:00',
+            session: '第一周下午',
+            weekday: DateTime.monday,
+            room: first.room,
+            seat: null,
+            className: null,
+            conflict: false,
+          ),
+        ],
+      ),
+    ];
+    final json = _json(examsDataJs, exams).single;
+    expect((json['date'], json['from'], json['to']), ('2026-12-28', '14:00', null));
+    final moved = examsDataJs.decodeResult([
+      {...json, 'date': '2026-12-29', 'room': '明德楼0101'},
+    ], exams).single.$2.single;
+    expect((moved.time, moved.slot?.endKnown), ('2026-12-29 14:00', false));
+    final timed = examsDataJs.decodeResult([
+      {...json, 'to': '16:00'},
+    ], exams).single.$2.single;
+    expect((timed.time, timed.slot?.endKnown), ('2026-12-28 14:00-16:00', true));
+  });
+
   test('考试改了，考试页与日程一起变；停用就恢复，不重新联网', () async {
     final repo = _School();
     final c = ProviderContainer(
