@@ -131,7 +131,7 @@ class AllyLooked {
 
   /// [source] 在 [at] 发来的一条，是不是还没看过的简报或变化提醒。
   bool missed(String? source, DateTime at) {
-    if (source != briefingSource && source != changesSource) return false;
+    if (source != briefingSource && source != changesSource && source != childSource) return false;
     final last = _ref.read(preferencesProvider).getString(ProactiveKeys.looked);
     return last == null || at.isAfter(DateTime.parse(last));
   }

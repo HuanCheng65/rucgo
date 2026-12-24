@@ -296,8 +296,8 @@ CardSnapshot _settled(CardSnapshot card) => switch (card.record) {
       _ => card,
     };
 
-/// 最后一问还有没办完的卡片。
-bool hasOpenCards(List<ChatTurn> turns) => switch (turns.whereType<ReplyTurn>().lastOrNull) {
+/// 最后一问还有没办完的卡片。别处放进来的不算一问，它的卡片跟着自己的任务走。
+bool hasOpenCards(List<ChatTurn> turns) => switch (turns.whereType<ReplyTurn>().where((r) => r.source == null).lastOrNull) {
       final ReplyTurn reply => reply.cards.any(_open),
       null => false,
     };

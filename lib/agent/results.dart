@@ -109,6 +109,7 @@ sealed class StepTopic {
       'route' => RouteTopic(s('to'), TravelMode.values.byName(s('mode')!)),
       'weather' => WeatherTopic(s('where')),
       'placeSave' => PlaceSaveTopic(s('label')),
+      'passOn' => const PassOnTopic(),
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
@@ -356,6 +357,14 @@ class BuildAppTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'buildApp', 'name': ?name, if (edit) 'edit': true};
+}
+
+/// 把用户的话转给单独在办的一件事（自动任务、做应用）。
+class PassOnTopic extends StepTopic {
+  const PassOnTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'passOn'};
 }
 
 /// 工作区里的文件：读、写、改，或跑一条命令。

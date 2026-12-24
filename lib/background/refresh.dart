@@ -12,9 +12,11 @@ import 'dart:async';
 import 'dart:developer' show log;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/tasks/task.dart' show ClassWake, EventWake;
+import '../agent/tasks/task.dart' show ClassWake, EventWake, UserWords;
+import '../agent/tasks/task_runner.dart' show PressedStep;
 import '../auth/topology.dart';
 import '../events/arrivals.dart';
 import '../events/event_log.dart';
@@ -344,10 +346,20 @@ final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => s
 /// 同 [taskWakeProvider]，给插件登记的事。两边各排各的，谁也不盖掉谁。
 final triggerWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTriggerWake, name: 'triggerWake');
 
+/// App 此刻在屏幕上：用户看得到，不用再通知。
+bool appVisible() => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+/// 用户在主对话里对任务 [id] 说了一句：接着它自己的对话办，办完由主对话告诉用户。
+Future<void> tellTaskFromChat(ProviderContainer c, String id, UserWords said, {String note = '', PressedStep? pressed}) {
+  final scheduler = c.read(reminderSchedulerProvider);
+  return tellTask(c, id, said, note: note, pressed: pressed, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
+}
+
 TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
       // 设置 › 通知里关了自动任务：任务照跑、照记进任务对话，只是不发通知。
       notify: (n) async {
         if (!scheduler.settings.tasksOn) return;
+        if (n.waited && appVisible()) return;
         await scheduler.port.showTask(
           id: n.id ?? taskNoticeId(n.task.id),
           taskId: n.task.id,
@@ -356,6 +368,7 @@ TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => Task
           undoable: n.undoable,
           at: n.at,
           l10n: scheduler.l10n,
+          inChat: n.inChat,
         );
       },
       pendingNotices: scheduler.port.pendingIds,

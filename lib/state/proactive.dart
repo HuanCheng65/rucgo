@@ -13,6 +13,9 @@ import 'dependencies.dart';
 const briefingSource = 'builtin.one_chat.briefing';
 const changesSource = 'builtin.one_chat.changes';
 
+/// 单独办的事（自动任务、做应用）有了结果，见 `Reports`。
+const childSource = 'builtin.one_chat.child';
+
 /// 第一次见面：自我介绍，与接下来几天的安排。
 const welcomeSource = 'builtin.one_chat.welcome';
 const weekSource = 'builtin.one_chat.week';

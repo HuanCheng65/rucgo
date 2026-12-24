@@ -14,6 +14,7 @@ import '../../plugins/points.dart';
 import '../entries.dart';
 import '../../agent/tools/format.dart' show hm;
 import '../../agent/agent_loop.dart' show AgentLimit;
+import '../../agent/children.dart';
 import '../../agent/citations.dart';
 import '../../agent/followups.dart';
 import '../../agent/results.dart';
@@ -32,11 +33,13 @@ import '../../state/ally_back.dart';
 import '../../state/proactive.dart';
 import '../../state/assistant_prefill.dart';
 import '../../state/chat_history.dart' show chatStoreProvider;
+import '../../state/conversations.dart' show conversationsProvider;
 import '../../state/assistant.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
 import '../../state/ally_chats.dart';
 import '../../state/past_chats.dart';
 import '../../state/tasks.dart';
+import '../../miniapp/builder/app_build_card.dart' show AppBuildView;
 import '../failure.dart';
 import '../settings/settings_widgets.dart' show SettingsSpotlight;
 import '../../state/identity.dart';
@@ -51,6 +54,8 @@ import 'app_links.dart';
 import 'assistant_labels.dart';
 import 'assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant_settings_page.dart';
+import 'child_open.dart';
+import 'child_views.dart';
 import 'chat_search_page.dart';
 import 'chat_history_sheet.dart';
 import 'day_break.dart';
@@ -222,8 +227,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   /// 顶栏里的 Remi，从那一屏飞到这里。
   final _barRemiKey = GlobalKey();
 
-  /// 停在没看过的那条简报、变化提醒上：它排到顶上来。
-  bool _atPost = false;
+  /// 停在没看过的那一条（简报、变化提醒、办好的事）上：第几条，它排到顶上来。
+  int? _atPost;
 
   late final AppLifecycleListener _lifecycle;
 
@@ -239,17 +244,24 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     if (at == null) return;
     final looked = ref.read(allyLookedProvider);
     final missed = looked.missed(last.source, at);
+    // 几条都没看过：停在最早的那一条，往下接着看。
+    var from = chat.turns.length - 1;
+    while (missed && from > 0) {
+      final before = chat.turns[from - 1];
+      if (before is! ReplyTurn || before.started == null || !looked.missed(before.source, before.started!)) break;
+      from--;
+    }
     unawaited(looked.mark());
     final waits = hasOpenCards(chat.turns) || AgentSession.pendingAsk(chat.history, AskUserTool.toolName) != null;
     final back = !missed && !waits && ref.read(assistantClockProvider)().difference(at) >= allyGap;
-    if (back == _back && missed == _atPost) return;
+    if (back == _back && missed == (_atPost != null)) return;
     _follow = false;
     _backAway.value = false;
     setState(() {
       _back = back;
       _backLeaving = false;
-      _atPost = missed;
-      _gap = missed && chat.turns.length == 1;
+      _atPost = missed ? math.max(0, from) : null;
+      _gap = missed && from <= 0;
     });
     _endPending = true;
     _wake();
@@ -258,7 +270,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   /// 对话又往下走了：那一屏让出来，新的一问就接在它原来的地方，看着的位置不动。
   void _onChat(ChatState? before, ChatState now) {
     _wake();
-    if (now.busy) _atPost = false;
+    if (now.busy) _atPost = null;
     if (!_back || (!now.busy && now.turns.length == before?.turns.length)) return;
     if (!now.busy && now.turns.lastOrNull is! ReplyTurn) return;
     _spacer.value = AllyBackView.heightOf(MediaQuery.of(context), bottom: _reserved);
@@ -329,7 +341,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     if (widget.active) {
       // 切回来：打个招呼，滚到最新。
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        _arrive();
+        _comeBack();
         _greet();
       });
       if (!_empty) {
@@ -344,6 +356,15 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     }
   }
 
+  /// 切回来、回到前台：停到该停的地方。App 不在前台时后台可能放进过东西，补上以后再停一次。
+  void _comeBack() {
+    _arrive();
+    if (!widget.continuous) return;
+    unawaited(() async {
+      if (await ref.read(conversationsProvider).sync() && mounted) _arrive();
+    }());
+  }
+
   void _onListenRequest() {
     if (mounted) _voice.press(VoiceOrigin.composer, locked: true);
   }
@@ -352,7 +373,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onResume: _arrive,
+      onResume: _comeBack,
       onHide: () {
         if (widget.continuous && widget.active) unawaited(ref.read(allyLookedProvider).mark());
       },
@@ -734,7 +755,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
             ))
               e.label(l10n),
           ];
-    final lastUser = _atPost ? chat.turns.length - 1 : chat.turns.lastIndexWhere((t) => t is UserTurn);
+    final lastUser = _atPost ?? chat.turns.lastIndexWhere((t) => t is UserTurn);
     // 每一问之前的回答里给了编号的数据：标签也能引用前几问查到的。
     final earlier = <Map<String, ViewItem>>[];
     // 回答里 `<open to="…"/>` 能开的功能：只认这位用户的服务页上有的。
@@ -759,6 +780,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       breaks.remove(0);
     }
 
+    final builds = widget.continuous ? lastBuilds(chat.turns) : null;
     final children = <Widget>[
       if (config case AsyncError(:final error))
         RucFailure(error: error, onRetry: () => ref.invalidate(assistantConfigProvider))
@@ -773,11 +795,11 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       else
         for (final (i, turn) in chat.turns.indexed) ...[
           if (breaks[i] case final day?)
-            _atPost && i == lastUser ? KeyedSubtree(key: _anchorKey, child: DayBreak(day: day)) : DayBreak(day: day),
+            _atPost != null && i == lastUser ? KeyedSubtree(key: _anchorKey, child: DayBreak(day: day)) : DayBreak(day: day),
           _Appear(
             key: ValueKey(i),
             child: KeyedSubtree(
-              key: i == lastUser && !(_atPost && breaks.containsKey(i)) ? _anchorKey : null,
+              key: i == lastUser && !(_atPost != null && breaks.containsKey(i)) ? _anchorKey : null,
               child: _place(places[i], _placeKey, _found, switch (turn) {
                 UserTurn(:final text) => _UserBubble(text),
                 TaskHeadTurn(:final card) => Padding(
@@ -797,6 +819,8 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                     onAnswer: _send,
                     onOther: _focus.requestFocus,
                     revealIntro: welcome?.stage == WelcomeStage.looking,
+                    showBuild: builds == null ? null : (project) => builds[project] == i,
+                    answerable: i >= chat.turns.lastIndexWhere((t) => t is UserTurn),
                   ),
               }),
             ),
@@ -854,7 +878,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
       ],
     );
 
-    return TaskEditScope(
+    return ChildOpen(
+      openTask: (id) => unawaited(AssistantPage.openTask(context, widget.nav, id)),
+      child: TaskEditScope(
       onEdit: _editTask,
       child: ValueListenableBuilder(
       valueListenable: _composerHeight,
@@ -1128,6 +1154,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
         );
       },
     ),
+    ),
     );
   }
 }
@@ -1199,6 +1226,12 @@ class _PastView extends ConsumerWidget {
     final features = {
       for (final f in ref.watch(appEntriesProvider).featuresFor(ref.watch(accountProvider).value?.current.level)) f.id,
     };
+    // 开着的那段里又说到了的应用，卡片在那边。只认这几个编号，不跟着逐字更新重建。
+    final live = only != null
+        ? const <String>{}
+        : {...ref.watch(assistantChatProvider.select((s) => lastBuilds(s.turns).keys.join('|'))).split('|')};
+    final builds = lastBuilds([for (final chat in chats) ...chat.turns]);
+    var index = -1;
     final children = <Widget>[];
     final taken = <DateTime>{};
     List<ChatTurn>? before;
@@ -1209,6 +1242,8 @@ class _PastView extends ConsumerWidget {
       final places = _places(chat.turns, taken);
       var seen = <String, ViewItem>{};
       for (final (i, turn) in chat.turns.indexed) {
+        index++;
+        final at = index;
         if (breaks[i] case final day?) children.add(DayBreak(day: day));
         children.add(
           RepaintBoundary(
@@ -1223,6 +1258,7 @@ class _PastView extends ConsumerWidget {
                   onRetry: null,
                   onAnswer: (_) {},
                   onOther: () {},
+                  showBuild: only != null ? null : (project) => builds[project] == at && !live.contains(project),
                 ),
               _ => const SizedBox.shrink(),
             }),
@@ -1538,7 +1574,16 @@ class _Reply extends StatelessWidget {
     required this.onAnswer,
     required this.onOther,
     this.revealIntro = false,
+    this.showBuild,
+    this.answerable = false,
   });
+
+  /// 一段式对话里，同一个应用只显示一张卡，跟着最新说到它的那一条：这一条要不要显示。别的对话为空，
+  /// 每一条都照旧显示。
+  final bool Function(String project)? showBuild;
+
+  /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
+  final bool answerable;
 
   final ReplyTurn reply;
 
@@ -1575,6 +1620,7 @@ class _Reply extends StatelessWidget {
       changesSource => l10n.proactiveChanges,
       _ => null,
     };
+    if (reply.children.isNotEmpty) return _child(context);
     final trace = proactive != null || reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
@@ -1684,12 +1730,17 @@ class _Reply extends StatelessWidget {
         // 只读的结果卡不再自动接在下面，放什么由模型用组件决定。没有对应组件、又带按钮的
         // 卡（位置权限，旧记录里的办理结果）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
         if (!running)
-          for (final (i, card) in cards.where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c))).indexed)
+          for (final (i, card) in cards
+              .where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)))
+              .where((c) => c is! AppBuildCard || (showBuild?.call(c.project) ?? true))
+              .indexed)
             _Appear(
               key: ValueKey('card$i'),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-                child: ResultCard(card: card),
+                child: card is AppBuildCard && showBuild != null
+                    ? AppBuildView(project: card.project, name: card.name, inChat: true)
+                    : ResultCard(card: card),
               ),
             ),
         // 答完才出来：进行中号还在长，点开的面板会缺几条。
@@ -1703,6 +1754,36 @@ class _Reply extends StatelessWidget {
             padding: inset.copyWith(top: Gap.s),
             child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
+      ],
+    );
+  }
+
+  /// 单独办的事有了结果，由 Remi 告诉用户的一条：点上面那行看原话与过程，下面是选项与卡片。
+  Widget _child(BuildContext context) {
+    const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChildHeader(parts: reply.children, at: reply.started),
+        Padding(
+          padding: inset.copyWith(top: Gap.s),
+          child: _Answer(text: reply.text, streaming: false, citations: Citations.of(reply.text, (_) => null), onCite: (_) {}),
+        ),
+        if (reply.children.any((c) => c.outcome == ChildOutcome.asking))
+          ChildAsk(
+            parts: reply.children,
+            answerable: answerable,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: _AskOptions(
+                ask: AskView(callId: '', question: reply.text, options: reply.options),
+                onAnswer: onAnswer,
+                onOther: onOther,
+              ),
+            ),
+            shown: reply.options.isNotEmpty,
+          ),
+        ChildCards(parts: reply.children, showBuild: showBuild ?? (_) => true),
       ],
     );
   }

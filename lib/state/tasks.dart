@@ -18,6 +18,7 @@ import '../agent/agent_session.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
 import '../agent/chat.dart';
+import '../agent/children.dart';
 import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/intent_check.dart';
@@ -190,12 +191,47 @@ Future<void> planTaskNotices(ProviderContainer container, {required TaskOutlet o
   container.invalidate(tasksProvider);
 }
 
+/// 用户在主对话里对任务 [id] 说了一句，见 [TaskRunner.tell]。
+Future<void> tellTask(
+  ProviderContainer container,
+  String id,
+  UserWords said, {
+  String note = '',
+  PressedStep? pressed,
+  required TaskOutlet outlet,
+  required L10n l10n,
+}) async {
+  await TaskRunner(await _env(container, outlet, l10n)).tell(id, said, note: note, pressed: pressed);
+  container.invalidate(tasksProvider);
+}
+
+/// 主对话里说的是哪一次：编号由任务与那一刻定。
+Future<bool> _report(ProviderContainer c, AgentTask task, TaskRunEntry entry, ChildOutcome outcome) async {
+  try {
+    return await c.read(pluginKernelProvider).call(
+      childReport,
+      ChildReport(
+        part: ChildPart(kind: ChildKind.task, id: task.id, name: task.name, outcome: outcome, run: entry.at),
+        key: '${task.id}@${entry.at.toIso8601String()}',
+        text: entry.text.isEmpty ? entry.headline : entry.text,
+        options: entry.options,
+      ),
+    );
+  } on Object catch (error, stack) {
+    // 主对话没放成不能挡住通知。
+    Zone.current.handleUncaughtError(error, stack);
+    return false;
+  }
+}
+
 Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n) async {
   final prefs = container.read(preferencesProvider);
   final clock = container.read(assistantClockProvider);
   return TaskEnv(
     store: container.read(taskStoreProvider),
     runAgent: (task, block) => _runAgent(container, task, block, l10n),
+    tellAgent: (task, block, said, pressed) => _runAgent(container, task, block, l10n, said: said, pressed: pressed),
+    report: (task, entry, outcome) => _report(container, task, entry, outcome),
     notify: outlet.notify,
     budget: PrefsTaskBudget(prefs),
     now: clock,
@@ -278,7 +314,16 @@ AuthSession taskAuthSession({
 
 /// 后台唤醒一次：在任务自己的对话里发 [block]，后台 Remi 照原话查、判断、办理。消息
 /// 随定随记进任务记录；办成的一步由授权关立刻记下（见 [taskAuthSession]）。
-Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String block, L10n l10n) async {
+///
+/// [said] 是引起这一次的那句用户原话（到点自己醒的为空），[pressed] 是待确认卡片上按下的那一步。
+Future<TaskRunResult> _runAgent(
+  ProviderContainer c,
+  AgentTask task,
+  String block,
+  L10n l10n, {
+  UserWords? said,
+  PressedStep? pressed,
+}) async {
   final settings = await c.read(assistantConfigProvider.future);
   final llm = settings.llm.forUse(ModelUseKind.task, task.id);
   if (!llm.complete) throw StateError('助手的模型服务没有设置完整');
@@ -337,6 +382,8 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     tasks: store,
     now: clock,
   );
+  if (said != null) recordUserWords(authSession.record, said);
+  if (pressed != null) authSession.confirmOnce(tool: pressed.tool, intent: pressed.intent);
   final images = c.read(imageInputStoreProvider).support(llm);
   // 任务自己的 /work：后台每一遍与任务对话共用，这一遍跑完就关。
   final workspace = ChatWorkspace(shell: loadShell, workDir: store.workDir(task.id), apps: UserApps.sourceMounts);
@@ -354,8 +401,8 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
       tasks: store,
       auth: authSession.store,
       history: c.read(hallHistoryProvider),
-      said: [for (final w in task.instruction) w.text],
-      words: task.instruction,
+      said: [for (final w in task.instruction) w.text, ?said?.text],
+      words: [...task.instruction, ?said],
       taskId: task.id,
       images: images,
       places: c.read(placeSourceProvider),
@@ -436,5 +483,6 @@ Future<TaskRunResult> _runAgent(ProviderContainer c, AgentTask task, String bloc
     ],
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
+    options: reply.ask?.options,
   );
 }

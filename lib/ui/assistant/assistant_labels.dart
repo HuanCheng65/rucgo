@@ -72,6 +72,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       BuildAppTopic(edit: true) => '修改应用',
       BuildAppTopic(name: final String n) => '制作应用「$n」',
       BuildAppTopic() => '制作应用',
+      PassOnTopic() => '转达要求',
       FileTopic(action: FileAction.bash, what: final String w) => w,
       FileTopic(action: FileAction.bash) => '运行命令',
       FileTopic(action: FileAction.read, what: final String w) => '读 $w',

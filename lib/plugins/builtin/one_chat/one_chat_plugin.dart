@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../agent/agent_run.dart';
 import '../../../agent/chat.dart';
+import '../../../agent/children.dart';
 import '../../../agent/agent_session.dart' show AgentSession;
 import '../../../agent/chat_store.dart' show ChatStore, ChatSummary, chatHistory;
 import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
@@ -38,13 +39,16 @@ import '../../ui.dart';
 import 'earlier.dart';
 import 'handoff.dart';
 import 'leave_watch.dart';
+import 'pass_on.dart';
 import 'proactive.dart';
+import 'reports.dart';
 import 'search_tool.dart';
 
 const _earlierSection = '''
-- <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
+- <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（task: 和 build: 开头的除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
+- 自动任务和制作应用各有单独的对话在办。它们办好了、要用户决定或没有办成时，由你告诉用户，用户会在这里直接回答或提出修改，用 pass_on 把话转过去。它们办好的事也这样改，不要自己重新办一遍。
 ''';
 
 /// 原文长了，歇过这么久再问时另起一段：正说着的事不打断。
@@ -99,6 +103,7 @@ class OneChatPlugin extends Plugin {
   @override
   void setup(PluginScope scope) {
     final proactive = Proactive(_ref, recent: _recent);
+    final reports = Reports(_ref);
     scope
       ..contribute(agentTriggers, (_) => proactive.triggers)
       ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
@@ -114,6 +119,8 @@ class OneChatPlugin extends Plugin {
             tool.name == 'conversation_search' ? DatedConversationSearchTool(log: _ref.read(chatStoreProvider)) : tool,
         ],
       )
+      ..contribute(agentTools, (_) => [PassOnTool(ChatChildLine(_ref))], order: ToolOrder.conversation)
+      ..intercept(childReport, (report, next) async => await reports.take(report) || await next(report))
       ..interceptStream(agentModel, _withEarlier)
       ..wrapWidget(
         AppPages.remi,
@@ -135,7 +142,14 @@ class OneChatPlugin extends Plugin {
       );
   }
 
-  bool _unsettled() => hasOpenCards(_ref.read(assistantChatProvider).turns);
+  bool _unsettled() {
+    final turns = _ref.read(assistantChatProvider).turns;
+    // 单独办的事还在等用户回答。
+    final asked = turns.skip(turns.lastIndexWhere((t) => t is UserTurn) + 1).whereType<ReplyTurn>().any(
+          (r) => r.children.any((c) => c.outcome == ChildOutcome.asking),
+        );
+    return asked || hasOpenCards(turns);
+  }
 
   /// 模型的窗口，问过一次才知道准的。
   int? _window;

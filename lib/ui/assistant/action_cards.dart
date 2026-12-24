@@ -644,7 +644,7 @@ class TaskConfirmView extends StatelessWidget {
                         confirm: l10n.taskConfirmAct,
                         decline: l10n.taskConfirmDecline,
                         busy: false,
-                        onConfirm: confirm.press,
+                        onConfirm: () => confirm.press(ConfirmScope.of(context)),
                         onDecline: confirm.decline,
                       ),
                     // 当时没按的：按钮还在、按不了，要办就重新问 Remi。
@@ -1970,4 +1970,17 @@ String _rowLine(L10n l10n, HallFilling filling, FormRepeat repeat, Map<String, O
           text,
   ];
   return [?name, ...states].join(' · ');
+}
+
+/// 主对话里显示的任务卡片：按「办理」由主对话转给任务，见 [TaskConfirm.press]。
+class ConfirmScope extends InheritedWidget {
+  const ConfirmScope({super.key, required this.onPress, required super.child});
+
+  final bool Function(TaskConfirm confirm) onPress;
+
+  static bool Function(TaskConfirm)? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ConfirmScope>()?.onPress;
+
+  @override
+  bool updateShouldNotify(ConfirmScope old) => false;
 }

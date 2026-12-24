@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/results.dart';
+import 'package:rucgo/agent/tasks/task.dart' show UserWords;
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/build_app.dart';
 import 'package:rucgo/capabilities/registry.dart';
@@ -11,13 +12,17 @@ class _Starter implements AppBuildStarter {
   final calls = <String>[];
 
   @override
-  Future<String> start({required String request, required String name}) async {
+  Future<String> start({required String request, required String name, List<UserWords> words = const []}) async {
     calls.add('start $name: $request');
     return 'p_new';
   }
 
   @override
-  Future<({String project, String name})> edit({required String app, required String request}) async {
+  Future<({String project, String name})> edit({
+    required String app,
+    required String request,
+    List<UserWords> words = const [],
+  }) async {
     calls.add('edit $app: $request');
     return (project: 'p_old', name: '电费提醒');
   }

@@ -26,6 +26,7 @@ import '../agent/campus/directory.dart';
 import '../agent/campus/session.dart';
 import '../agent/chat.dart';
 import '../agent/chat_store.dart';
+import '../agent/children.dart';
 import '../agent/context_budget.dart';
 import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart' show CheckRecord;
@@ -134,13 +135,28 @@ class AssistantChat extends Notifier<ChatState> {
   /// 任务对话的任务编号；主对话为空。
   final String? task;
 
-  bool _loaded = false;
+  Future<void>? _loading;
 
-  /// 任务对话：从记录重建界面与发给模型的历史。打开任务对话时调一次。
-  Future<void> loadTask(L10n l10n) async {
-    final id = task;
-    if (id == null || _loaded) return;
-    _loaded = true;
+  /// 任务对话：从记录重建界面与发给模型的历史。每次打开都调：读过以后任务又办了几次的，重新读。
+  Future<void> loadTask(L10n l10n) {
+    if (task == null) return Future.value();
+    final before = _loading;
+    return _loading = () async {
+      await before;
+      if (_taskLog != null) {
+        if (state.busy) return;
+        final log = await ref.read(taskStoreProvider).log(task!);
+        final last = log.whereType<TaskRunEntry>().lastOrNull?.at;
+        if (last == null || state.turns.any((t) => t is TaskRunTurn && t.entry.at == last)) return;
+        if (state.busy) return;
+        reset();
+      }
+      await _loadTask(l10n);
+    }();
+  }
+
+  Future<void> _loadTask(L10n l10n) async {
+    final id = task!;
     final store = ref.read(taskStoreProvider);
     final found = await store.get(id) ?? (throw StateError('没有编号为 $id 的自动任务'));
     // 旧格式任务的记录读不懂（也不再接着用）：只显示任务卡。
@@ -170,6 +186,7 @@ class AssistantChat extends Notifier<ChatState> {
               await rebuildCard(record,
                   task: found, of: e.at, index: i, store: store, context: context, outcome: outcomes[(e.at, i)], l10n: l10n),
           ];
+          if (e.said case final said?) turns.add(UserTurn(said.text));
           turns.add(TaskRunTurn(e, rebuilt));
           for (final card in rebuilt) {
             // 重新打开的申请表：告诉助手它的编号，用户在这段对话里让补填时接着填这一份。
@@ -891,6 +908,22 @@ class AssistantChat extends Notifier<ChatState> {
     state.busy ? _waiting.add(message) : _add(message);
   }
 
+  /// 别处已经写进这段文件的几条，这边还没有的补上，不再写一遍。
+  ///
+  /// 返回有没有补上新的。
+  bool absorb(List<PostedEntry> posted) {
+    final fresh = [for (final e in posted) if (!hasPosted(e.source, e.key)) MessagePosted.of(e)];
+    if (fresh.isEmpty) return false;
+    fresh.forEach(_log.add);
+    _publish();
+    return true;
+  }
+
+  /// 模型还不知道的一件事，下一问时告诉它。没有开着的对话时不记。
+  void note(String text) {
+    if (_conversation != null) _add(ModelNoteAdded(_now(), text));
+  }
+
   /// 这一条已经放进来了，或在等着。
   bool hasPosted(String source, String key) =>
       [..._log.events.whereType<MessagePosted>(), ..._waiting].any((m) => m.source == source && m.key == key);
@@ -1020,6 +1053,14 @@ class AssistantChat extends Notifier<ChatState> {
     // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
     if (turnOfAction(_log.of(turnsView), action) < 0) throw StateError('按下的卡片不在当前对话里');
     _add(ModelNoteAdded(_now(), acted.modelNote));
+    // 这张卡在主对话里也看得到、多半就是在那里按的：主对话的模型也要知道。
+    if (task case final id?) {
+      final main = ref.read(assistantChatProvider.notifier);
+      final shown = main.events.whereType<MessagePosted>().any(
+        (m) => m.children.any((c) => c.kind == ChildKind.task && c.id == id),
+      );
+      if (shown) main.note(acted.modelNote);
+    }
     // 待确认卡片上按了「预约」：约成后换上的卡（能撤销、要接着填的申请）也要接上。
     if (action case ResultingAction(:final ToolOutput result)) _hookCards(result.cards);
     // 办成了的记进核对记录：之后的核对知道已经办过什么。「暂不」与确认声明不是办理。
@@ -1077,6 +1118,7 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
   void reset() {
+    if (task != null) _taskLog = null;
     _opening++;
     // 答到一半换了对话：这一问照按了停止记进对话记录。不记的话，第一问就停下的那段在
     // 列表上没有、保存期限也管不到它。

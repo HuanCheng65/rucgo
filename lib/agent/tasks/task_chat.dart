@@ -182,11 +182,7 @@ const taskDoneKept = 30;
 CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
   final record = CheckRecord();
   for (final w in task.instruction) {
-    if (w.question case final String q) {
-      record.answered(question: q, answer: w.text, at: w.at);
-    } else {
-      record.userSaid(w.text, at: w.at);
-    }
+    recordUserWords(record, w);
   }
   final dones = [for (final e in log) if (e is TaskDoneEntry) e];
   final kept = dones.skip(dones.length > taskDoneKept ? dones.length - taskDoneKept : 0).toSet();
@@ -194,6 +190,8 @@ CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
     switch (e) {
       case TaskAskEntry(:final question, :final at):
         record.userSaid(question, at: at);
+      case TaskRunEntry(:final said?):
+        recordUserWords(record, said);
       case TaskDoneEntry(:final intent) when kept.contains(e):
         record.done(intent);
       case _:
@@ -202,3 +200,9 @@ CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
   }
   return record;
 }
+
+/// 用户说过的一句记进核对记录。
+void recordUserWords(CheckRecord record, UserWords words) => switch (words.question) {
+      final question? => record.answered(question: question, answer: words.text, at: words.at),
+      null => record.userSaid(words.text, at: words.at),
+    };

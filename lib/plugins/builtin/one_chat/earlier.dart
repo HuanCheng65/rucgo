@@ -56,8 +56,16 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             ].join('\n'),
             question: (conversation: id, question: at),
           ));
-        case PostedEntry(:final at, :final text) when _within(at, from, before):
-          said.add((at: at, chat: id, text: '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}', question: null));
+        case PostedEntry(:final at, :final text, :final children) when _within(at, from, before):
+          said.add((
+            at: at,
+            chat: id,
+            text: [
+              '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}',
+              if (children.isNotEmpty) '说的是 ${children.map((c) => '${_line(c.name, _answerChars)}（${c.address}）').join('、')}',
+            ].join('\n'),
+            question: null,
+          ));
         case _:
           break;
       }

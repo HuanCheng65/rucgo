@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../agent/agent_session.dart' show AgentSession;
 import '../agent/chat.dart' show ChatMessage;
 import '../agent/chat_store.dart';
+import '../agent/children.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
@@ -66,7 +67,8 @@ class KeepConversationPlugin extends Plugin {
   @override
   void setup(PluginScope scope) => scope
     ..provideSync(conversationSplit, (_) => false)
-    ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[]);
+    ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[])
+    ..provide(childReport, (_) => false);
 }
 
 /// 对话的编号：开始的时刻。
@@ -116,15 +118,29 @@ class Conversations {
   /// [source] 是谁放的（插件编号），[key] 是它自己的编号：同一处的同一条只放一次。[to] 是放进
   /// 哪一段，不给就接在最近那段后面（该另起一段时另起）。那段正在回答时，等答完再接上。
   ///
+  /// [children] 是这一条说的几件单独办的事，[options] 是其中要用户回答的选项。
+  ///
   /// 返回放进了哪一段。用户关了「保存对话记录」、又没有开着的对话时没有地方放，为空。
-  Future<String?> post({required String source, required String key, required String text, String? to}) {
+  Future<String?> post({
+    required String source,
+    required String key,
+    required String text,
+    String? to,
+    List<ChildPart> children = const [],
+    List<String> options = const [],
+  }) {
     // 一条一条来：两处同时放时，查重与另起一段都要看到前一条。
-    final result = _tail.then((_) => _post(source, key, text, to));
+    final result = _tail.then((_) => _post(
+          (at) => MessagePosted(at, source: source, key: key, text: text, children: children, options: options),
+          source,
+          key,
+          to,
+        ));
     _tail = result.then((_) {}, onError: (Object _) {});
     return result;
   }
 
-  Future<String?> _post(String source, String key, String text, String? to) async {
+  Future<String?> _post(MessagePosted Function(DateTime at) write, String source, String key, String? to) async {
     final all = await _store.all();
     final chat = _ref.read(assistantChatProvider.notifier);
     if (chat.hasPosted(source, key)) return chat.conversation;
@@ -138,7 +154,7 @@ class Conversations {
     var target = latest;
     if (to == null && latest != null && await _split(latest, now)) target = null;
 
-    final message = MessagePosted(now, source: source, key: key, text: text);
+    final message = write(now);
     // 上面等的时候用户可能打开、换掉了对话：以现在开着的为准。
     if (target != null && target == chat.conversation) {
       chat.post(message);
@@ -153,17 +169,31 @@ class Conversations {
         target = '$name-$n';
       }
     }
-    await _store.append(target!, PostedEntry(now, source: source, key: key, text: text));
+    await _store.append(target!, PostedEntry(
+      now,
+      source: source,
+      key: key,
+      text: message.text,
+      children: message.children,
+      options: message.options,
+    ));
     _ref.invalidate(chatListProvider);
     if (!_arrivals.isClosed) _arrivals.add(target);
     return target;
   }
 
-  /// 后台的 isolate 往里放过东西，这边不知道：把最近那段报出来，开着的页面补上。
-  Future<void> sync() async {
+  /// 后台的 isolate 往里放过东西，这边不知道：放进了开着的那段就补上，放进了别的就报出来，开着的
+  /// 页面自己换。返回开着的那段有没有补上东西。
+  Future<bool> sync() async {
     final latest = _open(await _store.all()).firstOrNull;
-    if (latest == null || latest.posted.isEmpty || _arrivals.isClosed) return;
-    if (latest.id != _ref.read(assistantChatProvider.notifier).conversation) _arrivals.add(latest.id);
+    if (latest == null || latest.posted.isEmpty || _arrivals.isClosed) return false;
+    final chat = _ref.read(assistantChatProvider.notifier);
+    if (latest.id != chat.conversation) {
+      _arrivals.add(latest.id);
+      return false;
+    }
+    final posted = (await _store.log(latest.id)).whereType<PostedEntry>().toList();
+    return chat.conversation == latest.id && chat.absorb(posted);
   }
 
   /// 能往里接的：启用着 Remi Ally 时只有它自己的那些。

@@ -11,6 +11,7 @@ import '../agent/actions.dart';
 import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/chat.dart';
 import '../agent/chat_cards.dart' show chatSnapshots;
+import '../agent/children.dart';
 import '../agent/citations.dart';
 import '../agent/followups.dart';
 import '../agent/intent_check.dart' show CheckRecord;
@@ -161,13 +162,37 @@ class ModelNoteAdded extends ChatEvent {
 /// App 里别处放进来的一条，见 [PostedEntry]。界面上是 Remi 说的一段，下一问时告诉模型；不算
 /// 用户的话，也不进核对记录。
 class MessagePosted extends ChatEvent {
-  const MessagePosted(super.at, {required this.source, required this.key, required this.text});
+  const MessagePosted(
+    super.at, {
+    required this.source,
+    required this.key,
+    required this.text,
+    this.children = const [],
+    this.options = const [],
+  });
+
+  factory MessagePosted.of(PostedEntry e) =>
+      MessagePosted(e.at, source: e.source, key: e.key, text: e.text, children: e.children, options: e.options);
 
   final String source;
   final String key;
   final String text;
+  final List<ChildPart> children;
+  final List<String> options;
 
-  String get modelNote => '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text';
+  String get modelNote => [
+        '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text',
+        if (options.isNotEmpty) '给出的选项：${options.join('、')}',
+        for (final c in children)
+          '说的是${switch (c.kind) {
+            ChildKind.task => '自动任务',
+            ChildKind.build => '正在制作的应用',
+          }}「${c.name}」（${c.address}）${switch (c.outcome) {
+            ChildOutcome.done => '',
+            ChildOutcome.asking => '，在等用户回答或确认',
+            ChildOutcome.failed => '，没有办成',
+          }}。',
+      ].join('\n');
 }
 
 /// 发给模型的系统提示与工具定义定下来了。同一段对话里只在它们真的变了时才再记一次。
@@ -221,8 +246,8 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
         events.add(HistoryReplaced(at, messages));
       case PluginEntry():
         events.addAll(pluginEvents([e]));
-      case PostedEntry(:final at, :final source, :final key, :final text):
-        events.add(MessagePosted(at, source: source, key: key, text: text));
+      case final PostedEntry posted:
+        events.add(MessagePosted.of(posted));
       case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry():
         break;
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || BuildRoundEntry():
@@ -434,8 +459,18 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
       case TurnRestored(:final question, :final reply):
         return [...state, UserTurn(question), reply];
-      case MessagePosted(:final at, :final source, :final text):
-        return [...state, ReplyTurn(text: text, status: ReplyStatus.done, started: at, source: source)];
+      case MessagePosted(:final at, :final source, :final text, :final children, :final options):
+        return [
+          ...state,
+          ReplyTurn(
+            text: text,
+            status: ReplyStatus.done,
+            started: at,
+            source: source,
+            children: children,
+            options: options,
+          ),
+        ];
       case TaskTurnsRestored(:final turns):
         return [...state, ...turns];
       case QuestionPosted() ||

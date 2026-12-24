@@ -100,6 +100,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   void initState() {
     super.initState();
     job.addListener(_changed);
+    job.watchers++;
     if (widget.request case final r?) unawaited(job.send(r));
     if (widget.action == 'add') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -110,6 +111,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
 
   @override
   void dispose() {
+    job.watchers--;
     job.removeListener(_changed);
     _input.dispose();
     _focus.dispose();
@@ -203,7 +205,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       final updating = job.installed != null;
       if (!updating) {
         setState(() => _installing = false);
-        if (await _confirmInstall(plan) != true || !mounted) return;
+        if (await confirmInstall(context, plan, name: job.name) != true || !mounted) return;
         setState(() => _installing = true);
       }
       final app = await job.install(plan);
@@ -221,11 +223,6 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
       if (mounted) setState(() => _installing = false);
     }
   }
-
-  Future<bool?> _confirmInstall(InstallPlan plan) => showRucSheet<bool>(
-    context: context,
-    builder: (sheet) => _InstallSheet(plan: plan, name: job.name),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -1439,6 +1436,12 @@ class _Composer extends StatelessWidget {
 }
 
 // ---- 添加 ----
+
+/// 添加前列出应用要用的权限、对 App 的改动，请用户确认。
+Future<bool?> confirmInstall(BuildContext context, InstallPlan plan, {required String name}) => showRucSheet<bool>(
+  context: context,
+  builder: (sheet) => _InstallSheet(plan: plan, name: name),
+);
 
 class _InstallSheet extends StatelessWidget {
   const _InstallSheet({required this.plan, required this.name});

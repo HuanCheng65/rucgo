@@ -76,6 +76,7 @@ class FakeNotifications implements NotificationPort {
     required bool undoable,
     required L10n l10n,
     DateTime? at,
+    bool inChat = false,
   }) async =>
       tasks.add((task: taskId, body: body, at: at, undoable: undoable));
 

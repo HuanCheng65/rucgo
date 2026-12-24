@@ -101,6 +101,10 @@ abstract final class UserApps {
   /// 项目目录名对的那个已装应用（从项目打开制作页时用来认「这是改已有的」）。
   static MiniAppManifest? byProject(String project) => installed.where((a) => a.project == project).firstOrNull;
 
+  /// 有没有做过编号为 [name] 的项目。
+  static Future<bool> hasProject(String name) async =>
+      RegExp(r'^\w+$').hasMatch(name) && Directory('${(await root()).path}/projects/$name').existsSync();
+
   static Future<AppProject> project(String name) async => AppProject(Directory('${(await root()).path}/projects/$name'));
 
   /// 装上的应用的源码（装的那一版存下的文件），给外壳挂在 `/apps/<id>`，只读。

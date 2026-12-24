@@ -671,9 +671,10 @@ class TaskConfirm extends CardAction {
   @override
   bool get busy => false;
 
-  void press() {
+  /// [via] 是另外的发法：在主对话里按的，由主对话转给任务。
+  void press([bool Function(TaskConfirm)? via]) {
     if (state != TaskConfirmState.pending) return;
-    final send = onPress ?? (throw StateError('待确认卡没有接到任务对话上'));
+    final send = via ?? onPress ?? (throw StateError('待确认卡没有接到任务对话上'));
     if (!send(this)) return;
     state = TaskConfirmState.pressed;
     notifyListeners();

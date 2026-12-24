@@ -116,6 +116,7 @@ sealed class ReminderTarget {
         ['build', final String project] => OpenBuild(project),
         ['build', final String project, final String action] => OpenBuild(project, action: action),
         ['remi'] => const OpenRemi(),
+        ['remi', 'undo'] => const OpenRemi(undo: true),
         ['todos'] => const OpenTodos(),
         ['courses'] => const OpenCourses(),
         ['courses', final String homework] => OpenCourses(homework),
@@ -211,9 +212,13 @@ class OpenBuild extends ReminderTarget {
 
 /// Remi 页（Remi 回答的进行中通知）。
 class OpenRemi extends ReminderTarget {
-  const OpenRemi();
+  const OpenRemi({this.undo = false});
+
+  /// 自动任务通知上的「撤销」：同样打开对话，在卡片上撤销。两个按钮要不同的编号。
+  final bool undo;
+
   @override
-  List<Object> get _parts => const ['remi'];
+  List<Object> get _parts => ['remi', if (undo) 'undo'];
 }
 
 class OpenTimetable extends ReminderTarget {

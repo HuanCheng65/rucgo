@@ -4,6 +4,7 @@ library;
 import '../agent/actions.dart' show CardActionKind;
 import '../agent/agent_loop.dart' show AgentLimit;
 import '../agent/chat.dart';
+import '../agent/children.dart';
 import '../agent/results.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';
@@ -144,10 +145,18 @@ class ReplyTurn extends ChatTurn {
     this.restored,
     this.groups,
     this.source,
+    this.children = const [],
+    this.options = const [],
   });
 
   /// 不是在回答用户、由 App 里别处放进来的（`MessagePosted`）：谁放的。
   final String? source;
+
+  /// 放进来的这一条说的是哪几件单独办的事：卡片跟着它显示。
+  final List<ChildPart> children;
+
+  /// 其中要用户回答的，给出的选项。
+  final List<String> options;
 
   /// 从对话记录重开的一问：卡片的快照，与 [toolCards] 一一对应（重建出来的卡一张对一条）。
   /// 按下一张卡时，别的卡照这里的重记。当场问的为空。
@@ -254,6 +263,8 @@ class ReplyTurn extends ChatTurn {
         restored: restored,
         groups: groups,
         source: source,
+        children: children,
+        options: options,
       );
 
   ReplyTurn withRestored(List<CardSnapshot> snapshots) => ReplyTurn(
@@ -269,6 +280,8 @@ class ReplyTurn extends ChatTurn {
         restored: snapshots,
         groups: groups,
         source: source,
+        children: children,
+        options: options,
       );
 }
 

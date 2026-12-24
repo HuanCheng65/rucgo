@@ -24,7 +24,7 @@ abstract interface class NotificationPort {
   Future<void> showSignInNotice(String title, String body, L10n l10n);
 
   /// 自动任务的通知：点开进那段任务对话。[at] 不为空时排到那一刻（上课期间推迟到下课）。
-  /// [undoable] 时带「撤销」「查看」两个按钮。
+  /// [undoable] 时带「撤销」「查看」两个按钮。[inChat] 时点开到主对话。
   Future<void> showTask({
     required int id,
     required String taskId,
@@ -33,6 +33,7 @@ abstract interface class NotificationPort {
     required bool undoable,
     required L10n l10n,
     DateTime? at,
+    bool inChat = false,
   });
 
   /// 新邮件的通知，单独一个渠道。
@@ -196,7 +197,10 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
     required bool undoable,
     required L10n l10n,
     DateTime? at,
+    bool inChat = false,
   }) {
+    // 主对话里也有这一条，卡片在那里：两个按钮都到那里。
+    ReminderTarget target({bool undo = false}) => inChat ? OpenRemi(undo: undo) : OpenTask(taskId, undo: undo);
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         'tasks',
@@ -207,13 +211,13 @@ class LocalNotifications implements NotificationPort, ReminderTaps {
         category: AndroidNotificationCategory.status,
         actions: [
           if (undoable) ...[
-            AndroidNotificationAction(OpenTask(taskId, undo: true).encode(), l10n.taskNoticeUndo, showsUserInterface: true),
-            AndroidNotificationAction(OpenTask(taskId).encode(), l10n.taskNoticeView, showsUserInterface: true),
+            AndroidNotificationAction(target(undo: true).encode(), l10n.taskNoticeUndo, showsUserInterface: true),
+            AndroidNotificationAction(target().encode(), l10n.taskNoticeView, showsUserInterface: true),
           ],
         ],
       ),
     );
-    final payload = OpenTask(taskId).encode();
+    final payload = target().encode();
     if (at == null) {
       return _plugin.show(id: id, title: title, body: body, payload: payload, notificationDetails: details);
     }

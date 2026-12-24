@@ -11,8 +11,10 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../chat.dart';
+import '../children.dart';
 import '../mail_draft.dart';
 import '../tools/format.dart';
+import 'task.dart' show UserWords;
 
 /// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
 const taskLogFormat = 2;
@@ -45,6 +47,11 @@ sealed class TaskLogEntry {
           text: json['text'] as String,
           cards: [for (final c in json['cards'] as List) TaskCardRecord.fromJson(c as Map<String, dynamic>)],
           ok: json['ok'] as bool? ?? true,
+          said: switch (json['said']) {
+            final Map<String, dynamic> said => UserWords.fromJson(said),
+            _ => null,
+          },
+          options: (json['options'] as List? ?? const []).cast<String>(),
         ),
       'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String),
       'card' => TaskCardEntry(
@@ -83,6 +90,8 @@ sealed class TaskLogEntry {
           source: json['source'] as String,
           key: json['key'] as String,
           text: json['text'] as String,
+          children: [for (final c in json['children'] as List? ?? const []) ChildPart.fromJson(c as Map<String, dynamic>)],
+          options: (json['options'] as List? ?? const []).cast<String>(),
         ),
       'plugin' => PluginEntry(
           at,
@@ -154,6 +163,8 @@ class TaskRunEntry extends TaskLogEntry {
     required this.text,
     this.cards = const [],
     this.ok = true,
+    this.said,
+    this.options = const [],
   });
 
   /// 第几次唤醒。
@@ -173,6 +184,12 @@ class TaskRunEntry extends TaskLogEntry {
   /// 这一次办成了、或没出问题；要用户处理的（待确认、连续失败）为假。
   final bool ok;
 
+  /// 这一次是用户在主对话里说了一句才办的：那句原话。到点自己醒的为空。
+  final UserWords? said;
+
+  /// 停在提问上时的选项。
+  final List<String> options;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'run',
@@ -182,6 +199,8 @@ class TaskRunEntry extends TaskLogEntry {
         'text': text,
         'cards': [for (final c in cards) c.toJson()],
         if (!ok) 'ok': false,
+        'said': ?said?.toJson(),
+        if (options.isNotEmpty) 'options': options,
       };
 }
 
@@ -347,14 +366,34 @@ class PluginEntry extends TaskLogEntry {
 /// [key] 是它自己的编号：同一处的同一条只放一次。不算用户说的话。
 @immutable
 class PostedEntry extends TaskLogEntry {
-  const PostedEntry(super.at, {required this.source, required this.key, required this.text});
+  const PostedEntry(
+    super.at, {
+    required this.source,
+    required this.key,
+    required this.text,
+    this.children = const [],
+    this.options = const [],
+  });
 
   final String source;
   final String key;
   final String text;
 
+  /// 说的是哪几件单独办的事，见 [ChildPart]。
+  final List<ChildPart> children;
+
+  /// 其中要用户回答的，给出的选项。
+  final List<String> options;
+
   @override
-  Map<String, Object?> body() => {'kind': 'posted', 'source': source, 'key': key, 'text': text};
+  Map<String, Object?> body() => {
+        'kind': 'posted',
+        'source': source,
+        'key': key,
+        'text': text,
+        if (children.isNotEmpty) 'children': [for (final c in children) c.toJson()],
+        if (options.isNotEmpty) 'options': options,
+      };
 }
 
 /// 主对话里一张卡此刻的样子：重建要的数据与结局（没有结局的待确认卡重开时已过期）。
