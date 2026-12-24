@@ -588,6 +588,14 @@ void main() {
       final asked = models.chat.requests.lastWhere((r) => r.any((m) => m.content.contains('<replying_to')));
       expect(asked.last.content + asked[asked.length - 1].content + [for (final m in asked) m.content].join(),
           contains('<replying_to agent="${agent.id}" name="统计问卷结果">'));
+      // 回复的是哪件事跟着存下来，重开对话还在。
+      final kept = [
+        for (final chat in await store.all())
+          for (final e in await store.log(chat.id))
+            if (e is ChatTurnEntry && e.question == '第 3 题换成饼图') e,
+      ].single;
+      final again = TaskLogEntry.fromJson(jsonDecode(jsonEncode(kept.toJson())) as Map<String, dynamic>) as ChatTurnEntry;
+      expect((again.quoted?.agent, again.quoted?.name), (agent.id, '统计问卷结果'));
       expect(find.text('问卷分析报告.docx'), findsOneWidget, reason: '改过的文件只留最新的一张');
       await shot('9-updated');
 

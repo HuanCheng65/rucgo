@@ -320,7 +320,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 删掉对话记录里的一段。正开着的那段先换成新对话。
   Future<void> deleteChat(String id) async {
     if (id == _conversation) reset();
-    await ref.read(chatStoreProvider).delete(id);
+    await deleteChats(ref.read(chatStoreProvider), ref.read(taskStoreProvider), [id], halt: ref.read(runningTasksProvider).halt);
     ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
     ref.invalidate(chatStorageProvider);
@@ -330,7 +330,10 @@ class AssistantChat extends Notifier<ChatState> {
   /// 一段缺了开头的记录。
   Future<void> deleteAllChats() async {
     if (_conversation != null) reset();
-    await ref.read(chatStoreProvider).clear();
+    final chats = ref.read(chatStoreProvider);
+    await deleteChats(chats, ref.read(taskStoreProvider), [for (final c in await chats.all()) c.id],
+        halt: ref.read(runningTasksProvider).halt);
+    await chats.clear();
     ref.read(chatDeletionsProvider.notifier).bump();
     ref.invalidate(chatListProvider);
     ref.invalidate(chatStorageProvider);

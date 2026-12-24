@@ -104,6 +104,17 @@ class AppServices {
 
   final SharedPreferencesWithCache preferences;
   final ChatStore chats;
+
+  /// 自动任务与单独办的事。
+  late final TaskStore tasks = NoticeCancellingTaskStore(
+    FileTaskStore(Directory('$support/assistant/tasks')),
+    cancel: (task) async {
+      await notifications.cancel(taskNoticeId(task.id));
+      for (final p in task.planned) {
+        await notifications.cancel(p.id);
+      }
+    },
+  );
   final PluginFolders plugins;
   final SessionStore store;
   final SessionManager sessions;
@@ -257,7 +268,7 @@ class AppServices {
   Future<void> maintainChats() async {
     try {
       await migrateOldConversations(Directory('$support/assistant/conversations'), chats);
-      await pruneChats(chats, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
+      await pruneChats(chats, tasks, ChatHistorySettings.read(preferences).keep, now: DateTime.now());
     } on Object catch (error) {
       developer.log('清理或迁移对话记录失败：$error', name: 'services');
     }
@@ -305,15 +316,7 @@ class AppServices {
         agentRecordsProvider.overrideWithValue(FileJsonRecords(Directory('$support/assistant/agents'))),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
-        taskStoreProvider.overrideWithValue(NoticeCancellingTaskStore(
-          FileTaskStore(Directory('$support/assistant/tasks')),
-          cancel: (task) async {
-            await notifications.cancel(taskNoticeId(task.id));
-            for (final p in task.planned) {
-              await notifications.cancel(p.id);
-            }
-          },
-        )),
+        taskStoreProvider.overrideWithValue(tasks),
         sessionStoreProvider.overrideWithValue(store),
         sessionManagerProvider.overrideWithValue(sessions),
         downloadsProvider.overrideWithValue(downloads),

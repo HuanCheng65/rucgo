@@ -12,6 +12,7 @@ import 'dart:typed_data';
 import 'actions.dart' show ActionKind;
 import 'chat.dart';
 import 'tasks/task_log.dart';
+import 'tasks/task_store.dart' show TaskStore;
 import 'views.dart' show hideComponentTags;
 
 /// 列表上的一段对话。
@@ -363,12 +364,45 @@ enum ChatKeep {
 }
 
 /// 删掉超过保存期限的对话（按最后一条记录的时刻算），[except] 那段（正开着的）不删。
-Future<void> pruneChats(ChatStore store, ChatKeep keep, {required DateTime now, String? except}) async {
+Future<void> pruneChats(ChatStore store, TaskStore tasks, ChatKeep keep, {required DateTime now, String? except}) async {
   final days = keep.days;
   if (days == null) return;
   final cutoff = now.subtract(Duration(days: days));
+  await deleteChats(store, tasks, [
+    for (final c in await store.all())
+      if (c.id != except && c.updated.isBefore(cutoff)) c.id,
+  ]);
+}
+
+/// 删掉 [ids] 这几段，连同只在其中说到过的单独办的事：它们不在别处列出，留着就再也看不到、删不掉。
+/// 正在办的先由 [halt] 停下。
+Future<void> deleteChats(
+  ChatStore store,
+  TaskStore tasks,
+  Iterable<String> ids, {
+  Future<void> Function(String task)? halt,
+}) async {
+  if (ids.isEmpty) return;
+  final spawned = [for (final t in await tasks.all()) if (t.spawned) t.id];
+  Future<Set<String>> told(String chat) async {
+    if (spawned.isEmpty) return const {};
+    final log = jsonEncode([for (final e in await store.log(chat)) e.toJson()]);
+    return {for (final id in spawned) if (log.contains(id)) id};
+  }
+
+  final gone = <String>{};
+  for (final id in ids) {
+    gone.addAll(await told(id));
+    await store.delete(id);
+  }
+  if (gone.isEmpty) return;
   for (final c in await store.all()) {
-    if (c.id != except && c.updated.isBefore(cutoff)) await store.delete(c.id);
+    if (gone.isEmpty) return;
+    gone.removeAll(await told(c.id));
+  }
+  for (final id in gone) {
+    await halt?.call(id);
+    await tasks.delete(id);
   }
 }
 

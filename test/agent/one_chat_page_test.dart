@@ -38,6 +38,7 @@ import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/ally_page.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/settings/storage_page.dart' show ChatStoragePage;
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -312,6 +313,28 @@ void main() {
     expect(left.any((c) => c.id == 'c21'), isTrue);
     expect(find.text('昨天'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('存储空间：接着说的几段按天列，删一天删掉那天的几段', (tester) async {
+    await store.append('a', _turn(DateTime(2026, 12, 21, 20, 10), '这周有什么讲座', '周三有一场。'));
+    await store.append('b', _turn(DateTime(2026, 12, 23, 9), '立德楼现在有空教室吗', '有。'));
+    await store.append('c', _turn(DateTime(2026, 12, 23, 14), '宿舍还剩多少电', '23.6 kWh。'));
+    await show(tester, const []);
+    Navigator.of(tester.element(find.byType(AssistantComposer)))
+        .push(MaterialPageRoute<void>(builder: (_) => const ChatStoragePage()));
+    await settle(tester);
+    expect(find.text('12月21日'), findsOneWidget);
+    expect(find.text('12月23日'), findsOneWidget);
+    expect(find.text('这周有什么讲座').hitTestable(), findsNothing);
+    await _shot(tester, '30-storage');
+    await tester.tap(find.text('12月23日'));
+    await settle(tester);
+    expect(find.textContaining('将删除 12月23日的对话'), findsOneWidget);
+    await _shot(tester, '31-storage-delete');
+    await tester.tap(find.text('删除'));
+    await settle(tester);
+    expect([for (final c in await store.all()) c.id], ['a']);
+    expect(find.text('12月23日'), findsNothing);
   });
 
   testWidgets('Remi 设置里的开关：默认关着，打开就装上插件', (tester) async {

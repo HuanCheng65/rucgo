@@ -135,6 +135,7 @@ class AllyPlugin extends Plugin {
             shouldSplit(latest, now: input.now, open: _unsettled(), lines: _lines());
         return (fresh: fresh, opener: id);
       })
+      ..interceptSync(conversationDaily, (chat, next) => chat.openedBy == id || next(chat))
       // Remi 主动发来的，只有启用了才有这一类通知。
       ..contribute(reminderKinds, (_) => const [ReminderKind.remi], order: ReminderKind.remi.index)
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])

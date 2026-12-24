@@ -40,6 +40,13 @@ const conversationPlace = SyncMethod<PlaceInput, ChatPlace>(
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
+/// 这段对话是不是接着同一天的几段连成一份：列出时按天写，删也按天删。没说的各是一段。只由 App 自带
+/// 的插件定。
+const conversationDaily = SyncMethod<ChatSummary, bool>(
+  'conversation.daily@1',
+  policy: ServicePolicy(userIntercept: InterceptMode.none),
+);
+
 /// 从前某段对话里的第几问（从 0 数）。
 typedef EarlierQuestion = ({String conversation, int question});
 
@@ -63,6 +70,7 @@ class KeepConversationPlugin extends Plugin {
   @override
   void setup(PluginScope scope) => scope
     ..provideSync(conversationPlace, (input) => (fresh: input.latest == null, opener: null))
+    ..provideSync(conversationDaily, (_) => false)
     ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[]);
 }
 
