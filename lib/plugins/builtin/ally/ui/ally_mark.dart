@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../../../design/motion.dart';
-import '../../../design/tokens.dart';
+import '../../../../design/motion.dart';
+import '../../../../design/tokens.dart';
 import 'ally_mark_path.dart';
+import 'ally_colors.dart';
 
 /// 「Remi Ally」的字标：「Remi」是界面的粗体，「Ally」手写，右上角斜放一个手写的 Preview。
 ///
@@ -24,7 +25,7 @@ class AllyMark extends StatelessWidget {
       painter: _ScriptPainter(
         height: h,
         ink: c.textPrimary,
-        accent: dark ? RucColors.allyAccentDark : RucColors.allyAccentLight,
+        accent: dark ? allyAccentDark : allyAccentLight,
         shown: shown,
       ),
     );

@@ -1,0 +1,99 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart' show MethodChannel;
+
+import '../../../design/motion.dart';
+import '../../../voice/voice_session.dart';
+import '../assistant_model_page.dart' show ModelSettingsPage;
+import '../fade_in_text.dart';
+import '../voice_widgets.dart';
+
+/// 对话页的输入：输入框里的字与光标、语音输入。语音与底栏圆钮共用一个 [VoiceSession]。
+class ChatInput {
+  ChatInput({required TickerProvider vsync, required this.voice, required this.context, this.listenRequests})
+    : meter = VoiceMeter(vsync, voice) {
+    _fade = vsync.createTicker(_onFade);
+    voice.addListener(_onVoice);
+    listenRequests?.addListener(listen);
+  }
+
+  final VoiceSession voice;
+
+  /// 外壳每加一就开始轻点录音（读屏在圆钮上选了「语音提问」）。
+  final ValueListenable<int>? listenRequests;
+
+  /// 这一页，已经拆掉了为空。
+  final BuildContext? Function() context;
+
+  final VoiceMeter meter;
+  final text = FadeInTextController();
+  final focus = FocusNode();
+
+  /// 识别出的字淡入时逐帧推进。
+  late final Ticker _fade;
+
+  static const _system = MethodChannel('rucgo/system');
+
+  /// 开始轻点录音。
+  void listen() {
+    if (context() != null) voice.press(VoiceOrigin.composer, locked: true);
+  }
+
+  /// 先写好一段，光标放在末尾交给用户接着写。
+  void write(String value) {
+    text.value = TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
+    focus.requestFocus();
+  }
+
+  /// 在这里说的、识别的都不要了。
+  void cancelVoice() {
+    if (voice.active && voice.origin == VoiceOrigin.composer) voice.cancel();
+  }
+
+  /// 识别出了字：填进输入框，按词一组淡入；淡完把光标交给输入框，接着改或直接发。
+  void _onVoice() {
+    final context = this.context();
+    if (!voice.hasTranscript || context == null) return;
+    // 上面压着写信页时，那边也有一个输入条，字归它。
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final heard = voice.takeTranscript()!;
+    final animate = !Motion.reduced(context);
+    text.fadeIn(heard, animate: animate);
+    _fade.stop();
+    animate ? _fade.start() : focus.requestFocus();
+  }
+
+  void _onFade(Duration elapsed) {
+    text.advance(elapsed);
+    if (text.fading) return;
+    _fade.stop();
+    focus.requestFocus();
+  }
+
+  void onHintAction(VoiceHint hint) {
+    switch (hint) {
+      case VoiceFailedHint():
+        voice.retry();
+      case VoicePermissionHint():
+        voice.dismissHint();
+        _system.invokeMethod<void>('openAppSettings');
+      case VoiceNotConfiguredHint():
+        voice.dismissHint();
+        if (context() case final context?) ModelSettingsPage.open(context);
+      case _:
+        break;
+    }
+  }
+
+  void dispose() {
+    listenRequests?.removeListener(listen);
+    voice.removeListener(_onVoice);
+    // 离开这一页：在说的、在识别的都不要了。
+    cancelVoice();
+    meter.dispose();
+    _fade.dispose();
+    text.dispose();
+    focus.dispose();
+  }
+}

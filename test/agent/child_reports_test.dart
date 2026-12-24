@@ -32,15 +32,15 @@ import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
-import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
-import 'package:rucgo/plugins/builtin/one_chat/reports.dart';
+import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/reports.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/ui.dart';
 import 'package:rucgo/reminders/reminder_plan.dart' show ReminderKind;
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/agents.dart';
-import 'package:rucgo/state/ally_back.dart';
+import 'package:rucgo/plugins/builtin/ally/back.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
@@ -57,6 +57,7 @@ import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 import '../support/reminders.dart';
+import '../support/ally_chats.dart';
 import '../voice/fake_voice.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
@@ -115,7 +116,7 @@ export default function Home() {
 const _json = '{"id": "power", "name": "电费提醒", "icon": "bolt", "description": "电量低时提醒", "api": 2, "scopes": ["store"]}';
 
 final _shots = Platform.environment['ONE_CHAT_SHOTS'];
-final _plugin = Provider((ref) => OneChatPlugin(ref));
+final _plugin = Provider((ref) => AllyPlugin(ref));
 
 Future<void> _shot(WidgetTester tester, String name) async {
   if (_shots == null) return;
@@ -149,7 +150,7 @@ void main() {
   });
 
   setUp(() async {
-    store = MemoryChatStore();
+    store = AllyChatStore();
     tasks = MemoryTaskStore();
     notices = FakeNotifications();
     models = _Models();

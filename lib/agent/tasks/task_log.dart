@@ -86,6 +86,7 @@ sealed class TaskLogEntry {
           acted: (json['acted'] as List?)?.cast<String>(),
         ),
       'title' => ChatTitleEntry(at, json['title'] as String),
+      'opened' => ChatOpenedEntry(at, json['by'] as String),
       'posted' => PostedEntry(
           at,
           source: json['source'] as String,
@@ -356,6 +357,17 @@ class ChatTitleEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'title', 'title': title};
 }
 
+/// 这段对话由哪个插件开的，另起时记一次。App 自己开的不记。
+@immutable
+class ChatOpenedEntry extends TaskLogEntry {
+  const ChatOpenedEntry(super.at, this.by);
+
+  final String by;
+
+  @override
+  Map<String, Object?> body() => {'kind': 'opened', 'by': by};
+}
+
 /// 插件记的一件自己的事：哪个插件、什么事、内容，原样存。三种对话的记录里都可能有。
 @immutable
 class PluginEntry extends TaskLogEntry {
@@ -588,7 +600,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
       case TaskCompactedEntry(:final messages):
         history = [...messages];
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
-            ChatTitleEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry():
+            ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry():
         break;
     }
   }
@@ -610,7 +622,7 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
-      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry() || PostedEntry():
+      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry():
         throw StateError('任务记录里不该有主对话或制作页的条目');
     }
   }

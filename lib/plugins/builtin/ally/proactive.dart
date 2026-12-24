@@ -16,6 +16,7 @@ import '../../../agent/memory.dart' show memoryTag;
 import '../../../agent/prompt.dart' show identityName;
 import '../../../agent/tools/format.dart';
 import '../../../agent/views.dart' show hideComponentTags;
+import '../../../capabilities/general/files.dart' show FileArea;
 import '../../../state/academic.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
@@ -27,7 +28,7 @@ import '../../../state/mail.dart';
 import '../../../state/mail_tasks.dart';
 import '../../../state/plugins.dart';
 import '../../../state/portal.dart';
-import '../../../state/proactive.dart';
+import 'settings.dart';
 import '../../../state/sources.dart';
 import '../../../systems/portal/schedule.dart';
 import '../../agent_services.dart';
@@ -173,12 +174,14 @@ class Proactive {
 
   late final _feed = CampusFeed(_ref);
 
-  ProactiveChoices get _choices => _ref.read(proactiveProvider);
+  FileArea get _files => _ref.read(allyDataProvider).files;
+
+  /// 后台刚起来时存着的选择还没读出来，等一下。
+  Future<ProactiveChoices> _choices() => _ref.read(proactiveProvider.notifier).ready();
 
   List<AgentTrigger> get triggers => [
-    if (_choices.level != ProactiveLevel.less)
-      AgentTrigger(id: 'proactive.briefing', time: _briefingTime, run: _brief),
-    AgentTrigger(id: 'proactive.changes', time: _checkEvery, run: _check),
+    AgentTrigger(id: briefingSource, time: _briefingTime, run: _brief),
+    AgentTrigger(id: changesSource, time: _checkEvery, run: _check),
   ];
 
   /// 没有地方放、没有模型可用时不做。
@@ -187,11 +190,13 @@ class Proactive {
 
   Future<void> _brief(TriggerFire fire) async {
     final now = fire.now;
+    final choices = await _choices();
+    if (choices.level == ProactiveLevel.less) return;
     if (ymd(fire.due) != ymd(now) || now.hour >= _briefingUntil || !await _ready()) return;
     final (:snapshot, :days) = await _look();
-    final old = _stored();
-    final seen = _seen();
-    final interested = _choices.interests.isNotEmpty;
+    final old = await _stored();
+    final seen = await _seen();
+    final interested = choices.interests.isNotEmpty;
     final (all, (:open, :tomorrow)) = await (_feed.news(), _feed.activities(now, open: interested)).wait;
     final news = freshNews(all, seen, step: Seen.briefed, now: now);
     final activities = await _feed.joinable(freshActivities(open, seen, now: now));
@@ -218,21 +223,21 @@ class Proactive {
       title: scheduler.l10n.proactiveBriefing,
       body: noticeText(text),
       slot: 0,
-      at: _choices.outOfQuiet(briefingNoticeAt(now, days)),
+      at: choices.outOfQuiet(briefingNoticeAt(now, days)),
     );
   }
 
   Future<void> _check(TriggerFire fire) async {
     final now = fire.now;
-    if (_choices.quietAt(now) || !await _ready()) return;
-    final told = _toldOn(now);
+    if ((await _choices()).quietAt(now) || !await _ready()) return;
+    final told = await _toldOn(now);
     // 今天说够了：样子不更新，变化留给明早的简报。
     if (told >= _maxChanges) return;
     final (:snapshot, days: _) = await _look();
-    final old = _stored();
+    final old = await _stored();
     final changes = old == null ? const <String>[] : changesSince(old, snapshot, today: now);
     final all = await _feed.news();
-    final seen = _seen();
+    final seen = await _seen();
     // 头一回看：以前的通知不算新的，留给第一份简报去挑。
     final news = old == null ? const <CampusNews>[] : freshNews(all, seen, step: Seen.glanced, now: now);
     if (changes.isNotEmpty || news.isNotEmpty) {
@@ -246,7 +251,7 @@ class Proactive {
             .read(conversationsProvider)
             .post(source: changesSource, key: fire.due.toIso8601String(), text: text);
         if (put != null) {
-          await _ref.read(preferencesProvider).setString(ProactiveKeys.told, '${ymd(now)} ${told + 1}');
+          await _files.write(_toldFile, '${ymd(now)} ${told + 1}');
           final scheduler = _ref.read(reminderSchedulerProvider);
           await scheduler.notifyRemi(title: scheduler.l10n.assistantName, body: noticeText(text), slot: told + 1);
         }
@@ -291,9 +296,18 @@ class Proactive {
     return (text: text, suggestions: answer.suggestions);
   }
 
-  Seen _seen() => Seen.decode(_ref.read(preferencesProvider).getString(ProactiveKeys.seen));
+  /// 看过哪些学校通知与活动。
+  static const _seenFile = 'seen.json';
 
-  Future<void> _keepSeen(Seen seen) => _ref.read(preferencesProvider).setString(ProactiveKeys.seen, seen.encode());
+  /// 上次看到的样子。
+  static const _snapshotFile = 'snapshot.json';
+
+  /// 哪一天发过几条变化提醒，形如「2026-12-23 1」。
+  static const _toldFile = 'told';
+
+  Future<Seen> _seen() async => Seen.decode(await _files.read(_seenFile));
+
+  Future<void> _keepSeen(Seen seen) => _files.write(_seenFile, seen.encode());
 
   /// 现在的样子。日程取不到就这一次不做；考试与申请取不到的先不比。
   Future<({Snapshot snapshot, List<ScheduleDay> days})> _look() async {
@@ -320,15 +334,14 @@ class Proactive {
     }
   }
 
-  Snapshot? _stored() => switch (_ref.read(preferencesProvider).getString(ProactiveKeys.snapshot)) {
+  Future<Snapshot?> _stored() async => switch (await _files.read(_snapshotFile)) {
     null => null,
     final text => Snapshot.fromJson(jsonDecode(text) as Map<String, dynamic>),
   };
 
-  Future<void> _keep(Snapshot now) =>
-      _ref.read(preferencesProvider).setString(ProactiveKeys.snapshot, jsonEncode(now.toJson()));
+  Future<void> _keep(Snapshot now) => _files.write(_snapshotFile, jsonEncode(now.toJson()));
 
-  int _toldOn(DateTime now) => switch (_ref.read(preferencesProvider).getString(ProactiveKeys.told)?.split(' ')) {
+  Future<int> _toldOn(DateTime now) async => switch ((await _files.read(_toldFile))?.split(' ')) {
     [final day, final count] when day == ymd(now) => int.parse(count),
     _ => 0,
   };
@@ -351,7 +364,7 @@ class Proactive {
 
   Future<List<String>> _profile() async {
     final who = await _maybe(() async => (await _ref.read(accountProvider.future)).current);
-    final choices = _choices;
+    final choices = await _choices();
     return [
       if (who != null) ...[
         '身份：${who.levelText ?? identityName(who.level)}',

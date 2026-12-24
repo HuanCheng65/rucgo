@@ -267,7 +267,7 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
         events.addAll(pluginEvents([e]));
       case final PostedEntry posted:
         events.add(MessagePosted.of(posted));
-      case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry():
+      case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry():
         break;
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || BuildRoundEntry():
         throw StateError('主对话的记录里不该有自动任务或制作页的条目');

@@ -71,7 +71,7 @@ List<UsageRecord> _sample({String model = 'deepseek-flash'}) => [
   _r(7, ModelUseKind.build, 0.68, id: 'p', model: model),
   _r(20, ModelUseKind.build, 1.19, id: 'p', model: model),
   for (var d = 1; d <= 23; d++) ...[
-    _r(d, ModelUseKind.trigger, 0.018, id: 'proactive.briefing', model: model),
+    _r(d, ModelUseKind.trigger, 0.018, id: 'builtin.one_chat.briefing', model: model),
     _r(d, ModelUseKind.mail, 0.008, model: model),
   ],
   _r(18, ModelUseKind.write, 0.004, model: model),
@@ -91,9 +91,9 @@ void main() {
   late ProviderContainer container;
 
   test('翻译邮件单列一项，算在主动使用里', () {
-    final source = UsageSource.of(const ModelUse(ModelUseKind.translate));
-    expect(source, UsageSource.translate);
-    expect(source.automatic, isFalse);
+    final source = UsageSource.of(const ModelUse(ModelUseKind.translate), const []);
+    expect(source, const UsageSource(UsageKind.translate));
+    expect(source.kind.automatic, isFalse);
   });
 
   setUpAll(() async {

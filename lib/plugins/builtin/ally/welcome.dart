@@ -7,12 +7,11 @@ import 'dart:developer' as developer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/l10n.dart';
-import '../../../state/ally_chats.dart';
+import 'chats.dart';
 import '../../../state/assistant.dart';
-import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
 import '../../../state/news.dart';
-import '../../../state/proactive.dart';
+import 'settings.dart';
 import '../../../state/triggers.dart' show askInBackground;
 import 'proactive.dart';
 
@@ -47,7 +46,7 @@ class AllyWelcome extends Notifier<Welcome> {
 
   /// 刚启用。已经有过 Ally 的对话（停用后又启用）时不再介绍，接着原来的说。
   Future<void> begin() async {
-    final mine = ref.read(allyChatsProvider.notifier).of(await ref.read(chatStoreProvider).all());
+    final mine = await ref.read(allyChatsProvider).all();
     if (mine.isEmpty) state = (stage: WelcomeStage.hello, suggestions: const []);
   }
 
@@ -58,8 +57,8 @@ class AllyWelcome extends Notifier<Welcome> {
     if (state.stage != WelcomeStage.hello) return;
     state = (stage: WelcomeStage.looking, suggestions: const []);
     final conversations = ref.read(conversationsProvider);
-    // 同一次启用只介绍一遍。
-    final key = (ref.read(allyChatsProvider).lastOrNull?.from ?? ref.read(assistantClockProvider)()).toIso8601String();
+    // 只介绍一遍。
+    const key = 'hello';
     if (await conversations.post(source: welcomeSource, key: key, text: _intro(l10n)) == null) return cancel();
     final (week, _) = await (_week(l10n), Future<void>.delayed(introTakes)).wait;
     if (!ref.mounted || state.stage != WelcomeStage.looking) return;
@@ -87,10 +86,10 @@ class AllyWelcome extends Notifier<Welcome> {
   Future<({String text, List<String> suggestions})?> _week(L10n l10n) async {
     try {
       return await Proactive(ref, recent: () async => '')
-          .week((ask) => askInBackground(ref.container, ask, l10n, from: 'proactive.welcome'))
+          .week((ask) => askInBackground(ref.container, ask, l10n, from: weekSource))
           .timeout(patience);
     } on Object catch (error, stack) {
-      developer.log('第一次见面没看成安排', name: 'one_chat', error: error, stackTrace: stack);
+      developer.log('第一次见面没看成安排', name: 'ally', error: error, stackTrace: stack);
       return null;
     }
   }

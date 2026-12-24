@@ -1,0 +1,81 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../agent/views.dart';
+import '../../../../design/tokens.dart';
+import '../../../../state/assistant.dart';
+import '../../../../ui/assistant/chat/chat_messages.dart' show featureIds;
+import '../../../../ui/assistant/chat/chat_reply.dart';
+import '../../../../ui/assistant/child_views.dart' show lastTold;
+import '../../../../ui/today/tiles/tile_specs.dart' show TodayNav;
+import '../past_chats.dart';
+import 'day_break.dart';
+
+/// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
+class PastView extends ConsumerWidget {
+  const PastView({super.key, required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only});
+
+  /// 只看这一段，不看接在上面的各段。
+  final PastChat? only;
+
+  final TodayNav nav;
+  final GlobalKey Function(DateTime at) placeKey;
+  final ValueNotifier<DateTime?> found;
+
+  /// 又读出来一批，或某一段换了样子。
+  final VoidCallback onSettled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final chats = switch (only) { final chat? => [chat], null => ref.watch(pastChatsProvider).shown };
+    ref.listen(pastChatsProvider, (_, _) => onSettled());
+    final features = featureIds(ref);
+    // 开着的那段里又说到了的事，只留一张的卡片在那边。只认这几个编号，不跟着逐字更新重建。
+    final live = only != null
+        ? const <String>{}
+        : {...ref.watch(assistantChatProvider.select((s) => lastTold(s.turns).keys.join('|'))).split('|')};
+    final told = lastTold([for (final chat in chats) ...chat.turns]);
+    var index = -1;
+    final children = <Widget>[];
+    final taken = <DateTime>{};
+    List<ChatTurn>? before;
+    for (final chat in chats) {
+      // 单独看一段时标题已经写了日期，点日期删当天对话也不是说它。
+      final breaks = only == null ? dayBreaks(chat.turns, after: before) : const <int, DateTime>{};
+      before = chat.turns;
+      final places = questionStarts(chat.turns, taken);
+      var seen = <String, ViewItem>{};
+      for (final (i, turn) in chat.turns.indexed) {
+        index++;
+        final at = index;
+        if (breaks[i] case final day?) children.add(DayBreak(day: day));
+        children.add(
+          RepaintBoundary(
+            key: ValueKey('${chat.id}/$i'),
+            child: spotlit(places[i], placeKey, found, switch (turn) {
+              UserTurn(:final text) => UserBubble(text),
+              final ReplyTurn reply => ChatReply(
+                  reply: reply,
+                  earlier: seen,
+                  features: features,
+                  nav: nav,
+                  onRetry: null,
+                  onAnswer: (_) {},
+                  onOther: () {},
+                  isLatest: only != null ? null : (subject) => told[subject] == at && !live.contains(subject),
+                ),
+              _ => const SizedBox.shrink(),
+            }),
+          ),
+        );
+        if (turn is ReplyTurn) seen = mergeItems(seen, turn.items);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final child in children) Padding(padding: const EdgeInsets.only(bottom: Gap.l), child: child),
+      ],
+    );
+  }
+}

@@ -1,6 +1,6 @@
 /// 主对话作为一份大家共用的东西：列出各段、读一段、往里放一条，没打开的也能放。
 ///
-/// 什么时候另起一段由插件定（[conversationSplit]），App 自带的那份一直接着原来那段。
+/// 什么时候另起一段由插件定（[conversationPlace]），App 自带的那份一直接着原来那段。
 library;
 
 import 'dart:async';
@@ -20,37 +20,23 @@ import 'chat_history.dart';
 import 'chat_log.dart' show MessagePosted, lastMoved;
 import 'plugins.dart';
 
-/// 要往一段对话里接新的一条时，那段现在的样子。
-class SplitInput {
-  const SplitInput({required this.now, required this.last, required this.history, required this.posting});
+/// 主对话里最近的那段，在要接新的一条时的样子：由谁开的、最后一件事的时刻、发给模型的历史。
+typedef LatestChat = ({String? openedBy, DateTime last, List<ChatMessage> history});
+
+/// 新的一条（用户问的一句、别处放进来的）要接进主对话。还没有对话时 [latest] 为空。
+class PlaceInput {
+  const PlaceInput({required this.now, required this.latest});
 
   final DateTime now;
-
-  /// 那段里最后一件事的时刻。
-  final DateTime last;
-
-  /// 那段发给模型的历史。
-  final List<ChatMessage> history;
-
-  /// 接的是别处放进来的一条；为假是用户问了一句。
-  final bool posting;
+  final LatestChat? latest;
 }
 
-/// 该不该另起一段。只由 App 自带的插件定。
-const conversationSplit = SyncMethod<SplitInput, bool>(
-  'conversation.split@1',
-  policy: ServicePolicy(userIntercept: InterceptMode.none),
-);
+/// 接在哪：[fresh] 是另起一段，另起的那段记成由 [opener]（插件编号）开的，App 自己开的为空。
+typedef ChatPlace = ({bool fresh, String? opener});
 
-/// 存着的各段里，哪些能往里接、算在主对话里。只由 App 自带的插件定。
-const conversationOwn = SyncMethod<List<ChatSummary>, List<ChatSummary>>(
-  'conversation.own@1',
-  policy: ServicePolicy(userIntercept: InterceptMode.none),
-);
-
-/// 主对话是不是一段一直延续的对话：是的话，以前的某一段不单独打开。只由 App 自带的插件定。
-const conversationContinuous = SyncMethod<void, bool>(
-  'conversation.continuous@1',
+/// 新的一条接在哪段对话。只由 App 自带的插件定。
+const conversationPlace = SyncMethod<PlaceInput, ChatPlace>(
+  'conversation.place@1',
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
@@ -76,9 +62,7 @@ class KeepConversationPlugin extends Plugin {
 
   @override
   void setup(PluginScope scope) => scope
-    ..provideSync(conversationSplit, (_) => false)
-    ..provideSync(conversationOwn, (all) => all)
-    ..provideSync(conversationContinuous, (_) => false)
+    ..provideSync(conversationPlace, (input) => (fresh: input.latest == null, opener: null))
     ..provide(agentEarlierWords, (_) => const <EarlierQuestion>[]);
 }
 
@@ -106,6 +90,11 @@ class Conversations {
 
   /// 存着的各段，最近的在前。
   Future<List<ChatSummary>> all() => _store.all();
+
+  /// 新的一条接在 [latest] 后面，还是另起一段。
+  ChatPlace place(LatestChat? latest) => _ref
+      .read(pluginKernelProvider)
+      .get(conversationPlace, PlaceInput(now: _ref.read(assistantClockProvider)(), latest: latest));
 
   /// 一段的记录。
   Future<List<TaskLogEntry>> log(String id) => _store.log(id);
@@ -173,9 +162,9 @@ class Conversations {
     final now = _ref.read(assistantClockProvider)();
     final message = write(now);
     final silent = message.text.isEmpty;
-    final latest = to ?? chat.conversation ?? _open(all).firstOrNull?.id;
+    final latest = to ?? chat.conversation ?? all.firstOrNull?.id;
     var target = latest;
-    if (to == null && !silent && latest != null && await _split(latest, now)) target = null;
+    if (to == null && !silent && latest != null && await _fresh(latest, now)) target = null;
     if (silent && target == null) return null;
 
     // 上面等的时候用户可能打开、换掉了对话：以现在开着的为准。
@@ -191,6 +180,9 @@ class Conversations {
       for (var n = 2; all.any((c) => c.id == target) || target == chat.conversation; n++) {
         target = '$name-$n';
       }
+    }
+    if (target != latest) {
+      if (place(null).opener case final opener?) await _store.append(target!, ChatOpenedEntry(now, opener));
     }
     await _store.append(target!, PostedEntry(
       now,
@@ -209,14 +201,14 @@ class Conversations {
 
   /// 现在放一条进来会接在哪一段后面；要另起一段、还没有对话的为空。
   Future<String?> next() async {
-    final latest = _ref.read(assistantChatProvider.notifier).conversation ?? _open(await _store.all()).firstOrNull?.id;
-    return latest == null || await _split(latest, _ref.read(assistantClockProvider)()) ? null : latest;
+    final latest = _ref.read(assistantChatProvider.notifier).conversation ?? (await _store.all()).firstOrNull?.id;
+    return latest == null || await _fresh(latest, _ref.read(assistantClockProvider)()) ? null : latest;
   }
 
   /// 后台的 isolate 往里放过东西，这边不知道：放进了开着的那段就补上，放进了别的就报出来，开着的
   /// 页面自己换。返回开着的那段有没有补上东西。
   Future<bool> sync() async {
-    final latest = _open(await _store.all()).firstOrNull;
+    final latest = (await _store.all()).firstOrNull;
     if (latest == null || latest.posted.isEmpty || _arrivals.isClosed) return false;
     final chat = _ref.read(assistantChatProvider.notifier);
     if (latest.id != chat.conversation) {
@@ -227,25 +219,24 @@ class Conversations {
     return chat.conversation == latest.id && chat.absorb(posted);
   }
 
-  List<ChatSummary> _open(List<ChatSummary> all) => _ref.read(pluginKernelProvider).get(conversationOwn, all);
-
-  Future<bool> _split(String id, DateTime now) async {
-    final open = _ref.read(assistantChatProvider.notifier).conversation == id;
+  Future<bool> _fresh(String id, DateTime now) async {
+    final chat = _ref.read(assistantChatProvider.notifier);
     // 正在回答的那段不断开，答完再接上。
-    if (open && _ref.read(assistantChatProvider).busy) return false;
-    final log = open ? const <TaskLogEntry>[] : await _store.log(id);
-    final events = open ? _ref.read(assistantChatProvider.notifier).events : null;
-    final history = open ? _ref.read(assistantChatProvider).history : chatHistory(log);
-    // 停在提问上的那段还在等用户回答，不另起。
-    if (AgentSession.pendingAsk(history, AskUserTool.toolName) != null) return false;
-    return _ref.read(pluginKernelProvider).get(
-      conversationSplit,
-      SplitInput(
-        now: now,
-        last: (open ? lastMoved(events!) : log.where((e) => e is! PluginEntry).lastOrNull?.at) ?? now,
-        history: history,
-        posting: true,
-      ),
-    );
+    if (chat.conversation == id) {
+      final open = _ref.read(assistantChatProvider);
+      return !open.busy && _over((openedBy: chat.openedBy, last: lastMoved(chat.events) ?? now, history: open.history));
+    }
+    return over(await _store.log(id));
   }
+
+  /// 存着的一段，新的一条不再接在它后面。
+  bool over(List<TaskLogEntry> log) => _over((
+        openedBy: openerOf(log),
+        last: log.where((e) => e is! PluginEntry && e is! ChatOpenedEntry).lastOrNull?.at ?? _ref.read(assistantClockProvider)(),
+        history: chatHistory(log),
+      ));
+
+  // 停在提问上的那段还在等用户回答，不另起。
+  bool _over(LatestChat latest) =>
+      AgentSession.pendingAsk(latest.history, AskUserTool.toolName) == null && place(latest).fresh;
 }

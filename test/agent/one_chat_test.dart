@@ -16,22 +16,23 @@ import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/plugins/builtin/one_chat/earlier.dart';
-import 'package:rucgo/plugins/builtin/one_chat/handoff.dart';
-import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
-import 'package:rucgo/plugins/builtin/one_chat/search_tool.dart';
+import 'package:rucgo/plugins/builtin/ally/earlier.dart';
+import 'package:rucgo/plugins/builtin/ally/handoff.dart';
+import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/search_tool.dart';
+import 'package:rucgo/plugins/builtin/ally/settings.dart' show allyPluginId;
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
-import 'package:rucgo/state/conversations.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall_history.dart';
-import 'package:rucgo/state/past_chats.dart';
+import 'package:rucgo/plugins/builtin/ally/past_chats.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/systems/portal/identity.dart';
 
 import '../support/reminders.dart';
+import '../support/ally_chats.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
 
@@ -68,7 +69,7 @@ class _WithHandoff implements ChatModel {
 }
 
 final _zh = lookupL10n(const Locale('zh'));
-final _plugin = Provider((ref) => OneChatPlugin(ref));
+final _plugin = Provider((ref) => AllyPlugin(ref));
 
 ChatTurnEntry _turn(DateTime at, String question, String answer, {List<CardSnapshot> cards = const []}) => ChatTurnEntry(
   at,
@@ -89,7 +90,7 @@ void main() {
   Future<void> make(List<List<ChatDelta>> replies, {bool on = true, MemoryChatStore? from, bool save = true}) async {
     model = ScriptedModel(replies);
     llm = _WithHandoff(model);
-    store = from ?? MemoryChatStore();
+    store = from ?? AllyChatStore();
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -175,12 +176,8 @@ void main() {
 
   test('该不该另起：隔 4 小时；太长又歇过半小时；有没办完的卡片时一天以内不另起', () {
     bool split(Duration idle, {int words = 0, bool open = false}) => shouldSplit(
-      SplitInput(
-        now: now,
-        last: now.subtract(idle),
-        history: [ChatMessage.user('字' * words)],
-        posting: false,
-      ),
+      (openedBy: allyPluginId, last: now.subtract(idle), history: [ChatMessage.user('字' * words)]),
+      now: now,
       open: open,
       lines: splitLines(cheapHits: true, window: 1000000),
     );
@@ -268,7 +265,7 @@ void main() {
   });
 
   group('交接单', () {
-    OneChatPlugin plugin() => container.read(_plugin);
+    AllyPlugin plugin() => container.read(_plugin);
     Future<void> later() => Future<void>.delayed(const Duration(milliseconds: 20));
 
     test('离开时照原样发一遍历史去写；十分钟内、没有新话不再写；三天以后还带着，核对看不到', () async {
@@ -321,7 +318,7 @@ void main() {
       final asked = llm.handoffs.single;
       expect(asked.tools, 0);
       expect(asked.messages.last.content, contains('先别交申请'));
-      expect(Handoff.of(await store.log(first), OneChatPlugin.pluginId).single.text, llm.note);
+      expect(Handoff.of(await store.log(first), AllyPlugin.pluginId).single.text, llm.note);
       final head = firstUser(model.requests.last);
       expect(head, isNot(contains('<handoff>\n')));
       now = now.add(const Duration(minutes: 1));
@@ -342,7 +339,7 @@ void main() {
         await store.append('b', _turn(DateTime(2026, 12, 10, 9), '二', '好'));
         await store.append(
           'b',
-          Handoff(at: DateTime(2026, 12, 10, 10), text: '- 2026-11-01 没办完：某事', sources: sources).entry(OneChatPlugin.pluginId),
+          Handoff(at: DateTime(2026, 12, 10, 10), text: '- 2026-11-01 没办完：某事', sources: sources).entry(AllyPlugin.pluginId),
         );
         await start();
         await say('在吗');
@@ -362,7 +359,7 @@ void main() {
       await say('一');
       llm.note = '我不知道';
       await plugin().handOff();
-      expect(Handoff.of(await store.log(chat().conversation!), OneChatPlugin.pluginId), isEmpty);
+      expect(Handoff.of(await store.log(chat().conversation!), AllyPlugin.pluginId), isEmpty);
 
       await make([
         [const TextDelta('答一'), done],
@@ -437,7 +434,7 @@ void main() {
     expect((cards[0] as ActionResultCard).result.undo, isNull);
     expect((cards[1] as TaskConfirmCard).confirm.title, '借用申请');
     // 存着的没有动。
-    expect(((await store.log('old')).single as ChatTurnEntry).cards.first.record, isA<BookedRecord>());
+    expect(((await store.log('old')).last as ChatTurnEntry).cards.first.record, isA<BookedRecord>());
   });
 
   test('关了「保存对话记录」：另起以后原来那段还看得到，换下来的不丢', () async {

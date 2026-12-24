@@ -6,27 +6,26 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design/components.dart';
-import '../../../design/dialogs.dart';
-import '../../../design/motion_kit.dart';
-import '../../../design/page.dart';
-import '../../../design/tokens.dart';
-import '../../../l10n/l10n.dart';
-import '../../../plugins/switches.dart';
-import '../../../plugins/builtin/one_chat/welcome.dart';
-import '../../../state/ally_chats.dart';
-import '../../../state/ally_sources.dart';
-import '../../../state/assistant.dart';
-import '../../../state/chat_history.dart';
-import '../../../state/news.dart';
-import '../../../state/proactive.dart';
-import '../../../state/tasks.dart';
-import '../../../systems/news/news.dart';
-import '../../async_view.dart';
-import '../../settings/settings_widgets.dart';
-import '../assistant_model_page.dart' show ModelSettingsPage;
-import '../remi.dart';
-import '../tasks_page.dart';
+import '../../../../design/components.dart';
+import '../../../../design/dialogs.dart';
+import '../../../../design/motion_kit.dart';
+import '../../../../design/page.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
+import '../../../switches.dart';
+import '../welcome.dart';
+import '../sources.dart';
+import '../../../../state/assistant.dart';
+import '../../../../state/chat_history.dart';
+import '../../../../state/news.dart';
+import '../settings.dart';
+import '../../../../state/tasks.dart';
+import '../../../../systems/news/news.dart';
+import '../../../../ui/async_view.dart';
+import '../../../../ui/settings/settings_widgets.dart';
+import '../../../../ui/assistant/assistant_model_page.dart' show ModelSettingsPage;
+import '../../../../ui/assistant/remi.dart';
+import '../../../../ui/assistant/tasks_page.dart';
 import 'ally_guide_page.dart';
 import 'ally_intro.dart';
 import 'ally_mark.dart';
@@ -268,7 +267,7 @@ class _Settings extends ConsumerWidget {
 
   Future<void> _off(BuildContext context, WidgetRef ref, L10n l10n) async {
     final navigator = Navigator.of(context);
-    final chats = ref.read(allyChatsProvider.notifier);
+    final chat = ref.read(assistantChatProvider.notifier);
     final welcome = ref.read(allyWelcomeProvider.notifier);
     final off = await showRucConfirm(
       context,
@@ -282,7 +281,7 @@ class _Settings extends ConsumerWidget {
     navigator.pop();
     unawaited(PluginSwitches.set(allyPluginId, false));
     welcome.cancel();
-    unawaited(chats.end());
+    chat.reset();
   }
 }
 

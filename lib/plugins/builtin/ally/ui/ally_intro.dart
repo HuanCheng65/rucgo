@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import '../../../design/motion.dart';
-import '../../../design/tokens.dart';
-import '../../../l10n/l10n.dart';
+import '../../../../design/motion.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
 
 /// Remi 的自我介绍：一句话、会做的几件事、怎么找它。[text] 是存在对话里的那段。
 class AllyIntro extends StatefulWidget {

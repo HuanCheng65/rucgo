@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../design/motion.dart';
-import '../../../design/motion_kit.dart';
-import '../../../design/page.dart';
-import '../../../design/tokens.dart';
-import '../day_break.dart';
+import '../../../../design/motion.dart';
+import '../../../../design/motion_kit.dart';
+import '../../../../design/page.dart';
+import '../../../../design/tokens.dart';
+import 'day_break.dart';
 import 'ally_intro.dart' show AllyRise;
 
 /// 隔久了再打开时的那一屏，接在以前的对话下面，往上翻就是。从屏幕顶上占到输入框，以前的一点都不露。

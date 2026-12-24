@@ -252,7 +252,7 @@ void main() {
     expect(inside, {'handin', 'homework'});
     expect(pages.length + inside.length, AppPages.all.length);
     // 换掉整页的自带插件：它自己就包在那一页的 AppPages 上，再经一次会没完没了地包下去。
-    const replaces = {'lib/plugins/builtin/one_chat/one_chat_plugin.dart：AssistantPage'};
+    const replaces = <String>{};
     final missed = <String>[];
     for (final MapEntry(key: path, value: source) in sources.entries) {
       for (final page in pages) {

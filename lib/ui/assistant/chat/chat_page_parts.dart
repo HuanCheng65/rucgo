@@ -1,0 +1,120 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../design/page.dart';
+import '../../../design/tokens.dart';
+import '../../../l10n/l10n.dart';
+import '../../../state/assistant.dart';
+import '../../../state/assistant_prefill.dart';
+import '../../../state/identity.dart';
+import '../../../state/voice.dart';
+import '../../entries.dart';
+import 'chat_input.dart';
+import 'chat_remi.dart';
+import 'chat_scroll.dart';
+
+/// 一个对话页的几件零件与它们的开关：滚动、输入、Remi。画面用 `ChatFrame` 拼，消息用
+/// `ChatMessages` 排；页面自己决定显示哪些对话、标题栏放什么。
+mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, TickerProviderStateMixin<T> {
+  /// 这一页的对话。
+  NotifierProvider<AssistantChat, ChatState> get chat;
+
+  /// 正显示着。主对话是外壳的一页，一直建着，切走时为假。
+  bool get active;
+
+  /// 一句话都没说过。
+  bool get empty;
+
+  /// 打招呼的是大 Remi。
+  bool get largeRemi => empty;
+
+  /// 要不要接别处带过来的一句话（[assistantPrefillProvider]）。
+  bool get takesPrefill => true;
+
+  ValueListenable<int>? get listenRequests => null;
+
+  /// 停在顶上的那一条的上沿。
+  double get topLine => MediaQuery.paddingOf(context).top + barHeight + Gap.s;
+
+  /// 量过一遍、没有要跳的地方。
+  void onScrollMeasured(ScrollPosition position) {}
+
+  BuildContext? _here() => mounted ? context : null;
+
+  late final scroll = ChatScroll(
+    vsync: this,
+    context: _here,
+    topLine: () => topLine,
+    busy: () => ref.read(chat).busy,
+    onMeasured: onScrollMeasured,
+  );
+  late final input = ChatInput(
+    vsync: this,
+    voice: ref.read(voiceSessionProvider),
+    context: _here,
+    listenRequests: listenRequests,
+  );
+  late final remi = ChatRemi(vsync: this, context: () => active ? _here() : null, large: () => largeRemi)
+    ..addListener(() => setState(() {}));
+
+  @override
+  void initState() {
+    super.initState();
+    // 用到之前就要在：外壳要录音、换了识别出的字都直接找它。
+    input;
+    scroll;
+    takePrefill();
+    if (ref.read(chat).turns.isNotEmpty) scroll.toEnd();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    remi.enter(ModalRoute.of(context)?.animation);
+  }
+
+  /// [active] 变了。切回来滚到最新、打个招呼；切走时在说的不要了，收起键盘。
+  void activeChanged() {
+    if (active) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => remi.greet());
+      if (!empty) scroll.toEnd();
+    } else {
+      input
+        ..cancelVoice()
+        ..focus.unfocus();
+    }
+  }
+
+  /// 从别处带着一句话过来问（如邮件页的「问 Remi」）。
+  void takePrefill() {
+    if (!takesPrefill || ref.read(assistantPrefillProvider) == null) return;
+    // 取走要改提供者，不能在建页面的途中做；也等外壳先切到这一页再要焦点。
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (ref.read(assistantPrefillProvider.notifier).take() case final text?) input.write(text);
+    });
+  }
+
+  /// 把 [text] 发给这一页的对话。
+  void ask(String text) {
+    final l10n = L10n.of(context);
+    ref.read(chat.notifier).send(
+          text,
+          features: {
+            for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
+          },
+          mainCampus: l10n.campusMain,
+          l10n: l10n,
+        );
+  }
+
+  @override
+  void dispose() {
+    input.dispose();
+    remi.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+}

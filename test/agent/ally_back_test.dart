@@ -4,7 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agenda/agenda.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/state/ally_back.dart';
+import 'package:rucgo/plugins/builtin/ally/back.dart';
 
 void main() {
   setUpAll(() => initializeDateFormatting('zh'));

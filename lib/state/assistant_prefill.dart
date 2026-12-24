@@ -16,3 +16,20 @@ class AssistantPrefill extends Notifier<String?> {
     return text;
   }
 }
+
+/// 从别处点开主对话里的一段（给出编号）：外壳切到 Remi 页，由那一页决定怎么给用户看。
+final chatToShowProvider = NotifierProvider<ChatToShow, String?>(ChatToShow.new, name: 'chatToShow');
+
+class ChatToShow extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void show(String id) => state = id;
+
+  /// 取走，只用一次。
+  String? take() {
+    final id = state;
+    state = null;
+    return id;
+  }
+}

@@ -87,7 +87,7 @@ List<Plugin> reminderPlugins() => [
   ...itemPlugins(
     reminderPluginPrefix,
     reminderKinds,
-    // Remi 主动发来的那一类由 Remi Ally 自己放进来。
+    // Remi 主动发来的那一类，由会主动说话的插件自己放进来。
     [for (final k in ReminderKind.values) if (k != ReminderKind.remi) k],
     open: (k) => !privateReminders.contains(k),
   ),

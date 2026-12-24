@@ -4,16 +4,17 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../design/components.dart';
-import '../../../design/menu.dart';
-import '../../../design/motion.dart';
-import '../../../design/motion_kit.dart';
-import '../../../design/theme.dart';
-import '../../../design/tokens.dart';
-import '../../../l10n/l10n.dart';
-import '../../../state/ally_sources.dart';
-import '../../../state/proactive.dart';
-import '../../settings/settings_widgets.dart';
+import '../../../../design/components.dart';
+import '../../../../design/menu.dart';
+import '../../../../design/motion.dart';
+import '../../../../design/motion_kit.dart';
+import '../../../../design/theme.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
+import '../settings.dart';
+import '../sources.dart';
+import 'ally_colors.dart';
+import '../../../../ui/settings/settings_widgets.dart';
 
 /// 换成 Remi Ally 的底色，深浅跟着外面。
 class AllyTheme extends StatelessWidget {
@@ -21,8 +22,8 @@ class AllyTheme extends StatelessWidget {
 
   final Widget child;
 
-  static final _light = rucTheme(Brightness.light, colors: RucColors.allyLight);
-  static final _dark = rucTheme(Brightness.dark, colors: RucColors.allyDark);
+  static final _light = rucTheme(Brightness.light, colors: allyLight);
+  static final _dark = rucTheme(Brightness.dark, colors: allyDark);
 
   @override
   Widget build(BuildContext context) =>

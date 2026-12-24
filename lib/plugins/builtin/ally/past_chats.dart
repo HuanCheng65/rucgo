@@ -7,24 +7,21 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/agent_session.dart' show AgentSession;
-import '../agent/chat_store.dart';
-import '../agent/mail_draft.dart';
-import '../agent/results.dart';
-import '../agent/tasks/task_log.dart';
-import '../agent/tool.dart';
-import '../agent/tools/ask_user.dart' show AskUserTool;
-import '../l10n/l10n.dart';
-import '../plugins/kernel.dart' show Kernel;
-import 'ally_back.dart';
-import 'ally_chats.dart';
-import 'assistant.dart';
-import 'chat_history.dart';
-import 'chat_log.dart';
-import 'conversations.dart';
-import 'mail.dart';
-import 'plugins.dart';
-import 'restore_replies.dart';
+import '../../../agent/chat_store.dart';
+import '../../../agent/mail_draft.dart';
+import '../../../agent/results.dart';
+import '../../../agent/tasks/task_log.dart';
+import '../../../agent/tool.dart';
+import '../../../l10n/l10n.dart';
+import 'back.dart';
+import 'chats.dart';
+import '../../../state/assistant.dart';
+import '../../../state/chat_history.dart';
+import '../../../state/chat_log.dart';
+import '../../../state/conversations.dart';
+import '../../../state/mail.dart';
+import '../../../state/restore_replies.dart';
+import 'settings.dart';
 
 /// 以前的一段。
 class PastChat {
@@ -71,7 +68,7 @@ class PastChatsNotifier extends Notifier<PastChats> {
   PastChats build() {
     ref.watch(chatStoreProvider);
     // 重新启用了：从头来。
-    ref.watch(allyChatsProvider);
+    ref.watch(allyOnProvider);
     _starting = null;
     _loading = null;
     ref.listen(chatDeletionsProvider, (_, _) => unawaited(_forgetDeleted()));
@@ -101,7 +98,8 @@ class PastChatsNotifier extends Notifier<PastChats> {
       now: ref.read(assistantClockProvider)(),
       except: _chat.conversation,
     );
-    final all = ref.read(allyChatsProvider.notifier).of(await _store.all());
+    await ref.read(allyLookedProvider).load();
+    final all = await ref.read(allyChatsProvider).all();
     final latest = all.firstOrNull;
     if (latest != null && _chat.conversation == null && !await _over(latest)) {
       // 打不开的留着往上翻，不挡住接着说。
@@ -121,14 +119,10 @@ class PastChatsNotifier extends Notifier<PastChats> {
         when ref.read(allyLookedProvider).missed(source, at)) {
       return false;
     }
-    final kernel = ref.read(pluginKernelProvider);
-    return conversationOver(
-      kernel,
-      now: ref.read(assistantClockProvider)(),
-      last: latest.updated,
-      log: log,
-      open: latestCards(log).values.lastOrNull?.any(_reopens) ?? false,
-    );
+    // 有没办完的卡片：重新打开才办得了，与 [hasOpenCards] 同一条规矩。
+    final open = latestCards(log).values.lastOrNull?.any(_reopens) ?? false;
+    if (open && ref.read(assistantClockProvider)().difference(latest.updated) < const Duration(hours: 24)) return false;
+    return ref.read(conversationsProvider).over(log);
   }
 
   /// 别处往没打开的 [id] 里放进了一条。是新的一段就换成它开着，原来那段接到上面。页面还没打开过的
@@ -245,21 +239,6 @@ class PastChatsNotifier extends Notifier<PastChats> {
       more: [for (final c in state.more) if (left.contains(c.id)) c],
     );
   }
-}
-
-/// 停在最后那段还要不要接着，由 `conversation.split@1` 定，见 [conversationSplit]。
-bool conversationOver(
-  Kernel kernel, {
-  required DateTime now,
-  required DateTime last,
-  required List<TaskLogEntry> log,
-  required bool open,
-}) {
-  final history = chatHistory(log);
-  if (AgentSession.pendingAsk(history, AskUserTool.toolName) != null) return false;
-  // 有没办完的卡片：重新打开才办得了，与 [hasOpenCards] 同一条规矩。
-  if (open && now.difference(last) < const Duration(hours: 24)) return false;
-  return kernel.get(conversationSplit, SplitInput(now: now, last: last, history: history, posting: false));
 }
 
 /// 重新打开以后还能接着办的卡：占着预约的申请表、没发出的邮件。

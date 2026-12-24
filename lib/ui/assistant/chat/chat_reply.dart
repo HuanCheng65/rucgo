@@ -1,0 +1,430 @@
+/// 对话里的一条：用户的话、Remi 的一次回答。
+library;
+
+import 'package:flutter/material.dart';
+
+import '../../../agent/agent_loop.dart' show AgentLimit;
+import '../../../agent/agents.dart';
+import '../../../agent/citations.dart';
+import '../../../agent/followups.dart';
+import '../../../agent/results.dart';
+import '../../../agent/views.dart';
+import '../../../design/motion_kit.dart';
+import '../../../design/tokens.dart';
+import '../../../l10n/l10n.dart';
+import '../../../plugins/ui.dart';
+import '../../../state/assistant.dart';
+import '../../settings/settings_widgets.dart' show SettingsSpotlight;
+import '../../today/tiles/tile_specs.dart';
+import '../app_links.dart';
+import '../assistant_labels.dart';
+import '../child_views.dart';
+import '../citation_views.dart';
+import '../result_cards.dart';
+import '../step_trace.dart';
+import '../streaming_text.dart';
+import '../view_components.dart';
+import 'chat_motion.dart';
+
+/// Remi 说的一条。只给 App 自带的插件包：里面是用户的对话，不交给应用。
+const chatMessage = WrapPoint<ReplyTurn>('conversation.message@1', toJson: _private);
+
+Object? _private(ReplyTurn _) => null;
+
+/// 哪几条是一问的开头：第几条 → 问的时刻。时刻相同的只认先出现的，[taken] 是认过的。
+Map<int, DateTime> questionStarts(List<ChatTurn> turns, Set<DateTime> taken) => {
+      for (final (i, turn) in turns.indexed)
+        if (switch (turn) {
+          UserTurn() => switch (turns.elementAtOrNull(i + 1)) { ReplyTurn(:final started) => started, _ => null },
+          ReplyTurn(:final started) when i == 0 || turns[i - 1] is! UserTurn => started,
+          _ => null,
+        } case final at? when taken.add(at))
+          i: at,
+    };
+
+/// 一问的开头，给它一个找得到的 key，搜索里点过来时亮一下。
+Widget spotlit(DateTime? at, GlobalKey Function(DateTime at) keyOf, ValueNotifier<DateTime?> found, Widget child) {
+  if (at == null) return child;
+  final placed = KeyedSubtree(key: keyOf(at), child: child);
+  return ValueListenableBuilder(
+    valueListenable: found,
+    builder: (context, now, _) => now == at ? SettingsSpotlight(scroll: false, bleed: Gap.s, child: placed) : placed,
+  );
+}
+
+/// 用户的话：右侧一块白底。
+class UserBubble extends StatelessWidget {
+  const UserBubble(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+      child: Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: LayoutBuilder(
+          builder: (context, constraints) => ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.82),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l - 2, vertical: Gap.s + 2),
+              decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.control)),
+              child: SelectableText(text, style: context.type.rowTitle),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 助手的一次回答：过程行、正文（直接排在页面底色上）与其中的组件和入口、结果卡、
+/// 来源、结尾的状态。
+class ChatReply extends StatelessWidget {
+  const ChatReply({
+    super.key,
+    required this.reply,
+    required this.earlier,
+    required this.features,
+    required this.nav,
+    required this.onRetry,
+    required this.onAnswer,
+    required this.onOther,
+    this.isLatest,
+    this.answerable = false,
+  });
+
+  /// 一段式对话里，单独在办的事只留一张卡的，跟着最后说到它的那一条：这一条是不是。别的对话为空，每一条
+  /// 都照旧显示。
+  final bool Function(String subject)? isLatest;
+
+  /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
+  final bool answerable;
+
+  final ReplyTurn reply;
+
+  final TodayNav nav;
+
+  /// 前几问给了编号的数据，见 [layoutAnswer]。
+  final Map<String, ViewItem> earlier;
+
+  /// 入口能开的功能，见 [layoutAnswer]。
+  final Set<String> features;
+
+  /// 点了问题下面的一个选项：作为回答发出。
+  final ValueChanged<String> onAnswer;
+
+  /// 点了「其他」：聚焦输入框，由用户自己写。
+  final VoidCallback onOther;
+
+  /// 重新取没查到的那一步。回答进行中为空。
+  final Future<void> Function(String stepId)? onRetry;
+
+  @override
+  Widget build(BuildContext context) => PluginWrap(
+        point: chatMessage,
+        data: reply,
+        child: Builder(builder: reply.children.isEmpty ? _reply : _child),
+      );
+
+  Widget _reply(BuildContext context) {
+    final l10n = L10n.of(context);
+    final c = context.colors;
+    final t = context.type;
+    final running = reply.status == ReplyStatus.running;
+    // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
+    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
+    final cards = reply.cards;
+    const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
+    final status = switch (reply.status) {
+      ReplyStatus.failed => chatFailure(l10n, reply.error!),
+      ReplyStatus.done => switch (reply.limit) {
+          AgentLimit.rounds => l10n.assistantRoundLimit,
+          AgentLimit.repeated => l10n.assistantRepeatLimit,
+          AgentLimit.checks => l10n.assistantCheckLimit,
+          null => null,
+        },
+      ReplyStatus.running || ReplyStatus.stopped => null,
+    };
+    final text = running ? visibleAnswer(reply.text) : reply.text;
+    final own = reply.items;
+    final known = mergeItems(earlier, own);
+    final layout = layoutAnswer(
+      text,
+      lookup: (id) => known[id],
+      own: own.values.toList(),
+      features: features,
+      // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
+      streaming: reply.status != ReplyStatus.done,
+    );
+    final citations = Citations.of(text, (id) => known[id], also: layout.sources);
+    // 一个组件都没有时文字连成整段（入口仍排在写它的地方）。有组件时文字与组件按模型
+    // 写的先后排，组件一写完就出来。带操作而没摆进去的都接在最后，等答完再出来。连成
+    // 整段时也用拆过的文字：流式里还没写完的半截标签行不露出来。
+    final parts = layout.fallback ? _joinText(layout.parts) : layout.parts;
+    final lastText = parts.lastIndexWhere((p) => p is TextPart);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (trace)
+          Padding(
+            padding: inset,
+            child: StepTrace(
+              trace: reply.trace,
+              status: reply.status,
+              started: reply.started,
+              elapsed: reply.elapsed,
+              answering: text.trim().isNotEmpty,
+              citations: citations,
+              onRetry: onRetry,
+            ),
+          ),
+        for (final (i, part) in parts.indexed)
+          switch (part) {
+            // 与上面的过程行隔开一点：过程是小字，正文紧贴着它就分不出层次。
+            TextPart(:final text) => Padding(
+                key: ValueKey('text$i'),
+                padding: inset.copyWith(top: i == 0 ? (trace ? Gap.s : 0) : Gap.m),
+                child: ChatAnswer(
+                  text: text.trim(),
+                  streaming: running && i == lastText,
+                  citations: citations,
+                  onCite: (n) => showSources(context, citations, focus: n),
+                ),
+              ),
+            LinksPart(:final links) => ChatAppear(
+                key: ValueKey('links$i'),
+                child: Padding(
+                  padding: EdgeInsets.only(top: i == 0 && !trace ? 0 : Gap.m),
+                  child: AppLinks(links: links, nav: nav),
+                ),
+              ),
+            final ComponentPart component => ChatAppear(
+                key: ValueKey('part$i'),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(pageInset, i == 0 && !trace ? 0 : Gap.m, pageInset, 0),
+                  child: ViewComponent(part: component, openTimetable: nav.openTimetable),
+                ),
+              ),
+          },
+        if (!running)
+          for (final (i, item) in layout.trailing.indexed)
+            ChatAppear(
+              key: ValueKey('trailing$i'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [item])),
+              ),
+            ),
+        // 模型问的问题：下面一排选项，答了以后这一排收起。
+        if (reply.ask case final AskView ask)
+          RucExpand(
+            open: !ask.answered,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: AskOptions(ask: ask, onAnswer: onAnswer, onOther: onOther),
+            ),
+          ),
+        // 只读的结果卡不再自动接在下面，放什么由模型用组件决定。没有对应组件、又带按钮的
+        // 卡（位置权限，旧记录里的办理结果）照旧接在最后；等答完再出来，免得正文被顶得乱跳。
+        if (!running)
+          for (final (i, card) in cards
+              .where((c) => _standalone(c) || (own.isEmpty && !_readOnly(c)))
+              .where((c) => c is! ChildCard || (isLatest?.call(c.part.subject) ?? true))
+              .indexed)
+            ChatAppear(
+              key: ValueKey('card$i'),
+              child: card is ChildCard && isLatest != null
+                  ? ChildCards(parts: [card.part], isLatest: isLatest!)
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                      child: ResultCard(card: card),
+                    ),
+            ),
+        // 答完才出来：进行中号还在长，点开的面板会缺几条。
+        if (!running && !citations.isEmpty)
+          ChatAppear(
+            key: const ValueKey('sources'),
+            child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
+          ),
+        if (status != null)
+          Padding(
+            padding: inset.copyWith(top: Gap.s),
+            child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
+          ),
+      ],
+    );
+  }
+
+  /// 单独办的事有了结果，由 Remi 告诉用户的一条：点上面那行看原话与过程，下面是选项与卡片。
+  Widget _child(BuildContext context) {
+    const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ChildHeader(parts: reply.children, at: reply.started),
+        Padding(
+          padding: inset.copyWith(top: Gap.s),
+          child: ChatAnswer(text: reply.text, streaming: false, citations: Citations.of(reply.text, (_) => null), onCite: (_) {}),
+        ),
+        if (reply.children.any((c) => c.outcome == ChildOutcome.asking))
+          ChildAsk(
+            parts: reply.children,
+            answerable: answerable,
+            builder: (context) => Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: AskOptions(
+                ask: AskView(callId: '', question: reply.text, options: reply.options),
+                onAnswer: onAnswer,
+                onOther: onOther,
+              ),
+            ),
+            shown: reply.options.isNotEmpty,
+          ),
+        ChildCards(parts: reply.children, isLatest: isLatest ?? (_) => true),
+      ],
+    );
+  }
+}
+
+/// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。
+List<AnswerPart> _joinText(List<AnswerPart> parts) {
+  final out = <AnswerPart>[];
+  final text = <String>[];
+  void flush() {
+    if (text.isNotEmpty) out.add(TextPart(text.join('\n')));
+    text.clear();
+  }
+
+  for (final part in parts) {
+    switch (part) {
+      case TextPart(text: final t):
+        text.add(t);
+      case LinksPart():
+        flush();
+        out.add(part);
+      case ComponentPart():
+        break;
+    }
+  }
+  flush();
+  return out;
+}
+
+/// 问题下面的一排选项：40 高，最后一个是描边的「其他」。
+class AskOptions extends StatelessWidget {
+  const AskOptions({super.key, required this.ask, required this.onAnswer, required this.onOther});
+
+  final AskView ask;
+  final ValueChanged<String> onAnswer;
+  final VoidCallback onOther;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Wrap(
+      spacing: Gap.s,
+      runSpacing: Gap.s,
+      children: [
+        for (final (i, o) in ask.options.indexed)
+          Staggered(index: i, child: _OptionChip(label: o, onTap: () => onAnswer(o))),
+        Staggered(
+          index: ask.options.length,
+          child: _OptionChip(label: l10n.assistantAskOther, outlined: true, onTap: onOther),
+        ),
+      ],
+    );
+  }
+}
+
+class _OptionChip extends StatelessWidget {
+  const _OptionChip({required this.label, required this.onTap, this.outlined = false});
+
+  final String label;
+  final VoidCallback onTap;
+  final bool outlined;
+
+  /// 选项的高度：比筛选标签高一档，是这一问里要点的主角。
+  static const height = 40.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return RucPressScale(
+      child: Material(
+        color: outlined ? Colors.transparent : c.surface,
+        shape: StadiumBorder(side: outlined ? BorderSide(color: c.border) : BorderSide.none),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+              child: Center(
+                widthFactor: 1,
+                child: Text(label, style: t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 回答的正文，直接排在页面底色上。
+///
+/// 正文被挪走（那一轮接着调了工具，见 [ReplyTurn.text]）时原地淡出、收起，不是一下子
+/// 不见；收起的途中还显示挪走前的那段话。
+class ChatAnswer extends StatefulWidget {
+  const ChatAnswer({super.key, required this.text, required this.streaming, required this.citations, required this.onCite});
+
+  final String text;
+  final bool streaming;
+  final Citations citations;
+  final ValueChanged<int> onCite;
+
+  @override
+  State<ChatAnswer> createState() => _AnswerState();
+}
+
+class _AnswerState extends State<ChatAnswer> {
+  late String _last = widget.text;
+
+  @override
+  void didUpdateWidget(ChatAnswer old) {
+    super.didUpdateWidget(old);
+    if (widget.text.isNotEmpty) _last = widget.text;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return RucExpand(
+      open: widget.text.isNotEmpty,
+      // 撑满整行：展开区里是放宽了约束的对齐，不撑满就缩到中间去了。
+      builder: (context) => SizedBox(
+        width: double.infinity,
+        child: StreamingText(
+          text: _last,
+          streaming: widget.streaming,
+          style: t.body.copyWith(color: c.textPrimary),
+          citations: widget.citations,
+          onCite: widget.onCite,
+        ),
+      ),
+    );
+  }
+}
+
+/// 只读的结果卡：放不放由模型用组件决定，不再自动接在回答下面。
+bool _readOnly(AssistantCard card) => card is DisplayCard && !card.standalone;
+
+/// 没有对应组件的卡，答完接在最后。带按钮的都有对应组件，没摆进去的由 trailing 接上；只有旧记录重开时
+/// （没有组件数据，见 reply_archive）才直接画卡。
+bool _standalone(AssistantCard card) => card is DisplayCard && card.standalone;

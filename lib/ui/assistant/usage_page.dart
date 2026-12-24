@@ -32,8 +32,8 @@ import '../../state/assistant.dart';
 import '../../state/chat_history.dart';
 import '../../state/dependencies.dart';
 import '../../state/model_usage.dart';
-import '../../state/conversations.dart' show conversationContinuous;
-import '../../plugins/optional.dart' show OptionalSettings;
+import '../../state/assistant_prefill.dart' show chatToShowProvider;
+import '../../plugins/optional.dart' show OptionalPlugin, OptionalSettings;
 import '../../state/plugins.dart';
 import '../../state/reminders.dart' show notificationsAllowedProvider;
 import '../../state/tasks.dart';
@@ -48,7 +48,7 @@ import 'assistant_settings_page.dart' show ThinkingPage;
 import 'tasks_page.dart';
 
 /// 页面上的一项用途。
-enum UsageSource {
+enum UsageKind {
   chat,
   build,
   apps,
@@ -57,46 +57,60 @@ enum UsageSource {
   add,
   test,
   other,
-  briefing,
-  changes,
   task,
   mail,
+
+  /// 一个能开关的自带插件到点自己跑的。
+  plugin,
   otherAutomatic;
 
-  static UsageSource of(ModelUse use) => switch (use.kind) {
-    ModelUseKind.chat => chat,
-    ModelUseKind.build => build,
-    ModelUseKind.apps => apps,
-    ModelUseKind.write => write,
-    ModelUseKind.translate => translate,
-    ModelUseKind.add => add,
-    ModelUseKind.test => test,
-    ModelUseKind.voice || ModelUseKind.other => other,
-    ModelUseKind.task => task,
-    ModelUseKind.mail => mail,
-    ModelUseKind.trigger => switch (use.id) {
-      'proactive.briefing' => briefing,
-      'proactive.changes' => changes,
-      _ => otherAutomatic,
+  bool get automatic => index >= task.index;
+}
+
+/// 一项用途。[plugin] 是 [UsageKind.plugin] 的哪一个，停用了也还列着。
+@immutable
+class UsageSource {
+  const UsageSource(this.kind, [this.plugin]);
+
+  factory UsageSource.of(ModelUse use, List<OptionalPlugin> plugins) => switch (use.kind) {
+    ModelUseKind.chat => const UsageSource(UsageKind.chat),
+    ModelUseKind.build => const UsageSource(UsageKind.build),
+    ModelUseKind.apps => const UsageSource(UsageKind.apps),
+    ModelUseKind.write => const UsageSource(UsageKind.write),
+    ModelUseKind.translate => const UsageSource(UsageKind.translate),
+    ModelUseKind.add => const UsageSource(UsageKind.add),
+    ModelUseKind.test => const UsageSource(UsageKind.test),
+    ModelUseKind.voice || ModelUseKind.other => const UsageSource(UsageKind.other),
+    ModelUseKind.task => const UsageSource(UsageKind.task),
+    ModelUseKind.mail => const UsageSource(UsageKind.mail),
+    ModelUseKind.trigger => switch (plugins.where((p) => use.id?.startsWith('${p.id}.') ?? false).firstOrNull) {
+      final plugin? when plugin.settings != null => UsageSource(UsageKind.plugin, plugin),
+      _ => const UsageSource(UsageKind.otherAutomatic),
     },
   };
 
-  bool get automatic => index >= briefing.index;
+  final UsageKind kind;
+  final OptionalPlugin? plugin;
 
-  String label(L10n l10n) => switch (this) {
-    chat => l10n.usageChat,
-    build => l10n.usageBuild,
-    apps => l10n.usageApps,
-    write => l10n.usageWrite,
-    translate => l10n.usageTranslate,
-    add => l10n.usageAdd,
-    test => l10n.usageTest,
-    briefing => l10n.proactiveBriefing,
-    changes => l10n.proactiveChanges,
-    task => l10n.tasksTitle,
-    mail => l10n.usageMail,
-    other || otherAutomatic => l10n.usageOther,
+  String label(L10n l10n) => switch (kind) {
+    UsageKind.chat => l10n.usageChat,
+    UsageKind.build => l10n.usageBuild,
+    UsageKind.apps => l10n.usageApps,
+    UsageKind.write => l10n.usageWrite,
+    UsageKind.translate => l10n.usageTranslate,
+    UsageKind.add => l10n.usageAdd,
+    UsageKind.test => l10n.usageTest,
+    UsageKind.task => l10n.tasksTitle,
+    UsageKind.mail => l10n.usageMail,
+    UsageKind.plugin => plugin!.settings!.title(l10n),
+    UsageKind.other || UsageKind.otherAutomatic => l10n.usageOther,
   };
+
+  @override
+  bool operator ==(Object other) => other is UsageSource && other.kind == kind && other.plugin?.id == plugin?.id;
+
+  @override
+  int get hashCode => Object.hash(kind, plugin?.id);
 }
 
 /// 「12.3 万」「5238 万」「1.24 亿」；英文用 12.3K 这类写法。
@@ -356,14 +370,15 @@ class _Month extends ConsumerWidget {
     for (final r in records) {
       r.seconds > 0 ? voice.add(r) : (models[(r.host, r.model)] ??= []).add(r);
     }
+    final plugins = ref.watch(optionalPluginsProvider);
     void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
     Widget group(bool automatic) {
       final by = <UsageSource, List<UsageRecord>>{};
       for (final r in shown) {
         if (r.seconds > 0) continue;
-        final source = UsageSource.of(r.use);
-        if (source.automatic == automatic) (by[source] ??= []).add(r);
+        final source = UsageSource.of(r.use, plugins);
+        if (source.kind.automatic == automatic) (by[source] ??= []).add(r);
       }
       final rows = [for (final e in by.entries) (e.key, UsageSum(e.value, prices))]
         ..sort((a, b) => _compare(a.$2, b.$2));
@@ -530,7 +545,7 @@ class _Chart extends StatelessWidget {
     for (final r in records) {
       if (r.seconds > 0) continue;
       final v = byTokens ? r.tokens.toDouble() : prices.costOf(r) ?? 0;
-      (UsageSource.of(r.use).automatic ? automatic : byYou)[r.at.day - 1] += v;
+      (r.use.kind.automatic ? automatic : byYou)[r.at.day - 1] += v;
     }
     var top = 0.0;
     for (var i = 0; i < days; i++) {
@@ -698,6 +713,7 @@ class UsageSourcePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
+    final plugins = ref.watch(optionalPluginsProvider);
     return Scaffold(
       body: RucPage(
         title: source.label(l10n),
@@ -706,10 +722,10 @@ class UsageSourcePage extends ConsumerWidget {
           _WithMonth(
             month: month,
             builder: (all, prices) {
-              final records = [for (final r in all) if (r.seconds == 0 && UsageSource.of(r.use) == source) r];
-              final link = _link(context, ref, l10n);
-              final listed = switch (source) {
-                UsageSource.chat || UsageSource.build || UsageSource.apps || UsageSource.task => true,
+              final records = [for (final r in all) if (r.seconds == 0 && UsageSource.of(r.use, plugins) == source) r];
+              final link = _link(l10n);
+              final listed = switch (source.kind) {
+                UsageKind.chat || UsageKind.build || UsageKind.apps || UsageKind.task => true,
                 _ => false,
               };
               return Column(
@@ -740,21 +756,17 @@ class UsageSourcePage extends ConsumerWidget {
   }
 
   /// 能改变这一项用量的设置。
-  (String, Widget)? _link(BuildContext context, WidgetRef ref, L10n l10n) {
-    for (final o in ref.watch(optionalPluginsProvider)) {
-      if (o.settings case OptionalSettings(:final usage?, :final page) when usage.sources.contains(source)) {
-        return (usage.row(l10n), page());
-      }
-    }
+  (String, Widget)? _link(L10n l10n) {
+    if (source.plugin?.settings case OptionalSettings(:final usageRow?, :final page)) return (usageRow(l10n), page());
     return _appLink(l10n);
   }
 
-  (String, Widget)? _appLink(L10n l10n) => switch (source) {
-    UsageSource.chat => (l10n.assistantSettingsThinking, const ThinkingPage()),
-    UsageSource.task => (l10n.tasksTitle, const TasksPage()),
-    UsageSource.apps => (l10n.usageAppsPermission, const PermissionAppsPage(permission: AppPermission.ai)),
-    UsageSource.mail => (l10n.mailListTasks, const MailPrefsPage()),
-    UsageSource.translate => (l10n.mailTranslateAuto, const MailPrefsPage()),
+  (String, Widget)? _appLink(L10n l10n) => switch (source.kind) {
+    UsageKind.chat => (l10n.assistantSettingsThinking, const ThinkingPage()),
+    UsageKind.task => (l10n.tasksTitle, const TasksPage()),
+    UsageKind.apps => (l10n.usageAppsPermission, const PermissionAppsPage(permission: AppPermission.ai)),
+    UsageKind.mail => (l10n.mailListTasks, const MailPrefsPage()),
+    UsageKind.translate => (l10n.mailTranslateAuto, const MailPrefsPage()),
     _ => null,
   };
 
@@ -774,17 +786,17 @@ class UsageSourcePage extends ConsumerWidget {
 
   List<Widget> _things(BuildContext context, WidgetRef ref, List<UsageRecord> records, PriceBook prices) {
     final l10n = L10n.of(context);
-    final chats = source == UsageSource.chat ? ref.watch(chatListProvider) : null;
-    final tasks = source == UsageSource.task ? ref.watch(tasksProvider) : null;
-    final drafts = source == UsageSource.build ? ref.watch(_draftNamesProvider) : null;
+    final chats = source.kind == UsageKind.chat ? ref.watch(chatListProvider) : null;
+    final tasks = source.kind == UsageKind.task ? ref.watch(tasksProvider) : null;
+    final drafts = source.kind == UsageKind.build ? ref.watch(_draftNamesProvider) : null;
     // 名字没读出来之前不把它们说成已删除。
     if ([chats, tasks, drafts].any((v) => v != null && v.isLoading && !v.hasValue)) return const [SizedBox(height: 56)];
     String? nameOf(String? id) => id == null
         ? null
-        : switch (source) {
-            UsageSource.chat => chats?.value?.where((c) => c.id == id).firstOrNull?.title,
-            UsageSource.task => tasks?.value?.where((t) => t.id == id).firstOrNull?.name,
-            UsageSource.build => UserApps.byProject(id)?.name ?? drafts?.value?[id],
+        : switch (source.kind) {
+            UsageKind.chat => chats?.value?.where((c) => c.id == id).firstOrNull?.title,
+            UsageKind.task => tasks?.value?.where((t) => t.id == id).firstOrNull?.name,
+            UsageKind.build => UserApps.byProject(id)?.name ?? drafts?.value?[id],
             _ => miniAppByCaller(id)?.name,
           };
     // 名字已经查不到的合成一行。
@@ -799,9 +811,9 @@ class UsageSourcePage extends ConsumerWidget {
         _AmountRow(
           title:
               nameOf(id) ??
-              switch (source) {
-                UsageSource.chat => l10n.usageDeletedChat,
-                UsageSource.task => l10n.usageDeletedTask,
+              switch (source.kind) {
+                UsageKind.chat => l10n.usageDeletedChat,
+                UsageKind.task => l10n.usageDeletedTask,
                 _ => l10n.usageDeletedApp,
               },
           subtitle: _dayName(l10n, last),
@@ -811,22 +823,19 @@ class UsageSourcePage extends ConsumerWidget {
     ];
   }
 
-  VoidCallback? _open(BuildContext context, WidgetRef ref, String id) => switch (source) {
-    UsageSource.chat => ref.read(pluginKernelProvider).get(conversationContinuous, null) || openRemiTab == null
+  VoidCallback? _open(BuildContext context, WidgetRef ref, String id) => switch (source.kind) {
+    UsageKind.chat => openRemiTab == null
         ? null
         : () {
-            final l10n = L10n.of(context);
-            unawaited(
-              ref.read(assistantChatProvider.notifier).openChat(id, l10n: l10n, mainCampus: l10n.campusMain),
-            );
+            ref.read(chatToShowProvider.notifier).show(id);
             Navigator.of(context).popUntil((r) => r.isFirst);
             openRemiTab!();
           },
-    UsageSource.task => () => unawaited(
+    UsageKind.task => () => unawaited(
       AssistantPage.openTask(context, TodayNav(openCard: () {}, openTimetable: () {}), id),
     ),
-    UsageSource.build => () => unawaited(BuildScreen.open(context, ref, id)),
-    UsageSource.apps => () => pushManage(context, MiniAppManagePage(id: miniAppByCaller(id)!.id)),
+    UsageKind.build => () => unawaited(BuildScreen.open(context, ref, id)),
+    UsageKind.apps => () => pushManage(context, MiniAppManagePage(id: miniAppByCaller(id)!.id)),
     _ => null,
   };
 }

@@ -200,7 +200,7 @@ class AssistantChat extends Notifier<ChatState> {
           turns.addAll([UserTurn(question), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
           break;
-        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || BuildRoundEntry() || PostedEntry():
+        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry():
           throw StateError('任务记录里不该有主对话或制作页的条目');
       }
     }
@@ -288,6 +288,7 @@ class AssistantChat extends Notifier<ChatState> {
     _fillings.dispose();
     _fillings = fillings;
     _conversation = id;
+    _openedBy = openerOf(log);
     _saving = ref.read(chatHistorySettingsProvider).save;
     for (final e in eventsOf(log, replies: replies)) {
       _log.add(e);
@@ -445,6 +446,13 @@ class AssistantChat extends Notifier<ChatState> {
   /// 开着的这段对话在对话记录里的编号；还没问过为空。
   String? get conversation => _conversation;
 
+  /// 开着的这段由哪个插件开的，App 自己开的为空。
+  String? _openedBy;
+  String? get openedBy => _openedBy;
+
+  /// 「由谁开的」还没写进记录：随第一条一起写，没存下什么的对话不留文件。
+  bool _openingUnsaved = false;
+
   /// 这段记不记进对话记录。
   bool get saving => _saving;
 
@@ -502,16 +510,12 @@ class AssistantChat extends Notifier<ChatState> {
     if (state.busy) return;
     // 隔久了、太长了要不要另起一段，由管它的插件定。停在提问上的那段要等回答，不另起。
     if (task == null && _conversation != null && _pendingAsk() == null) {
-      final split = ref.read(pluginKernelProvider).get(
-            conversationSplit,
-            SplitInput(
-              now: _now(),
-              last: lastMoved(_log.events) ?? _now(),
-              history: state.history,
-              posting: false,
-            ),
-          );
-      if (split) reset();
+      final place = ref.read(conversationsProvider).place((
+        openedBy: _openedBy,
+        last: lastMoved(_log.events) ?? _now(),
+        history: state.history,
+      ));
+      if (place.fresh) reset();
     }
     _pressed = null;
     _l10n = l10n;
@@ -527,6 +531,8 @@ class AssistantChat extends Notifier<ChatState> {
     if (_conversation == null) {
       _conversation = conversationName(ref.read(assistantClockProvider)());
       _saving = task == null && ref.read(chatHistorySettingsProvider).save;
+      _openedBy = task == null ? ref.read(conversationsProvider).place(null).opener : null;
+      _openingUnsaved = _openedBy != null;
     }
     _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending)));
     final cancel = _cancel = Completer<void>();
@@ -912,6 +918,8 @@ class AssistantChat extends Notifier<ChatState> {
     if (task case final String id) {
       unawaited(ref.read(taskStoreProvider).append(id, entry));
     } else if (_conversation case final id? when _saving) {
+      if (_openingUnsaved) unawaited(ref.read(chatStoreProvider).append(id, ChatOpenedEntry(entry.at, _openedBy!)));
+      _openingUnsaved = false;
       unawaited(ref.read(chatStoreProvider).append(id, entry));
     }
   }
@@ -1068,6 +1076,8 @@ class AssistantChat extends Notifier<ChatState> {
     _earlier.clear();
     _pressed = null;
     _conversation = null;
+    _openedBy = null;
+    _openingUnsaved = false;
     _saving = false;
     _workspace?.dispose();
     _workspace = null;

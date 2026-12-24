@@ -2,20 +2,19 @@
 library;
 
 import '../../../l10n/l10n.dart';
-import '../../../ui/assistant/ally/ally_page.dart';
-import '../../../ui/assistant/usage_page.dart' show UsageSource;
+import 'ui/ally_page.dart';
 import '../../optional.dart';
-import 'one_chat_plugin.dart';
+import 'ally_plugin.dart';
 
-const oneChatOptional = OptionalPlugin(
-  id: OneChatPlugin.pluginId,
-  create: OneChatPlugin.new,
+const allyOptional = OptionalPlugin(
+  id: AllyPlugin.pluginId,
+  create: AllyPlugin.new,
   settings: OptionalSettings(
     title: _title,
     entry: AllyEntry(),
     page: AllyPage.new,
     rows: _rows,
-    usage: (sources: {UsageSource.briefing, UsageSource.changes}, row: _level),
+    usageRow: _level,
   ),
 );
 

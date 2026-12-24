@@ -19,12 +19,12 @@ import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/plugins/builtin/one_chat/handoff.dart';
-import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/handoff.dart';
+import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/plugins/ui.dart';
-import 'package:rucgo/state/ally_back.dart';
+import 'package:rucgo/plugins/builtin/ally/back.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
@@ -32,17 +32,18 @@ import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/conversations.dart';
 import 'package:rucgo/state/plugins.dart';
-import 'package:rucgo/state/proactive.dart';
+import 'package:rucgo/plugins/builtin/ally/settings.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
-import 'package:rucgo/ui/assistant/ally/ally_page.dart';
+import 'package:rucgo/plugins/builtin/ally/ui/ally_page.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
 import '../support/reminders.dart' show MemoryPrefs;
+import '../support/ally_chats.dart';
 import '../voice/fake_voice.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
@@ -55,7 +56,7 @@ class _Ready extends AssistantConfigNotifier {
   );
 }
 
-final _plugin = Provider((ref) => OneChatPlugin(ref));
+final _plugin = Provider((ref) => AllyPlugin(ref));
 final _shots = Platform.environment['ONE_CHAT_SHOTS'];
 
 ChatTurnEntry _turn(DateTime at, String question, String answer) => ChatTurnEntry(
@@ -96,7 +97,7 @@ void main() {
   });
 
   setUp(() {
-    store = MemoryChatStore();
+    store = AllyChatStore();
     now = DateTime(2026, 12, 23, 15, 20);
   });
 
@@ -318,7 +319,7 @@ void main() {
     addTearDown(() => PluginSwitches.useRoot(Directory.systemTemp.createTempSync('one_chat')));
     await show(tester, const [], installed: false);
     final kernel = container.read(pluginKernelProvider);
-    expect(kernel.isInstalled(OneChatPlugin.pluginId), isFalse);
+    expect(kernel.isInstalled(AllyPlugin.pluginId), isFalse);
     await tester.tap(find.byTooltip('Remi 设置'));
     await settle(tester);
     await _shot(tester, '10-settings');
@@ -458,7 +459,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(s);
     }
     final log = await store.log((await store.all()).single.id);
-    expect(Handoff.of(log, OneChatPlugin.pluginId).single.text, '- 2026-12-23 没办完：周五讨论还没定地点');
+    expect(Handoff.of(log, AllyPlugin.pluginId).single.text, '- 2026-12-23 没办完：周五讨论还没定地点');
     expect(tester.takeException(), isNull);
   });
 
@@ -466,7 +467,7 @@ void main() {
     await several();
     await show(tester, const []);
     expect(find.text('12月22日的问题', skipOffstage: false), findsOneWidget);
-    await container.read(pluginKernelProvider).uninstall(OneChatPlugin.pluginId);
+    await container.read(pluginKernelProvider).uninstall(AllyPlugin.pluginId);
     await settle(tester);
     expect(find.text('12月22日的问题', skipOffstage: false), findsNothing);
     expect(find.byType(Remi), findsWidgets);

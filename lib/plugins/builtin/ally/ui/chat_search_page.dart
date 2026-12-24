@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/chat_store.dart';
-import '../../agent/memory.dart' show matchesAll;
-import '../../design/components.dart';
-import '../../design/page.dart';
-import '../../design/tokens.dart';
-import '../../l10n/l10n.dart';
-import '../../state/assistant.dart';
-import '../../state/chat_history.dart';
-import '../format.dart';
+import '../../../../agent/chat_store.dart';
+import '../../../../agent/memory.dart' show matchesAll;
+import '../../../../design/components.dart';
+import '../../../../design/page.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
+import '../../../../state/assistant.dart';
+import '../../../../state/chat_history.dart';
+import '../../../../ui/format.dart';
 import 'day_break.dart';
 
 /// 一段式对话里找以前说过的：一问一答是一条，点了回到对话里那一句。

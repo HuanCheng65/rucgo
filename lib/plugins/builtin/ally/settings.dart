@@ -1,13 +1,13 @@
 /// Remi 主动说话的设置：主动程度、免打扰时段、感兴趣的内容。每日简报与变化提醒在
-/// `plugins/builtin/one_chat/proactive.dart`，关注哪些单位的通知用的是资讯订阅的那一份。
+/// `proactive.dart`，关注哪些单位的通知用的是资讯订阅的那一份。
 library;
 
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../plugins/switches.dart';
-import 'dependencies.dart';
+import '../../../capabilities/general/files.dart' show PluginData;
+import '../../../state/plugins.dart' show pluginStorageProvider;
+import '../../switches.dart';
 
 /// 放进对话时写的来源，界面据此写出这一条是什么（见 `Conversations.post`）。
 const briefingSource = 'builtin.one_chat.briefing';
@@ -32,30 +32,6 @@ final allyOnProvider = Provider<bool>((ref) {
   ref.onDispose(() => PluginSwitches.changes.removeListener(ref.invalidateSelf));
   return PluginSwitches.isOn(allyPluginId, byDefault: false);
 }, name: 'allyOn');
-
-abstract final class ProactiveKeys {
-  static const level = 'proactive.level';
-  static const quietFrom = 'proactive.quiet.from';
-  static const quietUntil = 'proactive.quiet.until';
-  static const interests = 'proactive.interests';
-
-  /// 上次看到的样子，见 `Snapshot`。
-  static const snapshot = 'proactive.snapshot';
-
-  /// 哪一天发过几条变化提醒，形如「2026-12-23 1」。
-  static const told = 'proactive.changes.told';
-
-  /// 看过哪些学校通知与活动，见 `Seen`。
-  static const seen = 'proactive.seen';
-
-  /// 哪几段时间启用着 Remi Ally，见 `AllyChats`。
-  static const spans = 'proactive.spans';
-
-  /// 上次看着对话是什么时候，见 `AllyLooked`。
-  static const looked = 'proactive.looked';
-
-  static const all = {level, quietFrom, quietUntil, interests, snapshot, told, seen, spans, looked};
-}
 
 /// 主动程度。
 enum ProactiveLevel {
@@ -126,35 +102,53 @@ class ProactiveChoices {
   );
 }
 
+/// Remi Ally 存在本机的东西：选择放在设置里，退出登录也留着；看到过什么是这个人的，放在文件里，退出时
+/// 跟着各插件的文件一起清。
+final allyDataProvider = Provider<PluginData>(
+  (ref) => ref.watch(pluginStorageProvider).data(allyPluginId),
+  name: 'allyData',
+);
+
 final proactiveProvider = NotifierProvider<ProactiveNotifier, ProactiveChoices>(ProactiveNotifier.new, name: 'proactive');
 
 class ProactiveNotifier extends Notifier<ProactiveChoices> {
+  static const _level = 'level', _quietFrom = 'quietFrom', _quietUntil = 'quietUntil', _interests = 'interests';
+
+  late Future<void> _loaded;
+  var _chosen = false;
+
   @override
   ProactiveChoices build() {
-    final prefs = ref.watch(preferencesProvider);
-    const byDefault = ProactiveChoices();
-    final interests = prefs.getStringList(ProactiveKeys.interests) ?? const [];
-    return ProactiveChoices(
-      level: ProactiveLevel.values.asNameMap()[prefs.getString(ProactiveKeys.level)] ?? byDefault.level,
-      quietFrom: prefs.getInt(ProactiveKeys.quietFrom) ?? byDefault.quietFrom,
-      quietUntil: prefs.getInt(ProactiveKeys.quietUntil) ?? byDefault.quietUntil,
+    _loaded = _load();
+    return const ProactiveChoices();
+  }
+
+  /// 读出存着的以后的样子。
+  Future<ProactiveChoices> ready() async {
+    await _loaded;
+    return state;
+  }
+
+  Future<void> _load() async {
+    final saved = await ref.read(allyDataProvider).settings.all();
+    // 还没读完用户就改了：以改的为准。
+    if (_chosen || !ref.mounted || saved.isEmpty) return;
+    final interests = saved[_interests] as List? ?? const [];
+    state = ProactiveChoices(
+      level: ProactiveLevel.values.asNameMap()[saved[_level]] ?? state.level,
+      quietFrom: saved[_quietFrom] as int? ?? state.quietFrom,
+      quietUntil: saved[_quietUntil] as int? ?? state.quietUntil,
       interests: {for (final i in ProactiveInterest.values) if (interests.contains(i.name)) i},
     );
   }
 
   Future<void> save(ProactiveChoices next) async {
+    _chosen = true;
     state = next;
-    final prefs = ref.read(preferencesProvider);
-    await prefs.setString(ProactiveKeys.level, next.level.name);
-    await prefs.setInt(ProactiveKeys.quietFrom, next.quietFrom);
-    await prefs.setInt(ProactiveKeys.quietUntil, next.quietUntil);
-    await prefs.setStringList(ProactiveKeys.interests, [for (final i in next.interests) i.name]);
+    final settings = ref.read(allyDataProvider).settings;
+    await settings.set(_level, next.level.name);
+    await settings.set(_quietFrom, next.quietFrom);
+    await settings.set(_quietUntil, next.quietUntil);
+    await settings.set(_interests, [for (final i in next.interests) i.name]);
   }
-}
-
-/// 换身份、退出时：看到过的安排是上一个人的。设置留着。
-Future<void> forgetProactive(SharedPreferencesWithCache prefs) async {
-  await prefs.remove(ProactiveKeys.snapshot);
-  await prefs.remove(ProactiveKeys.told);
-  await prefs.remove(ProactiveKeys.seen);
 }

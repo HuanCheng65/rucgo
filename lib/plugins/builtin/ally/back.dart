@@ -5,14 +5,13 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agenda/agenda.dart';
-import '../agenda/school.dart';
-import '../l10n/l10n.dart';
-import 'agenda.dart';
-import 'assistant.dart';
-import 'dependencies.dart';
-import 'portal.dart';
-import 'proactive.dart';
+import '../../../agenda/agenda.dart';
+import '../../../agenda/school.dart';
+import '../../../l10n/l10n.dart';
+import '../../../state/agenda.dart';
+import '../../../state/assistant.dart';
+import '../../../state/portal.dart';
+import 'settings.dart';
 
 /// Remi 说的那句 [text]，与输入框上方的两条建议 [asks]。课表没取到时 [text] 为空。
 typedef AllyBack = ({String? text, List<String> asks});
@@ -121,18 +120,28 @@ AllyBack allyBack(
 final allyLookedProvider = Provider((ref) => AllyLooked(ref), name: 'allyLooked');
 
 class AllyLooked {
-  const AllyLooked(this._ref);
+  AllyLooked(this._ref);
+
+  static const _file = 'looked';
 
   final Ref _ref;
+  DateTime? _last;
+  Future<void>? _loading;
 
-  Future<void> mark() => _ref
-      .read(preferencesProvider)
-      .setString(ProactiveKeys.looked, _ref.read(assistantClockProvider)().toIso8601String());
+  /// 用 [missed] 以前先读出来。
+  Future<void> load() => _loading ??= () async {
+    final saved = await _ref.read(allyDataProvider).files.read(_file);
+    _last ??= saved == null ? null : DateTime.parse(saved);
+  }();
+
+  Future<void> mark() {
+    final now = _last = _ref.read(assistantClockProvider)();
+    return _ref.read(allyDataProvider).files.write(_file, now.toIso8601String());
+  }
 
   /// [source] 在 [at] 发来的一条，是不是还没看过的简报或变化提醒。
   bool missed(String? source, DateTime at) {
     if (source != briefingSource && source != changesSource && source != childSource) return false;
-    final last = _ref.read(preferencesProvider).getString(ProactiveKeys.looked);
-    return last == null || at.isAfter(DateTime.parse(last));
+    return _last == null || at.isAfter(_last!);
   }
 }

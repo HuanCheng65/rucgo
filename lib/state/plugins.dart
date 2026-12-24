@@ -28,7 +28,7 @@ import '../plugins/miniapp_plugin.dart';
 import '../plugins/builtin/agents/build_agent.dart';
 import '../plugins/builtin/agents/task_agent.dart';
 import '../plugins/builtin/memory_plugin.dart';
-import '../plugins/builtin/one_chat/optional.dart';
+import '../plugins/builtin/ally/optional.dart';
 import '../plugins/hook_trial.dart' show AskedData;
 import '../plugins/js_plugin.dart';
 import '../plugins/kernel.dart';
@@ -111,7 +111,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
 });
 
 final optionalPluginsProvider = Provider<List<OptionalPlugin>>(
-  (ref) => const [oneChatOptional],
+  (ref) => const [allyOptional],
   name: 'optionalPlugins',
 );
 

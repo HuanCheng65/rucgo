@@ -16,9 +16,9 @@ import 'package:rucgo/agent/prompt.dart' show commonToolMakers, deferredTools;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/plugins/builtin/one_chat/one_chat_plugin.dart';
-import 'package:rucgo/plugins/builtin/one_chat/proactive.dart';
-import 'package:rucgo/plugins/builtin/one_chat/snapshot.dart';
+import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/proactive.dart';
+import 'package:rucgo/plugins/builtin/ally/snapshot.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/academic.dart';
@@ -31,10 +31,10 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/identity.dart';
 import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/news.dart';
-import 'package:rucgo/state/past_chats.dart';
+import 'package:rucgo/plugins/builtin/ally/past_chats.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
-import 'package:rucgo/state/proactive.dart';
+import 'package:rucgo/plugins/builtin/ally/settings.dart';
 import 'package:rucgo/state/tasks.dart' show PrefsTaskBudget;
 import 'package:rucgo/state/triggers.dart';
 import 'package:rucgo/systems/activities/activities_repository.dart';
@@ -46,6 +46,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 
 import '../support/reminders.dart';
+import '../support/ally_chats.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
 
@@ -125,7 +126,7 @@ ActivitySummary _activity(int id, DateTime begin, {bool seats = true}) => Activi
 });
 
 final _zh = lookupL10n(const Locale('zh'));
-final _plugin = Provider((ref) => OneChatPlugin(ref));
+final _plugin = Provider((ref) => AllyPlugin(ref));
 
 ScheduleEvent _class(DateTime day, int hour, String room) => ScheduleEvent(
   title: '网络与通信01',
@@ -159,7 +160,7 @@ void main() {
     model = ScriptedModel([
       for (final a in answers) [TextDelta(a), done],
     ]);
-    store = MemoryChatStore();
+    store = AllyChatStore();
     port = FakeNotifications();
     prefs = MemoryPrefs({ChatHistoryKeys.save: save});
     now = DateTime(2026, 12, 23, 20);

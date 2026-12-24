@@ -18,11 +18,11 @@ import '../../../agent/tools/format.dart';
 import '../../../agent/tools/send_message.dart';
 import '../../../agent/views.dart' show hideComponentTags;
 import '../../../state/agents.dart';
-import '../../../state/ally_chats.dart';
+import 'chats.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
-import '../../../state/proactive.dart' show childSource;
+import 'settings.dart' show childSource;
 
 /// 接在消息后面的说明。只在这时发，平时的对话里没有。
 const reportRules = '''
@@ -96,7 +96,7 @@ class Reports {
       (await _ref.read(chatStoreProvider).all()).any((c) => c.posted.contains((source: childSource, key: key)));
 
   Future<String?> _latest() async =>
-      _ref.read(allyChatsProvider.notifier).of(await _ref.read(chatStoreProvider).all()).firstOrNull?.id;
+      (await _ref.read(allyChatsProvider).all()).firstOrNull?.id;
 
   Future<void> _tell() async {
     while (_queue.isNotEmpty) {
@@ -179,7 +179,7 @@ class Reports {
       if (said != null) return (said: said, sent: sent);
     } on Object catch (error, stack) {
       if (interrupted) return null;
-      developer.log('Remi 没能看这几条，直接放原文', name: 'one_chat', error: error, stackTrace: stack);
+      developer.log('Remi 没能看这几条，直接放原文', name: 'ally', error: error, stackTrace: stack);
     } finally {
       sub.close();
       if (!cancel.isCompleted) cancel.complete();

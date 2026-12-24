@@ -1,7 +1,7 @@
 /// Remi Ally（Beta）：界面上只有一段一直延续的对话。
 ///
 /// 存着的仍是一段一段的，格式与原来一样，停用后回到原来的用法。隔久了、太长了由
-/// [conversationSplit] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上没办完的事
+/// [conversationPlace] 另起一段，界面照样连着显示；新的一段发给模型时，前面加上没办完的事
 /// （[Handoff]）与最近几天说过的话（[pickEarlier]），核对授权看的是同一份（[agentEarlierWords]）。加的这段只在发出时有，不写进
 /// 对话记录。启用以前、停用期间的对话不接进来（[AllyChats]）。每日简报与变化提醒见 [Proactive]。
 library;
@@ -27,16 +27,16 @@ import '../../../agent/tools/build_app.dart' show BuildAppTool;
 import '../../../agent/tools/send_message.dart';
 import '../../../agent/tools/spawn_agent.dart';
 import '../../../reminders/reminder_plan.dart' show ReminderKind;
-import '../../../state/ally_chats.dart';
+import 'chats.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/chat_log.dart' show MessagePosted;
 import '../../../state/agents.dart';
 import '../../../state/conversations.dart';
-import '../../../state/past_chats.dart';
+import 'past_chats.dart';
 import '../../../state/plugins.dart' show pluginKernelProvider;
-import '../../../state/proactive.dart' show allyGap, allyPluginId;
-import '../../../ui/assistant/assistant_page.dart';
+import 'settings.dart' show allyGap, allyPluginId;
+import '../../../ui/assistant/chat/chat_reply.dart' show chatMessage;
 import '../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../../agent_services.dart';
 import '../../kernel.dart';
@@ -50,6 +50,8 @@ import 'leave_watch.dart';
 import 'proactive.dart';
 import 'reports.dart';
 import 'search_tool.dart';
+import 'ui/ally_chat_page.dart';
+import 'ui/ally_message.dart';
 
 const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（Agent 的编号除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
@@ -79,16 +81,16 @@ const _handoffGap = Duration(minutes: 10);
     );
 
 /// 该不该另起一段。[open] 是那段最后一问还有没办完的卡片。
-bool shouldSplit(SplitInput input, {required bool open, required ({int rest, int force}) lines}) {
-  final idle = input.now.difference(input.last);
+bool shouldSplit(LatestChat latest, {required DateTime now, required bool open, required ({int rest, int force}) lines}) {
+  final idle = now.difference(latest.last);
   if (open && idle < _hold) return false;
   if (idle >= allyGap) return true;
-  final length = estimateMessages(input.history, withReasoning: false);
+  final length = estimateMessages(latest.history, withReasoning: false);
   return length > lines.force || (idle >= _pause && length > lines.rest);
 }
 
-class OneChatPlugin extends Plugin {
-  OneChatPlugin(this._ref);
+class AllyPlugin extends Plugin {
+  AllyPlugin(this._ref);
 
   static const pluginId = allyPluginId;
 
@@ -114,9 +116,14 @@ class OneChatPlugin extends Plugin {
     final reports = Reports(_ref, context: _talk);
     scope
       ..contribute(agentTriggers, (_) => proactive.triggers)
-      ..interceptSync(conversationSplit, (input, next) => next(input) || shouldSplit(input, open: _unsettled(), lines: _lines()))
-      ..interceptSync(conversationOwn, (all, next) => _ref.read(allyChatsProvider.notifier).of(next(all)))
-      ..interceptSync(conversationContinuous, (_, _) => true)
+      ..interceptSync(conversationPlace, (input, next) {
+        final latest = input.latest;
+        final fresh = latest == null ||
+            latest.openedBy != id ||
+            next(input).fresh ||
+            shouldSplit(latest, now: input.now, open: _unsettled(), lines: _lines());
+        return (fresh: fresh, opener: id);
+      })
       // Remi 主动发来的，只有启用了才有这一类通知。
       ..contribute(reminderKinds, (_) => const [ReminderKind.remi], order: ReminderKind.remi.index)
       ..after(agentEarlierWords, (all, conversation) async => [...all, ...(await _of(conversation)).questions])
@@ -153,6 +160,7 @@ class OneChatPlugin extends Plugin {
             message.to == AgentAddress.main ? await reports.take(message) ?? await next(message) : await next(message),
       )
       ..interceptStream(agentModel, _withEarlier)
+      ..wrapWidget(chatMessage, (_, reply, original) => AllyMessage(reply: reply, original: original))
       ..wrapWidget(
         AppPages.remi,
         (context, props, original) => props.task != null
@@ -163,11 +171,10 @@ class OneChatPlugin extends Plugin {
                   // 快到不得不另起的长度了：先写好，免得另起时没有。
                   if (_length() > _lines().force * 3 ~/ 4) unawaited(handOff());
                 },
-                child: AssistantPage(
+                child: AllyChatPage(
                   nav: TodayNav(openCard: props.openCard, openTimetable: props.openTimetable),
                   active: props.active,
                   listenRequests: props.listenRequests,
-                  continuous: true,
                 ),
               ),
       );
@@ -292,7 +299,7 @@ class OneChatPlugin extends Plugin {
 
   ChatStore get _store => _ref.read(chatStoreProvider);
 
-  Future<List<ChatSummary>> _mine() async => _ref.read(allyChatsProvider.notifier).of(await _store.all());
+  Future<List<ChatSummary>> _mine() => _ref.read(allyChatsProvider).all();
 
   /// [conversation] 开头带什么：[before] 以前写好的交接单，与最近几天说过的话。之后才写好的不算，
   /// 重新打开时带的才与当时一样。[catchUp] 为真时，前一段还没写交接单就补一份，给以后的段用。
@@ -388,7 +395,7 @@ class OneChatPlugin extends Plugin {
       );
     } on Object catch (error, stack) {
       // 不打扰用户：最近几天的原话照样带着，下次离开或另起时再写。
-      developer.log('交接单没写成', name: 'one_chat', error: error, stackTrace: stack);
+      developer.log('交接单没写成', name: 'ally', error: error, stackTrace: stack);
     } finally {
       _writing.remove(id);
     }

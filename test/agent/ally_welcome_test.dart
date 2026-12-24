@@ -19,13 +19,12 @@ import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
-import 'package:rucgo/plugins/builtin/one_chat/proactive.dart';
-import 'package:rucgo/plugins/builtin/one_chat/welcome.dart';
+import 'package:rucgo/plugins/builtin/ally/proactive.dart';
+import 'package:rucgo/plugins/builtin/ally/welcome.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/plugins/ui.dart';
 import 'package:rucgo/state/academic.dart';
-import 'package:rucgo/state/ally_chats.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
@@ -38,7 +37,7 @@ import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/news.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
-import 'package:rucgo/state/proactive.dart';
+import 'package:rucgo/plugins/builtin/ally/settings.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/news/news.dart';
@@ -187,7 +186,7 @@ void main() {
 
   /// 与引导最后一步做的一样。
   Future<void> enable(WidgetTester tester) async {
-    await container.read(allyChatsProvider.notifier).begin();
+    container.read(assistantChatProvider.notifier).reset();
     await tester.runAsync(() => PluginSwitches.set(allyPluginId, true));
     await container.read(allyWelcomeProvider.notifier).begin();
   }
@@ -195,7 +194,7 @@ void main() {
   Future<void> disable(WidgetTester tester) async {
     await tester.runAsync(() => PluginSwitches.set(allyPluginId, false));
     container.read(allyWelcomeProvider.notifier).cancel();
-    await container.read(allyChatsProvider.notifier).end();
+    container.read(assistantChatProvider.notifier).reset();
     await pass(tester, 500);
   }
 

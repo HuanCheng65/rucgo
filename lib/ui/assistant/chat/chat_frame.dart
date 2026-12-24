@@ -1,0 +1,333 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+
+import '../../../debug/render_switches.dart';
+import '../../../design/floating.dart';
+import '../../../design/motion.dart';
+import '../../../design/motion_kit.dart';
+import '../../../design/page.dart';
+import '../../../design/tokens.dart';
+import '../../../l10n/l10n.dart';
+import '../../../voice/voice_session.dart';
+import '../composer.dart';
+import '../voice_widgets.dart';
+import 'chat_dock.dart';
+import 'chat_input.dart';
+import 'chat_remi.dart';
+import 'chat_scroll.dart';
+
+/// 对话页的画面：标题栏、内容、浮在底部的输入条与它上方的几样。没有对话时中间是大 Remi 与一句招呼。
+///
+/// 内容是 [slivers]，其中要有一份 `ChatMessages`：[scroll] 靠它量位置。
+class ChatFrame extends ConsumerStatefulWidget {
+  const ChatFrame({
+    super.key,
+    required this.scroll,
+    required this.input,
+    required this.remi,
+    required this.title,
+    required this.actions,
+    required this.slivers,
+    required this.ready,
+    required this.empty,
+    required this.busy,
+    required this.onSend,
+    required this.onStop,
+    this.largeTitle,
+    this.barChild,
+    this.keepBar = false,
+    this.intro = true,
+    this.examples = const [],
+    this.suggestions = const [],
+    this.suggestionsKey,
+    this.hint,
+  });
+
+  final ChatScroll scroll;
+  final ChatInput input;
+  final ChatRemi remi;
+
+  /// 顶栏里的名字；[largeTitle] 是内容最上面的大标题，不给就是同一个。
+  final String title;
+  final String? largeTitle;
+
+  /// 换掉顶栏里的名字。
+  final Widget? barChild;
+
+  /// 顶栏一直在，不跟着往下翻藏起来。
+  final bool keepBar;
+  final List<Widget> actions;
+  final List<Widget> slivers;
+
+  /// 模型设置好了：能问。
+  final bool ready;
+
+  /// 一句话都没说过。
+  final bool empty;
+
+  /// 空页要不要大 Remi 与招呼。
+  final bool intro;
+  final bool busy;
+
+  /// 空页上的示例；有对话以后是接着问的 [suggestions]，[suggestionsKey] 变了就换一排淡入。
+  final List<String> examples;
+  final List<String> suggestions;
+  final Object? suggestionsKey;
+
+  /// 输入框里的提示，不给就是平常那句。
+  final String? hint;
+  final ValueChanged<String> onSend;
+  final VoidCallback onStop;
+
+  @override
+  ConsumerState<ChatFrame> createState() => _ChatFrameState();
+}
+
+class _ChatFrameState extends ConsumerState<ChatFrame> {
+  /// 空页大 Remi 的边长。
+  static const _heroSize = 88.0;
+
+  /// 输入条此刻多高（随行数长高）。
+  final _composerHeight = ValueNotifier<double>(composerMinHeight);
+
+  /// 空页上示例那一块有多高：大 Remi 在顶栏与它之间居中。
+  final _chipsHeight = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _composerHeight.dispose();
+    _chipsHeight.dispose();
+    super.dispose();
+  }
+
+  Widget _titleRemi({Key? key}) => VoiceRemi(
+    key: key,
+    size: 24,
+    greetings: widget.remi.titleGreetings,
+    voice: widget.input.voice,
+    meter: widget.input.meter,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final media = MediaQuery.of(context);
+    final ChatFrame(:scroll, :input, :remi, :ready, :empty, :examples, :suggestions) = widget;
+    // 键盘弹起时输入条贴在键盘上方，否则在手势条上方。键盘的升降本身是逐帧的动画，
+    // 输入条跟着它的每一帧走。
+    final keyboard = media.viewInsets.bottom;
+    final barBottom = (keyboard > 0 ? keyboard : media.padding.bottom) + floatGap;
+    return ValueListenableBuilder(
+      valueListenable: _composerHeight,
+      builder: (context, composer, _) {
+        final above = suggestions.isEmpty ? 0.0 : chipHeight + Gap.s;
+        final reserved = scroll.reserved = barBottom + composer + Gap.l + above;
+        return ProgressiveBlurGroup(
+          child: Scaffold(
+            resizeToAvoidBottomInset: false,
+            // 浮在底部的玻璃（示例/接着问的小块、回到最新、输入条）编成一组，共用一次背景
+            // 读取。页面正文里的玻璃不进组。
+            body: ValueListenableBuilder(
+              valueListenable: DebugRender.glassSharing,
+              builder: (context, sharing, child) => GlassBackdropGroup(enabled: sharing, child: child!),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GlassBackdropGroup(
+                      enabled: false,
+                      child: MediaQuery(
+                        data: media.copyWith(padding: media.padding.copyWith(bottom: reserved)),
+                        child: NotificationListener<ScrollStartNotification>(
+                          // 用户自己拖了一下：不再跟着最新的走。程序滚动不带拖动信息。
+                          onNotification: (n) {
+                            if (n.dragDetails != null) scroll.release();
+                            return false;
+                          },
+                          child: RucPage(
+                            title: widget.title,
+                            barChild: widget.barChild,
+                            titleLeading: _titleRemi(),
+                            // 空对话不放大标题：空页的主角是中间的大 Remi。问出第一句，标题淡入，
+                            // 大 Remi 飞进来。
+                            largeTitle: AnimatedOpacity(
+                              opacity: empty ? 0 : 1,
+                              duration: Motion.enter,
+                              child: Row(
+                                children: [
+                                  Opacity(
+                                    opacity: remi.flying ? 0 : 1,
+                                    child: _titleRemi(key: remi.titleKey),
+                                  ),
+                                  const SizedBox(width: Gap.s),
+                                  Flexible(
+                                    child: Text(widget.largeTitle ?? widget.title, style: context.type.pageTitle),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            controller: scroll.controller,
+                            keepBar: widget.keepBar,
+                            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                            actions: widget.actions,
+                            slivers: widget.slivers,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // 空页：大 Remi 与一句招呼，在顶栏与示例之间居中。对话开始后招呼淡出，
+                  // Remi 飞进标题（见 [_fly]）。
+                  if (ready && widget.intro)
+                    Positioned(
+                      left: pageInset,
+                      right: pageInset,
+                      top: media.padding.top + barHeight,
+                      bottom: barBottom + composer + Gap.s,
+                      child: IgnorePointer(
+                        child: ValueListenableBuilder(
+                          valueListenable: _chipsHeight,
+                          builder: (context, chips, child) => Padding(
+                            padding: EdgeInsets.only(bottom: chips),
+                            child: child,
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // 对话开始后不留一个看不见的 Remi：它眨眼也要出帧。
+                                if (empty && !remi.flying)
+                                  VoiceRemi(
+                                    key: remi.heroKey,
+                                    size: _heroSize,
+                                    greetings: remi.heroGreetings,
+                                    voice: input.voice,
+                                    meter: input.meter,
+                                  )
+                                else
+                                  const SizedBox.square(dimension: _heroSize),
+                                const SizedBox(height: Gap.l),
+                                RucSwitcher(
+                                  child: empty
+                                      ? Text(
+                                          key: const ValueKey('hello'),
+                                          l10n.assistantHello,
+                                          style: context.type.heading,
+                                          textAlign: TextAlign.center,
+                                        )
+                                      : const SizedBox(key: ValueKey('none')),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  // 输入条上方一段由淡到浓的底色渐隐：有对话内容滚到它下面时才画，空页纯底色
+                  // 无需额外叠层。
+                  if (ready && !empty)
+                    Positioned(left: 0, right: 0, bottom: 0, height: reserved + Gap.xl, child: const RucBottomFade()),
+                  if (ready)
+                    Positioned(
+                      left: floatInset,
+                      right: floatInset,
+                      bottom: barBottom + composer + Gap.s,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ValueListenableBuilder(
+                            valueListenable: scroll.behind,
+                            builder: (context, behind, _) => RucSwitcher(
+                              glass: true,
+                              scale: true,
+                              alignment: Alignment.bottomCenter,
+                              child: behind
+                                  ? Padding(
+                                      key: const ValueKey(true),
+                                      padding: const EdgeInsets.only(bottom: Gap.s),
+                                      child: BackToLatest(onTap: scroll.toLatest),
+                                    )
+                                  : const SizedBox(key: ValueKey(false), width: double.infinity),
+                            ),
+                          ),
+                          // 新一轮开始时淡出；答完以后的这一排换一个 key，逐个淡入。空页上是示例，
+                          // 一样的玻璃小块。说话时也收起：那时上方是语音的提示；收起时不改记下的高度，
+                          // 免得空页的大 Remi 跟着跳。
+                          ListenableBuilder(
+                            listenable: input.voice,
+                            builder: (context, _) {
+                              final speaking =
+                                  input.voice.origin == VoiceOrigin.composer &&
+                                  (input.voice.active || input.voice.hint != null);
+                              return MeasureHeight(
+                                onHeight: (h) {
+                                  if (!speaking) _chipsHeight.value = examples.isEmpty ? 0 : h;
+                                },
+                                child: RucSwitcher(
+                                  glass: true,
+                                  alignment: Alignment.bottomLeft,
+                                  child: switch ((examples, suggestions)) {
+                                    _ when speaking => const SizedBox(key: ValueKey('none'), width: double.infinity),
+                                    (final l, _) when l.isNotEmpty => ChatSuggestions(
+                                      key: const ValueKey('examples'),
+                                      suggestions: l,
+                                      onTap: widget.onSend,
+                                    ),
+                                    (_, final l) when l.isNotEmpty => ChatSuggestions(
+                                      key: ValueKey(widget.suggestionsKey),
+                                      suggestions: l,
+                                      onTap: widget.onSend,
+                                    ),
+                                    _ => const SizedBox(key: ValueKey('none'), width: double.infinity),
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  // 语音的提示：输入条上方居中一颗玻璃胶囊。底栏长按的那一段由外壳那边显示。
+                  if (ready)
+                    Positioned(
+                      left: floatInset,
+                      right: floatInset,
+                      bottom: barBottom + composer + Gap.l,
+                      child: Center(
+                        child: ListenableBuilder(
+                          listenable: input.voice,
+                          builder: (context, _) => VoiceHintPill(
+                            hint: input.voice.origin == VoiceOrigin.composer ? input.voice.hint : null,
+                            onAction: input.onHintAction,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (ready)
+                    Positioned(
+                      left: floatInset,
+                      right: floatInset,
+                      bottom: barBottom,
+                      child: MeasureHeight(
+                        onHeight: (h) => _composerHeight.value = h,
+                        child: AssistantComposer(
+                          hint: widget.hint,
+                          controller: input.text,
+                          focus: input.focus,
+                          busy: widget.busy,
+                          onSend: widget.onSend,
+                          onStop: widget.onStop,
+                          voice: input.voice,
+                          meter: input.meter,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

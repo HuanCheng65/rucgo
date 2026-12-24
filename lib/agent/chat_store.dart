@@ -24,6 +24,7 @@ class ChatSummary {
     required this.result,
     required this.text,
     this.posted = const {},
+    this.openedBy,
   });
 
   final String id;
@@ -43,6 +44,9 @@ class ChatSummary {
 
   /// 别处放进来的那几条（[PostedEntry]），按来源与编号认。
   final Set<({String source, String key})> posted;
+
+  /// 由哪个插件开的，App 自己开的为空。
+  final String? openedBy;
 }
 
 /// 列表上一段对话标的结果，取最后一张卡。
@@ -76,8 +80,8 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
     id: id,
     title: title,
     started: log.firstWhere((e) => e is ChatTurnEntry || (e is PostedEntry && e.text.isNotEmpty)).at,
-    // 改名、插件自己记的事不算对话有了新进展。
-    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! PluginEntry && !(e is PostedEntry && e.text.isEmpty)).at,
+    // 改名、由谁开的、插件自己记的事不算对话有了新进展。
+    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! ChatOpenedEntry && e is! PluginEntry && !(e is PostedEntry && e.text.isEmpty)).at,
     result: last == null ? null : resultOf(last),
     text: [
       for (final e in log)
@@ -87,8 +91,12 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
           hideComponentTags(e.text),
     ].join('\n'),
     posted: {for (final e in posted) (source: e.source, key: e.key)},
+    openedBy: openerOf(log),
   );
 }
+
+/// 一段对话由哪个插件开的。
+String? openerOf(List<TaskLogEntry> log) => log.whereType<ChatOpenedEntry>().lastOrNull?.by;
 
 ChatResult? resultOf(CardSnapshot card) => switch (card) {
       (record: BookedRecord(), outcome: CardOutcome.undone) => ChatResult.cancelled,

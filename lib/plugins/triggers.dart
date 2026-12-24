@@ -61,7 +61,7 @@ class EveryInterval extends TriggerTime {
 class AgentTrigger {
   const AgentTrigger({required this.id, required this.time, required this.run});
 
-  /// 固定的编号，如 `proactive.briefing`：跑到哪一次按它记。
+  /// 固定的编号，以插件的编号开头，如 `my.plugin.briefing`：跑到哪一次、用量算谁的都按它记。
   final String id;
   final TriggerTime time;
 

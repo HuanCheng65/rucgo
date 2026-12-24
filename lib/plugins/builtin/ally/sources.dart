@@ -5,11 +5,11 @@ library;
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../systems/news/news.dart';
-import '../systems/news/site_catalog.dart';
-import '../systems/portal/identity.dart';
-import 'identity.dart';
-import 'news.dart';
+import '../../../systems/news/news.dart';
+import '../../../systems/news/site_catalog.dart';
+import '../../../systems/portal/identity.dart';
+import '../../../state/identity.dart';
+import '../../../state/news.dart';
 
 /// 选的时候的一行：一个单位的全部栏目，或一个公众号、一个门户栏目。
 @immutable

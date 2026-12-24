@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/dialogs.dart';
-import '../../design/menu.dart';
-import '../../design/tokens.dart';
-import '../../l10n/l10n.dart';
-import '../../state/ally_chats.dart';
-import '../../state/assistant.dart';
-import '../../state/chat_history.dart';
-import '../format.dart';
+import '../../../../design/dialogs.dart';
+import '../../../../design/menu.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
+import '../chats.dart';
+import '../../../../state/assistant.dart';
+import '../../../../ui/format.dart';
 
 /// 哪几条前面要写日期：第几条 → 哪一天。[after] 是接在谁后面，同一天的不再写。
 Map<int, DateTime> dayBreaks(List<ChatTurn> turns, {List<ChatTurn>? after}) {
@@ -94,7 +93,7 @@ class DayBreak extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = L10n.of(context);
     final chat = ref.read(assistantChatProvider.notifier);
-    final all = ref.read(allyChatsProvider.notifier).of(await ref.read(chatStoreProvider).all());
+    final all = await ref.read(allyChatsProvider).all();
     if (!context.mounted) return;
     final started = [for (final c in all) if (DateUtils.isSameDay(c.started, day)) c.id];
     // 那天只有前一天夜里接过来的一段：删的是整段，说清楚。

@@ -7,7 +7,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../l10n/l10n.dart';
-import '../ui/assistant/usage_page.dart' show UsageSource;
 import 'kernel.dart';
 
 /// 编号要与 [create] 出来的一致，开关存在 `PluginSwitches`。
@@ -27,7 +26,7 @@ class OptionalSettings {
     required this.entry,
     required this.page,
     required this.rows,
-    this.usage,
+    this.usageRow,
   });
 
   final String Function(L10n l10n) title;
@@ -41,6 +40,6 @@ class OptionalSettings {
   /// 启用后 [page] 上有哪几行，设置搜索里用。
   final List<String> Function(L10n l10n) rows;
 
-  /// 用量页上哪几项归它，与 [page] 上能改变用量的那一行。
-  final ({Set<UsageSource> sources, String Function(L10n l10n) row})? usage;
+  /// 它到点自己跑的（`AgentTrigger`）在用量页上单独一项；这是 [page] 上能改变用量的那一行。
+  final String Function(L10n l10n)? usageRow;
 }

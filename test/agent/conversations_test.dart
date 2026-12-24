@@ -43,7 +43,13 @@ class _ByGap extends Plugin {
   Trust get trust => Trust.builtin;
   @override
   void setup(PluginScope scope) =>
-      scope.provideSync(conversationSplit, (i) => i.now.difference(i.last) >= const Duration(hours: 4));
+      scope.provideSync(
+        conversationPlace,
+        (i) => (
+          fresh: i.latest == null || i.now.difference(i.latest!.last) >= const Duration(hours: 4),
+          opener: null,
+        ),
+      );
 }
 
 class _Earlier extends Plugin {

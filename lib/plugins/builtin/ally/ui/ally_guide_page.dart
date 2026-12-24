@@ -3,22 +3,22 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../design/components.dart';
-import '../../../design/motion_kit.dart';
-import '../../../design/page.dart';
-import '../../../design/tokens.dart';
-import '../../../l10n/l10n.dart';
-import '../../../plugins/builtin/one_chat/welcome.dart';
-import '../../../plugins/switches.dart';
-import '../../../state/ally_chats.dart';
-import '../../../state/ally_sources.dart';
-import '../../../state/news.dart';
-import '../../../state/proactive.dart';
-import '../../../state/reminders.dart';
-import '../../../state/dependencies.dart';
-import '../../async_view.dart';
-import '../assistant_page.dart' show openRemiTab;
-import '../../settings/settings_widgets.dart';
+import '../../../../design/components.dart';
+import '../../../../design/motion_kit.dart';
+import '../../../../design/page.dart';
+import '../../../../design/tokens.dart';
+import '../../../../l10n/l10n.dart';
+import '../welcome.dart';
+import '../../../switches.dart';
+import '../sources.dart';
+import '../../../../state/assistant.dart';
+import '../../../../state/news.dart';
+import '../settings.dart';
+import '../../../../state/reminders.dart';
+import '../../../../state/dependencies.dart';
+import '../../../../ui/async_view.dart';
+import '../../../../ui/assistant/assistant_page.dart' show openRemiTab;
+import '../../../../ui/settings/settings_widgets.dart';
 import 'ally_parts.dart';
 
 /// 第一次启用时的三步：关注的学校通知、感兴趣的内容、主动程度与免打扰时段。
@@ -77,7 +77,8 @@ class _AllyGuidePageState extends ConsumerState<AllyGuidePage> {
       await subscriptions.setAll([for (final u in all) if (chosen.contains(u.name) && !u.subscribedIn(keys)) ...u.sources], on: true);
     }
     await ref.read(proactiveProvider.notifier).save(_choices);
-    await ref.read(allyChatsProvider.notifier).begin();
+    // 开着的那段先放下，从新的一段说起。
+    ref.read(assistantChatProvider.notifier).reset();
     unawaited(PluginSwitches.set(allyPluginId, true));
     final scheduler = ref.read(reminderSchedulerProvider);
     if (!scheduler.settings.permissionAsked) {
