@@ -8,6 +8,7 @@ import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart';
 import 'agent_run.dart';
 import 'agents.dart';
+import 'prompt.dart' show askInAnswer, askWithTool;
 import 'tasks/task.dart' show UserWords;
 import 'tool.dart';
 import 'tools/message_agent.dart';
@@ -135,6 +136,7 @@ const _unsent = '（应用提示，不是用户说的）你刚才写的内容没
 const agentSection = PromptSection('agent', '''
 <agent>
 你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话只能收到你用 message_agent 发给 main 的消息，看不到你直接写的回答。
+- 以用户原话为准，Remi 的说明只作补充。
 - 办完或没有办成时，把完整的结果发给 main，然后停下，不用再写一遍。先写结论，再写依据和细节；没有办成的说明原因。做好的文件填在 files 中。
 - 几句话说不完的，第一行单独写标题并加粗，可以用小标题、列表和表格。App 会收成一张卡片，用户点开阅读。
 - 办理途中，只在要换做法或用户需要早点知道时发，发完继续办理。
@@ -145,7 +147,7 @@ const agentSection = PromptSection('agent', '''
 ''');
 
 /// 只有当面回答用户时才用得上的几段，有上级的不带。来源标注留着：结果用户会直接读。
-const _spoken = {'components', 'style', 'suggestions', 'style_end'};
+const _spoken = {'chat_first', 'components', 'style', 'suggestions', 'style_end'};
 
 /// 有上级的 Agent 都装它：说明处境的那段提示、发消息的工具。前台后台装的一样，系统提示才一字不差；
 /// [line] 只有后台正在办的那份有。
@@ -166,7 +168,10 @@ class AgentReportsPlugin extends Plugin {
       ..contribute(agentTools, (_) => const [MessageAgentTool()], order: ToolOrder.conversation)
       ..after(
         agentPromptSession,
-        (parts, _) => parts.without(_spoken).insertAfter('role', agentSection),
+        (parts, _) => parts
+            .without(_spoken)
+            .rewrite('actions', (text) => text.replaceFirst(askInAnswer, askWithTool))
+            .insertAfter('role', agentSection),
       );
     final line = this.line;
     if (line == null) return;

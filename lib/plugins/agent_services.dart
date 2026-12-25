@@ -134,6 +134,13 @@ class PromptParts {
     return PromptParts(system: next, tools: tools, turn: turn);
   }
 
+  /// 把名为 [id] 的那段换个写法。
+  PromptParts rewrite(String id, String Function(String text) change) => PromptParts(
+        system: [for (final s in system) s.id == id ? PromptSection(id, change(s.text)) : s],
+        tools: tools,
+        turn: turn,
+      );
+
   /// 去掉名字在 [ids] 里的几段。
   PromptParts without(Set<String> ids) =>
       PromptParts(system: [for (final s in system) if (!ids.contains(s.id)) s], tools: tools, turn: turn);

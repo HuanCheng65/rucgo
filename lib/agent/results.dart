@@ -114,6 +114,7 @@ sealed class StepTopic {
       'spawn' => SpawnTopic(s('what')!),
       'passOn' => const PassOnTopic(),
       'tellMain' => const TellMainTopic(),
+      'steps' => const StepsTopic(),
       'speech' => const SpeechTopic(),
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
@@ -687,6 +688,14 @@ class MailDraftTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'mailDraft', if (reply) 'reply': true, if (revise) 'revise': true};
+}
+
+/// 更新步骤清单（见 `tools/todo.dart`）：清单另外显示，过程里不列。
+class StepsTopic extends StepTopic {
+  const StepsTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'steps'};
 }
 
 /// 对用户说话（见 `speech.dart`）：过程里不列。

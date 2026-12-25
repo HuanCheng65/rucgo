@@ -13,7 +13,7 @@ typedef StepLine = ({String text, String? denied, bool live, int count});
 
 /// [trace] 里做过的几步。最后交结果的那条消息不算：下面就是它。
 List<StepLine> stepLines(L10n l10n, Iterable<TraceItem> trace) {
-  final steps = [for (final t in trace) if (t is StepView && !t.speech) t];
+  final steps = [for (final t in trace) if (t is StepView && !t.speech && t.topic is! StepsTopic) t];
   if (steps.lastOrNull?.topic is TellMainTopic) steps.removeLast();
   return [
     for (final entry in traceEntries(steps))

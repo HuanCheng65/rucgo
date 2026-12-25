@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../agent/tools/todo.dart' show WorkStep;
 import '../../design/components.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
@@ -1207,7 +1208,7 @@ class _WorkingLine extends StatelessWidget {
 class _TodoStrip extends StatelessWidget {
   const _TodoStrip({required this.todos, required this.open, required this.onTap});
 
-  final List<BuildTodo> todos;
+  final List<WorkStep> todos;
   final bool open;
   final VoidCallback onTap;
 

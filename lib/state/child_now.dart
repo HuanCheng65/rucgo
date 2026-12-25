@@ -4,7 +4,7 @@ library;
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../agent/results.dart' show StepTopic;
+import '../agent/results.dart' show StepTopic, StepsTopic;
 import '../agent/tasks/task_log.dart';
 import 'tasks.dart';
 
@@ -47,7 +47,7 @@ final spawnedNowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, 
     all.removeListener(changed);
     running?.removeListener(changed);
   });
-  if (all.busy(id)) return ChildNow(ChildStage.working, step: running?.reply?.steps.lastOrNull?.topic);
+  if (all.busy(id)) return ChildNow(ChildStage.working, step: running?.reply?.steps.where((s) => s.topic is! StepsTopic).lastOrNull?.topic);
   final end = all.ended(id) ?? switch (ref.watch(_savedEndProvider(id))) {
     AsyncData(:final value) => value,
     _ => null,

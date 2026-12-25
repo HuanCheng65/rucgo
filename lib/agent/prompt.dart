@@ -134,6 +134,8 @@ List<({String id, String text})> systemSections({
       (id: 'role', text: _role),
       (id: 'input_head', text: _inputHead),
       (id: 'input_tail', text: _inputTail),
+      (id: 'tools_head', text: _toolsHead),
+      (id: 'chat_first', text: _chatFirst),
       (id: 'tools', text: _onlyAbout(tools ?? _ownTools)),
       (id: 'actions', text: _actions),
       (id: 'workspace', text: _workspace),
@@ -191,15 +193,22 @@ const _inputTail = '''
 
 ''';
 
-const _tools = '''
+const _toolsHead = '''
 <tools>
 工具使用用户本人登录的账号访问学校系统，查到的个人数据都是用户自己的。
 
+''';
+
+/// 当面聊天时才有的几种来意。单独办事的不带：办长的事要一直查下去。
+const _chatFirst = '''
 先判断用户要什么：
 - 提问或要求办理：查到足够回答就停。换一种说法仍然查不到时，直接说明没有查到，不再逐个地方找。
 - 告诉你一件事，如「今天数据库课应该是随堂考」「我周三去上海」：以用户说的为准，不去核实，不搜索通知和邮件。需要时只查一次当天的安排，然后说对用户有用的：时间和地点、前后的空闲时间、有没有冲突，或者可以帮忙记下、提醒。用户自己也不确定的，不替用户下结论。
 - 只发来图片或文件，没有写要求：先说明里面是什么。其中有截止时间、安排或需要用户做的事时逐项列出，问要不要记下。
 - 随口聊几句：直接回应，不用工具。
+''';
+
+const _tools = '''
 学校系统只有统一安排的考试，随堂考试由老师通知。没有查到考试时写「没有查到考试安排」，不写「没有考试」。
 
 选择工具：
@@ -240,6 +249,10 @@ const _tools = '''
 
 ''';
 
+/// 缺了内容怎么问。单独办事的写的回答没有人看到，换成 [askWithTool]。
+const askInAnswer = '一次问清。只缺一项且结果给出了可选值时用 ask_user，选项取自这些值；其他情况在回答中直接问。';
+const askWithTool = '用 ask_user 一次问清，结果给出了可选值时，选项取自这些值。';
+
 const _actions = '''
 <actions>
 办理指会产生实际结果的操作，如预约、提交、取消、挂失。
@@ -253,7 +266,7 @@ const _actions = '''
 - held：时段已占用，还要提交申请表才算预约成功。
 - denied：核对未通过，没有办理。reason 是原因，how_to_pass 是通过的条件。
 
-处理 incomplete：先从用户说过的话中找；没有的一次问清。只缺一项且结果给出了可选值时用 ask_user，选项取自这些值；其他情况在回答中直接问。
+处理 incomplete：先从用户说过的话中找；没有的$askInAnswer
 处理 denied：
 - 能按合理默认解决的，如时长取上限、日期按用户的说法换算，收窄参数后再调用一次。
 - 需要用户补充的，一次问清。

@@ -24,6 +24,7 @@ import '../agent/context_budget.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/long_answer.dart';
+import '../agent/long_work.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
@@ -34,6 +35,7 @@ import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../agent/prompt.dart' show serviceContext;
 import '../agent/tool.dart';
+import '../agent/tools/todo.dart' show todoName;
 import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart' show Plugin;
 import '../agent/tools/ask_user.dart' show AskUserTool;
@@ -451,10 +453,13 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 }
 
 /// 任务对话是哪一种 Agent、另外要装什么：由办它的 Agent 有没有上级定。前台后台一样，前缀缓存才接得上；
-/// [line] 只有后台正在办的那份有。
-({String profile, List<Plugin> plugins}) taskConversation(AgentTask task, AgentRecord? agent, {AgentLine? line}) => (
+/// [line] 与接着办的 [history] 只有后台正在办的那份有。
+({String profile, List<Plugin> plugins}) taskConversation(AgentTask task, AgentRecord? agent, {AgentLine? line, List<ChatMessage> history = const []}) => (
   profile: task.spawned ? ProfilesPlugin.general : ProfilesPlugin.task,
-  plugins: [if (agent?.reports ?? false) AgentReportsPlugin(line)],
+  plugins: [
+    if (agent?.reports ?? false) AgentReportsPlugin(line),
+    if (task.spawned) ...LongWorkPlugin.all(history),
+  ],
 );
 
 /// 任务对话的系统提示与工具（[sessionPrompt]）按这份输入组：后台与前台一字不差，同一段对话的前缀
@@ -521,7 +526,7 @@ Future<TaskRunResult> _runAgent(
   final waited = message != null;
   final line = AgentLine(
     since: since,
-    bookkeeping: const {'task_note', 'task_done'},
+    bookkeeping: const {'task_note', 'task_done', todoName},
     onUpdate: (message, nth) => telling.add(
       _update(
         c,
@@ -588,7 +593,8 @@ Future<TaskRunResult> _run(
   late final AgentThread thread;
   thread = AgentThread(now: clock, onAdded: (event) => writer.write(thread.log, event));
   final app = c.read(pluginKernelProvider);
-  final conversation = taskConversation(task, agent, line: line);
+  final history = fresh ? const <ChatMessage>[] : taskHistory(log);
+  final conversation = taskConversation(task, agent, line: line, history: history);
   final kernel = thread.open(app, conversation.profile, plugins: () => conversation.plugins);
   final mail = await remiMail(
     accounts: () => c.read(mailAccountsProvider.future),
@@ -598,7 +604,7 @@ Future<TaskRunResult> _run(
   final services = await taskServices(() => c.read(mcpServersProvider.future), () => c.read(mcpHubProvider));
   await warmHooks(app, agentPromptSession);
   final prompt = await sessionPrompt(kernel, taskPromptInput(directory, now, mail: mail != null));
-  thread.restore([...pluginEvents(log), HistoryReplaced(now, fresh ? const [] : taskHistory(log))]);
+  thread.restore([...pluginEvents(log), HistoryReplaced(now, history)]);
   // 用户在任务对话里没回答 Remi 的提问就走了：那次调用在这里收尾，否则带着调用、没有
   // 结果的回复后面接不了这一条。
   // 停在提问上的，上级转来的话就是回答。

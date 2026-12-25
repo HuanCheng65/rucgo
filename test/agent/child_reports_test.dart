@@ -293,6 +293,17 @@ void main() {
 
   Future<MessageReceipt?> report(AgentMessage m) => container.read(agentsProvider).send(m);
 
+  final instruction = UserWords(text: '周四下午组里讨论，约个立德的研讨室', at: DateTime(2026, 12, 23, 9, 10));
+  AgentTask task({int pending = 0}) => AgentTask(
+    id: '1766452200000',
+    name: '周四研讨室',
+    created: DateTime(2026, 12, 23, 9, 10),
+    wakes: const [AtWake(at: Duration(hours: 11, minutes: 30))],
+    instruction: [instruction],
+    acts: TaskActs.reversible,
+    pending: pending,
+  );
+
   /// 办周四研讨室的那个 Agent，上级是主对话。
   Future<void> taskAgent() => container.read(agentRecordsProvider).put(
     'a7f3',
@@ -365,6 +376,28 @@ void main() {
       await met();
       expect((await report(taskReport('已约下立德 310。')))!.said, '已约下立德 310。');
       expect((await posted()).single.text, '已约下立德 310。');
+    });
+
+    test('答非所问的退回去改：用户看不到这一次，改好再说', () async {
+      await met();
+      await taskAgent();
+      await tasks.put(task());
+      models.task.script.add([done]);
+      models.reports.script.addAll([
+        [calls([('m1', 'message_agent', {'message': '用户只要周四的，去掉周五的', 'to': 'a7f3'})])],
+        [done],
+        tells(['周四 310 有空。']),
+      ]);
+      expect((await report(taskReport('周四、周五都有空')))!.said, isNull);
+      final back = (await posted()).single;
+      expect(back.text, isEmpty);
+      expect(back.children, isEmpty);
+      expect(models.reports.requests.first.last.content, contains('同一件事只退回一次'));
+
+      now = now.add(const Duration(minutes: 5));
+      expect((await report(taskReport('周四 310 有空')))!.said, '周四 310 有空。');
+      // 退回过的看得到，不会再退一次。
+      expect([for (final m in models.reports.requests.last) m.content].join(), contains('用户只要周四的，去掉周五的'));
     });
 
     test('不用告诉用户的：不发消息直接停下，对话里不出现；停着等回答的不能这样放过', () async {
@@ -444,17 +477,6 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await settle(tester);
   }
-
-  final instruction = UserWords(text: '周四下午组里讨论，约个立德的研讨室', at: DateTime(2026, 12, 23, 9, 10));
-  AgentTask task({int pending = 0}) => AgentTask(
-    id: '1766452200000',
-    name: '周四研讨室',
-    created: DateTime(2026, 12, 23, 9, 10),
-    wakes: const [AtWake(at: Duration(hours: 11, minutes: 30))],
-    instruction: [instruction],
-    acts: TaskActs.reversible,
-    pending: pending,
-  );
 
   for (final brightness in Brightness.values) {
     testWidgets('自动任务：约好了在对话里说，卡片在下面；说「换到 16:00」转回去接着办（${brightness.name}）', (tester) async {
@@ -548,6 +570,11 @@ void main() {
     final first = models.task.requests.first;
     expect(first.first.content, contains('<agent>'));
     expect(first.first.content, isNot(contains('<style>')));
+    expect(first.first.content, allOf(contains('</agent>\n\n<work>'), contains('</work>\n\n<report>')));
+    // 聊天时的几条会让它查两下就停，回答里问的话也没有人看到。
+    expect(first.first.content, isNot(contains('先判断用户要什么')));
+    expect(first.first.content, isNot(contains('在回答中直接问')));
+    expect(models.task.toolNames.first, contains('todo'));
     expect(first.last.content, contains('用户原话：帮我找找这学期报销的通知'));
     expect(models.task.toolNames.first, isNot(contains('spawn_agent')));
     expect(models.task.toolNames.first, isNot(contains('task_done')));
