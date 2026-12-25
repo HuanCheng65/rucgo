@@ -292,6 +292,7 @@ class Reports {
       ].join('\n')),
     ];
     final said = <SaidMessage>[];
+    var urged = false;
     for (var round = 1; round <= _maxRounds; round++) {
       final text = StringBuffer();
       final reasoning = StringBuffer();
@@ -327,10 +328,35 @@ class Reports {
         if (reply.started.isNotEmpty && said.isEmpty)
           '你启动了「${reply.started.map((p) => p.name).join('、')}」，用户还不知道：用 $tellUserName 告诉用户',
       ];
-      if (missing.isEmpty) return said;
+      if (missing.isEmpty) {
+        final owed = said.isEmpty && !reply.acted ? await _owed(reports, talk.posted, agents) : const <String>[];
+        if (owed.isEmpty) return said;
+        // 提醒过还是不说：直接放它们自己写的那段。
+        if (urged) return null;
+        urged = true;
+        missing.add('「${owed.join('、')}」是用户交代的，用户在等结果，你直接写的文字用户看不到：用 $tellUserName 告诉用户');
+      }
       messages.add(ChatMessage.user(systemReminder('${missing.join('。')}。')));
     }
     return said.isEmpty ? null : said;
+  }
+
+  /// 用户交代的、办完了却一次都没有说过的几件，不能不说。同一个要求里还有没办完的，等齐了再说。
+  Future<List<String>> _owed(List<AgentMessage> reports, List<MessagePosted> posted, Map<String, AgentRecord> agents) async {
+    final unfinished = [for (final (record, _) in await _ref.read(agentsProvider).unfinished()) record];
+    return [
+      for (final r in reports)
+        if ((r.part, agents[r.from]?.asked) case (final part?, final asked?))
+          if (switch (part.outcome) {
+            ChildOutcome.done || ChildOutcome.failed => true,
+            // 途中发的一条，发完它就停下了：这一条就是结果。
+            ChildOutcome.update => !unfinished.any((a) => a.subject == part.id),
+            _ => false,
+          })
+            if (!unfinished.any((a) => a.asked == asked && a.subject != part.id))
+              if (!posted.any((m) => m.text.isNotEmpty && m.children.any((c) => c.sameChild(part) && c.outcome != ChildOutcome.started)))
+                part.name,
+    ];
   }
 
   /// 执行一次调用。说给用户的放进 [said]，回给别的 Agent 的、启动的放进 [reply]。

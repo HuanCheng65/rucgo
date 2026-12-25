@@ -2899,6 +2899,7 @@
   "@stepDocEdit": {"placeholders": {"name": {"type": "String"}}},
   "stepDocRead": "查看「{name}」",
   "@stepDocRead": {"placeholders": {"name": {"type": "String"}}},
+  "jobTelling": "正在整理结果",
   "jobToReview": "待查看",
   "jobFinish": "完成",
   "jobResultUpdated": "已更新",

@@ -36,6 +36,7 @@ import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/working_jobs.dart';
 import 'package:rucgo/plugins/builtin/ally/reports.dart';
@@ -235,6 +236,36 @@ class _Tasks extends MemoryTaskStore {
 
   @override
   String? filesDir(String id) => '${_root.path}/$id/files';
+}
+
+/// 一件还没有办完的事。
+class _Slow extends Plugin implements RunningAgent {
+  _Slow(this.subject, this.name);
+
+  @override
+  final String subject;
+  @override
+  final String name;
+  var over = false;
+
+  @override
+  String get id => 'slow';
+  @override
+  Trust get trust => Trust.builtin;
+  @override
+  DateTime? get since => null;
+  @override
+  String? get question => null;
+  @override
+  String? get step => null;
+  @override
+  bool stop() => false;
+  @override
+  Future<void> deliver(AgentMessage message, {required void Function() onSeen}) async {}
+
+  @override
+  void setup(PluginScope scope) =>
+      scope.contribute(agentTypes, (_) => [AgentType(id: id, find: (_) async => this, active: () => [if (!over) this])]);
 }
 
 final _shots = Platform.environment['ONE_CHAT_SHOTS'];
@@ -444,8 +475,10 @@ void main() {
     await met();
     final agents = container.read(agentsProvider);
     final said = UserWords(text: '整理两个学院今年入职的老师', at: now);
-    Future<AgentMessage> result(String subject, String name, UserWords asked) async {
-      final agent = await agents.start(AgentRequest(type: generalKind, name: name, subject: subject, asked: asked));
+    final slow = _Slow('2', '统计学院');
+    await container.read(pluginKernelProvider).install(slow);
+    Future<AgentMessage> result(String subject, String name, UserWords? asked) async {
+      final agent = await agents.start(AgentRequest(type: subject == slow.subject ? slow.id : generalKind, name: name, subject: subject, parent: AgentAddress.main, asked: asked));
       return AgentMessage(
         from: agent.id,
         to: 'main',
@@ -456,7 +489,7 @@ void main() {
       );
     }
 
-    final other = await result('0', '别的事', UserWords(text: '别的', at: now.subtract(const Duration(hours: 1))));
+    final other = await result('0', '别的事', null);
     final a = await result('1', '信息学院', said);
     final b = await result('2', '统计学院', said);
     models.reports.script.addAll([
@@ -468,10 +501,47 @@ void main() {
       expect((await report(message))!.said, isNull);
       now = now.add(const Duration(minutes: 1));
     }
+    slow.over = true;
     expect((await report(b))!.said, '两个学院都整理好了。');
     final told = (await posted()).last;
     expect([for (final c in told.children) c.name], ['信息学院', '统计学院']);
     expect(told.children.every((c) => c.report.isNotEmpty), isTrue);
+  });
+
+  test('用户交代的事办完了，Remi 不能不说：提醒一次，还是不说就放原文', () async {
+    await container.read(pluginKernelProvider).install(container.read(_plugin));
+    await met();
+    Future<AgentMessage> result(String subject, String text) async {
+      final agent = await container.read(agentsProvider).start(AgentRequest(
+        type: generalKind, name: '整理名单', subject: subject, parent: AgentAddress.main, asked: UserWords(text: '整理名单', at: now),
+      ));
+      return AgentMessage(
+        from: agent.id,
+        to: 'main',
+        part: ChildPart(kind: generalKind, id: subject, name: '整理名单', outcome: ChildOutcome.done, agent: agent.id),
+        key: '$subject@${now.toIso8601String()}',
+        text: text,
+        at: now,
+      );
+    }
+
+    // 直接写了文字，没有用工具发。
+    models.reports.script.addAll([
+      [const TextDelta('整理好了，一共 3 位。'), done],
+      tells(['一共 3 位。']),
+    ]);
+    final first = await result('1', '共 3 位。');
+    expect((await report(first))!.said, '一共 3 位。');
+    expect(models.reports.requests.last.last.content, contains('用户在等结果'));
+
+    // 已经说过的那件，再来一次没有新内容，可以不说。
+    now = now.add(const Duration(minutes: 5));
+    models.reports.script.add([done]);
+    expect((await report(await result('1', '没有变化。')))!.said, isNull);
+
+    now = now.add(const Duration(minutes: 5));
+    models.reports.script.addAll([[done], [done]]);
+    expect((await report(await result('2', '共 5 位。')))!.said, '共 5 位。');
   });
 
   test('没启用 Ally：没有人收，只在原处', () async {
@@ -621,6 +691,29 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('办完了、Remi 还没说完时，那一行写着正在整理结果', (tester) async {
+    await met();
+    await show(tester, Brightness.light);
+    models.chat.script.addAll([
+      [calls([('g1', 'spawn_agent', {'type': 'general', 'description': '整理名单', 'prompt': '整理名单'})])],
+      tells(['开始整理了。']),
+    ]);
+    models.task.script.addAll([
+      [calls([('s1', 'message_agent', {'message': '共 3 位。', 'to': 'main'})])],
+      [done],
+    ]);
+    models.reports.script.add(tells(['一共 3 位。']));
+    models.pace = const Duration(seconds: 20);
+    await ask(tester, '整理今年新入职的老师');
+    await until(tester, () => find.text('正在整理结果').evaluate().isNotEmpty, '看结果');
+    await tester.pump(const Duration(milliseconds: 400));
+    await _shot(tester, 'g3-telling');
+    await tester.pump(const Duration(seconds: 50));
+    await until(tester, () => find.textContaining('一共 3 位').evaluate().isNotEmpty, '说了');
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('正在整理结果'), findsNothing);
+  });
 
   testWidgets('单独办一件事：启动后在后台办，停下来问，回答作为结果交回，办完由 Remi 说', (tester) async {
     await met();

@@ -775,7 +775,11 @@ class _StepsState extends State<_Steps> {
           RucExpand(
             key: ValueKey(i),
             open: _open || i >= hidden,
-            builder: (context) => ChatAppear(child: _Step(step, last: i == steps.length - 1)),
+            builder: (context) {
+              final line = _Step(step, last: i == steps.length - 1);
+              // 新做的一步才淡入；点开看以前的，跟着展开就够了。
+              return widget.summary == null && !_open ? ChatAppear(child: line) : line;
+            },
           ),
         // 与下面的结果隔开。
         RucExpand(open: _open && widget.summary != null, builder: (_) => const SizedBox(height: Gap.l)),

@@ -23,7 +23,7 @@ enum ChildStage {
 
 @immutable
 class ChildNow {
-  const ChildNow(this.stage, {this.step, this.progress});
+  const ChildNow(this.stage, {this.step, this.progress, this.telling = false});
 
   final ChildStage stage;
 
@@ -33,11 +33,15 @@ class ChildNow {
   /// 列了清单的，办到第几步。
   final WorkProgress? progress;
 
-  @override
-  bool operator ==(Object other) => other is ChildNow && other.stage == stage && identical(other.step, step) && other.progress == progress;
+  /// 办完了，主对话的 Remi 正在看结果，还没有告诉用户。
+  final bool telling;
 
   @override
-  int get hashCode => Object.hash(stage, identityHashCode(step), progress);
+  bool operator ==(Object other) =>
+      other is ChildNow && other.stage == stage && identical(other.step, step) && other.progress == progress && other.telling == telling;
+
+  @override
+  int get hashCode => Object.hash(stage, identityHashCode(step), progress, telling);
 }
 
 /// 主对话启动、单独办的那件（任务编号）。还没读出来为空。
@@ -67,7 +71,7 @@ final spawnedNowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, 
     _ => null,
   };
   return switch (end) {
-    TaskRunEnd.done => const ChildNow(ChildStage.done),
+    TaskRunEnd.done => ChildNow(ChildStage.done, telling: all.handling.contains(id)),
     TaskRunEnd.asking => const ChildNow(ChildStage.asking),
     TaskRunEnd.stopped => const ChildNow(ChildStage.stopped),
     TaskRunEnd.failed => const ChildNow(ChildStage.failed),

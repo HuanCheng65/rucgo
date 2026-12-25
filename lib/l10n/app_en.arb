@@ -2307,6 +2307,7 @@
   "stepDocWrite": "Write “{name}”",
   "stepDocEdit": "Edit “{name}”",
   "stepDocRead": "Read “{name}”",
+  "jobTelling": "Preparing the result",
   "jobToReview": "To review",
   "jobFinish": "Done",
   "jobResultUpdated": "Updated",

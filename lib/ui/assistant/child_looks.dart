@@ -190,8 +190,8 @@ String childStatus(L10n l10n, ChildNow now) => switch (now.stage) {
     null => l10n.jobWorking,
   },
   ChildStage.asking => l10n.jobAsking,
-  // 办完了由 Remi 说，这一行只是入口。
-  ChildStage.done => '',
+  // 办完了由 Remi 说，说了以后这一行只是入口。
+  ChildStage.done => now.telling ? l10n.jobTelling : '',
   ChildStage.stopped => l10n.jobStopped,
   ChildStage.failed => l10n.jobFailed,
 };
@@ -244,7 +244,7 @@ class ChildProgress extends ConsumerWidget {
                       ),
                     ),
                   )
-                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), onTap: open);
+                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), live: now?.telling ?? false, onTap: open);
           },
         ),
       ),
@@ -253,10 +253,13 @@ class ChildProgress extends ConsumerWidget {
 }
 
 class _ChildLine extends StatelessWidget {
-  const _ChildLine({required this.name, required this.status, required this.onTap});
+  const _ChildLine({required this.name, required this.status, required this.onTap, this.live = false});
 
   final String name;
   final String status;
+
+  /// 状态写的是正在做的事：有光扫过。
+  final bool live;
   final VoidCallback onTap;
 
   @override
@@ -282,7 +285,10 @@ class _ChildLine extends StatelessWidget {
                     child: Text(name, style: style.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                   if (status.isNotEmpty) const SizedBox(width: Gap.s - 2),
-                  Text(status, style: style.copyWith(color: c.textTertiary)),
+                  if (live)
+                    RucShimmerText(status, style: style, base: c.textTertiary, highlight: c.textPrimary)
+                  else
+                    Text(status, style: style.copyWith(color: c.textTertiary)),
                   Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
                 ],
               ),

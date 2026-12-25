@@ -101,6 +101,8 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
     _input;
     _tasks.addListener(_onRunning);
     _running = _tasks.find(widget.id);
+    // 从卡片点进来的，结果已经读过：第一帧就有内容。
+    _results = ref.read(taskResultsProvider(widget.id)).value;
     unawaited(_load());
   }
 

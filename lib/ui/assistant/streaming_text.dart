@@ -122,7 +122,8 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       return;
     }
     if (plain.length == known) return;
-    if (Motion.reduced(context)) {
+    // 只有正在写的才逐组淡入：读出来的、换上的整段直接显示。
+    if (Motion.reduced(context) || !(widget.streaming || old.streaming || _groups.isNotEmpty)) {
       _groups.clear();
       _settled = plain.length;
       return;
