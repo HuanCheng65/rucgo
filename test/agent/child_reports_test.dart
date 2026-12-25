@@ -815,7 +815,7 @@ void main() {
           [calls([('s1', 'message_agent', {'message': result, 'to': 'main', 'files': files})])],
           [done],
         ]);
-      models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。']));
+      models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。\n\n**问卷结果**\n- 联机对战 27 人\n- 排行榜 6 人']));
       now = now.add(const Duration(minutes: 3));
       await tester.tap(find.text('继续'));
       await until(tester, () => find.textContaining('最想要的功能').evaluate().isNotEmpty, '结果全文');
@@ -828,6 +828,7 @@ void main() {
       // 全文收成一张卡片，点开到它的页面。
       expect(find.text('问卷统计结果'), findsOneWidget);
       expect(find.textContaining('最想要的功能是联机对战'), findsOneWidget);
+      expect(find.text('问卷结果'), findsNothing, reason: 'Remi 又写了一遍的全文不再放一张');
       await shot('7-told');
       expect(models.reports.requests.last.last.content, allOf(contains('| 排行榜 | 6 |'), contains('全文会显示成卡片')));
       await tester.tap(find.text('问卷统计结果'));
