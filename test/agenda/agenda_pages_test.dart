@@ -297,6 +297,17 @@ class _Store extends MemoryAgendaStore {
   }
 }
 
+/// 点 [finder] 找到的、露在外面的头一个。日程页一打开就滚到今天，到了周五，本周前几天的行在顶栏下面，或者
+/// 还没有画出来：先往回滚。
+Future<void> _revealAndTap(WidgetTester tester, Finder finder) async {
+  final shown = finder.hitTestable();
+  for (var i = 0; i < 10 && shown.evaluate().isEmpty; i++) {
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 150));
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(shown.first);
+}
+
 Future<_Store> _show(WidgetTester tester, Widget page,
     {AgendaBook? book, Kernel? kernel, ScriptedModel? model, Widget Function(Widget app)? around, bool share = false, Brightness brightness = Brightness.light, bool examsFail = false, int evaluationDays = 9, bool settle = true, (ObeBook, List<ObeHomework>)? obe, List<FeeItem> fees = const [], List<RepairTicket> repairs = const []}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -417,7 +428,8 @@ void main() {
     expect(find.text('已完成 1'), findsOneWidget);
     await _shot(tester, 'todos');
 
-    await tester.tap(find.bySemanticsLabel('完成').first);
+    await tester.tap(find.descendant(
+        of: find.ancestor(of: find.text('提交班级信息表'), matching: find.byType(TodoRow)), matching: find.byType(TodoTick)));
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump(const Duration(milliseconds: 600));
     expect(store.book.todos['personal:1']!.doneAt, isNotNull);
@@ -548,7 +560,7 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;
     expect(tester.getRect(block).contains(tester.getRect(badge.first).bottomRight), isTrue);
     expect(find.ancestor(of: find.text('小组讨论'), matching: find.byType(PluginWrap<LessonProps>)), findsNothing);
-    await tester.tap(find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 1).day}')).first);
+    await _revealAndTap(tester, find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 1).day}')));
     await tester.pumpAndSettle();
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
@@ -560,7 +572,7 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
       await _show(tester, const TimetablePage(), brightness: brightness);
       expect(find.text('网络与通信'), findsWidgets);
       await expectFills(tester, 'week-${brightness.name}');
-      await tester.tap(find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 4).day}')).first);
+      await _revealAndTap(tester, find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 4).day}')));
       await tester.pumpAndSettle();
       await expectFills(tester, 'day-${brightness.name}');
       await _show(tester, const TodosPage(), brightness: brightness);
@@ -583,7 +595,7 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
     final name = tester.widget<Text>(find.text('网络与通信').first);
     expect(name.style!.decoration, TextDecoration.lineThrough);
     await shotFills(tester, 'week-edits');
-    await tester.tap(find.text('重画 数据库系统').first);
+    await _revealAndTap(tester, find.text('重画 数据库系统'));
     await tester.pumpAndSettle();
     expect(find.text('教学班'), findsOneWidget, reason: '开的是 App 的课程详情');
     await tester.tapAt(const Offset(195, 20));
@@ -636,7 +648,7 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
 
     bool see(String text) => find.textContaining(text).evaluate().isNotEmpty;
 
-    await tester.tap(find.text('数据库系统').first);
+    await _revealAndTap(tester, find.text('数据库系统'));
     await tester.pumpAndSettle();
     await run(() => see('0 次'), '课程详情里的一行');
     await _shot(tester, 'absences-detail');
@@ -758,7 +770,7 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
 
   testWidgets('课程详情里直接加待办，截止是下次课前', (tester) async {
     final store = await _show(tester, const TimetablePage(), book: const AgendaBook());
-    await tester.tap(find.text('数据库系统').first);
+    await _revealAndTap(tester, find.text('数据库系统'));
     await tester.pumpAndSettle();
     await _shot(tester, 'course');
     await tester.enterText(find.byType(TextField).last, '交第三次作业');
