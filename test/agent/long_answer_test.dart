@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/plugins/builtin/ally/ui/long_answer.dart';
+import 'package:rucgo/agent/long_answer.dart';
 
 void main() {
   test('单独一行的标题起都是长内容，前面的留在气泡里', () {
@@ -20,5 +20,12 @@ void main() {
 
   test('没写标题的，多长都留在气泡里', () {
     expect(longAnswer('一共十九个字左右的一行话在这里写满。\n' * 30), isNull);
+  });
+
+  test('全文在卡片里时，另外写的只有标题前面的话或正文第一段', () {
+    expect(briefOf('约好了，周四 14:00。'), '约好了，周四 14:00。');
+    expect(briefOf('**新入职教师**\n找到 **3 位**。\n\n| 姓名 |\n|---|\n| 甲 |'), '找到 3 位。');
+    expect(briefOf('找到 3 位。\n\n**新入职教师**\n详情'), '找到 3 位。');
+    expect(briefOf('**新入职教师**\n| 姓名 |\n|---|\n| 甲 |'), '新入职教师');
   });
 }

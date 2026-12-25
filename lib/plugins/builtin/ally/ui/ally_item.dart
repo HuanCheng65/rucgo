@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/agents.dart';
 import '../../../../agent/citations.dart';
+import '../../../../agent/long_answer.dart';
 import '../../../../agent/quoted.dart';
 import '../../../../agent/results.dart';
 import '../../../../agent/speech.dart';
@@ -381,12 +382,25 @@ class AllyItem extends ConsumerWidget {
           options: message.options,
           quoted: (text) => QuotedMessage(text, name: one?.name, agent: one?.agent),
           // 接着说同一件事的不再写名字。
-          name: i > 0 || one == null || _childOf(before)?.subject == one.subject ? null : one.name,
+          // 有结果卡片的，卡片上写着是什么。
+          name: i > 0 || one == null || one.report.isNotEmpty || _childOf(before)?.subject == one.subject ? null : one.name,
           onName: look == null ? null : open,
           onTrace: look == null ? null : () => open(context),
           card: true,
         ),
       for (final part in reply.children) ...[
+        if (longAnswer(part.report) case final long?)
+          _aside(
+            'report ${part.subject}',
+            Padding(
+              padding: remiInset,
+              child: LongCard(
+                title: long.title,
+                body: long.body,
+                onTap: (card) => childLookOf(ref, part.kind)?.open(card, ref, part),
+              ),
+            ),
+          ),
         if (_files(ref, part) case final files when files.isNotEmpty)
           _aside('files ${part.subject}', Padding(padding: remiInset, child: MadeFiles(files))),
         _Job(key: ValueKey(part.subject), part: part, isLatest: isLatest, jobKey: jobKey, told: true),

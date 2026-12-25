@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/citations.dart';
+import '../../../../agent/long_answer.dart';
 import '../../../../agent/views.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
@@ -13,54 +14,31 @@ import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart' show AnswerParts;
 import '../../../../ui/assistant/citation_views.dart' show SourcesRow;
 
-/// 单独一行、整行加粗的标题，或 Markdown 的标题。
-final _title = RegExp(r'^\s*(?:\*\*([^*\n]+)\*\*|#{1,3}\s+(\S[^\n]*?))\s*$');
-
-/// 一段回答分成两截：[lead] 留在气泡里，[body] 是要收成卡片的长内容，标题单独拿出来。
-typedef LongAnswer = ({String lead, String title, String body});
-
-/// [text] 里要收成卡片的长内容；没有的为空。说明要求长内容的第一行单独写标题（`chat_style`），从那一行起
-/// 都是。没写标题的多长都留在气泡里：收起来看不出是什么。
-LongAnswer? longAnswer(String text) {
-  final lines = text.split('\n');
-  for (final (i, line) in lines.indexed) {
-    final match = _title.firstMatch(line);
-    if (match == null) continue;
-    final body = lines.skip(i + 1).join('\n').trim();
-    if (body.isEmpty) return null;
-    return (lead: lines.take(i).join('\n').trim(), title: (match[1] ?? match[2]!).trim(), body: body);
-  }
-  return null;
-}
-
-/// 长内容收成的卡片：标题与开头几行，往下渐隐。点了从这张卡展开成整页。
-class LongAnswerCard extends StatelessWidget {
-  const LongAnswerCard({super.key, required this.long, required this.item, required this.index, required this.chat});
+/// 长内容收成的卡片：标题与开头几行，往下渐隐。
+class LongCard extends StatelessWidget {
+  const LongCard({super.key, required this.title, required this.body, required this.onTap});
 
   static const _height = 136.0;
 
-  final LongAnswer long;
-  final ChatItem item;
+  final String title;
+  final String body;
 
-  /// 是那一问的第几条（[ReplyTurn.messages]）。
-  final int index;
-
-  /// 开着的那段对话：还在写的，页面里跟着长。只看的为空。
-  final NotifierProvider<AssistantChat, ChatState>? chat;
+  /// 给的是这张卡的 context，从它展开成整页。
+  final void Function(BuildContext card) onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
     final preview = answerText([
-      for (final part in splitAnswer(long.body))
+      for (final part in splitAnswer(body))
         if (part case TextSegment(:final text)) text,
     ].join('\n'));
     return Semantics(
       button: true,
       child: RucPressScale(
         child: GestureDetector(
-          onTap: () => LongAnswerPage.open(context, item: item, index: index, chat: chat),
+          onTap: () => onTap(context),
           child: Container(
             height: _height,
             decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
@@ -74,7 +52,7 @@ class LongAnswerCard extends StatelessWidget {
                     spacing: Gap.xs,
                     children: [
                       Text(
-                        long.title,
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.rowTitle.copyWith(fontWeight: FontWeight.w600),
@@ -112,6 +90,27 @@ class LongAnswerCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Remi 自己写的长内容，点了从卡片展开成整页。
+class LongAnswerCard extends StatelessWidget {
+  const LongAnswerCard({super.key, required this.long, required this.item, required this.index, required this.chat});
+
+  final LongAnswer long;
+  final ChatItem item;
+
+  /// 是那一问的第几条（[ReplyTurn.messages]）。
+  final int index;
+
+  /// 开着的那段对话：还在写的，页面里跟着长。只看的为空。
+  final NotifierProvider<AssistantChat, ChatState>? chat;
+
+  @override
+  Widget build(BuildContext context) => LongCard(
+        title: long.title,
+        body: long.body,
+        onTap: (card) => LongAnswerPage.open(card, item: item, index: index, chat: chat),
+      );
 }
 
 /// 长内容的整页。

@@ -23,6 +23,7 @@ import '../agent/citations.dart';
 import '../agent/context_budget.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
+import '../agent/long_answer.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
@@ -42,7 +43,7 @@ import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
 import '../reminders/reminder_plan.dart' show classEndAt, classSpans, scheduleClassCategory;
 // 过程行每一步的字与助手主对话同一处取（后台记下的过程与前台一样）。
-import '../ui/assistant/assistant_labels.dart' show authNote, stepDone;
+import '../ui/assistant/step_lines.dart';
 import 'agent_thread.dart';
 import 'agents.dart';
 import 'assistant.dart';
@@ -360,7 +361,7 @@ Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, Tol
   final text = message.text;
   final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: message.files);
   if (heard != null && heard.said == null) return;
-  await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? text, inChat: heard != null, waited: waited));
+  await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? briefOf(text), inChat: heard != null, waited: waited));
 }
 
 Future<MessageReceipt?> _toParent(
@@ -721,20 +722,21 @@ Future<TaskRunResult> _run(
   // 停下来问的，前面发的都是途中的。
   if (ask != null) line.flush();
   final conclusion = line.last();
+  // 最后发的那一条就是完整的结果。
+  final result = (conclusion?.text ?? reply.text).trim();
+  final did = stepLines(l10n, reply.trace.where((t) => t is! StepView || t.run != null));
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
     text: stripCites(reply.text).trim(),
-    written: reply.text.trim(),
-    sources: citedItems(reply.text, reply.items),
-    steps: [
-      for (final s in reply.steps)
-        if (s.run case final run?)
-          (text: stepDone(l10n, s.topic), denied: run.auth == null ? null : authNote(l10n, run.auth!)),
-    ],
+    written: result,
+    sources: citedItems(result, reply.items),
+    steps: [for (final s in did) (text: s.text, denied: s.denied)],
+    calls: did.fold(0, (n, s) => n + s.count),
+    took: clock().difference(now),
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
     options: ask?.options,
-    message: linked && ask != null ? ask.question : conclusion?.text,
+    message: linked && ask != null ? ask.question : conclusion == null ? null : stripCites(result),
     files: conclusion?.files ?? const [],
     given: running.files,
     stopped: reply.status == ReplyStatus.stopped,

@@ -27,7 +27,7 @@ class MessageAgentTool extends AgentTool {
   Map<String, Object?> get parameters => const {
         'type': 'object',
         'properties': {
-          'message': {'type': 'string', 'description': '要说的内容，纯文字'},
+          'message': {'type': 'string', 'description': '要说的内容'},
           'to': {'type': 'string', 'description': '发给谁：Agent 的编号；主对话写 main'},
           'files': {
             'type': 'array',
