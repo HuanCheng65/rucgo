@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import '../../design/motion.dart';
 import '../../design/tokens.dart';
 import '../../agent/citations.dart';
+import 'answer_table.dart';
 import '../browser/browser.dart';
 import 'answer_markdown.dart';
 import 'citation_views.dart';
@@ -12,7 +13,7 @@ import 'citation_views.dart';
 /// 流式到来的回答：新来的字按词一组（中文一到三个字，英文一个词）依次淡入，每组用
 /// [Motion.enter]，代替一个字一个字地跳出来。
 ///
-/// 回答按 Markdown 的加粗、列表、链接排（见 answer_markdown.dart）。淡入按排出来的
+/// 回答按 Markdown 排（认哪些见 answer_markdown.dart）。淡入按排出来的
 /// 文字算，不按原文：标记本身不占位置，写了一半的标记先照写完的样子排，所以排出来
 /// 的文字只往后长。
 ///
@@ -194,6 +195,84 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
     if (at < to) yield (at, to, 1);
   }
 
+  /// 从排出来的文字第 [start] 个字起的几段。[tint] 不给时用正文的颜色。
+  List<InlineSpan> _spans(List<AnswerRun> runs, int start, {required bool done, Color? tint}) {
+    final color = tint ?? widget.style.color!;
+    final link = context.colors.brand;
+    final spans = <InlineSpan>[];
+    var offset = start;
+    for (final run in runs) {
+      final runStart = offset;
+      offset += run.text.length;
+      if (run.cite case final String ref) {
+        final n = widget.citations?.number(ref);
+        if (n == null) continue;
+        final onCite = widget.onCite;
+        // 连接符让角标不会单独掉到下一行；角标与它所在的那一组一起淡入。
+        spans
+          ..add(TextSpan(text: AnswerRun.citeText.substring(0, 1)))
+          ..add(WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Opacity(
+              opacity: done ? 1 : _alphaAt(runStart + 1),
+              child: CiteMark(number: n, onTap: onCite == null ? null : () => onCite(n)),
+            ),
+          ));
+        continue;
+      }
+      final ink = run.link == null ? color : link;
+      final style = TextStyle(
+        fontWeight: run.bold ? FontWeight.w700 : null,
+        fontFamily: run.code ? 'monospace' : null,
+        fontSize: run.code ? widget.style.fontSize! - 1 : null,
+        decoration: run.link == null ? null : TextDecoration.underline,
+      );
+      if (done) {
+        final url = run.link;
+        final tap = url == null ? null : (TapGestureRecognizer()..onTap = () => openInApp(context, url, run.text));
+        if (tap != null) _taps.add(tap);
+        spans.add(TextSpan(text: run.text, style: style.copyWith(color: ink, decorationColor: ink), recognizer: tap));
+        continue;
+      }
+      for (final (from, to, alpha) in _pieces(runStart, offset)) {
+        final faded = ink.withValues(alpha: ink.a * alpha);
+        spans.add(TextSpan(
+          text: _plain.substring(from, to),
+          style: style.copyWith(color: faded, decorationColor: faded),
+        ));
+      }
+    }
+    return spans;
+  }
+
+  Widget _line(List<InlineSpan> spans, TextStyle style) => Text.rich(
+        TextSpan(style: style, children: spans),
+        textWidthBasis: widget.compact ? TextWidthBasis.longestLine : TextWidthBasis.parent,
+      );
+
+  Widget _table(AnswerTable table, int start, {required bool done}) {
+    final cells = <List<AnswerCell>>[];
+    var offset = start;
+    for (final (r, row) in table.rows.indexed) {
+      final tint = r == 0 ? context.colors.textSecondary : null;
+      cells.add([
+        for (final runs in row)
+          () {
+            final from = offset;
+            offset += runs.fold(0, (n, r) => n + r.text.length);
+            return (runs: runs, spans: _spans(runs, from, done: done, tint: tint));
+          }(),
+      ]);
+    }
+    final columns = table.columns((ref) => widget.citations?.number(ref) != null);
+    if (columns.isEmpty) return const SizedBox.shrink();
+    return AnswerTableView(
+      rows: [for (final row in cells) [for (final i in columns) row[i]]],
+      style: widget.style,
+      compact: widget.compact,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final done = !widget.streaming && _groups.isEmpty;
@@ -219,50 +298,25 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
           continue;
         }
       }
-      final spans = <InlineSpan>[];
-      for (final run in block.runs) {
-        final runStart = offset;
-        offset += run.text.length;
-        if (run.cite case final String ref) {
-          final n = widget.citations?.number(ref);
-          if (n == null) continue;
-          final onCite = widget.onCite;
-          // 连接符让角标不会单独掉到下一行；角标与它所在的那一组一起淡入。
-          spans
-            ..add(TextSpan(text: AnswerRun.citeText.substring(0, 1)))
-            ..add(WidgetSpan(
-              alignment: PlaceholderAlignment.middle,
-              child: Opacity(
-                opacity: done ? 1 : _alphaAt(runStart + 1),
-                child: CiteMark(number: n, onTap: onCite == null ? null : () => onCite(n)),
-              ),
-            ));
-          continue;
-        }
-        final ink = run.link == null ? color : link;
-        final style = TextStyle(
-          fontWeight: run.bold ? FontWeight.w700 : null,
-          decoration: run.link == null ? null : TextDecoration.underline,
-        );
-        if (done) {
-          final url = run.link;
-          final tap = url == null ? null : (TapGestureRecognizer()..onTap = () => openInApp(context, url, run.text));
-          if (tap != null) _taps.add(tap);
-          spans.add(TextSpan(text: run.text, style: style.copyWith(color: ink, decorationColor: ink), recognizer: tap));
-          continue;
-        }
-        for (final (from, to, alpha) in _pieces(runStart, offset)) {
-          final faded = ink.withValues(alpha: ink.a * alpha);
-          spans.add(TextSpan(
-            text: _plain.substring(from, to),
-            style: style.copyWith(color: faded, decorationColor: faded),
-          ));
-        }
-      }
-      Widget line = Text.rich(
-        TextSpan(style: base, children: spans),
-        textWidthBasis: widget.compact ? TextWidthBasis.longestLine : TextWidthBasis.parent,
-      );
+      offset = blockEnd;
+      Widget line = switch (block.kind) {
+        AnswerBlockKind.rule => Divider(height: 1, thickness: 1, color: context.colors.border),
+        AnswerBlockKind.heading => _line(
+            _spans(block.runs, start, done: done),
+            base.copyWith(fontSize: base.fontSize! + (block.level <= 2 ? 2 : 0), fontWeight: FontWeight.w600, height: 1.4),
+          ),
+        AnswerBlockKind.code => Container(
+            decoration: ShapeDecoration(color: context.colors.surfaceMuted, shape: rucShape(Radii.inner)),
+            clipBehavior: Clip.antiAlias,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.all(Gap.m),
+              child: Text.rich(TextSpan(style: base.copyWith(height: 1.5), children: _spans(block.runs, start, done: done))),
+            ),
+          ),
+        AnswerBlockKind.table => _table(block.table!, start, done: done),
+        AnswerBlockKind.text => _line(_spans(block.runs, start, done: done), base),
+      };
       if (block.marker case final String marker) {
         final alpha = done ? 1.0 : _alphaAt(start);
         line = Row(
@@ -277,13 +331,27 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
           ],
         );
       }
+      final previous = i == 0 ? null : _blocks[i - 1];
       final listy = block.marker != null || block.indent > 0;
-      final previousListy = i > 0 && (_blocks[i - 1].marker != null || _blocks[i - 1].indent > 0);
+      final previousListy = previous != null && (previous.marker != null || previous.indent > 0);
+      final gap = switch ((previous, block.kind)) {
+        (null, _) => 0.0,
+        (_, AnswerBlockKind.heading) => widget.compact ? Gap.m : Gap.xl,
+        // 标题贴着它下面的内容。
+        (AnswerBlock(kind: AnswerBlockKind.heading), _) => Gap.s,
+        _ => widget.compact || listy && previousListy ? Gap.s : Gap.m,
+      };
+      if (block.quoted) {
+        line = Container(
+          padding: const EdgeInsetsDirectional.only(start: Gap.m),
+          decoration: BoxDecoration(
+            border: BorderDirectional(start: BorderSide(color: context.colors.border, width: 2)),
+          ),
+          child: line,
+        );
+      }
       final built = Padding(
-        padding: EdgeInsets.only(
-          top: i == 0 ? 0 : (widget.compact || listy && previousListy ? Gap.s : Gap.m),
-          left: block.indent * _markerWidth,
-        ),
+        padding: EdgeInsets.only(top: gap, left: block.indent * _markerWidth),
         child: line,
       );
       if (!done && blockEnd <= _settled) _settledBlocks[i] = built;

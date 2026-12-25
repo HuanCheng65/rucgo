@@ -26,7 +26,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/assistant_config.dart';
-import '../../ui/assistant/answer_markdown.dart' show plainAnswer, withoutCodeMarks;
+import '../../ui/assistant/answer_markdown.dart' show plainAnswer;
 import '../../ui/assistant/assistant_model_page.dart' show ModelSettingsPage;
 import '../../ui/assistant/streaming_text.dart';
 import '../app_view.dart';
@@ -373,7 +373,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                 BuildSaid(:final text, :final pictures) => _Bubble(text, pictures: pictures),
                 BuildReply(:final text) => StreamingText(
                   key: ObjectKey(item),
-                  text: withoutCodeMarks(text.toString()).trim(),
+                  text: text.toString().trim(),
                   style: t.body.copyWith(height: 1.6),
                   streaming: job.running && identical(item, last),
                 ),

@@ -9,7 +9,7 @@ import '../../agent/citations.dart';
 import '../../agent/followups.dart' show visibleAnswer;
 import '../../agent/tasks/task.dart' show UserWords;
 import '../../agent/tasks/task_log.dart';
-import '../../agent/views.dart' show TextPart;
+import '../../agent/views.dart' show TextPart, ViewItem;
 import '../../agent/workspace.dart' show fileInWorkspace;
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -30,6 +30,7 @@ import 'chat/chat_motion.dart';
 import 'chat/chat_reply.dart';
 import 'chat/chat_scroll.dart';
 import 'chat/made_file.dart';
+import 'citation_views.dart' show SourcesRow;
 import 'task_child.dart' show TaskCards;
 
 /// 主对话交办的一件事自己的页面：用户说了什么、一步步怎么办的、结果全文、交来的文件。可以在这里接着
@@ -194,6 +195,8 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final running = _running;
     final stage = now?.stage;
     final last = runs.lastOrNull?.entry;
+    // 接着办的那一次还会标注以前找到的来源。
+    final sources = {for (final run in runs) ...run.entry.sources};
     final idle = running == null && _said.isEmpty;
     return ChatFrame(
       scroll: _scroll,
@@ -222,6 +225,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   given: [for (final path in run.entry.given) ?_fileAt(path)],
                   steps: [for (final s in run.entry.steps) (text: s.text, note: s.denied, live: false)],
                   text: _resultOf(run.entry),
+                  sources: sources,
                   // 改过的文件只留在最后交来的那一次。
                   files: [
                     for (final path in run.entry.files)
@@ -257,6 +261,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                           (text: l10n.assistantThinking, note: null, live: true),
                       ],
                       text: text,
+                      sources: {...sources, ...?reply?.items},
                       streaming: true,
                       files: const [],
                       fileAt: _fileAt,
@@ -308,6 +313,7 @@ class _Run extends StatelessWidget {
     this.given = const [],
     this.steps = const [],
     this.text = '',
+    this.sources = const {},
     this.streaming = false,
     this.files = const [],
     this.cards,
@@ -317,6 +323,9 @@ class _Run extends StatelessWidget {
   final List<File> given;
   final List<({String text, String? note, bool live})> steps;
   final String text;
+
+  /// [text] 里标注得到的来源，按编号。
+  final Map<String, ViewItem> sources;
   final bool streaming;
   final List<File> files;
   final Widget? cards;
@@ -324,47 +333,55 @@ class _Run extends StatelessWidget {
   final TodayNav nav;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, file) in given.indexed)
+  Widget build(BuildContext context) {
+    final citations = Citations.of(text, (id) => sources[id]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, file) in given.indexed)
+          Padding(
+            padding: EdgeInsets.fromLTRB(pageInset + 56, i == 0 ? Gap.l : Gap.xs, pageInset, 0),
+            child: MadeFile(file),
+          ),
+        for (final (i, said) in words.indexed)
+          if (said.isNotEmpty)
             Padding(
-              padding: EdgeInsets.fromLTRB(pageInset + 56, i == 0 ? Gap.l : Gap.xs, pageInset, 0),
-              child: MadeFile(file),
+              key: ValueKey('said$i'),
+              padding: EdgeInsets.only(top: i == 0 && given.isEmpty ? Gap.l : Gap.xs),
+              child: UserBubble(said, color: context.colors.bubble, radius: Radii.card),
             ),
-          for (final (i, said) in words.indexed)
-            if (said.isNotEmpty)
-              Padding(
-                key: ValueKey('said$i'),
-                padding: EdgeInsets.only(top: i == 0 && given.isEmpty ? Gap.l : Gap.xs),
-                child: UserBubble(said, color: context.colors.bubble, radius: Radii.card),
-              ),
-          if (steps.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(_inset, Gap.xl, _inset, 0),
-              child: _Steps(steps),
+        if (steps.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.xl, _inset, 0),
+            child: _Steps(steps),
+          ),
+        if (text.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.l),
+            child: AnswerParts(
+              parts: [TextPart(text)],
+              streaming: streaming,
+              citations: citations,
+              fileAt: fileAt,
+              nav: nav,
             ),
-          if (text.trim().isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.l),
-              child: AnswerParts(
-                parts: [TextPart(text)],
-                streaming: streaming,
-                citations: Citations.of(text, (_) => null),
-                fileAt: fileAt,
-                nav: nav,
-              ),
+          ),
+        if (!streaming && !citations.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
+            child: SourcesRow(citations: citations),
+          ),
+        if (files.isNotEmpty)
+          ChatAppear(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+              child: MadeFiles(files),
             ),
-          if (files.isNotEmpty)
-            ChatAppear(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-                child: MadeFiles(files),
-              ),
-            ),
-          ?cards,
-        ],
-      );
+          ),
+        ?cards,
+      ],
+    );
+  }
 }
 
 /// 办过的几步，一条线串起来；正在做的那一步有光扫过。

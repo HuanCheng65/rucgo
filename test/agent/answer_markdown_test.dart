@@ -47,12 +47,41 @@ void main() {
       ]);
     });
 
-    test('标题、表格、代码、斜体按原样的文字排', () {
-      expect(plain(parseAnswer('## 结果')), '## 结果');
-      expect(plain(parseAnswer('| 课程 | 成绩 |\n|---|---|')), '| 课程 | 成绩 |\n|---|---|');
+    test('标题、引用、代码、分隔线', () {
+      final blocks = parseAnswer('## 结果\n\n> 以**官网**为准\n\n用 `a|b`：\n\n```dart\nvar a = **b;\n\nprint(a);\n```\n\n---\n完');
+      expect([for (final b in blocks) (b.kind, b.text)], [
+        (AnswerBlockKind.heading, '结果'),
+        (AnswerBlockKind.text, '以官网为准'),
+        (AnswerBlockKind.text, '用 a|b：'),
+        (AnswerBlockKind.code, 'var a = **b;\n\nprint(a);'),
+        (AnswerBlockKind.rule, ''),
+        (AnswerBlockKind.text, '完'),
+      ]);
+      expect(blocks[0].level, 2);
+      expect([for (final b in blocks) b.quoted], [false, true, false, false, false, false]);
+      expect(blocks[2].runs[1].code, isTrue);
       expect(plain(parseAnswer('    缩进的一行')), '    缩进的一行');
       expect(plain(parseAnswer('文件名 a_b_c.pdf')), '文件名 a_b_c.pdf');
-      expect(parseAnswer('*斜体*').single.runs.single.bold, isFalse);
+    });
+
+    test('表格：每行格数对齐；只放来源的列，画不出来源时不画', () {
+      final block = parseAnswer('名单：\n| 姓名 | 说明 | 来源编号 |\n|---|---|---|\n| 甲 | **讲师** | n_124 |\n| 乙 | 未见 | n_329 / n_153 |\n| 丙 |').last;
+      final table = block.table!;
+      expect(table.rows, hasLength(4));
+      expect([for (final r in table.rows) r.length], [3, 3, 3, 3]);
+      expect([for (final r in table.rows[2][2]) r.cite], ['n_329', 'n_153']);
+      expect(table.columns((_) => false), [0, 1]);
+      expect(table.columns((ref) => ref == 'n_153'), [0, 1, 2]);
+      expect(block.text, startsWith('姓名说明来源编号甲讲师'));
+      expect(answerText('| 姓名 | 来源 |\n|---|---|\n| 甲 | n_1 |'), '姓名\n甲');
+      // 本来就空着的列照画。
+      expect(parseAnswer('| 事项 | 完成 |\n|---|---|\n| 甲 | |').single.table!.columns((_) => false), [0, 1]);
+    });
+
+    test('复制与只占一行的地方：表格按格分开', () {
+      const text = '# 名单\n| 姓名 | 职称 |\n|---|---|\n| 甲 | 讲师 |';
+      expect(answerText(text), '名单\n姓名\t职称\n甲\t讲师');
+      expect(plainAnswer(text), '名单 姓名 职称 甲 讲师');
     });
 
     test('只认 http、https 的链接', () {
@@ -95,6 +124,8 @@ void main() {
       expectGrowsOnly('明天有两节课：\n\n- **高等数学** 8:00\n- 线性代数 10:00\n\n详见[课表](https://a.cn/x)。');
       expectGrowsOnly('需要准备：\n1. 身份证\n2. 学生证\n3. **两张**照片');
       expectGrowsOnly('先看[办事指南](https://service.ruc.edu.cn/v2/matter/start?id=377)，再按**提交申请**。');
+      expectGrowsOnly('先说结论。\n\n## 一、名单\n\n| 姓名 | **说明** | 来源 |\n|---|---|---|\n| 甲 | 见[主页](https://a.cn) | n_124 |\n| 乙 | **未见** | n_329 / n_153 |\n\n以上（n_12）。\n\n---\n\n> 仅供参考');
+      expectGrowsOnly('运行 `dart run`：\n\n```dart\nfinal a = "**[x";\n| b\n```\n\n### 完\n| 不是表格\n普通一行');
       expectGrowsOnly('12 月 5 日前交材料[n_3]。名单另见附件[n_3, f_2]，**周五**公示【l_5】。');
     });
   });
@@ -110,6 +141,12 @@ void main() {
     test('全角括号与脚注写法也认', () {
       final runs = parseAnswer('见通知【n_1】与原文[^l_2]。').single.runs;
       expect([for (final r in runs) if (r.cite != null) r.cite], ['n_1', 'l_2']);
+    });
+
+    test('没加方括号的编号：括号里的、表格里单独一格的认，句子里的照字排', () {
+      expect([for (final r in parseAnswer('见主页（n_3、l_5）。').single.runs) r.cite ?? r.text], ['见主页', 'n_3', 'l_5', '。']);
+      expect(stripCites('| 甲 | n_124 / n_3 |\n字段 n_1'), '| 甲 |  |\n字段 n_1');
+      expect(normalizeCites('[办法](n_3)'), '[办法](n_3)');
     });
 
     test('流式时写了一半的标注先不排', () {
@@ -189,6 +226,22 @@ void main() {
       expect(plainText, isNot(contains('[')));
       await tester.tap(find.byType(CiteMark).last);
       expect(tapped, 2);
+    });
+
+    testWidgets('表格：窄屏上长的列折行；列多了横着滑', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(host('| 姓名 | 说明 |\n|---|---|\n| 甲乙 | ${'很长的说明' * 12} |', streaming: false));
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(Table)).width, 360);
+      expect(find.text('甲乙', findRichText: true), findsOneWidget);
+      expect(tester.getSize(find.text('甲乙', findRichText: true)).height, lessThan(30));
+      final wide = List.filled(5, '一列比较长的内容写在这里');
+      await tester.pumpWidget(host('| ${wide.join(' | ')} |\n|${'---|' * 5}\n| ${wide.join(' | ')} |', streaming: false));
+      expect(tester.getSize(find.byType(Table)).width, greaterThan(360));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('流式途中按词淡入，不露出星号', (tester) async {
