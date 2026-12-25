@@ -428,6 +428,7 @@ void main() {
     expect(find.text('已完成 1'), findsOneWidget);
     await _shot(tester, 'todos');
 
+    // 按标题找那一行：排第几随今天星期几变。
     await tester.tap(find.descendant(
         of: find.ancestor(of: find.text('提交班级信息表'), matching: find.byType(TodoRow)), matching: find.byType(TodoTick)));
     await tester.pump(const Duration(milliseconds: 600));
@@ -561,6 +562,9 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     expect(tester.getRect(block).contains(tester.getRect(badge.first).bottomRight), isTrue);
     expect(find.ancestor(of: find.text('小组讨论'), matching: find.byType(PluginWrap<LessonProps>)), findsNothing);
     await _revealAndTap(tester, find.descendant(of: find.byType(DayRow), matching: find.text('${addDays(_monday, 1).day}')));
+    // 展开有课的那一天：画出来的是哪几天随今天星期几变。
+    final row = find.ancestor(of: badge.hitTestable().last, matching: find.byType(DayRow)).first;
+    await tester.tap(find.descendant(of: row, matching: find.text('${tester.widget<DayRow>(row).day.day}')).first);
     await tester.pumpAndSettle();
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
@@ -596,6 +600,10 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
     expect(name.style!.decoration, TextDecoration.lineThrough);
     await shotFills(tester, 'week-edits');
     await _revealAndTap(tester, find.text('重画 数据库系统'));
+    final redrawn = find.text('重画 数据库系统').first;
+    await tester.ensureVisible(redrawn);
+    await tester.pumpAndSettle();
+    await tester.tap(redrawn);
     await tester.pumpAndSettle();
     expect(find.text('教学班'), findsOneWidget, reason: '开的是 App 的课程详情');
     await tester.tapAt(const Offset(195, 20));
