@@ -37,6 +37,7 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/ally_page.dart';
+import 'package:rucgo/plugins/builtin/ally/ui/long_answer.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart' show ChatStoragePage;
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
@@ -362,10 +363,13 @@ void main() {
             source: briefingSource,
             key: '2026-12-24',
             text: '今天只有上午 10:00 的网络与通信，在明德楼 0301，下午整段空着。\n\n'
-                '最要紧的是把**周五下午的讨论室**订下来，六个人的房间今天不约就来不及了。你说过不想去太远的地方，可以先看立德楼。',
+                '最要紧的是把**周五下午的讨论室**订下来，六个人的房间今天不约就来不及了。你说过不想去太远的地方，可以先看立德楼。\n\n'
+                '数据库管理系统原理与实现的实验 05 在 12 月 30 日 23:55 截止，周六和周日都没有安排，够用来写完；网络与通信的期末报告到 1 月 20 日，'
+                '可以先放着。${'这几天外面零下 11 度到零下 4 度，风不小，出门穿厚一点。' * 5}',
           ));
       await settle(tester);
       expect(find.text('每日简报'), findsOneWidget);
+      expect(find.byType(LongAnswerCard), findsNothing, reason: '简报多长都整段显示');
       expect(find.text('周五下午六人讨论，帮我记着找地方'), findsOneWidget);
       await _shot(tester, '12-briefing-${brightness.name}');
       expect(tester.takeException(), isNull);

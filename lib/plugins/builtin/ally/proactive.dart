@@ -17,12 +17,15 @@ import '../../../agent/prompt.dart' show identityName;
 import '../../../agent/tools/format.dart';
 import '../../../agent/views.dart' show hideComponentTags;
 import '../../../capabilities/general/files.dart' show FileArea;
+import '../../../intake/intake.dart' show IntakeMoment;
 import '../../../state/academic.dart';
+import '../../../state/agenda_book.dart';
 import '../../../state/assistant.dart';
 import '../../../state/chat_history.dart';
 import '../../../state/conversations.dart';
 import '../../../state/dependencies.dart';
 import '../../../state/hall.dart';
+import '../../../state/handin.dart';
 import '../../../state/identity.dart';
 import '../../../state/mail.dart';
 import '../../../state/mail_tasks.dart';
@@ -31,6 +34,7 @@ import '../../../state/portal.dart';
 import 'settings.dart';
 import '../../../state/sources.dart';
 import '../../../systems/portal/schedule.dart';
+import '../../../ui/mail/mail_task_kinds.dart' show MailTaskView, mailTaskViewsProvider;
 import '../../agent_services.dart';
 import '../../triggers.dart';
 import 'campus_news.dart';
@@ -196,8 +200,7 @@ class Proactive {
     final (:snapshot, :days) = await _look();
     final old = await _stored();
     final seen = await _seen();
-    final interested = choices.interests.isNotEmpty;
-    final (all, (:open, :tomorrow)) = await (_feed.news(), _feed.activities(now, open: interested)).wait;
+    final (all, (:open, :tomorrow)) = await (_feed.news(), _feed.activities(now, interests: choices.interests)).wait;
     final news = freshNews(all, seen, step: Seen.briefed, now: now);
     final activities = await _feed.joinable(freshActivities(open, seen, now: now));
     final text = _clean(await fire.ask(BackgroundAsk(
@@ -399,18 +402,26 @@ class Proactive {
     }
   }
 
-  /// 只给用户允许 Remi 查看的邮箱里的。
+  /// 邮箱「待处理」里还列着的：办了的、回过的、过了时间的都不在里面。只给用户允许 Remi 查看的邮箱里的。
   Future<String> _mail() async =>
       await _maybe(() async {
         final readable = {for (final a in await _ref.read(mailAccountsProvider.future)) if (a.remi) a.id};
         if (readable.isEmpty) return '';
-        final tasks = (await _ref.read(mailTasksProvider.future)).tasks;
+        // 算「待处理」要用到的几本先读出来。
+        await (
+          _ref.read(mailTasksProvider.future),
+          _ref.read(handinBookProvider.future),
+          _ref.read(agendaBookProvider.future),
+        ).wait;
+        String moment(IntakeMoment m) => m.timed ? '${ymd(m.at)} ${hm(m.at)}' : ymd(m.at);
         return [
-          for (final t in tasks)
-            if (!t.done && readable.contains(t.mail.account))
+          for (final MailTaskView(:task) in _ref.read(mailTaskViewsProvider))
+            if (readable.contains(task.mail.account))
               [
-                '- ${ymd(t.mail.date)} 来信「${_flat(t.mail.subject)}」：${_flat(t.found.title)}',
-                if (t.found.quote case final quote?) '（原文：${_flat(quote)}）',
+                '- ${ymd(task.mail.date)} 来信「${_flat(task.mail.subject)}」：${_flat(task.found.title)}',
+                if (task.found.values.moment('start') case final start?) '，${moment(start)} 开始',
+                if (task.found.values.moment('due') case final due?) '，${moment(due)} 截止',
+                if (task.found.quote case final quote?) '（原文：${_flat(quote)}）',
               ].join(),
         ].take(10).join('\n');
       }) ??

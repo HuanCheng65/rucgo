@@ -18,6 +18,7 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/campus_news.dart' show mayInterest;
 import 'package:rucgo/plugins/builtin/ally/proactive.dart';
 import 'package:rucgo/plugins/builtin/ally/snapshot.dart';
 import 'package:rucgo/reminders/reminder_scheduler.dart';
@@ -30,7 +31,14 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/identity.dart';
+import 'package:rucgo/intake/intake.dart';
+import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/mail/mail_client.dart';
+import 'package:rucgo/state/agenda_book.dart' show MemoryAgendaStore, agendaStoreProvider;
+import 'package:rucgo/state/handin.dart' show MemoryHandinStore, handinStoreProvider;
 import 'package:rucgo/state/mail.dart';
+import 'package:rucgo/state/mail_tasks.dart';
+import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/news.dart';
 import 'package:rucgo/plugins/builtin/ally/past_chats.dart';
 import 'package:rucgo/state/plugins.dart';
@@ -47,6 +55,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/schedule.dart';
 
 import '../support/reminders.dart';
+import '../mail/fake_mail.dart' show rucMail, teacher;
 import '../support/ally_chats.dart';
 import 'fake_data.dart';
 import 'scripted_model.dart';
@@ -115,7 +124,24 @@ class _Activities implements ActivitiesRepository {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-ActivitySummary _activity(int id, DateTime begin, {bool seats = true}) => ActivitySummary.fromJson({
+MailTask _letter(int n, String title, {String? due, bool done = false}) => MailTask(
+  id: 't$n',
+  number: n,
+  done: done,
+  mentions: [
+    (
+      mail: MailSummary(account: rucMail.id, folder: 'INBOX', uid: n, subject: '信$n', from: teacher, date: DateTime(2026, 12, 14, 9)),
+      found: IntakeFound(kind: 'todo', title: title, values: IntakeValues({'due': ?due})),
+    ),
+  ],
+);
+
+class _Mailboxes extends MailAccountsNotifier {
+  @override
+  Future<List<MailAccount>> build() async => const [rucMail];
+}
+
+ActivitySummary _activity(int id, DateTime begin, {bool seats = true, (int, int)? type, bool points = true}) => ActivitySummary.fromJson({
   ..._activityRow,
   'aid': id,
   'aname': '活动$id',
@@ -124,6 +150,8 @@ ActivitySummary _activity(int id, DateTime begin, {bool seats = true}) => Activi
   'registname': '进行中',
   'needregist': 1,
   'register_status': seats ? 1 : 0,
+  if (type case (final small, final sub)) ...{'typelevel2': small, 'typelevel3': sub},
+  'applyscore': points ? 1 : 0,
 });
 
 final _zh = lookupL10n(const Locale('zh'));
@@ -157,13 +185,15 @@ void main() {
       ScheduleDay(day: DateTime(2026, 12, 23 + i), events: [if (i == 1) _class(thursday, hour, room)]),
   ];
 
-  Future<void> make(List<String> answers, {bool save = true}) async {
+  Future<void> make(List<String> answers, {bool save = true, List<MailTask>? mail}) async {
     model = ScriptedModel([
       for (final a in answers) [TextDelta(a), done],
     ]);
     store = AllyChatStore();
     port = FakeNotifications();
-    prefs = MemoryPrefs({ChatHistoryKeys.save: save});
+    prefs = MemoryPrefs({ChatHistoryKeys.save: save, MailboxKeys.prefs: const MailPrefs(todo: true).encode()});
+    final letters = MemoryMailStore();
+    await letters.write('tasks', {'seen': const <String, int>{}, 'tasks': [for (final t in mail ?? const <MailTask>[]) t.toJson()]});
     now = DateTime(2026, 12, 23, 20);
     days = week();
     news = _News();
@@ -194,7 +224,10 @@ void main() {
         upcomingActivitiesProvider.overrideWith((ref) async => activities),
         joinedActivitiesProvider.overrideWith((ref) async => const []),
         activityTypeNamesProvider.overrideWith((ref) async => const {}),
-        mailAccountsProvider.overrideWith(() => throw StateError('没有接邮箱')),
+        mailAccountsProvider.overrideWith(() => mail == null ? throw StateError('没有接邮箱') : _Mailboxes()),
+        mailStoreProvider.overrideWithValue(letters),
+        agendaStoreProvider.overrideWithValue(MemoryAgendaStore()),
+        handinStoreProvider.overrideWithValue(MemoryHandinStore()),
       ],
     );
     addTearDown(container.dispose);
@@ -336,7 +369,7 @@ void main() {
     activities = [_activity(1, DateTime(2026, 12, 25, 14)), _activity(2, DateTime(2026, 12, 25, 14), seats: false), _activity(3, DateTime(2026, 12, 25, 14))];
     final subscriptions = container.read(newsSubscriptionsProvider.notifier);
     await subscriptions.setAll([for (final id in ['info.xygg', 'youth.ggl']) _catalog.channel(id)!.source], on: true);
-    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(interests: {ProactiveInterest.contest}));
+    await container.read(proactiveProvider.notifier).save(const ProactiveChoices(interests: {ProactiveInterest.policy}));
     await pass();
     now = DateTime(2026, 12, 24, 7, 5);
     await pass();
@@ -346,13 +379,48 @@ void main() {
     expect(opening, contains('活动1'));
     expect(opening, isNot(contains('活动2')));
     expect(opening, isNot(contains('活动3')));
-    expect(opening, contains('感兴趣的内容：学科竞赛'));
+    expect(opening, contains('感兴趣的内容：形势与政策'));
 
     now = DateTime(2026, 12, 25, 7, 5);
     await pass();
     expect(model.requests, hasLength(2));
     expect(model.requests.last[1].content, isNot(contains('<notices>')));
     expect(model.requests.last[1].content, isNot(contains('<activities>')));
+  });
+
+  test('活动只给选了的那几类：只选奖学金时一个也不给', () {
+    bool may(int level2, Set<ProactiveInterest> interests, {int level3 = 0, bool points = false}) => mayInterest(
+      _activity(1, thursday, type: (level2, level3), points: points),
+      interests,
+    );
+    const policy = ActivityType.currentAffairs, lecture = ActivityType.currentAffairsLecture;
+    expect(may(policy, const {}), isFalse);
+    expect(may(policy, const {ProactiveInterest.scholarship}, level3: lecture, points: true), isFalse);
+    expect(may(27, const {ProactiveInterest.scholarship}, points: true), isFalse);
+    expect(may(policy, const {ProactiveInterest.contest, ProactiveInterest.culture}, points: true), isFalse);
+    expect(may(policy, const {ProactiveInterest.policy}), isTrue);
+    expect(may(policy, const {ProactiveInterest.lecture}, level3: lecture), isTrue);
+    expect(may(policy, const {ProactiveInterest.lecture}, level3: ActivityType.currentAffairsSeminar), isFalse);
+    expect(may(policy, const {ProactiveInterest.credits}, points: true), isTrue);
+    expect(may(27, const {ProactiveInterest.credits}), isFalse);
+    expect(may(27, const {ProactiveInterest.culture}), isTrue);
+  });
+
+  test('邮件里的事：还没到时间的带上截止，过了时间的、办了的不带', () async {
+    await make(['今天没有课。'], mail: [
+      _letter(1, '交工件说明', due: '2026-12-18'),
+      _letter(2, '回执', due: '2026-12-26 18:00'),
+      _letter(3, '报销单', due: '2026-12-27', done: true),
+      _letter(4, '选题意向'),
+    ]);
+    await pass();
+    now = DateTime(2026, 12, 24, 7, 5);
+    await pass();
+    final opening = model.requests.single[1].content;
+    expect(opening, contains('来信「信2」：回执，2026-12-26 18:00 截止'));
+    expect(opening, contains('来信「信4」：选题意向'));
+    expect(opening, isNot(contains('交工件说明')));
+    expect(opening, isNot(contains('报销单')));
   });
 
   test('白天来了新通知才问一次；觉得不必打断的，第二天早上的简报还会再看', () async {

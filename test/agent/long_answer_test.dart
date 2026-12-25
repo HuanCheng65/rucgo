@@ -18,9 +18,7 @@ void main() {
     expect(longAnswer('先练阅读。\n\n**复习安排**\n'), isNull);
   });
 
-  test('没写标题但太长的，整段收起来', () {
-    final text = '一共十九个字左右的一行话在这里写满。\n' * 30;
-    expect(longAnswer(text), (lead: '', title: '', body: text.trim()));
-    expect(longAnswer('一句话。\n' * 3), isNull);
+  test('没写标题的，多长都留在气泡里', () {
+    expect(longAnswer('一共十九个字左右的一行话在这里写满。\n' * 30), isNull);
   });
 }
