@@ -30,6 +30,7 @@ import 'library.dart' show LibraryKeys;
 import 'hospital.dart' show HospitalKeys;
 import 'visitor.dart' show visitorUsedKey;
 import 'voice.dart' show VoiceKeys;
+import 'web_access.dart' show WebKeys;
 import 'today_tiles.dart'
     show todayStacksKey, todayTileConfigKey, todayTilesKey;
 import 'app_theme.dart' show appColorsKey;
@@ -137,6 +138,7 @@ abstract final class SettingKeys {
     ...ChatHistoryKeys.all,
     ...AuthKeys.all,
     ...VoiceKeys.all,
+    ...WebKeys.all,
     ...RepairKeys.all,
     ...TaskKeys.all,
     triggersKey,

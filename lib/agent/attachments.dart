@@ -141,6 +141,16 @@ Sent storeFiles(List<PickedFile> picked, String folder) {
   return Sent(folder, files);
 }
 
+/// 查到的、还没有下载的一个文件（邮件附件、作业附件、课件）。工具给它一个 f_ 编号，web_fetch 按编号下载到 /files。
+class RemoteFile {
+  const RemoteFile({required this.name, required this.save});
+
+  final String name;
+
+  /// 下载到 [path]。
+  final Future<void> Function(String path) save;
+}
+
 /// 在 [folder] 里按 [name] 给新文件定一个没被占用的路径，重名时加编号。往 /files 里放东西都从这里取名。
 File freshFile(String folder, String name) {
   Directory(folder).createSync(recursive: true);

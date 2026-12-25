@@ -274,7 +274,7 @@ String? traceHeadline(L10n l10n, List<StepView> steps) {
   return headlineLabel(l10n, first);
 }
 
-/// 读到了的学校网页有几个（同一页读了几次算一个）。
+/// 读到了的网页有几个（同一页读了几次算一个）。
 int _readCount(List<StepView> steps) => {
       for (final s in steps)
         if (s.topic is CampusReadTopic && s.run?.output != null) readId(s) ?? s.id,

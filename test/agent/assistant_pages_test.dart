@@ -440,7 +440,7 @@ void main() {
     await tester.tap(find.text('通义千问').first);
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('https://dashscope.aliyuncs.com/compatible-mode/v1'), findsOneWidget);
-    expect(find.text('qwen-plus'), findsOneWidget);
+    expect(find.text('qwen3.8-flash'), findsOneWidget);
     expect(notifier.saved?.provider, LlmProvider.qwen);
     // DeepSeek 的预设照官方文档：地址不带 /v1，模型是 deepseek-flash。
     await tester.tap(find.text('DeepSeek').first);

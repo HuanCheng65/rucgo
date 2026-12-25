@@ -251,6 +251,10 @@ class AllyItem extends ConsumerWidget {
           ),
       ],
       for (final part in started) _Job(part: part, isLatest: isLatest, jobKey: jobKey, key: ValueKey(part.subject)),
+      // 搜索引擎要求验证，这一问没搜成：由用户去验证，回来接着问。
+      if (item.onAnswer case final answer? when !running && item.answerable)
+        if (blockedSite(reply) case final site?)
+          _aside('verify', _Verify(site: site, onDone: () => answer(l10n.webContinue))),
       if (reply.ask case final AskView ask when item.onAnswer != null)
         RucExpand(
           key: const ValueKey('ask'),
@@ -549,6 +553,28 @@ class _Links extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 搜索要用户先验证：气泡下面一颗按钮，验证过了接着问。
+class _Verify extends ConsumerWidget {
+  const _Verify({required this.site, required this.onDone});
+
+  final String site;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+        padding: _optionsInset,
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ChatOption(
+            label: L10n.of(context).webVerify,
+            height: 44,
+            primary: true,
+            onTap: () => verifySearch(context, ref, site, onDone: onDone),
+          ),
+        ),
+      );
 }
 
 /// 还没有字：Remi 在做事，后面一句是正在做的那一步。

@@ -28,11 +28,14 @@ const defaultContextWindow = 64000;
 ///   https://api-docs.deepseek.com/quick_start/pricing
 /// - 阿里云百炼 qwen-plus：上下文 1,000,000，最大输入 997,952，思考模式 995,904，取小的。
 ///   https://help.aliyun.com/zh/model-studio/qwen-plus
+/// - 阿里云百炼 qwen3.8-flash（2026-12-25 核实）：上下文 1,000,000，最大输入 991,808，
+///   思考模式 983,616，取小的。https://help.aliyun.com/zh/model-studio/qwen3-8-flash
 final presetWindows = <(RegExp, int)>[
   (RegExp(r'^gpt-5\.4-mini(-\d{4}-\d{2}-\d{2})?$'), 272000),
   (RegExp(r'^deepseek-(v4-)?flash$'), 1000000),
   (RegExp(r'^deepseek-v4-pro$'), 1000000),
   (RegExp(r'^qwen-plus$'), 995904),
+  (RegExp(r'^qwen3\.8-flash$'), 983616),
 ];
 
 /// [presetWindows] 里这个模型的输入上限；表里没有为空。

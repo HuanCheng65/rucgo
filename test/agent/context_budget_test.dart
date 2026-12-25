@@ -132,6 +132,7 @@ void main() {
       expect(presetWindow('deepseek-v4-pro'), 1000000);
       expect(presetWindow(' DeepSeek-Flash '), 1000000);
       expect(presetWindow('qwen-plus'), 995904);
+      expect(presetWindow('qwen3.8-flash'), 983616);
       // 旧快照窗口小得多，不按前缀算。
       expect(presetWindow('qwen-plus-2025-01-25'), isNull);
       expect(presetWindow('qwen-max'), isNull);

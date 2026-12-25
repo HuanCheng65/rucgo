@@ -8,6 +8,7 @@ import '../../agent/places/amap_route.dart' show TravelMode;
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
 import '../../l10n/l10n.dart';
+import '../../web/search.dart' show WebSearchUnavailable;
 import '../../net/http_client.dart';
 import '../../state/assistant.dart';
 import '../../state/reply_archive.dart' show ArchivedFailure;
@@ -41,6 +42,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       CampusSearchTopic(query: final String q, site: final String s) => l10n.assistantStepCampusSiteSearchDone(s, q),
       CampusSearchTopic(query: final String q) => l10n.assistantStepCampusSearchDone(q),
       CampusSearchTopic() => l10n.assistantStepCampusSearch,
+      WebSearchTopic(query: final String q, papers: true) => l10n.assistantStepPaperSearch(q),
+      WebSearchTopic(query: final String q) => l10n.assistantStepCampusSearchDone(q),
+      WebSearchTopic() => l10n.assistantStepWebSearch,
+      CampusReadTopic(title: final String t, download: true) => l10n.assistantStepDownloadDone(t),
       CampusReadTopic(title: final String t) => l10n.assistantStepCampusReadDone(t),
       CampusReadTopic() => l10n.assistantStepCampusRead,
       CampusImageTopic(title: final String t) => l10n.assistantStepCampusImageDone(t),
@@ -88,6 +93,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       ActivitySearchTopic(scope: 'joined') => l10n.assistantStepActivityJoined,
       ActivitySearchTopic(query: final String q) => l10n.assistantStepActivitySearch(q),
       ActivitySearchTopic() => l10n.assistantStepActivities,
+      ActivityDetailTopic(name: final String n) => l10n.assistantStepActivityDetail(n),
+      ActivityDetailTopic() => l10n.assistantStepActivities,
       ActivityJoinTopic(name: final String n) => l10n.assistantStepJoinActivity(n),
       ActivityJoinTopic() => l10n.assistantStepJoin,
       VisitorBookTopic(listing: true) => l10n.assistantStepVisitorInfo,
@@ -173,6 +180,7 @@ String stepFailure(L10n l10n, StepView step) {
     // 底层给的原因（域名解析失败、连接超时……），分得清是哪一种连不上。
     SiteUnreachable(:final host, :final reason) => '${l10n.assistantStepUnreachable(host)} · $reason',
     final Object e when isOffline(e) => '${l10n.assistantStepConnectFailed} · ${connectFailure(e)}',
+    WebSearchUnavailable(:final reason) => reason,
     final BookingRejected e => errorReason(l10n, e),
     final ReserveRejected e => errorReason(l10n, e),
     _ => l10n.stateFailed,

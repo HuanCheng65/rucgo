@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/campus/session.dart' show CampusResponse;
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -50,6 +51,10 @@ import 'package:rucgo/ui/assistant/chat/chat_reply.dart' show ChatOption;
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
+import 'package:rucgo/web/access.dart';
+import 'package:rucgo/web/engine.dart';
+import 'package:rucgo/web/papers.dart' show PaperSearcher;
+import 'package:rucgo/web/search.dart';
 
 import '../support/reminders.dart' show MemoryPrefs;
 import '../support/ally_chats.dart';
@@ -63,6 +68,17 @@ class _Ready extends AssistantConfigNotifier {
     provider: LlmProvider.deepseek,
     llm: LlmConfig(baseUrl: 'https://api.deepseek.com', apiKey: 'sk-test', model: 'deepseek-flash'),
   );
+}
+
+/// 搜索引擎要求验证的联网。
+class _BlockedSearch implements WebSearch {
+  @override
+  Future<WebResults> search(WebQuery query) async => throw const WebSearchUnavailable('必应要求验证', blocked: '必应');
+}
+
+WebAccess _blockedWeb() {
+  Future<CampusResponse> none(Uri url) async => throw UnimplementedError();
+  return WebAccess(search: _BlockedSearch(), papers: PaperSearcher(sources: const []), open: none, render: none);
 }
 
 final _plugin = Provider((ref) => AllyPlugin(ref));
@@ -558,6 +574,30 @@ void main() {
     expect(find.byType(AppLinks), findsNothing);
     expect(find.byType(ResultCard), findsOneWidget);
     await _shot(tester, '47-component');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('搜索要求验证：气泡下面给「前往验证」，验证过了接着问', (tester) async {
+    await show(
+      tester,
+      [
+        [calls([('c1', 'web_search', {'query': '国家奖学金 改革'})])],
+        tells(['现在搜不了互联网，必应要求先验证。']),
+        tells(['搜到了，今年的名额有调整。']),
+      ],
+      data: FakeData(level: () async => StudyLevel.undergraduate, onWeb: _blockedWeb()),
+    );
+    await ask(tester, '国家奖学金今年有什么变化');
+    final verify = find.widgetWithText(ChatOption, '前往验证');
+    expect(verify, findsOneWidget);
+    expect(tester.getTopLeft(verify).dy, greaterThan(tester.getBottomLeft(bubble('必应要求先验证')).dy));
+    await _shot(tester, '48-verify');
+    // 没有还拦着的，直接接着问。
+    await tester.tap(verify);
+    await settle(tester);
+    expect(bubble('验证已完成，请继续'), findsOneWidget);
+    expect(bubble('今年的名额有调整'), findsOneWidget);
+    expect(verify, findsNothing);
     expect(tester.takeException(), isNull);
   });
 

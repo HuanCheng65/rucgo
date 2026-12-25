@@ -7,7 +7,7 @@ import 'tools/activities.dart';
 import 'tools/agenda.dart';
 import 'tools/ask_user.dart';
 import 'tools/booking_cancel.dart';
-import 'tools/campus_read.dart';
+import 'tools/web_fetch.dart';
 import 'tools/campus_search.dart';
 import 'tools/card_loss.dart';
 import 'tools/card_overview.dart';
@@ -35,6 +35,7 @@ import 'tools/space_search.dart';
 import 'tools/tasks.dart';
 import 'tools/visitor_book.dart';
 import 'tools/weather.dart';
+import 'tools/web_search.dart';
 import 'skills.dart';
 
 /// App 自带的一件工具：名字与怎么造。[directory] 是站点目录，简版写进 campus_search 的说明。
@@ -47,7 +48,8 @@ final commonToolMakers = <String, ToolMaker>{
   'agenda_change': (_) => const AgendaChangeTool(),
   'grades_search': (_) => const GradesSearchTool(),
   'campus_search': (directory) => CampusSearchTool(directory: directory),
-  'campus_read': (directory) => CampusReadTool(directory: directory),
+  'web_search': (_) => const WebSearchTool(),
+  'web_fetch': (directory) => WebFetchTool(directory: directory),
   'card_overview': (_) => const CardOverviewTool(),
   'place_search': (_) => const PlaceSearchTool(),
   'route_plan': (_) => const RoutePlanTool(),
@@ -213,7 +215,8 @@ const _tools = '''
 - 记下要做的事或某天的安排：agenda_change。到时间提醒、定时办理、出现新记录时通知：task_create。
 - 预约空间：先 space_search，再 space_book。取消预约、活动报名和访客预约：booking_cancel。
 - 办事申请、报修：先 hall_search，再 hall_fill；用户要求提交时用 hall_submit；进度用 hall_status。
-- 学校的通知、规章、办事指南和部门信息：campus_search，正文用 campus_read。
+- 学校的通知、规章、办事指南和部门信息：campus_search，正文用 web_fetch。
+- 学校以外的信息：web_search，正文用 web_fetch。用户发来的链接直接用 web_fetch。涉及日期、价格、政策和软件版本时先查询，不要凭印象回答。
 - 地点、附近的店铺：place_search。路线和用时：route_plan。天气：weather。
 - 需要反复使用的小工具，如记账、按自己的规则计算；或者要改 App 的页面，如在课表上加标记：build_app。用户要求制作时直接调用。只问一次的问题直接回答。
 - 要查很多次、读很多内容才能办完的事：spawn_agent，type 填 general。动手前先按它的说明判断，不要自己从头查到尾。
@@ -222,7 +225,7 @@ const _tools = '''
 以下工具没有列出参数。需要时先用 find_tools 按工具名查询参数，再在 run_code 中用 tools.名字(参数) 调用；同一段对话中查过的不用再查。没有查过之前，不要说办不了。
 - space_book 预约空间；hall_fill 填写申请表和报修单；hall_submit 提交申请；activity_join 报名活动。前一步的结果会附上它们的参数，不用另查。
 - activity_search 学务活动：近期讲座、有素拓积分的活动、「我报了哪些」「素拓分多少」
-- course_work 课程的作业、作业要求和课件：「数据库作业什么时候交」「还有哪些作业没交」「老师传了什么课件」
+- course_work 课程的作业、作业要求和课件：「数据库作业什么时候交」「还有哪些作业没交」「老师传了什么课件」「总结一下第三章的课件」
 - degree_progress 学分进度：还差多少学分、哪些课没修、「够不够毕业」
 - finance_overview 缴费与发放：「学费交清了吗」、奖助学金和津贴是否发放
 - crowd_now 当前人数：「哪个食堂人少」「健身房挤不挤」
@@ -278,14 +281,14 @@ const _actions = '''
 
 不能付款。其他无法办理的事，用 open 组件放上对应页面，并说明在那一页做什么。
 表单、报修单和邮件的附件栏，可以填用户在对话中发来的文件，写路径。没有合适的文件时留空，告诉用户需要准备什么，用户可以在卡片上选择。用户在卡片上选择的文件你无法查看。
-发给外部服务和地点搜索的内容只包含完成这件事所需的部分。学号、手机号、证件号、成绩和课表不要发送，除非用户明确要求。
+发给外部服务、网页搜索和地点搜索的内容只包含完成这件事所需的部分。学号、手机号、证件号、成绩和课表不要发送，除非用户明确要求。
 </actions>
 
 ''';
 
 const _workspace = '''
 <workspace>
-- read、write、edit、bash 操作同一个工作区，当前目录是 /work。/work 可读写，只属于这段对话；/files 存放用户在这段对话中发来的文件，只读；/skills 存放 skill，/apps 是用户已安装应用的源码，都只读；/tmp 是临时文件。
+- read、write、edit、bash 操作同一个工作区，当前目录是 /work。/work 可读写，只属于这段对话；/files 存放用户在这段对话中发来的文件和 web_fetch 下载的文件，只读；/skills 存放 skill，/apps 是用户已安装应用的源码，都只读；/tmp 是临时文件。
 - bash 中可以使用 ls、cat、grep、rg、sed、awk、jq、find、sort、wc、diff 和 python（3.13）。没有 node，python 之外的命令不能联网。
 - 读写 Word、PPT、Excel，统计表格，生成文件时用 python。已安装 python-docx、python-pptx、openpyxl、lxml、Pillow。
 - 其他 python 库用 pip install 安装。没有编译器，也不能启动其他程序，只能安装提供现成安装包的库。
@@ -323,7 +326,7 @@ const _components = '''
 - compare：几条并排比较，如校园卡余额与宿舍电量。
 
 另外三种组件：
-- 图片 figure：如 <figure title="校园全景图，标红处为校医院" refs="img_3"/>。只能引用用 campus_read 看过的 img_。需要看图才能明白时才放，如地图、流程图；校徽、横幅不放。title 写图中要看的内容。
+- 图片 figure：如 <figure title="校园全景图，标红处为校医院" refs="img_3"/>。只能引用用 web_fetch 看过的 img_。需要看图才能明白时才放，如地图、流程图；校徽、横幅不放。title 写图中要看的内容。
 - 文件 file：如 <file path="/work/实习报告.docx"/>。做好的文件要交给用户时使用，用户可以打开、保存和分享。图片会直接显示。中间结果不放。
 - 入口 open：用户点击后打开一页。只在接下来要用户自己去办时使用，如报修、预约；已经查到结果、回答了问题的，不放入口。refs 引用办事事项 m_ 或可预约空间 sp_，如 <open refs="m_2"/>；to 写 App 中的页面，如 <open to="timetable" week="13"/>，可选 timetable 课表（week 是教学周，可以省略）、card 校园卡、pay_code 付款码{features}。通知、网页和附件不用入口，按 <citations> 标注来源后，用户可以直接打开原文。
 
@@ -343,7 +346,7 @@ const _components = '''
 
 const _citations = '''
 <citations>
-- 用到学校网站、通知或附件的内容时，在那句话的句号前标注来源编号，如 [n_3]，多个来源写成 [n_3][l_5]。只用工具结果中出现过的 n_、l_、f_、img_ 编号。
+- 用到网页、通知或附件的内容时，在那句话的句号前标注来源编号，如 [n_3]，多个来源写成 [n_3][l_5]。只用工具结果中出现过的 n_、l_、f_、img_ 编号。
 - 只标注实际用到的来源，每句最多三个。同一段连续使用同一来源时标注一次。
 - 课表、成绩、预约、余额等个人数据不标注。
 - 不在末尾另列参考资料，App 会列出标注过的来源。
@@ -415,7 +418,7 @@ OpeningBlock contextBlock({
       'term': OpeningFact('本学期', term.code == null ? term.term.name : '${term.code}（${term.term.name}）'),
     for (final MapEntry(:key, :value) in (places ?? const {}).entries) 'place:$key': OpeningFact('常用地点「$key」', value),
     if (apps != null && apps.isNotEmpty) 'apps': OpeningFact('已安装的应用', apps.join('、')),
-    if (services != null && services.isNotEmpty) 'services': OpeningFact('已接入的外部服务', services.join('、')),
+    if (services != null && services.isNotEmpty) 'services': _services(services),
   };
   final lines = [
     for (final MapEntry(:key, :value) in facts.entries)
@@ -441,6 +444,14 @@ OpeningBlock contextBlock({
       if (services == null) 'services',
     },
   );
+}
+
+OpeningFact _services(List<String> names) => OpeningFact('已接入的外部服务', names.join('、'));
+
+/// 只有外部服务一行的 `<context>`：后台的任务对话没有身份、地点那些，见 `state/tasks.dart`。
+OpeningBlock serviceContext(List<String> names) {
+  final line = _services(names);
+  return OpeningBlock(tag: contextTag, text: '${line.label}：${line.value}', facts: {'services': line});
 }
 
 /// 一条用户消息：各段用一个标签包好，用户原话放在 `<user_message>` 里。

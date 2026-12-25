@@ -21,6 +21,7 @@ import '../agent/speech.dart';
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/tell_user.dart';
+import '../agent/workspace.dart';
 import '../background/isolate_lock.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
@@ -166,7 +167,7 @@ Future<BackgroundAnswer> _ask(
   String? from,
 ) async {
   final kernel = thread.kernel!;
-  // 从这种对话的名单里挑（被代替的、停用的不在里面）；外接的、用户应用的、要工作目录的都不在。
+  // 从这种对话的名单里挑（被代替的、停用的不在里面）；外接的、用户应用的都不在。
   final list = ToolsInput(directory);
   final known = {for (final t in [...kernel.get(agentTools, list), ...kernel.get(agentDeferredTools, list)]) t.name: t};
   final tools = [
@@ -188,6 +189,8 @@ Future<BackgroundAnswer> _ask(
   await budget.spend(now);
 
   final images = c.read(imageInputStoreProvider).support(llm);
+  // web_fetch 下载的文件放在这里，说完就删。
+  final workspace = ChatWorkspace(shell: loadShell);
   final box = ToolBox(
     tools,
     kernel: kernel,
@@ -199,25 +202,30 @@ Future<BackgroundAnswer> _ask(
       images: images,
       places: c.read(placeSourceProvider),
       amapClient: c.read(amapClientFactoryProvider),
+      workspace: workspace,
     ),
   );
   final system = ChatMessage.system(ask.system);
   thread
     ..add(WokenUp(now))
     ..add(QuestionPosted(now, ChatMessage.user(ask.opening)));
-  await for (final event in thread.run(
-    model: c.read(chatModelFactoryProvider)(llm),
-    system: system,
-    tools: box,
-    cancelled: Completer<void>().future,
-    withReasoning: llm.echoesReasoning,
-    images: images,
-  )) {
-    // 登录过期了：到此为止，不让它把「请重新登录」写成结果。
-    if (event case StepFinished(:final run)) {
-      if (run.error case final SessionExpired expired) throw expired;
+  try {
+    await for (final event in thread.run(
+      model: c.read(chatModelFactoryProvider)(llm),
+      system: system,
+      tools: box,
+      cancelled: Completer<void>().future,
+      withReasoning: llm.echoesReasoning,
+      images: images,
+    )) {
+      // 登录过期了：到此为止，不让它把「请重新登录」写成结果。
+      if (event case StepFinished(:final run)) {
+        if (run.error case final SessionExpired expired) throw expired;
+      }
+      thread.apply(event, retryable: box.retryable);
     }
-    thread.apply(event, retryable: box.retryable);
+  } finally {
+    workspace.dispose();
   }
   if (ask.tells) {
     final reply = thread.turns.last as ReplyTurn;

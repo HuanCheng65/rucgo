@@ -840,13 +840,17 @@ class AssistantChat extends Notifier<ChatState> {
       desk: () => ref.read(mailDeskProvider),
       task: _taskLog?.task,
     );
+    // 任务对话只带声明了只读的外部服务，与后台一样。
+    final services = task == null
+        ? null
+        : await taskServices(() => ref.read(mcpServersProvider.future), () => ref.read(mcpHubProvider));
     final about = contextBlock(
       level: level,
       organization: organization,
       term: term,
       places: await _placeFacts(),
       apps: task == null ? await _appNames() : const [],
-      services: task == null ? _serviceNames() : const [],
+      services: task == null ? _serviceNames() : services!.names.isEmpty ? null : services.names,
     );
     final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null, about: about);
     final prompt = await _promptCache.session(
@@ -911,9 +915,9 @@ class AssistantChat extends Notifier<ChatState> {
     final words = _log.of(wordsView);
     final model = ref.read(chatModelFactoryProvider)(config);
     // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
-    // （find_tools 找、run_code 调）。自动任务的对话不带。
-    final external = task == null ? await _externalTools() : const <AgentTool>[];
-    // 用户发来的学校网址可以读（campus_read 只读对话里出现过的网址）。
+    // （find_tools 找、run_code 调）。
+    final external = services?.tools ?? await _externalTools();
+    // 用户发来的学校网址可以读（web_fetch 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final system = prompt.system;
     final box = _box = ToolBox(

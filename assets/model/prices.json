@@ -1,5 +1,5 @@
 {
-  "updated": "2026-12-24",
+  "updated": "2026-12-25",
   "usd": 6.8,
   "models": [
     {
@@ -18,6 +18,11 @@
       "host": "aliyuncs.com",
       "names": ["qwen-plus"],
       "since": [{"cached": 0.16, "input": 0.8, "output": 2, "thinking": 8}]
+    },
+    {
+      "host": "aliyuncs.com",
+      "names": ["qwen3.8-flash"],
+      "since": [{"cached": 0.1, "input": 0.8, "output": 2.7}]
     },
     {
       "host": "aliyuncs.com",

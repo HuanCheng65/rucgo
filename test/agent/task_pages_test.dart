@@ -12,6 +12,7 @@ import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/agent/mcp/mcp.dart';
 import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
@@ -28,6 +29,7 @@ import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/mcp.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
@@ -153,6 +155,21 @@ Future<List<TaskNotice>> _runInBackground(ProviderContainer c) async {
   return notices;
 }
 
+/// 一个查询工具，一个没声明只读的。
+class _Weather implements McpSession {
+  @override
+  Future<List<McpToolInfo>> tools() async => const [
+        McpToolInfo(name: 'forecast', description: '查天气预报', schema: {'type': 'object'}, readOnly: true),
+        McpToolInfo(name: 'subscribe', description: '订阅天气', schema: {'type': 'object'}),
+      ];
+
+  @override
+  Future<McpResult> call(String tool, Map<String, Object?> arguments) async => const McpResult([McpText('雨')]);
+
+  @override
+  Future<void> close() async {}
+}
+
 void main() {
   test('任务卡的几行：原话、时间、办理、结束；只提醒的写提醒的话', () async {
     await initializeDateFormatting();
@@ -211,6 +228,33 @@ void main() {
     final runs = [for (final e in await store.log(_task().id)) if (e is TaskRunEntry) e];
     expect([for (final r in runs) r.headline], ['已查看', '已查看']);
     expect((await store.get(_task().id))!.runs, 2);
+  });
+
+  test('后台接了外部服务：第一条消息写明有哪些，Remi 查得到只读的工具', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final model = ScriptedModel([
+      [
+        calls([
+          ('f1', 'find_tools', {'query': 'weather_'}),
+        ]),
+      ],
+      [const TextDelta('明天有雨。'), done],
+    ]);
+    const server = McpServer(id: 's1', name: '天气服务', url: 'https://mcp.example.com/mcp', prefix: 'weather');
+    final secrets = MemorySecrets();
+    await secrets.write(McpKeys.servers, jsonEncode([server.toJson()]));
+    final c = ProviderContainer(overrides: [
+      ..._overrides(store: store, clock: () => DateTime(2026, 12, 3, 8), model: model),
+      secretStoreProvider.overrideWithValue(secrets),
+      mcpConnectorProvider.overrideWithValue((_) async => _Weather()),
+    ]);
+    addTearDown(c.dispose);
+
+    expect((await _runInBackground(c)).single.body, '明天有雨。');
+    final [first, second] = model.requests;
+    expect(first.last.content, allOf(startsWith('<task_run '), endsWith('</task_run>\n<context>\n已接入的外部服务：天气服务\n</context>')));
+    expect(second.last.content, allOf(contains('weather_forecast'), isNot(contains('weather_subscribe'))));
   });
 
   test('后台连接断了重发：断之前那半句不进通知', () async {

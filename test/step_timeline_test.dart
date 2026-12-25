@@ -77,7 +77,7 @@ PageItem _page(String title) => PageItem(CampusPage(url: Uri.parse('https://x.ru
 StepView _read(String id, String title) => _step(
       'r$id',
       CampusReadTopic(title),
-      name: 'campus_read',
+      name: 'web_fetch',
       output: ToolOutput(data: {'id': id}, items: {id: _page(title)}),
     );
 
@@ -87,7 +87,7 @@ final _webTrace = <TraceItem>[
   _read('n_1', '2026 年秋季学期创新学分认定通知'),
   _read('n_2', '创新学分认定办法（2025 年修订）'),
   _read('n_1', '2026 年秋季学期创新学分认定通知'),
-  _step('r3', const CampusReadTopic('本科生成绩单自助打印说明'), name: 'campus_read', error: const HttpException('x')),
+  _step('r3', const CampusReadTopic('本科生成绩单自助打印说明'), name: 'web_fetch', error: const HttpException('x')),
 ];
 
 final _bookTrace = <TraceItem>[

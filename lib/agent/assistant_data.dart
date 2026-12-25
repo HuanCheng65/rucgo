@@ -6,6 +6,7 @@ import '../handin/handin.dart';
 import '../state/activities.dart' show ScoreBreakdown;
 import '../state/evaluation.dart' show EvaluationRound;
 import '../state/obe.dart' show ObeWork;
+import '../systems/obe/obe.dart' show ObeFile;
 import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking_site.dart';
@@ -33,6 +34,7 @@ import '../systems/undergraduate/exams.dart';
 import '../systems/undergraduate/free_rooms.dart';
 import '../systems/undergraduate/transcript.dart';
 import '../systems/visitor/visitor.dart';
+import '../web/access.dart';
 import 'campus/session.dart';
 import 'terms.dart';
 
@@ -104,6 +106,9 @@ abstract interface class AssistantData {
   /// 字的页面用：要起一个 WebView，慢。
   Future<CampusResponse> campusRender(Uri url);
 
+  /// 搜索和读校外网页要用的几样；用户关闭了联网时为空。每次用时现取，设置改了下一次就生效。
+  Future<WebAccess?> web();
+
   Future<CardAccount> cardAccount();
 
   /// 本月的流水，新的在前。
@@ -121,6 +126,9 @@ abstract interface class AssistantData {
 
   /// 本学期各门课的作业与课件。
   Future<CourseWork> courseWork();
+
+  /// 把作业附件或课件 [file] 下载到 [path]。
+  Future<void> courseFile(ObeFile file, String path);
 
   /// 全校课程查询的学期清单（新的在前）与默认学期，本科查教务，其余查研究生系统。
   Future<({List<Term> terms, Term initial})> courseTerms();

@@ -52,11 +52,12 @@ class LlmProvider {
     model: 'deepseek-flash',
   );
 
+  // qwen-plus 只收文字，看不了用户发的照片。
   static const qwen = LlmProvider(
     'qwen',
     label: _qwen,
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-plus',
+    model: 'qwen3.8-flash',
     speechModel: 'qwen3-asr-flash',
   );
 

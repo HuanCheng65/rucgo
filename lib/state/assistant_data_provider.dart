@@ -16,6 +16,7 @@ import '../agent/terms.dart';
 import '../agent/tools/format.dart' show two;
 import '../net/page_render.dart';
 import '../plugins/record_services.dart' show financeData;
+import '../systems/obe/obe.dart' show ObeFile;
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking.dart';
 import '../systems/booking/booking_site.dart';
@@ -49,6 +50,7 @@ import 'agenda.dart';
 import 'booking.dart';
 import 'canteen.dart';
 import 'course_work.dart';
+import 'obe.dart' show obeClientProvider;
 import 'campus_actions.dart';
 import 'dependencies.dart';
 import 'evaluation.dart';
@@ -62,6 +64,8 @@ import 'smartcard.dart';
 import 'sports.dart';
 import 'term_calendar.dart';
 import 'visitor.dart';
+import 'web_access.dart';
+import '../web/access.dart';
 import 'plugged.dart';
 
 /// 成长空间所在的那个预约大厅，与服务页「成长空间」打开的是同一个。
@@ -218,6 +222,9 @@ class ProviderAssistantData implements AssistantData {
       bytes: utf8.encode(page.html),
     );
   }
+
+  @override
+  Future<WebAccess?> web() => _container.read(webAccessProvider.future);
 
   @override
   Future<CardAccount> cardAccount() => _get(cardAccountProvider.future);
@@ -549,6 +556,9 @@ class ProviderAssistantData implements AssistantData {
 
   @override
   Future<CourseWork> courseWork() => readCourseWork(_container);
+
+  @override
+  Future<void> courseFile(ObeFile file, String path) => _container.read(obeClientProvider).download(file, path);
 
   @override
   Future<List<AgendaEvent>> agendaAhead() => _get(agendaAheadProvider.future);

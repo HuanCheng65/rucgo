@@ -21,8 +21,8 @@ void main() {
     final lines = stepLines(L10nZh(), [
       step('a', 'campus_search', const CampusSearchTopic('新入职')),
       step('b', 'campus_search', const CampusSearchTopic('新入职')),
-      step('c', 'campus_read', const CampusReadTopic(null)),
-      step('d', 'campus_read', const CampusReadTopic(null)),
+      step('c', 'web_fetch', const CampusReadTopic(null)),
+      step('d', 'web_fetch', const CampusReadTopic(null)),
       step('e', 'message_agent', const TellMainTopic()),
       step('f', 'weather', const WeatherTopic(null), done: false),
       step('g', 'message_agent', const TellMainTopic()),

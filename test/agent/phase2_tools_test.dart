@@ -121,6 +121,34 @@ void main() {
       expect((joined['activities'] as List).single['over'], false);
     });
 
+    test('activity_search：传 activity 给简介；链接、图片、海报编号；接着能报名', () async {
+      final data = _activities(calls: [])
+        ..onActivityDetail = ((id) async => ActivityDetail(
+              id: id, name: _lecture.name, summary: '讲座简介', location: '明德堂',
+              description: '<p>主讲人介绍。</p><p><a href="/files/a.pdf">日程.pdf</a></p><p><img src="/upload/x.png" alt="流程"></p>',
+              begin: _lecture.begin, end: _lecture.end, contacts: '王老师', poster: Uri.parse('https://xwzx.ruc.edu.cn/upload/poster.jpg'),
+              needsRegistration: true, capacity: 200, registrationOpens: DateTime(2026, 12, 1, 9), registrationCloses: null,
+              teamOnly: false, points: 5, extras: const [(label: '主讲人', value: '李老师')], type: _lecture.type,
+            ));
+      final context = _context(data);
+      await _call(context, const ActivitySearchTool(), {});
+      const tool = ActivitySearchTool();
+      final run = await _call(context, tool, {'activity': 'ac_1'});
+      final json = _json(run);
+      final a = json['activity'] as Map;
+      expect(a['id'], 'ac_1');
+      expect(a['time'], '2026-12-03（周四）14:00-16:00');
+      expect(a['registration_opens'], '2026-12-01 09:00');
+      expect(a.containsKey('registration_closes'), isFalse);
+      expect(a['contacts'], '王老师');
+      expect(a['more'], {'主讲人': '李老师'});
+      expect(a['content'], allOf(contains('主讲人介绍。'), contains('f_1'), contains('img_1')));
+      expect(a['poster'], 'img_2');
+      expect(json['view'], '<list refs="ac_1"/>');
+      expect(tool.leadsTo(run.output!), ['activity_join']);
+      expect(_json(await _call(context, tool, {'activity': 'ac_9'}))['error'], contains('ac_9'));
+    });
+
     test('activity_search：按日期筛在截条数之前；超过上限时写明还有没列出的', () async {
       ActivitySummary at(int id, String name, DateTime begin, DateTime end) => ActivitySummary(
             id: id,

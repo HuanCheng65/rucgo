@@ -635,8 +635,9 @@ class ThoughtTail extends StatelessWidget {
 }
 
 IconData _icon(StepView step) => switch (step.topic) {
-      CampusSearchTopic() => Icons.search_rounded,
+      CampusSearchTopic() || WebSearchTopic() => Icons.search_rounded,
       CampusImageTopic() => Icons.image_outlined,
+      CampusReadTopic(download: true) => Icons.description_outlined,
       CampusReadTopic() => switch (step.run?.output?.items[readId(step)]) {
           PageItem(page: CampusPage(attachment: true)) => Icons.description_outlined,
           _ => Icons.article_outlined,
@@ -665,7 +666,7 @@ IconData _icon(StepView step) => switch (step.topic) {
       AppTopic() => Icons.widgets_outlined,
       CodeTopic() => Icons.code_rounded,
       FindToolsTopic() => Icons.travel_explore_rounded,
-      ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
+      ActivitySearchTopic() || ActivityDetailTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
       VisitorBookTopic() => Icons.badge_outlined,
       CardLossTopic() => Icons.credit_card_off_outlined,
       EvaluationFillTopic() || EvaluationSubmitTopic() => Icons.rate_review_outlined,
