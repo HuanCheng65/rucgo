@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_filex/open_filex.dart';
 
 import '../../agent/sse.dart' show LlmError;
 import '../../design/motion.dart';
@@ -24,6 +23,7 @@ import '../../net/http_client.dart' show isOffline;
 import '../../state/mail.dart';
 import '../../state/mail_tasks.dart';
 import '../../state/mail_translation.dart';
+import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
 import '../browser/browser.dart';
 import '../browser/web_scroller.dart';
@@ -190,8 +190,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
           messenger.showRucSnackBar(l10n.webSavedToDownloads(saved.name), replace: true);
         }
       } else {
-        final result = await OpenFilex.open(file.path);
-        if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
+        if (!await openFile(file)) messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
       }
     } on MailFailure catch (failure) {
       messenger.showRucSnackBar(l10n.attachmentFailed(mailFailureText(l10n, failure)));

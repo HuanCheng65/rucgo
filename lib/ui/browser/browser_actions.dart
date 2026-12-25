@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:gal/gal.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -17,6 +16,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../systems/downloads.dart';
+import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
 import 'browser.dart';
 import 'tabs.dart';
@@ -213,7 +213,7 @@ Future<void> _openFile(
   final saved = downloaded.saved;
   final opened = saved != null
       ? await PublicDownloads.open(saved)
-      : (await OpenFilex.open(downloaded.file!.path)).type == ResultType.done;
+      : await openFile(downloaded.file!);
   if (!opened) {
     messenger.showRucSnackBar(l10n.attachmentCannotOpen(downloaded.name));
   }

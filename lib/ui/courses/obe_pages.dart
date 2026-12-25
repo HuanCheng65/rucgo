@@ -7,7 +7,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../design/components.dart';
@@ -23,6 +22,7 @@ import '../../state/identity.dart' show accountProvider;
 import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../../state/obe.dart';
 import '../../systems/obe/obe.dart';
+import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
 import '../../agenda/book.dart' show CompleteTodo, ReopenTodo;
 import '../agenda/agenda_actions.dart';
@@ -467,8 +467,7 @@ class _ObeFileRowState extends ConsumerState<ObeFileRow> {
           // 没能存进「下载」，留在应用目录里照样能打开。
         }
       }
-      final result = await OpenFilex.open(file.path);
-      if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
+      if (!await openFile(file)) messenger.showRucSnackBar(l10n.attachmentCannotOpen(name));
     } on Object catch (error) {
       messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
     } finally {
