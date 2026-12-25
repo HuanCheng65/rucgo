@@ -14,6 +14,7 @@ class CallerStores {
   /// 放各调用方文件夹的目录，如应用支持目录下的 capabilities/。
   final Future<Directory> Function() _root;
   final _cache = <String, Map<String, Object?>>{};
+  final _loading = <String, Future<Map<String, Object?>>>{};
 
   /// 本 isolate 里每次写（改完内存里那份、写盘之前）：哪个调用方、改完的整个库。
   /// 应用改 App 的那份（只画 wrap，见 lib/plugins/miniapp_plugin.dart）靠它跟上后台那份存的数据。
@@ -29,11 +30,16 @@ class CallerStores {
     return File('${dir.path}/store.json');
   }
 
-  Future<Map<String, Object?>> read(String caller) async {
-    if (_cache[caller] case final Map<String, Object?> m) return m;
-    final file = await _file(caller);
-    final map = file.existsSync() ? (jsonDecode(await file.readAsString()) as Map<String, Object?>) : <String, Object?>{};
-    return _cache[caller] = map;
+  /// 头一次读盘时几个请求常常同时来，都等同一次：各读各的话，读得慢的那个会拿旧内容盖掉已经写进去的。
+  Future<Map<String, Object?>> read(String caller) async => _cache[caller] ?? await (_loading[caller] ??= _load(caller));
+
+  Future<Map<String, Object?>> _load(String caller) async {
+    try {
+      final file = await _file(caller);
+      return _cache[caller] = file.existsSync() ? (jsonDecode(await file.readAsString()) as Map<String, Object?>) : <String, Object?>{};
+    } finally {
+      _loading.remove(caller)?.ignore();
+    }
   }
 
   Future<void> write(String caller, void Function(Map<String, Object?> map) change) async {
