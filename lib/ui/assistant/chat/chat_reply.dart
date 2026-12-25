@@ -437,6 +437,7 @@ class ChatOption extends StatelessWidget {
     super.key,
     required this.label,
     required this.onTap,
+    this.icon,
     this.height = 40,
     this.outlined = false,
     this.primary = false,
@@ -444,6 +445,9 @@ class ChatOption extends StatelessWidget {
 
   final String label;
   final VoidCallback onTap;
+
+  /// 打开一页的带图标，与选一句话的分得开。
+  final IconData? icon;
   final double height;
   final bool outlined;
 
@@ -464,15 +468,23 @@ class ChatOption extends StatelessWidget {
           child: SizedBox(
             height: height,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  label,
-                  style: primary
-                      ? t.button.copyWith(color: c.background)
-                      : t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary),
-                ),
+              padding: EdgeInsetsDirectional.only(start: icon == null ? Gap.l : Gap.m + 2, end: Gap.l),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: Gap.s,
+                children: [
+                  if (icon != null) Icon(icon, size: 20, color: primary ? c.background : c.textSecondary),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: icon == null ? null : 1,
+                      overflow: icon == null ? null : TextOverflow.ellipsis,
+                      style: primary
+                          ? t.button.copyWith(color: c.background)
+                          : t.rowTitle.copyWith(color: outlined ? c.textSecondary : c.textPrimary),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

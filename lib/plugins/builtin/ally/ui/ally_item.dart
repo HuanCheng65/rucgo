@@ -18,7 +18,7 @@ import '../../../../l10n/l10n.dart';
 import '../../../../state/assistant.dart';
 import '../../../../state/child_now.dart';
 import '../../../../ui/assistant/answer_markdown.dart';
-import '../../../../ui/assistant/app_links.dart' show appLinkTitle, openAppLink;
+import '../../../../ui/assistant/app_links.dart' show appLinkIcon, appLinkTitle, openAppLink;
 import '../../../../ui/assistant/assistant_labels.dart' show stepDone;
 import '../../../../ui/assistant/chat/attachments.dart' show SentFilesView;
 import '../../../../ui/assistant/chat/chat_item.dart';
@@ -269,7 +269,7 @@ class AllyItem extends ConsumerWidget {
     return reply.trace.skip(last + 1).any((t) => t is StepView && !t.speech);
   }
 
-  /// 说的一条：文字在气泡里，紧跟着的入口是它末尾的几行；夹着的组件、文件照先后排，长内容收成卡片，选项
+  /// 说的一条：文字在气泡里；夹着的入口、组件、文件照先后排，长内容收成卡片，选项
   /// 按钮跟在下面。
   List<Widget> _message(
     BuildContext context,
@@ -313,7 +313,6 @@ class AllyItem extends ConsumerWidget {
             onReact: onReact == null || reply.started == null ? null : (emoji) => onReact!(reply, index, emoji),
             reacted: emoji,
           );
-    List<AppLink> linksAfter(int i) => switch (parts.elementAtOrNull(i + 1)) { LinksPart(:final links) => links, _ => const [] };
     final first = parts.indexWhere((p) => p is TextPart);
     final last = parts.lastIndexWhere((p) => p is TextPart);
     final several = (reply.status == ReplyStatus.running ? reply.said : reply.messages).length > 1;
@@ -330,15 +329,11 @@ class AllyItem extends ConsumerWidget {
               text.trim(),
               streaming: message.open && i == last && long == null,
               citations: i == last && !message.open && !citations.isEmpty ? citations : null,
-              links: linksAfter(i),
-              nav: item.nav,
             ),
           )
-        else if (part case LinksPart(:final links)) ...[
-          // 前面有文字的已经写在那只气泡里。
-          if (i == 0 || parts[i - 1] is! TextPart)
-            Bubble(key: ValueKey('links$index.$i'), child: _Links(links, nav: item.nav)),
-        ] else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
+        else if (part case LinksPart(:final links))
+          _aside('links$index.$i', _Links(links, nav: item.nav))
+        else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
           _card('part$index.$i', widget),
       if (long != null)
         _aside(
@@ -465,17 +460,15 @@ Future<void> showTrace(BuildContext context, ReplyTurn reply, {required Citation
       ),
     );
 
-/// 气泡里的正文，末尾是能打开的功能与来源。
+/// 气泡里的正文，末尾是来源。
 class _Text extends StatelessWidget {
-  const _Text(this.text, {required this.streaming, required this.links, required this.nav, this.citations});
+  const _Text(this.text, {required this.streaming, this.citations});
 
   final String text;
   final bool streaming;
 
   /// 引用到的来源，没有的为空。
   final Citations? citations;
-  final List<AppLink> links;
-  final TodayNav nav;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -488,7 +481,6 @@ class _Text extends StatelessWidget {
             compact: true,
             style: context.type.body.copyWith(color: context.colors.textPrimary),
           ),
-          if (links.isNotEmpty) _Links(links, nav: nav),
           if (citations case final citations?)
             BubbleLink(
               L10n.of(context).assistantSourcesCount(citations.sources.length),
@@ -498,7 +490,7 @@ class _Text extends StatelessWidget {
       );
 }
 
-/// 能打开的功能，一行一个。
+/// 要用户自己去办的：气泡下面一颗按钮，点了打开那一页。
 class _Links extends ConsumerWidget {
   const _Links(this.links, {required this.nav});
 
@@ -508,17 +500,24 @@ class _Links extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entries = ref.watch(appEntriesProvider);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final link in links)
-          BubbleLink(
-            appLinkTitle(L10n.of(context), entries, link),
-            outside: link is WebLink,
-            onTap: () => openAppLink(context, ref, link, nav: nav),
-          ),
-      ],
+    return Padding(
+      padding: _optionsInset,
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Wrap(
+          spacing: Gap.s,
+          runSpacing: Gap.s,
+          children: [
+            for (final link in links)
+              ChatOption(
+                icon: appLinkIcon(entries, link),
+                label: appLinkTitle(L10n.of(context), entries, link),
+                height: 44,
+                onTap: () => openAppLink(context, ref, link, nav: nav),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

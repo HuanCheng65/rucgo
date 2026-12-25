@@ -46,6 +46,7 @@ import 'package:rucgo/plugins/builtin/ally/ui/bubble.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/long_answer.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/settings/storage_page.dart' show ChatStoragePage;
+import 'package:rucgo/ui/assistant/chat/chat_reply.dart' show ChatOption;
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/remi.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -487,7 +488,7 @@ void main() {
     });
   }
 
-  testWidgets('一条里夹着组件与入口：组件画成卡片，跟在文字后面的入口只在气泡末行写一次', (tester) async {
+  testWidgets('一条里夹着组件与入口：组件画成卡片，入口是气泡下面的按钮', (tester) async {
     await show(
       tester,
       [
@@ -502,8 +503,12 @@ void main() {
       ),
     );
     await ask(tester, '校园卡还剩多少');
-    expect(find.descendant(of: bubble('还剩 86.4'), matching: find.byType(BubbleLink)), findsOneWidget);
-    expect(find.byType(BubbleLink), findsOneWidget);
+    final link = find.byType(ChatOption);
+    expect(link, findsOneWidget);
+    expect(find.descendant(of: link, matching: find.byIcon(Icons.credit_card_rounded)), findsOneWidget);
+    expect(tester.getTopLeft(link).dy, greaterThan(tester.getBottomLeft(bubble('还剩 86.4')).dy));
+    expect(tester.getBottomLeft(link).dy, lessThan(tester.getTopLeft(find.byType(ResultCard)).dy));
+    expect(tester.getTopLeft(link).dx, 20);
     expect(find.byType(AppLinks), findsNothing);
     expect(find.byType(ResultCard), findsOneWidget);
     await _shot(tester, '47-component');
