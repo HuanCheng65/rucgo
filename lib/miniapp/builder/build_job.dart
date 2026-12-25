@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/tools/todo.dart' show WorkStep;
 import '../../agent/agent_run.dart' show AuthorizeRequest, agentAuthorize;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
@@ -212,7 +213,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
   final String? hint;
 
   final items = <BuildItem>[];
-  List<BuildTodo> todos = const [];
+  List<WorkStep> todos = const [];
   BuildAsked? asked;
   String? error;
 
@@ -684,7 +685,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
         // 上一轮停在提问上：这句话是回答它的。
         if (item is BuildSaid) _thread.restore(_wordsOf(e.at, item));
       }
-      todos = [for (final t in e.todos) BuildTodo(t['text'] as String, t['status'] as String)];
+      todos = [for (final t in e.todos) WorkStep(t['text'] as String, t['status'] as String)];
       asked = switch (e.ask) {
         final a? => BuildAsked(a['question'] as String, (a['options'] as List).cast<String>()),
         null => null,

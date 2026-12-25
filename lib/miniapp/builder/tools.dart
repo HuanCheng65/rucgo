@@ -13,7 +13,10 @@ import '../../capabilities/permissions.dart';
 import '../permissions.dart';
 import '../../capabilities/general/net.dart' show NetDeclarations;
 import '../../agent/chat.dart' show ToolSpec;
+import '../../agent/tool.dart' show ToolArgumentError;
 import '../../agent/tools/ask_user.dart';
+import '../../agent/tools/todo.dart' as todo show todoName;
+import '../../agent/tools/todo.dart' show TodoTool, WorkStep, WorkSteps;
 import '../../workspace/file_tools.dart';
 import '../studio/project.dart';
 import '../studio/studio.dart';
@@ -24,19 +27,6 @@ class BuildWorkspace {
 
   final AppProject project;
   final MiniStudio studio;
-}
-
-/// 待办的一项。
-class BuildTodo {
-  const BuildTodo(this.text, this.status);
-
-  final String text;
-
-  /// pending、in_progress、done。
-  final String status;
-
-  bool get done => status == 'done';
-  bool get active => status == 'in_progress';
 }
 
 /// 工具交回的东西：给模型看的文字，以及对话要特别处理的情况。
@@ -52,7 +42,7 @@ class BuildToolResult {
   final bool ok;
 
   /// todo 工具：新的整张清单。
-  final List<BuildTodo>? todos;
+  final List<WorkStep>? todos;
 
   /// finish 通过了：存下的版本。
   final AppVersion? finished;
@@ -76,7 +66,7 @@ class BuildTools {
   static const writeName = FileTools.writeName;
   static const editName = FileTools.editName;
   static const bashName = FileTools.bashName;
-  static const todoName = 'todo';
+  static const todoName = todo.todoName;
   static const finishName = 'finish';
 
   static final specs = [
@@ -84,32 +74,7 @@ class BuildTools {
     const ToolSpec(name: writeName, description: FileTools.writeDescription, parameters: FileTools.writeParameters),
     const ToolSpec(name: editName, description: FileTools.editDescription, parameters: FileTools.editParameters),
     const ToolSpec(name: bashName, description: FileTools.bashDescription, parameters: FileTools.bashParameters),
-    const ToolSpec(
-      name: todoName,
-      description:
-          '更新你的步骤清单。每次交整张清单，用户在界面上看着它，知道你在做什么。'
-          '开始时列出来；同一时间只有一项 in_progress；做完一项马上标 done。',
-      parameters: {
-        'type': 'object',
-        'properties': {
-          'items': {
-            'type': 'array',
-            'items': {
-              'type': 'object',
-              'properties': {
-                'text': {'type': 'string', 'description': '这一步，写给用户看的一句话，如「读取宿舍电量」'},
-                'status': {
-                  'type': 'string',
-                  'enum': ['pending', 'in_progress', 'done'],
-                },
-              },
-              'required': ['text', 'status'],
-            },
-          },
-        },
-        'required': ['items'],
-      },
-    ),
+    const TodoTool(null).spec,
     const AskUserTool().spec,
     const ToolSpec(
       name: finishName,
@@ -126,32 +91,17 @@ class BuildTools {
     ),
   ];
 
-  /// 上一次 todo 交的清单，以及之后干了几次活（read、write、edit、bash）。
-  List<BuildTodo> _todos = const [];
-  var _sinceTodo = 0;
-
-  /// 清单有没做完的项、连着这么多次干活都没更新清单时，在结果后面提醒一句（不改提示词与工具，前缀缓存不变）。
+  /// 现在的步骤清单。
+  final _steps = WorkSteps(nudgeAfter: todoNudgeAfter);
   static const todoNudgeAfter = 6;
 
   Future<BuildToolResult> run(String name, Map<String, Object?> args) async {
     final result = await _run(name, args);
-    if (name == todoName) {
-      if (result.todos case final list?) _todos = list;
-      _sinceTodo = 0;
-      return result;
-    }
-    if (const {readName, writeName, editName, bashName}.contains(name)) _sinceTodo++;
-    if (_sinceTodo < todoNudgeAfter || _todos.every((t) => t.done)) return result;
-    _sinceTodo = 0;
-    final current = _todos.where((t) => t.active).firstOrNull ?? _todos.firstWhere((t) => !t.done);
-    return BuildToolResult(
-      '${result.text}\n\n<reminder>步骤清单已经 $todoNudgeAfter 次操作没有更新，清单上正在做的是「${current.text}」。'
-      '用户只看得到这张清单：做完的项标 done，把正在做的标 in_progress，再接着做。</reminder>',
-      ok: result.ok,
-      todos: result.todos,
-      finished: result.finished,
-      shots: result.shots,
-    );
+    if (!const {readName, writeName, editName, bashName}.contains(name)) return result;
+    final note = _steps.worked();
+    return note == null
+        ? result
+        : BuildToolResult('${result.text}$note', ok: result.ok, todos: result.todos, finished: result.finished, shots: result.shots);
   }
 
   Future<BuildToolResult> _run(String name, Map<String, Object?> args) async {
@@ -168,6 +118,8 @@ class BuildTools {
     } on _Bad catch (e) {
       return BuildToolResult(e.message, ok: false);
     } on FileToolError catch (e) {
+      return BuildToolResult(e.message, ok: false);
+    } on ToolArgumentError catch (e) {
       return BuildToolResult(e.message, ok: false);
     } on ArgumentError catch (e) {
       return BuildToolResult('${e.message}', ok: false);
@@ -223,23 +175,9 @@ class BuildTools {
   ];
 
   BuildToolResult _todo(Map<String, Object?> a) {
-    final items = switch (a['items']) {
-      final List<Object?> l => l,
-      _ => throw _Bad('items 要是数组，每项 {text, status}'),
-    };
-    final todos = <BuildTodo>[];
-    for (final (i, x) in items.indexed) {
-      final m = x is Map ? x : throw _Bad('items[$i] 要是 {text, status}');
-      final text = m['text'];
-      final status = m['status'];
-      if (text is! String || text.trim().isEmpty) throw _Bad('items[$i] 缺少 text');
-      if (status is! String || !const {'pending', 'in_progress', 'done'}.contains(status)) {
-        throw _Bad('items[$i] 的 status 只能是 pending、in_progress、done');
-      }
-      todos.add(BuildTodo(text.trim(), status));
-    }
-    final left = todos.where((t) => !t.done).length;
-    return BuildToolResult(left == 0 ? '清单已更新，全部完成' : '清单已更新，还有 $left 项', todos: todos);
+    final steps = WorkStep.read(a['items']);
+    _steps.update(steps);
+    return BuildToolResult(WorkStep.result(steps), todos: steps);
   }
 
   var _toldUnseen = false;

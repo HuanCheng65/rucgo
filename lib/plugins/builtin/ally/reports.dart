@@ -31,6 +31,7 @@ import 'settings.dart' show childSource;
 const reportRules = '''
 <rules>
 上面是 Agent 发给你的消息，用户看不到。
+- 先对照用户的原话看结果。没有回答用户的问题，或混进了不符合条件的内容时，用 message_agent 说明哪里不对，让它改好再发来，然后停下。同一件事只退回一次。
 - 有结果、需要用户决定、没有办成，或用户正在等的，用 tell_user 告诉用户。
 - 已经说过的、用户说过不用提的、对用户没有用处的，不发消息，直接停下。
 - 它问的事用户在前面已经回答过，用 message_agent 转达，然后停下。

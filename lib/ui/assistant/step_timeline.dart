@@ -679,5 +679,6 @@ IconData _icon(StepView step) => switch (step.topic) {
       MailSearchTopic() => Icons.search_rounded,
       MailReadTopic() => Icons.mail_outline_rounded,
       MailDraftTopic() => Icons.edit_note_rounded,
+      StepsTopic() => Icons.checklist_rounded,
       ArchivedTopic() || SpeechTopic() || UnknownTopic() => Icons.more_horiz_rounded,
     };

@@ -10,6 +10,7 @@ library;
 import 'dart:async';
 import 'dart:convert';
 
+import '../../agent/tools/todo.dart' show WorkStep, stepsState;
 import '../../agent/agent_loop.dart';
 import '../../agent/agent_session.dart' show Compaction;
 import '../../agent/loop_plugins.dart' show CompactionPlugin;
@@ -66,7 +67,7 @@ class BuildStepFinished extends BuildEvent {
 /// 清单换了。
 class BuildTodos extends BuildEvent {
   const BuildTodos(this.items);
-  final List<BuildTodo> items;
+  final List<WorkStep> items;
 }
 
 /// 模型问用户，停下来等 [BuildSession.send] 交回答。
@@ -158,15 +159,7 @@ class BuildSession {
     }
     return [
       '<current_state>',
-      if (todos.isNotEmpty) ...[
-        '步骤：',
-        for (final t in todos)
-          '- [${t.done
-              ? 'x'
-              : t.active
-              ? '>'
-              : ' '}] ${t.text}',
-      ],
+      if (todos.isNotEmpty) ...stepsState(todos),
       '/app 里的文件：${files.isEmpty ? '（空）' : files.join('、')}',
       if (restored.isNotEmpty) ...['最近改过的文件（现在的内容）：', ...restored],
       if (pathsOnly.isNotEmpty) '最近改过、太长没附上的：${pathsOnly.join('、')}（要改先 read）',
@@ -210,7 +203,7 @@ class BuildSession {
 
   ChatMessage get _system => ChatMessage.system((reports ? _reportingPrompt : _prompt).systemText);
 
-  List<BuildTodo> todos = const [];
+  List<WorkStep> todos = const [];
 
   /// 停在一个还没答的提问上时，那次调用的编号。0.2.0 起存下的制作里，这个工具叫 ask。
   static String? pendingAsk(AgentThread thread) => thread.pendingAsk(AskUserTool.toolName) ?? thread.pendingAsk('ask');
@@ -272,7 +265,7 @@ class BuildSession {
             yield BuildStepStarted(call.id, call.name, stepTitle(call.name, args), args ?? const {});
           case StepFinished(:final callId):
             final result = host.results.remove(callId) ?? const BuildToolResult('没有执行。', ok: false);
-            if (result.todos case final List<BuildTodo> list) {
+            if (result.todos case final List<WorkStep> list) {
               todos = list;
               yield BuildTodos(list);
             }

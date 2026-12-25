@@ -74,6 +74,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       SpawnTopic(:final what) => what.isEmpty ? '开始办理' : what,
       PassOnTopic() => '转达要求',
       TellMainTopic() => '告诉主对话',
+      StepsTopic() => '更新步骤',
       FileTopic(action: FileAction.bash, what: final String w) => w,
       FileTopic(action: FileAction.bash) => '运行命令',
       FileTopic(action: FileAction.read, what: final String w) => '读 $w',
