@@ -23,6 +23,7 @@ import 'kernel.dart';
 import 'now_services.dart' show nowServiceTypes;
 import 'theme_services.dart' show themeServiceTypes;
 import 'reminder_services.dart' show reminderServiceTypes;
+import '../agent/system_reminder.dart';
 
 /// 一段有名字的提示，插件按名字定位、插在前后。
 class PromptSection {
@@ -259,8 +260,8 @@ class ProfilesPlugin extends Plugin {
         plugins: () => const [],
         maxRounds: 120,
         closingNote: (_, reason) =>
-            '（应用提示，不是用户说的）$reason，不能再调用工具。'
-            '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。',
+            systemReminder('$reason，不能再调用工具。'
+                '请用一两句话告诉用户现在做到哪一步、还差什么；用户说「继续」可以接着做。'),
       ),
     ],
   );

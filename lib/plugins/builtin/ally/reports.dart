@@ -29,6 +29,8 @@ import '../../../state/chat_history.dart';
 import '../../../state/chat_log.dart' show MessagePosted;
 import '../../../state/conversations.dart';
 import 'settings.dart' show childSource;
+import '../../../agent/prompt.dart' show nowText;
+import '../../../agent/system_reminder.dart';
 
 /// 接在消息后面的说明。只在这时发，平时的对话里没有。
 const reportRules = '''
@@ -185,7 +187,7 @@ class Reports {
           children: [if (reply.said.isNotEmpty) ...reply.held, ...parts, ...reply.started],
           options: reply.said.isEmpty ? const [] : options,
           received: [
-            'Agent 发给你的消息，不是用户说的：',
+            systemReminder('以下是 Agent 发给你的消息，不是用户说的。'),
             for (final r in reports) r.block(limit: _keptChars),
             ...reply.sent,
           ].join('\n'),
@@ -277,7 +279,7 @@ class Reports {
     final messages = [
       ...talk.messages,
       ChatMessage.user([
-        '（应用提示，不是用户说的）现在是 ${ymd(now)}（${weekdayName(now)}）${hm(now)}。',
+        '<now>${nowText(now)}</now>',
         ...talk.notes,
         for (final r in reports) r.block(),
         reportRules,
@@ -320,7 +322,7 @@ class Reports {
           '你启动了「${reply.started.map((p) => p.name).join('、')}」，用户还不知道：用 $tellUserName 告诉用户',
       ];
       if (missing.isEmpty) return said;
-      messages.add(ChatMessage.user('（应用提示，不是用户说的）${missing.join('。')}'));
+      messages.add(ChatMessage.user(systemReminder('${missing.join('。')}。')));
     }
     return said.isEmpty ? null : said;
   }

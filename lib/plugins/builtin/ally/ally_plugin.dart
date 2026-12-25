@@ -17,7 +17,7 @@ import '../../../agent/chat.dart';
 import '../../../agent/agents.dart';
 import '../../../agent/agent_session.dart' show AgentSession;
 import '../../../agent/chat_store.dart' show ChatStore, ChatSummary, chatHistory;
-import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
+import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, handoffAt, presetWindow;
 import '../../../agent/llm_client.dart' show LlmConfig;
 import '../../../agent/model_usage.dart';
 import '../../../agent/sse.dart' show ChatDelta;
@@ -56,7 +56,7 @@ import 'ui/ally_chat_page.dart';
 
 const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（Agent 的编号除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
-- <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
+- 开头写着「写于」的 <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
 - <running>：正在办理的事，写着编号、名称、已用时间和正在做的一步。用户问进度时照它回答，不去问 Agent，不估计还要多久。
 - <replying_to>：用户这条消息回复的是对话中的哪一条，内容是那条的原文。带有 agent 编号的是单独办理的事：用户要更改或继续时，用 message_agent 发给这个编号；只是提问、你已经知道答案的，直接回答。
@@ -89,10 +89,10 @@ const _handoffGap = Duration(minutes: 10);
 ///
 /// 缓存热的时候不动前缀：另起一段要按未命中的价重发开头、再写一份交接单，之后每次请求省下的是
 /// 命中价，太短时省不回来。DeepSeek 命中只收未命中的五十分之一，10 万 token 时约 9 次请求回本；
-/// 别家多是十分之一，6 万时约 5 次。窗口小的模型在压缩（窗口的七成）之前就另起。
+/// 别家多是十分之一，6 万时约 5 次。一直在聊的，赶在底座交接（[handoffAt]）之前另起。
 ({int rest, int force}) splitLines({required bool cheapHits, required int window}) => (
       rest: math.min(cheapHits ? 100000 : 60000, window * 35 ~/ 100),
-      force: math.min(200000, window ~/ 2),
+      force: handoffAt(window) * 9 ~/ 10,
     );
 
 /// 该不该另起一段。[open] 是那段最后一问还有没办完的卡片。

@@ -33,7 +33,7 @@ void main() {
     expect([steps.worked(), steps.worked()], [null, null]);
   });
 
-  test('停下以后接着办：清单从历史里最后一次写对的接上', () {
+  test('停下以后接着办：清单从历史里最后一次写对的接上', () async {
     ChatMessage call(String arguments) =>
         ChatMessage.assistant('', toolCalls: [ToolCall(id: 't', name: todoName, arguments: arguments)]);
     final steps = WorkSteps(nudgeAfter: 2, history: [
@@ -42,6 +42,6 @@ void main() {
       call('{"items":"写错了"}'),
     ]);
     expect(steps.all.single.text, '写成名单');
-    expect(stepsState(steps.all), ['步骤：', '- [>] 写成名单']);
+    expect(await stepsHandoff(() => steps.all).read(), '<steps>\n- [>] 写成名单\n</steps>');
   });
 }

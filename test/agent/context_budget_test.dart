@@ -13,6 +13,7 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/chat_handoff.dart';
 import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
@@ -38,10 +39,10 @@ class _Model implements ChatModel {
 
   final choices = <Object?>[];
 
-  /// 摘要请求（末尾是 [summaryPrompt] 的那几次）。
+  /// 摘要请求（末尾是 [chatHandoffPrompt] 的那几次）。
   List<List<ChatMessage>> get summaries => [
         for (final r in requests)
-          if (r.last.content.endsWith(summaryPrompt.trim())) r,
+          if (r.last.content.endsWith(chatHandoffPrompt)) r,
       ];
 
   @override
@@ -138,112 +139,23 @@ void main() {
       expect(presetWindow('qwen-max'), isNull);
     });
 
-    test('阈值是窗口的 70%', () {
-      expect(overBudget(44800, defaultContextWindow), false);
-      expect(overBudget(44801, defaultContextWindow), true);
+    test('到多长交接：窗口的 78%，至多 40 万', () {
+      expect(handoffAt(1000000), 400000);
+      expect(handoffAt(256000), 199680);
+      expect(handoffAt(defaultContextWindow), 49920);
+    });
+
+    test('工具结果太长的只留开头，存底时全文都留', () {
+      final messages = [ChatMessage.tool(callId: 'c', content: 'x' * 5000)];
+      expect(renderTranscript(messages), allOf(contains('（后略）'), hasLength(lessThan(2200))));
+      expect(renderTranscript(messages, resultLimit: null), contains('x' * 5000));
     });
   });
 
-  group('压完腾得出空间', () {
-    test('留下的加摘要不超过可用空间的一半', () {
-      // 可用空间 100000×0.7−10000=60000，一半 30000，摘要留 2000。
-      expect(roomAfter(window: 100000, fixed: 10000, kept: 28000), true);
-      expect(roomAfter(window: 100000, fixed: 10000, kept: 28001), false);
-      // 系统提示本身就占满了：压了也没用。
-      expect(roomAfter(window: 100000, fixed: 67000, kept: 0), false);
-    });
-  });
-
-  group('compactHistory', () {
-    const system = ChatMessage.system('系统提示');
-    const spec = ToolSpec(name: 'card_overview', description: '校园卡', parameters: {'type': 'object'});
-    const call = ToolCall(id: 'c1', name: 'card_overview', arguments: '{}');
-
-    test('摘要请求与对话共用前缀：同系统提示、同工具、同历史，末尾加摘要说法，不许调工具；整段换成摘要', () async {
-      final model = _Model([_say('目标：约研讨间。')]);
-      final history = [
-        const ChatMessage.user('q1'),
-        const ChatMessage.assistant('', toolCalls: [call]),
-        const ChatMessage.tool(callId: 'c1', content: '{}'),
-        const ChatMessage.assistant('a1', reasoning: '想'),
-        const ChatMessage.user('q2'),
-        const ChatMessage.assistant('a2'),
-      ];
-      final out = (await compactHistory(model,
-          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
-      final request = model.requests.single;
-      expect(request.take(history.length + 1).map((m) => m.toJson()),
-          [system, ...history].map((m) => m.toJson()));
-      expect(request.last.content, summaryPrompt.trim());
-      expect(model.tools.single.single.name, 'card_overview');
-      expect(model.choices.single, 'none');
-      expect(out, hasLength(1));
-      expect(out.single.content, '<conversation_summary>\n目标：约研讨间。\n</conversation_summary>');
-    });
-
-    test('一问中途压：这一问的原话原样留下，现状接在摘要后面；停在没结果的调用上的不发那次调用', () async {
-      final model = _Model([_say('做到一半')]);
-      final history = [
-        const ChatMessage.user('q1'),
-        const ChatMessage.assistant('a1'),
-        const ChatMessage.user('q2'),
-        ChatMessage.attached([const TextPart('图')]),
-        const ChatMessage.assistant('', toolCalls: [call]),
-      ];
-      final out = (await compactHistory(model,
-          system: system,
-          tools: [spec],
-          history: history,
-          cancelled: Completer<void>().future,
-          pending: true,
-          appendix: '<current_state>\n步骤\n</current_state>'))!;
-      expect(model.requests.single.any((m) => m.toolCalls.isNotEmpty), false);
-      expect(out.map((m) => m.role), [ChatRole.user, ChatRole.user]);
-      expect(out.first.content, startsWith('<conversation_summary>\n做到一半\n</conversation_summary>\n<current_state>'));
-      expect(out.last.content, 'q2');
-    });
-
-    test('对话本身发不出去（超长被拒）：改把原文压成文字单独发', () async {
-      final model = _Model([_overflow, _say('摘要')]);
-      final history = [const ChatMessage.user('q1'), const ChatMessage.assistant('a1')];
-      final out = (await compactHistory(model,
-          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
-      final fallback = model.requests.last;
-      expect(fallback.first.content, transcriptSystem);
-      expect(fallback.last.content, contains('[用户]\nq1'));
-      expect(model.tools.last, isEmpty);
-      expect(out.single.content, contains('摘要'));
-    });
-
-    test('压第二次：上一次的摘要在历史开头，一起交给模型并入', () async {
-      final model = _Model([_say('新摘要')]);
-      final history = [
-        const ChatMessage.user('<conversation_summary>\n已约下 sp_3。\n</conversation_summary>'),
-        const ChatMessage.user('q2'),
-        const ChatMessage.assistant('a2'),
-      ];
-      final out = (await compactHistory(model,
-          system: system, tools: [spec], history: history, cancelled: Completer<void>().future))!;
-      expect(model.requests.single[1].content, contains('已约下 sp_3。'));
-      expect(out.single.content, '<conversation_summary>\n新摘要\n</conversation_summary>');
-      expect(summaryPrompt, contains('<conversation_summary>'));
-    });
-
-    test('模型没给摘要：报错，不用空摘要顶替', () async {
-      final model = _Model([_say('')]);
-      final history = [
-        for (final q in ['q1', 'q2', 'q3']) ...[ChatMessage.user(q), ChatMessage.assistant('a')],
-      ];
-      await expectLater(
-          compactHistory(model, system: system, tools: [spec], history: history, cancelled: Completer<void>().future),
-          throwsA(isA<LlmError>()));
-    });
-
-    test('工具结果太长的只留开头', () {
-      final text = renderTranscript([ChatMessage.tool(callId: 'c', content: 'x' * 5000)]);
-      expect(text.length, lessThan(2200));
-      expect(text, contains('（后略）'));
-    });
+  test('换完腾得出空间：留下的加摘要不超过一半', () {
+    expect(roomAfter(room: 60000, kept: 28000), true);
+    expect(roomAfter(room: 60000, kept: 28001), false);
+    expect(roomAfter(room: 0, kept: 0), false);
   });
 
   group('对话', () {
@@ -311,9 +223,8 @@ void main() {
       final sent = model.requests.last;
       expect(sent.first.content, systemPrompt(memory: true));
       final rest = sent.skip(1).toList();
-      // 摘要与这一问发出去并成一条。
-      expect(rest.single.content, startsWith('<conversation_summary>\n摘要一\n</conversation_summary>\n<context>'));
-      expect(rest.single.content, contains('q4'));
+      expect(rest.first.content, contains('<handoff>\n摘要一\n</handoff>\n<context>'));
+      expect(rest.last.content, contains('q4'));
       expect(last().text, 'a4');
       expect(last().status, ReplyStatus.done);
       // 界面上的四问都还在。
@@ -345,7 +256,7 @@ void main() {
         await say(q);
       }
       expect(model.summaries, hasLength(1));
-      expect(model.requests.last.skip(1).first.content, startsWith('<conversation_summary>\n摘要\n'));
+      expect(model.requests.last.skip(1).first.content, contains('<handoff>\n摘要\n'));
     });
 
     test('历史停在一个还没答的追问上：回答时不压，下一问才压', () async {
@@ -387,12 +298,11 @@ void main() {
       expect(model.summaries, hasLength(1));
       expect(last().status, ReplyStatus.done);
       expect(last().text, 'a4');
-      // 重发的那一轮：摘要后面跟着正在问的 q4 原话，较早的 q3 只在摘要里。
+      // 重发的那一轮：用户说过的都在，较早的回答只在摘要里。
       final resent = model.requests.last.skip(1).toList();
-      expect(resent.first.content, startsWith('<conversation_summary>\n摘要\n'));
-      expect(resent.first.content, isNot(contains('q3')));
-      expect(resent.first.content, contains('q4'));
-      expect(history().first.content, startsWith('<conversation_summary>\n摘要\n'));
+      expect([for (final m in resent) m.content].join(), allOf(contains('<handoff>\n摘要\n'), contains('q1'), contains('q4')));
+      expect(resent.map((m) => m.content), isNot(contains('a1')));
+      expect(history().where((m) => m.content.startsWith('<handoff>')), hasLength(1));
       expect(history().last.content, 'a4');
     });
 

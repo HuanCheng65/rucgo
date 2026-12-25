@@ -9,14 +9,15 @@ import '../plugins/builtin/authorize_plugin.dart';
 import '../plugins/kernel.dart';
 import 'agent_loop.dart';
 import 'agent_run.dart';
-import 'agent_session.dart' show Compaction, maxRapidCompactions;
 import 'chat.dart';
+import 'compaction.dart';
 import 'context_budget.dart';
 import 'llm_client.dart';
 import 'results.dart' show AfterStep, ToolOutput;
 import 'speech.dart';
 import 'sse.dart';
 import 'tool.dart';
+import 'system_reminder.dart';
 
 /// 循环要的全部插件。[retryDelay] 见 [ReconnectPlugin]。
 List<Plugin> agentLoopPlugins({Duration Function(int attempt) retryDelay = AgentLoop.defaultRetryDelay}) => [
@@ -245,75 +246,6 @@ class OutputShapePlugin extends _Builtin {
 }
 
 // ---------------------------------------------------------------------------
-// 取历史
-// ---------------------------------------------------------------------------
-
-/// 历史快满时压成一段摘要（做法见 [Compaction]）。写应用给自己的那份 [compaction]，装在它
-/// 那段对话里就顶替这一份。
-class CompactionPlugin extends _Builtin {
-  CompactionPlugin({this.id = 'remi.compaction', this.compaction = const Compaction()});
-
-  @override
-  final String id;
-  final Compaction compaction;
-
-  @override
-  void setup(PluginScope scope) => scope.provide(agentHistory, _shorten);
-
-  Future<List<ChatMessage>?> _shorten(HistoryRequest r) async {
-    final run = r.run;
-    final system = run.system;
-    if (system == null) return null;
-    final tools = run.tools.specs;
-    final overflow = r.moment == HistoryMoment.overflow;
-    if (!overflow) {
-      final window = run.window;
-      if (window == null || (r.moment == HistoryMoment.question && r.history.isEmpty && r.next.isEmpty)) return null;
-      final tokens = estimateHistory(
-        history: r.history,
-        next: r.next,
-        measured: r.measured,
-        system: system,
-        tools: tools,
-        withReasoning: run.withReasoning,
-      );
-      // 窗口只在超过默认窗口的预算时才去取。
-      if (!overBudget(tokens, defaultContextWindow) || !overBudget(tokens, await window())) return null;
-    }
-    _guard(run.memory, r.history);
-    final shorter = await compaction.run(
-      ServiceModel(run),
-      system: system,
-      tools: tools,
-      history: r.history,
-      cancelled: run.cancelled,
-      window: await run.window?.call() ?? defaultContextWindow,
-      force: overflow,
-      pending: r.moment != HistoryMoment.question,
-      withReasoning: run.withReasoning,
-      next: r.next,
-      sendImages: run.images?.sends ?? true,
-    );
-    if (shorter != null) run.memory.compactedLength = shorter.length;
-    return shorter;
-  }
-
-  /// 每次压缩前记一下：上次压完以后只有一轮模型回复就又要压，算一次「紧接着」；连着
-  /// [maxRapidCompactions] 次就以错误结束这一问。
-  static void _guard(AgentMemory memory, List<ChatMessage> history) {
-    final last = memory.compactedLength;
-    final rounds = last == null || last > history.length
-        ? null
-        : history.skip(last).where((m) => m.role == ChatRole.assistant).length;
-    memory.rapid = rounds != null && rounds <= 1 ? memory.rapid + 1 : 1;
-    if (memory.rapid > maxRapidCompactions) {
-      memory.rapid = 0;
-      throw const LlmError('对话压缩后很快又超长，连着压了几次也降不下来，先停下了。可以开一段新对话再问。');
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
 // 工具
 // ---------------------------------------------------------------------------
 
@@ -415,8 +347,8 @@ class LimitsPlugin extends _Builtin {
       AgentLimit.checks => '要办理的操作多次没有通过核对，最后一步已转为待确认卡片，由用户决定',
     };
     if (run.closingNote case final note?) return note(limit, reason);
-    return '（应用提示，不是用户说的）$reason，不能再调用工具。'
-        '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。';
+    return systemReminder('$reason，不能再调用工具。'
+        '请根据上面已经查到的内容回答用户的问题，并说明还有哪些没有查到、为什么。');
   }
 }
 
@@ -628,7 +560,7 @@ class DriverPlugin extends _Builtin {
           final committed = [
             reply,
             ...replies(encodeToolResult({'error': fix})),
-            if (answer == null) ChatMessage.user('（应用提示，不是用户说的）$fix只交 JSON。'),
+            if (answer == null) ChatMessage.user(systemReminder('$fix只交 JSON。')),
           ];
           working.addAll(committed);
           yield AgentCommitted(committed, usage: turn.usage);

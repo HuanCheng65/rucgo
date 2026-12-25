@@ -5,7 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rucgo/agent/agent_session.dart';
+import 'package:rucgo/agent/compaction.dart';
+import 'package:rucgo/miniapp/builder/build_handoff.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -36,7 +37,7 @@ class _Script implements ChatModel {
   Stream<ChatDelta> stream(List<ChatMessage> messages, List<ToolSpec> tools,
       {required Future<void> cancelled, Object? toolChoice, ResponseFormat? format}) async* {
     // 压缩时的摘要请求：不占剧本。
-    if (messages.last.content.endsWith(buildSummaryPrompt.trim())) {
+    if (messages.last.content.endsWith(buildHandoffPrompt)) {
       expect(toolChoice, 'none');
       summaries.add(messages.map((m) => m.content).join('\n'));
       yield const TextDelta('用户要做电费提醒。');
@@ -252,9 +253,9 @@ void main() {
     expect(model.summaries.first, contains('做个电费提醒'));
     final history = b.session.history;
     expect(history[1].role, ChatRole.user);
-    expect(history[1].content, startsWith('<conversation_summary>\n用户要做电费提醒。'));
-    expect(history[1].content, contains('<current_state>'));
-    expect(history[2].content, '做个电费提醒');
+    expect(history[1].content, '做个电费提醒');
+    expect(history[2].content, startsWith('<handoff>\n用户要做电费提醒。'));
+    expect(history[2].content, contains('<current_state>'));
     expect(history.length, lessThan(rounds * 2));
     // 压缩少而大：一次腾出一大块，不是每轮都压。
     expect(events.whereType<BuildCompacted>().length, lessThan(rounds ~/ 2));
@@ -276,7 +277,7 @@ void main() {
     expect(model.requests.length, lessThan(rounds));
     expect((events.last as BuildIdle).error, contains('压缩后很快又超长'));
     // 太长的文件不附内容，只给路径。
-    expect(b.session.history[1].content, contains('最近改过、太长没附上的：/app/big'));
+    expect(b.session.history[2].content, contains('最近改过、太长没附上的：/app/big'));
   });
 
   test('压缩后补回最近改过的文件内容', () async {
@@ -288,7 +289,7 @@ void main() {
     final (b, _) = await open(model, window: 64000);
     final events = await b.session.send('做个计数器', cancelled: Completer<void>().future).toList();
     expect(events.whereType<BuildCompacted>(), isNotEmpty);
-    expect(b.session.history[1].content, contains('<file path="/app/App.tsx">\n$_app\n</file>'));
+    expect(b.session.history[2].content, contains('<file path="/app/App.tsx">\n$_app\n</file>'));
   });
 
   test('附图：图跟着这句话一起发给模型', () async {
@@ -374,10 +375,10 @@ export default function Home() {
       ],
     });
     final reads = [for (var i = 0; i < BuildTools.todoNudgeAfter; i++) await tools.run(BuildTools.readName, {'path': '/sdk/ui.ts', 'limit': 1})];
-    expect(reads.take(BuildTools.todoNudgeAfter - 1).any((r) => r.text.contains('<reminder>')), isFalse);
-    expect(reads.last.text, allOf(contains('<reminder>'), contains('「写首页」')));
+    expect(reads.take(BuildTools.todoNudgeAfter - 1).any((r) => r.text.contains('<system_reminder>')), isFalse);
+    expect(reads.last.text, allOf(contains('<system_reminder>'), contains('「写首页」')));
     // 提醒过后重新计数；更新清单也重新计数。
-    expect((await tools.run(BuildTools.readName, {'path': '/sdk/ui.ts', 'limit': 1})).text, isNot(contains('<reminder>')));
+    expect((await tools.run(BuildTools.readName, {'path': '/sdk/ui.ts', 'limit': 1})).text, isNot(contains('<system_reminder>')));
 
     await tools.run(BuildTools.writeName, {'path': 'App.tsx', 'content': _app});
     await tools.run(BuildTools.writeName, {'path': 'app.json', 'content': _json});

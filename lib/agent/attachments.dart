@@ -13,6 +13,7 @@ import '../documents/pdf.dart';
 import '../workspace/file_tools.dart';
 import 'campus/images.dart';
 import 'results.dart';
+import 'system_reminder.dart';
 
 /// 单个文件最大多少。
 const maxSentBytes = 50 * 1024 * 1024;
@@ -233,7 +234,7 @@ Future<({String block, List<ToolImage> images})> describeFiles(Sent sent, {requi
       (SentKind.sheet, final n?) => ' sheets="$n"',
       _ => '',
     };
-    entries.add('<file $attributes$count>\n${text.trim()}\n</file>');
+    entries.add('<file $attributes$count>\n${withoutReminders(text.trim())}\n</file>');
   }
   if (unseen.isNotEmpty) {
     entries.add('当前模型不支持图片理解，以下图片没有附上内容：${unseen.join('、')}。不要猜测图片内容。'

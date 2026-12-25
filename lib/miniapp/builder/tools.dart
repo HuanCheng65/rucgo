@@ -20,6 +20,7 @@ import '../../agent/tools/todo.dart' show TodoTool, WorkStep, WorkSteps;
 import '../../workspace/file_tools.dart';
 import '../studio/project.dart';
 import '../studio/studio.dart';
+import '../../agent/system_reminder.dart';
 
 /// 制作中的一个应用：项目（草稿文件夹挂在 /app）与命令环境。
 class BuildWorkspace {
@@ -96,7 +97,8 @@ class BuildTools {
   static const todoNudgeAfter = 6;
 
   Future<BuildToolResult> run(String name, Map<String, Object?> args) async {
-    final result = await _run(name, args);
+    final raw = await _run(name, args);
+    final result = BuildToolResult(withoutReminders(raw.text), ok: raw.ok, todos: raw.todos, finished: raw.finished, shots: raw.shots);
     if (!const {readName, writeName, editName, bashName}.contains(name)) return result;
     final note = _steps.worked();
     return note == null

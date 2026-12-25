@@ -5,9 +5,8 @@ library;
 import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart';
 import 'agent_run.dart';
-import 'agent_session.dart';
 import 'chat.dart';
-import 'loop_plugins.dart' show CompactionPlugin;
+import 'handoff.dart';
 import 'tool.dart';
 import 'tools/todo.dart';
 
@@ -56,19 +55,8 @@ class LongWorkPlugin extends Plugin {
   static const nudgeAfter = 12;
 
   /// 办这样一件事要装的。[history] 是接着办的那段。
-  static List<Plugin> all([List<ChatMessage> history = const []]) {
-    final steps = WorkSteps(nudgeAfter: nudgeAfter, history: history);
-    return [
-      LongWorkPlugin(steps),
-      CompactionPlugin(
-        id: 'remi.compaction.work',
-        compaction: Compaction(
-          appendix: () async =>
-              steps.all.isEmpty ? null : ['<current_state>', ...stepsState(steps.all), '</current_state>'].join('\n'),
-        ),
-      ),
-    ];
-  }
+  factory LongWorkPlugin.of([List<ChatMessage> history = const []]) =>
+      LongWorkPlugin(WorkSteps(nudgeAfter: nudgeAfter, history: history));
 
   @override
   String get id => 'remi.agent.work';
@@ -79,6 +67,7 @@ class LongWorkPlugin extends Plugin {
   @override
   void setup(PluginScope scope) => scope
     ..contribute(agentTools, (_) => [TodoTool(_steps)], order: ToolOrder.conversation)
+    ..contribute(agentHandoffState, (_) => [stepsHandoff(() => _steps.all)])
     ..after(
       agentPromptSession,
       (parts, _) => parts.insertAfter('role', reportSection).insertAfter('role', workSection),

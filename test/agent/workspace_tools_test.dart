@@ -1,4 +1,5 @@
 // Remi 的工作区：四件文件工具、/skills、太长的结果存进 /work、对话删了 /work 跟着删。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -19,6 +20,11 @@ import 'package:rucgo/agent/tools/workspace_tools.dart';
 import 'package:rucgo/agent/workspace.dart';
 
 import 'fake_data.dart';
+import 'package:rucgo/agent/agent_loop.dart';
+import 'package:rucgo/agent/agent_session.dart';
+import 'package:rucgo/agent/sse.dart';
+import 'package:rucgo/plugins/agent_services.dart';
+import 'scripted_model.dart';
 
 /// 交回一大段文字的工具。
 class Big extends AgentTool {
@@ -180,6 +186,36 @@ void main() {
     final big = await call(b, 'big_list', {});
     expect(big.content.length, greaterThan(spillLimit));
     expect(jsonDecode(big.content), contains('items'));
+  });
+
+  test('交接时换掉的原文存进工作区，摘要后面写明在哪，读得到', () async {
+    final ws = ChatWorkspace(shell: _shell, workDir: '${tmp.path}/w');
+    addTearDown(ws.dispose);
+    final b = box(ws);
+    final model = ScriptedModel([
+      [const TextDelta('摘要'), done],
+      [const TextDelta('好'), done],
+    ]);
+    final events = await AgentSession()
+        .run(
+          conversation: AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.general),
+          model: model,
+          system: const ChatMessage.system('s'),
+          tools: b,
+          history: [
+            const ChatMessage.user('查老师'),
+            ChatMessage.assistant('', toolCalls: const [ToolCall(id: 'w', name: 'web_fetch', arguments: '{}')]),
+            ChatMessage.tool(callId: 'w', content: '网页开头${'文' * 60000}网页末尾'),
+            const ChatMessage.assistant('查到了'),
+            const ChatMessage.user('继续'),
+          ],
+          cancelled: Completer<void>().future,
+          window: () async => 64000,
+        )
+        .toList();
+    final history = events.whereType<AgentCompacted>().single.history;
+    expect(history.singleWhere((m) => m.content.startsWith('<handoff>')).content, contains('/work/history/part-1.txt'));
+    expect(text(await call(b, 'bash', {'command': 'grep -c 网页末尾 /work/history/part-1.txt'})), contains('1'));
   });
 
   test('太长的结果存进 /work/results，交回开头和路径', () async {

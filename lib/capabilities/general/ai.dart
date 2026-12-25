@@ -23,6 +23,7 @@ import '../../agent/sse.dart';
 import '../../agent/tool.dart';
 import '../capability.dart';
 import 'schema.dart';
+import '../../agent/system_reminder.dart';
 
 
 /// 记各模型能用的档位与每天的次数。
@@ -175,7 +176,7 @@ class AiService {
       tools: _AppTools(tools, run, emit, pending, toolTimeout),
       output: output,
       retryDelay: retryDelay,
-      closingNote: (limit, reason) => '（应用提示）$reason，不能再调用工具。请根据已经得到的结果作答。',
+      closingNote: (limit, reason) => systemReminder('$reason，不能再调用工具。请根据已经得到的结果作答。'),
     );
     var text = '';
     try {

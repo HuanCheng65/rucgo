@@ -12,6 +12,7 @@ import 'prompt.dart' show askInAnswer, askWithTool;
 import 'tasks/task.dart' show UserWords;
 import 'tool.dart';
 import 'tools/message_agent.dart';
+import 'system_reminder.dart';
 
 /// 发给上级的一条，与随它交出的文件（自己工作区里的路径）。
 typedef ToldMessage = ({String text, List<String> files});
@@ -130,7 +131,7 @@ class _Incoming {
   }
 }
 
-const _unsent = '（应用提示，不是用户说的）你刚才写的内容没有发给主对话。需要告诉用户的，用 message_agent 发给 main；不需要的，直接停下，不用再写。';
+final _unsent = systemReminder('你刚才写的内容没有发给主对话。需要告诉用户的，用 message_agent 发给 main；不需要的，直接停下，不用再写。');
 
 /// 所有有上级的 Agent 共用的一段系统提示。
 const agentSection = PromptSection('agent', '''
@@ -179,7 +180,7 @@ class AgentReportsPlugin extends Plugin {
     scope.intercept(agentNext, (check, next) async {
       final decision = await next(check);
       return switch ((check, decision)) {
-        (Answered(:final text), Proceed()) when line.remind(text) => const KeepGoing(_unsent),
+        (Answered(:final text), Proceed()) when line.remind(text) => KeepGoing(_unsent),
         _ => decision,
       };
     });

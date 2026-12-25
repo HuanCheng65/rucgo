@@ -1,19 +1,21 @@
 /// 交接单：换到新的一段时，除了最近几天的原话，再带一份没办完的事。三天以前说好、还没办的，
 /// 模型靠它才知道有这回事。
 ///
-/// 趁上一段的前缀缓存还热时写：与那段共用系统提示、工具与历史，只在末尾加 [handoffPrompt]。
+/// 趁上一段的前缀缓存还热时写：与那段共用系统提示、工具与历史，只在末尾加 [allyHandoffPrompt]。
 /// 存在那段的对话记录里（[PluginEntry]），删对话时一起删；抄过已删对话的也作废，见 [Handoff.sources]。
 library;
 
+import 'dart:async';
+
 import '../../../agent/chat.dart';
-import '../../../agent/context_budget.dart' show renderTranscript;
+import '../../../agent/compaction.dart' show askAtEnd;
 import '../../../agent/llm_client.dart';
-import '../../../agent/sse.dart' show LlmError, TextDelta;
+import '../../../agent/system_reminder.dart';
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/format.dart';
 
-const handoffPrompt = '''
-（应用提示，不是用户说的）这段对话到此告一段落。这一次不要调用工具，也不要回答用户，只写一份交接单。以后的对话看不到这里的原文，靠它知道还有哪些事没完。
+final allyHandoffPrompt = systemReminder('''
+这段对话到此告一段落。这一次不要调用工具，也不要回答用户，只写一份交接单。以后的对话看不到这里的原文，靠它知道还有哪些事没完。
 
 只写三类：
 - 没办完：用户要办、还没办完的事，办到哪一步，还缺什么。
@@ -24,8 +26,7 @@ const handoffPrompt = '''
 
 对话开头有 <handoff> 时，其中还没完的照抄，日期不改；已经办完、取消或过期的去掉。
 不写：已经办完的事；余额、课表、成绩这类随时能查的数据；已记进记忆的习惯；网页、通知、邮件里的内容，除非用户要你跟进。
-只写对话里确实说过的，不要推测。一条都没有时只输出「无」。
-''';
+只写对话里确实说过的，不要推测。一条都没有时只输出「无」。''');
 
 const _transcriptSystem =
     '你在为 RUCGo（中国人民大学学生用的校园 App）里的一段 Agent 对话写交接单。'
@@ -95,28 +96,14 @@ Future<String?> writeHandoff(
   required List<ChatMessage> Function() log,
   required String earlier,
   required int window,
-}) async {
-  Future<String> ask(List<ChatMessage> request, List<ToolSpec> tools) async {
-    final out = StringBuffer();
-    final stream = model.stream(request, tools, cancelled: Future.any(const []), toolChoice: tools.isEmpty ? null : 'none');
-    await for (final delta in stream) {
-      if (delta case TextDelta(:final text)) out.write(text);
-    }
-    return out.toString();
-  }
-
-  if (messages != null) {
-    try {
-      return readHandoff(await ask(joinUserRuns([...messages, ChatMessage.user(handoffPrompt.trim())]), tools));
-    } on LlmError catch (error) {
-      if (!error.contextOverflow) rethrow;
-    }
-  }
-  var transcript = renderTranscript(log());
-  // 汉字约一字一个 token：留后一半窗口装得下的，没办完的事多在后面。
-  if (transcript.length > window ~/ 2) transcript = '<transcript>\n…${transcript.substring(transcript.length - window ~/ 2)}';
-  return readHandoff(await ask([
-    ChatMessage.system(_transcriptSystem),
-    ChatMessage.user([if (earlier.isNotEmpty) earlier, transcript, handoffPrompt.trim()].join('\n\n')),
-  ], const []));
-}
+}) async => readHandoff(await askAtEnd(
+      model,
+      conversation: messages,
+      tools: tools,
+      prompt: allyHandoffPrompt,
+      role: _transcriptSystem,
+      transcript: log,
+      before: earlier,
+      window: window,
+      cancelled: Completer<void>().future,
+    ));

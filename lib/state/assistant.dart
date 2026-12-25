@@ -20,7 +20,6 @@ import '../miniapp/builder/build_job.dart' show JobsStarter, buildJobsProvider;
 import '../l10n/l10n.dart';
 import '../agent/actions.dart';
 import '../agent/agent_loop.dart';
-import '../agent/agent_session.dart';
 import '../agent/attachments.dart';
 import '../agent/authorization.dart';
 import '../agent/campus/directory.dart';
@@ -32,7 +31,7 @@ import '../agent/hall_filling.dart';
 import '../agent/intent_check.dart' show CheckRecord;
 import '../agent/llm_client.dart';
 import '../agent/mail_draft.dart';
-import '../agent/loop_plugins.dart' show CompactionPlugin;
+import '../agent/chat_handoff.dart';
 import '../agent/mcp/mcp.dart' show McpServer;
 import '../agent/places/saved_places.dart' show savedPlacesFacts;
 import '../agent/opening.dart';
@@ -73,6 +72,7 @@ import 'plugins.dart';
 import 'restore_replies.dart';
 import 'saved_places.dart';
 import 'tasks.dart';
+import '../agent/system_reminder.dart';
 
 export 'assistant_config.dart';
 export 'assistant_data_provider.dart';
@@ -671,10 +671,10 @@ class AssistantChat extends Notifier<ChatState> {
   /// 一样，只有 App 自带的（见 [taskConversation]）。
   Kernel _open(Kernel app) {
     final conversation = switch (_taskLog) {
-      (:final task, log: _, :final agent) => taskConversation(task, agent),
+      (:final task, log: _, :final agent) => taskConversation(task, agent, history: _thread.history),
       null => (profile: ProfilesPlugin.chat, plugins: const <Plugin>[]),
     };
-    return _thread.open(app, conversation.profile, plugins: () => [...conversation.plugins, _compaction()]);
+    return _thread.open(app, conversation.profile, plugins: () => [...conversation.plugins, _handoff()]);
   }
 
   /// 已经写给模型的开头资料，换对话时换新的；重新打开的旧对话从头写一份。
@@ -689,13 +689,10 @@ class AssistantChat extends Notifier<ChatState> {
   /// 正在答的这一问自己就带着完整的开头资料。
   bool _openingAsked = false;
 
-  /// 压缩会去掉对话的第一条，写在那里的资料跟着没了：在摘要后面重写一份最新的。这一问自己
-  /// 带着的，压缩时原样留下，不重复写。
-  CompactionPlugin _compaction() => CompactionPlugin(
-        id: 'remi.compaction.chat',
-        compaction: Compaction(
-          appendix: () async => _openingAsked ? null : [for (final b in await _resources?.call() ?? const <OpeningBlock>[]) b.block].join('\n'),
-        ),
+  /// 交接时在摘要后面重写一份最新的开头资料。这一问自己带着的，原样留下，不重复写。
+  Plugin _handoff() => ChatHandoffPlugin(
+        ownPrompt: task == null,
+        opening: () async => _openingAsked ? null : [for (final b in await _resources?.call() ?? const <OpeningBlock>[]) b.block].join('\n'),
       );
 
   /// 常用地点，只给名字与地点名，坐标留在本机。取不到为空。
@@ -966,7 +963,7 @@ class AssistantChat extends Notifier<ChatState> {
   }
 
   static String? _editedNote(String? before) =>
-      before == null ? null : '（应用提示，不是用户说的）用户把前面的「$before」那条改成了下面这样，之前已经办的按新的要求改。';
+      before == null ? null : systemReminder('用户把前面的「$before」那条改成了下面这样，之前已经办的按新的要求改。');
 
   static const _publishInterval = Duration(milliseconds: 32);
 

@@ -119,7 +119,7 @@ void main() {
                       final planned = check.run.state('planned', () => [false]);
                       if (check is! Answered || planned.first) return next(check);
                       planned.first = true;
-                      return const KeepGoing('（应用提示）照计划做。');
+                      return const KeepGoing('照计划做。');
                     });
                 }),
               ],
@@ -137,7 +137,7 @@ void main() {
     ]);
     final events = await _ask(AgentConversation.open(app, 'planner'), model, box([tool]));
     expect(model.toolChoices, ['none', null, null]);
-    expect(model.requests[1].map((m) => m.content), ['s', '问', '计划：先查 a。', '（应用提示）照计划做。']);
+    expect(model.requests[1].map((m) => m.content), ['s', '问', '计划：先查 a。', '照计划做。']);
     expect(tool.log, ['start a', 'end a']);
     expect(events.last, isA<AgentFinished>());
 

@@ -20,7 +20,6 @@ import '../agent/chat.dart';
 import '../agent/agent_line.dart';
 import '../agent/agents.dart';
 import '../agent/citations.dart';
-import '../agent/context_budget.dart';
 import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/long_answer.dart';
@@ -461,7 +460,7 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   profile: task.spawned ? ProfilesPlugin.general : ProfilesPlugin.task,
   plugins: [
     if (agent?.reports ?? false) AgentReportsPlugin(line),
-    if (task.spawned) ...LongWorkPlugin.all(history),
+    if (task.spawned) LongWorkPlugin.of(history),
   ],
 );
 
@@ -696,7 +695,7 @@ Future<TaskRunResult> _run(
       system: prompt.system,
       tools: box,
       cancelled: running._stopping.future,
-      window: () async => presetWindow(llm.model) ?? defaultContextWindow,
+      window: () => c.read(modelWindowsProvider).of(llm),
       withReasoning: llm.echoesReasoning,
       images: images,
       incoming: incoming,
