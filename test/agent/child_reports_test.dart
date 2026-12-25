@@ -16,6 +16,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/agents.dart';
 import 'package:rucgo/agent/hall_history.dart';
+import 'package:rucgo/agent/live_status.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
@@ -56,6 +57,7 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
+import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -105,6 +107,77 @@ class _Models implements ChatModel {
     }
     yield* model.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
   }
+}
+
+/// 记下进行中的通知。一条都没有时前台服务就停了。
+class _Live implements LiveChannel {
+  _Live(this.told);
+
+  /// 此刻 Remi 写给用户的结果有几条。
+  final int Function() told;
+  final ongoing = <int, LiveNote>{};
+  final titles = <String>{};
+  final texts = <String>{};
+  final pressed = StreamController<(int, String)>.broadcast();
+
+  void close() => unawaited(pressed.close());
+
+  /// 每次停下时，[told] 是多少。
+  final stops = <int>[];
+
+  void _changed(int key, LiveNote? note) {
+    final before = ongoing.isNotEmpty;
+    note == null ? ongoing.remove(key) : ongoing[key] = note;
+    if (before && ongoing.isEmpty) stops.add(told());
+  }
+
+  @override
+  Future<void> show(LiveNote note) async {
+    titles.add(note.title);
+    texts.add(note.text);
+    _changed(note.key, note.ongoing ? note : null);
+  }
+
+  @override
+  Future<void> end(int key) async => _changed(key, null);
+
+  @override
+  Stream<(int, String)> get actions => pressed.stream;
+
+  @override
+  Stream<LiveTap> get taps => const Stream.empty();
+
+  @override
+  Future<LiveTap?> takeLaunchTap() async => null;
+}
+
+/// 与外壳一样，起来时开。
+class _WithLive extends ConsumerStatefulWidget {
+  const _WithLive(this.child);
+
+  final Widget child;
+
+  @override
+  ConsumerState<_WithLive> createState() => _WithLiveState();
+}
+
+class _WithLiveState extends ConsumerState<_WithLive> {
+  late final LiveUpdates _updates;
+
+  @override
+  void initState() {
+    super.initState();
+    _updates = LiveUpdates.start(ref);
+  }
+
+  @override
+  void dispose() {
+    _updates.stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _NoNotify implements CallerNotifier {
@@ -159,6 +232,7 @@ void main() {
   late MemoryTaskStore tasks;
   late FakeNotifications notices;
   late _Models models;
+  late _Live live;
   late DateTime now;
   late BuildJobs jobs;
   late ProviderContainer container;
@@ -180,6 +254,8 @@ void main() {
     tasks = _Tasks();
     notices = FakeNotifications();
     models = _Models();
+    live = _Live(() => models.reports.requests.length);
+    addTearDown(live.close);
     now = DateTime(2026, 12, 23, 11, 32);
     final prefs = MemoryPrefs();
     container = ProviderContainer(
@@ -187,6 +263,7 @@ void main() {
       overrides: [
         assistantConfigProvider.overrideWith(_Ready.new),
         chatModelFactoryProvider.overrideWithValue((_) => models),
+        liveChannelProvider.overrideWithValue(live),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
         chatStoreProvider.overrideWithValue(store),
@@ -345,9 +422,11 @@ void main() {
             localizationsDelegates: L10n.localizationsDelegates,
             supportedLocales: L10n.supportedLocales,
             builder: (_, child) => PluginHost(kernel: kernel, child: child!),
-            home: AppPages.remi.of(
-              AssistantPage(nav: TodayNav(openCard: () {}, openTimetable: () {})),
-              data: RemiPageProps(active: true, openCard: () {}, openTimetable: () {}),
+            home: _WithLive(
+              AppPages.remi.of(
+                AssistantPage(nav: TodayNav(openCard: () {}, openTimetable: () {})),
+                data: RemiPageProps(active: true, openCard: () {}, openTimetable: () {}),
+              ),
             ),
           ),
         ),
@@ -454,6 +533,10 @@ void main() {
     await ask(tester, '帮我找找这学期报销的通知');
     await until(tester, () => find.text('都要').evaluate().isNotEmpty, '选项');
     await _shot(tester, 'g1-general-ask');
+    // 主对话说完了它还在办，办完 Remi 还要写一条：中间前台服务一直开着。
+    expect(live.titles, contains('正在办理「整理报销通知」'));
+    expect(live.texts, contains('正在整理结果'));
+    expect(live.stops, [1]);
 
     final agent = (await container.read(agentsProvider).all()).single;
     expect((agent.type, agent.name, agent.parent), (generalKind, '整理报销通知', 'main'));
@@ -479,8 +562,30 @@ void main() {
     final answered = models.task.requests[1].last;
     expect((answered.role, answered.toolCallId), (ChatRole.tool, 'q1'));
     expect(answered.content, contains('用户原话：都要'));
+    expect(live.stops, [1, 2]);
+    expect(live.ongoing, isEmpty);
     expect(tester.takeException(), isNull);
     await _shot(tester, 'g2-general-done');
+  });
+
+  testWidgets('单独办的事：通知上按「停止」就停下，通知撤掉', (tester) async {
+    await met();
+    await show(tester, Brightness.light);
+    models.gate = Completer();
+    models.chat.script.addAll([
+      [
+        calls([('g1', 'spawn_agent', {'type': 'general', 'description': '整理报销通知', 'prompt': '找出这学期和报销有关的通知'})]),
+      ],
+      tells(['开始找了，找到告诉你。']),
+    ]);
+    await ask(tester, '帮我找找这学期报销的通知');
+    await until(tester, () => find.textContaining('开始找了').evaluate().isNotEmpty, '回答');
+    final note = live.ongoing.values.single;
+    expect(note.title, '正在办理「整理报销通知」');
+    live.pressed.add((note.key, 'stop'));
+    await until(tester, () => live.ongoing.isEmpty, '撤掉');
+    expect(models.reports.requests, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   /// 单独办的一件，从头到尾：卡片、小条、自己的页面、停止、继续、交回文件、改过的只留一张。
@@ -712,6 +817,8 @@ void main() {
       await tester.tap(find.text('20 kWh'));
       await until(tester, () => find.textContaining('电费提醒做好了').evaluate().isNotEmpty, '做好了');
       expect(find.text('30 kWh'), findsNothing);
+      // 等回答时也开着，做完告诉了用户才停。
+      expect(live.stops, [2]);
       expect(find.byType(AppBuildView), findsOneWidget);
       expect(find.text('待添加'), findsOneWidget);
       expect(jsonEncode([for (final m in models.build.requests.last) m.content]), contains('20 kWh'));

@@ -18,13 +18,13 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
-// 写应用、Remi 回答时的「进行中」通知，以及撑着它的前台服务（黑屏后进程不被冻、网络不断）。
+// 写应用、单独办事、Remi 回答时的「进行中」通知，以及撑着它的前台服务（黑屏后进程不被冻、网络不断）。
 //
 // 安卓 16 起这条通知按 Live Updates 的要求发：ProgressStyle 分段进度（一段一个步骤）、状态栏上
 // 的短字（setShortCriticalText）、请求提升（android.requestPromotedOngoing）。系统允许时它
 // 出现在状态栏胶囊、锁屏与通知栏顶上；不允许或更早的系统，就是一条普通的进行中通知。
 //
-// 一条通知对应 Dart 那边的一个键（一个制作、一段 Remi 对话）。有进行中的就开着前台服务，
+// 一条通知对应 Dart 那边的一个键（一个制作、单独办的一件事、一段 Remi 对话）。有进行中的就开着前台服务，
 // 挂在其中一条上；都结束了服务就停。结束时可以换成一条普通通知（做完了、出错了）。
 
 /** 一条通知长什么样，Dart 那边给的。 */
@@ -125,7 +125,12 @@ object LiveNotes {
             if (anchored == null) {
                 // 第一条进行中的：起前台服务，挂在它上面。
                 anchored = spec.key
-                ContextCompat.startForegroundService(context, Intent(context, LiveService::class.java))
+                try {
+                    ContextCompat.startForegroundService(context, Intent(context, LiveService::class.java))
+                } catch (_: IllegalStateException) {
+                    // 安卓 12 起后台不许起前台服务。通知照发，下次更新时再起。
+                    anchored = null
+                }
             }
         } else {
             ongoing.remove(spec.key)

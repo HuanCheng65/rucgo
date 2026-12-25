@@ -1,4 +1,4 @@
-/// 把写应用的制作与 Remi 的回答接到通知栏的进行中通知上（见 lib/agent/live_status.dart）。
+/// 把写应用的制作、单独办的事与 Remi 的回答接到通知栏的进行中通知上（见 lib/agent/live_status.dart）。
 /// 外壳起来时开、关掉时停。
 library;
 
@@ -12,6 +12,7 @@ import '../l10n/l10n.dart';
 import '../miniapp/builder/build_job.dart';
 import '../reminders/reminder_plan.dart';
 import '../state/assistant.dart';
+import '../state/tasks.dart';
 import 'assistant/answer_markdown.dart' show plainAnswer;
 import 'assistant/assistant_labels.dart';
 
@@ -69,6 +70,7 @@ LiveNote? buildWorkingNote(BuildJob job, int key) {
       actions: const [LiveButton('stop', '停止')],
     );
   }
+  if (job.telling && job.asked == null) return _tellingNote(key, '正在制作「${job.name}」', target);
   if (job.asked case final asked?) {
     final options = asked.options;
     // 通知最多三个按钮：选项多于三个时放前两个，第三个「其他」打开 App。
@@ -121,6 +123,32 @@ LiveNote? buildResultNote(BuildJob job, int key) {
     );
   }
   return null;
+}
+
+/// 做完了，结果还没告诉用户：这时也要连着网。
+LiveNote _tellingNote(int key, String title, ReminderTarget target) => LiveNote(
+      key: key,
+      title: title,
+      text: '正在整理结果',
+      target: target,
+      chip: '整理中',
+      indeterminate: true,
+    );
+
+/// 主对话交代、单独办的一件事此刻的样子。[running] 为空是办完了，正在告诉用户。
+LiveNote spawnedNote(String name, RunningTask? running, int key, L10n l10n) {
+  final title = '正在办理「$name」';
+  if (running == null) return _tellingNote(key, title, const OpenRemi());
+  final step = running.reply?.steps.where((s) => s.run == null).lastOrNull;
+  return LiveNote(
+    key: key,
+    title: title,
+    text: step == null ? '正在思考' : stepDone(l10n, step.topic),
+    target: const OpenRemi(),
+    chip: '办理中',
+    indeterminate: true,
+    actions: const [LiveButton('stop', '停止')],
+  );
 }
 
 /// Remi 这一问此刻的样子。
@@ -187,24 +215,31 @@ String _plain(String text) {
 
 const remiKey = 1;
 
-/// 盯着制作与 Remi，发、改、撤通知；处理通知上不打开 App 的按钮。
+/// 盯着制作、单独办的事与 Remi，发、改、撤通知；处理通知上不打开 App 的按钮。
 class LiveUpdates {
   LiveUpdates._(this._ref, this._channel);
 
   final WidgetRef _ref;
   final LiveChannel _channel;
   final _slots = <String, (LiveSlot, BuildJob)>{};
+
+  /// 单独办的事，按任务编号。
+  final _spawned = <String, ({LiveSlot slot, String name})>{};
+  final _watched = <RunningTask>{};
   var _nextKey = 10;
   late final LiveSlot _remi = LiveSlot(_channel, remiKey);
   StreamSubscription<(int, String)>? _actions;
   ProviderSubscription<ChatState>? _chat;
   BuildJobs? _jobs;
+  RunningTasks? _tasks;
 
   static LiveUpdates start(WidgetRef ref) {
     final live = LiveUpdates._(ref, ref.read(liveChannelProvider));
     final BuildJobs jobs = ref.read(buildJobsProvider);
     live._jobs = jobs;
     jobs.onJobChanged = live._onJob;
+    final RunningTasks tasks = ref.read(runningTasksProvider);
+    live._tasks = tasks..addListener(live._onTasks);
     live._actions = live._channel.actions.listen(live._onAction);
     live._chat = ref.listenManual(assistantChatProvider, (_, next) => live._onChat(next));
     return live;
@@ -216,6 +251,27 @@ class LiveUpdates {
       slot.working(note);
     } else {
       slot.finished(buildResultNote(job, slot.key));
+    }
+  }
+
+  void _onTasks() {
+    final tasks = _tasks!;
+    _watched.removeWhere((r) => tasks.find(r.task.id) != r);
+    for (final id in tasks.handling) {
+      final running = tasks.find(id);
+      if (running != null && running.task.spawned) {
+        _spawned[id] ??= (slot: LiveSlot(_channel, _nextKey++), name: running.task.name);
+        if (_watched.add(running)) running.addListener(_onTasks);
+      }
+      if (_spawned[id] case (:final slot, :final name)?) {
+        slot.working(spawnedNote(name, running, slot.key, lookupL10n(const Locale('zh'))));
+      }
+    }
+    // 结果的那条通知由办它的一方发。
+    for (final id in [..._spawned.keys.where((id) => !tasks.handling.contains(id))]) {
+      _spawned.remove(id)!.slot
+        ..finished()
+        ..dispose();
     }
   }
 
@@ -231,6 +287,10 @@ class LiveUpdates {
     final (key, action) = event;
     if (key == remiKey) {
       if (action == 'stop') _ref.read(assistantChatProvider.notifier).stop();
+      return;
+    }
+    if (_spawned.entries.where((e) => e.value.slot.key == key).firstOrNull case final spawned?) {
+      if (action == 'stop') _tasks!.find(spawned.key)?.stop();
       return;
     }
     final job = _slots.values.where((e) => e.$1.key == key).firstOrNull?.$2;
@@ -251,6 +311,13 @@ class LiveUpdates {
     if (_jobs?.onJobChanged == _onJob) _jobs?.onJobChanged = null;
     unawaited(_actions?.cancel());
     _chat?.close();
+    _tasks?.removeListener(_onTasks);
+    for (final running in _watched) {
+      running.removeListener(_onTasks);
+    }
+    for (final (:slot, name: _) in _spawned.values) {
+      slot.dispose();
+    }
     for (final (slot, _) in _slots.values) {
       slot.dispose();
     }

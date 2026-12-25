@@ -204,7 +204,12 @@ Future<void> tellTask(
   required TaskOutlet outlet,
   required L10n l10n,
 }) async {
-  await TaskRunner(await _env(container, outlet, l10n, onSeen: onSeen)).tell(id, message, pressed: pressed);
+  final running = container.read(runningTasksProvider)._begin(id);
+  try {
+    await TaskRunner(await _env(container, outlet, l10n, onSeen: onSeen)).tell(id, message, pressed: pressed);
+  } finally {
+    running._over(id);
+  }
   container.invalidate(tasksProvider);
 }
 
@@ -283,6 +288,23 @@ class RunningTasks extends ChangeNotifier {
 
   /// 这次打开 App 以后办完过的，最后那次怎么结束的。
   TaskRunEnd? ended(String id) => _ends[id];
+
+  /// 主对话叫它办的，从收到那条消息到结果告诉了用户为止，各有几条。
+  final _handling = <String, int>{};
+
+  Iterable<String> get handling => _handling.keys;
+
+  RunningTasks _begin(String id) {
+    _handling.update(id, (n) => n + 1, ifAbsent: () => 1);
+    notifyListeners();
+    return this;
+  }
+
+  void _over(String id) {
+    final left = _handling[id]! - 1;
+    left == 0 ? _handling.remove(id) : _handling[id] = left;
+    notifyListeners();
+  }
 
   /// 停下来，等这一次记完。没在办的立即返回。
   Future<void> halt(String id) async {

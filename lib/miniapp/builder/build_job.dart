@@ -256,6 +256,10 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
 
   bool get running => _stop != null;
 
+  /// 停下了，结果正在告诉上级。
+  bool get telling => _telling;
+  bool _telling = false;
+
   /// 网页上等用户确认的那一步；没有为空。
   WebConfirm? confirming;
 
@@ -553,6 +557,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
       error = buildErrorText(e);
     } finally {
       _stop = null;
+      _telling = _tellsNow && !stoppedHere;
       confirming?.answer(false);
       confirming = null;
       preview.held = false;
@@ -566,7 +571,15 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
     // 停下时还没看到的，由送来的那一处接着说（见 [deliver]），这时不算停下；用户叫停的不再办。
     final more = line.waiting && !stoppedHere;
     line.close(ok: true, dropped: stoppedHere);
-    more ? line.flush() : await _report(line, before: before, stopped: stoppedHere);
+    try {
+      more ? line.flush() : await _report(line, before: before, stopped: stoppedHere);
+    } finally {
+      // 上级又叫它接着做的，等那一轮自己停下。
+      if (_telling && !running) {
+        _telling = false;
+        if (hasListeners) notifyListeners();
+      }
+    }
   }
 
   /// 界面上的项存到第几个了。
