@@ -87,6 +87,9 @@ class _Models implements ChatModel {
 
   /// 给了就让单独办的那件事停在下一次请求上，等它完成。
   Completer<void>? gate;
+
+  /// 名字是这个的那件，一直停在第一次请求上，叫停才结束。
+  String? held;
   final build = ScriptedModel([]);
 
   ScriptedModel _of(List<ChatMessage> messages) {
@@ -103,6 +106,10 @@ class _Models implements ChatModel {
     ResponseFormat? format,
   }) async* {
     final model = _of(messages);
+    if (held case final held? when identical(model, task) && messages.any((m) => m.content.contains(held))) {
+      await cancelled;
+      throw const ChatCancelled();
+    }
     if (gate case final gate? when identical(model, task)) {
       var stopped = false;
       await Future.any([gate.future, cancelled.then((_) => stopped = true)]);
@@ -391,7 +398,7 @@ void main() {
       expect((await report(taskReport('周四、周五都有空')))!.said, isNull);
       final back = (await posted()).single;
       expect(back.text, isEmpty);
-      expect(back.children, isEmpty);
+      expect(back.children.single.id, taskReport('').part!.id, reason: '记着是哪件，以后一起说');
       expect(models.reports.requests.first.last.content, contains('同一件事只退回一次'));
 
       now = now.add(const Duration(minutes: 5));
@@ -414,6 +421,41 @@ void main() {
       expect((await report(taskReport('换 410 吗？', outcome: ChildOutcome.asking)))!.said, '310 约满了，换 410 可以吗？');
       expect(models.reports.requests.last.last.content, contains('在等用户决定'));
     });
+  });
+
+  test('同一句话分出来的几件：先办完的不说，等齐了一起说，两件的结果都放出来', () async {
+    await container.read(pluginKernelProvider).install(container.read(_plugin));
+    await met();
+    final agents = container.read(agentsProvider);
+    final said = UserWords(text: '整理两个学院今年入职的老师', at: now);
+    Future<AgentMessage> result(String subject, String name, UserWords asked) async {
+      final agent = await agents.start(AgentRequest(type: generalKind, name: name, subject: subject, asked: asked));
+      return AgentMessage(
+        from: agent.id,
+        to: 'main',
+        part: ChildPart(kind: generalKind, id: subject, name: name, outcome: ChildOutcome.done, agent: agent.id),
+        key: '$subject@1',
+        text: '**$name**\n${'甲老师，研究方向是数据库。\n' * 20}',
+        at: now,
+      );
+    }
+
+    final other = await result('0', '别的事', UserWords(text: '别的', at: now.subtract(const Duration(hours: 1))));
+    final a = await result('1', '信息学院', said);
+    final b = await result('2', '统计学院', said);
+    models.reports.script.addAll([
+      [done],
+      [done],
+      tells(['两个学院都整理好了。']),
+    ]);
+    for (final message in [other, a]) {
+      expect((await report(message))!.said, isNull);
+      now = now.add(const Duration(minutes: 1));
+    }
+    expect((await report(b))!.said, '两个学院都整理好了。');
+    final told = (await posted()).last;
+    expect([for (final c in told.children) c.name], ['信息学院', '统计学院']);
+    expect(told.children.every((c) => c.report.isNotEmpty), isTrue);
   });
 
   test('没启用 Ally：没有人收，只在原处', () async {
@@ -596,6 +638,83 @@ void main() {
     expect(live.ongoing, isEmpty);
     expect(tester.takeException(), isNull);
     await _shot(tester, 'g2-general-done');
+  });
+
+  testWidgets('查完接着写：每一问带上办到哪，收到结果就启动下一件，不用办了就停下', (tester) async {
+    await met();
+    await show(tester, Brightness.light);
+    final gate = models.gate = Completer<void>();
+    models.chat.script.addAll([
+      [
+        calls([('g1', 'spawn_agent', {'type': 'general', 'description': '整理报销通知', 'prompt': '找出这学期和报销有关的通知'})]),
+      ],
+      tells(['开始找了，找到后写说明。']),
+    ]);
+    const words = '找出这学期报销的通知，再照着它写一份报销说明';
+    await ask(tester, words);
+    expect(models.chat.requests.first.last.content, isNot(contains('<running>')), reason: '没有在办的事不写');
+
+    models.gate = Completer<void>();
+    models.task.script.addAll([
+      [
+        calls([
+          ('t1', 'todo', {
+            'items': [
+              {'text': '找出相关通知', 'status': 'in_progress'},
+              {'text': '核对截止时间', 'status': 'pending'},
+            ],
+          }),
+        ]),
+      ],
+      [calls([('s1', 'message_agent', {'message': '共 2 条，最近的 12 月 30 日截止。', 'to': 'main'})])],
+      [done],
+    ]);
+    final second = models.gate!;
+    gate.complete();
+    await until(tester, () => models.task.requests.isNotEmpty, '列出步骤');
+    final first = (await container.read(agentsProvider).all()).single;
+    now = now.add(const Duration(minutes: 4));
+    models.chat.script.add(tells(['还在找相关通知。']));
+    await ask(tester, '做到哪了');
+    expect(
+      models.chat.requests.last.last.content,
+      contains('<running>\n- ${first.id}「整理报销通知」，已用 4 分钟，正在做：找出相关通知（第 1 步，共 2 步）\n</running>'),
+    );
+
+    // 只启动了、没有告诉用户的，提醒一次。
+    models.reports.script.addAll([
+      [
+        calls([('g2', 'spawn_agent', {'type': 'general', 'description': '写报销说明', 'prompt': '照 2 条通知写报销说明'})]),
+      ],
+      [done],
+      tells(['共 2 条通知，最近的 12 月 30 日截止。我接着写说明。']),
+    ]);
+    models.held = '照 2 条通知写报销说明';
+    models.gate = null;
+    second.complete();
+    await until(tester, () => find.textContaining('我接着写说明').evaluate().isNotEmpty, '说了结果');
+    expect(models.reports.requests.last.last.content, contains('你启动了「写报销说明」，用户还不知道'));
+    final next = (await container.read(agentsProvider).all()).last;
+    expect((next.name, next.parent, next.asked), ('写报销说明', 'main', first.asked));
+    expect([for (final c in (await posted()).last.children) (c.name, c.outcome)],
+        [('整理报销通知', ChildOutcome.done), ('写报销说明', ChildOutcome.started)]);
+    // 授权只看用户的原话，那句话是交代这件事的那一句。
+    final task = (await tasks.all()).singleWhere((t) => t.name == '写报销说明');
+    expect([for (final w in task.instruction) w.text], [instruction.text, words, '做到哪了']);
+    await _shot(tester, 'k1-next');
+
+    models.chat.script.addAll([
+      [calls([('x1', 'stop_agent', {'agent_id': next.id})])],
+      tells(['好，说明不写了。']),
+    ]);
+    final told = models.reports.requests.length;
+    await ask(tester, '说明不用写了');
+    await until(tester, () => live.ongoing.isEmpty, '停下');
+    expect(models.chat.requests.last.last.content, contains('已停止「写报销说明」'));
+    expect(models.reports.requests.length, told, reason: '停下的不再来说');
+    await settle(tester, 120);
+    await _shot(tester, 'k2-stopped');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('单独办的事：通知上按「停止」就停下，通知撤掉', (tester) async {

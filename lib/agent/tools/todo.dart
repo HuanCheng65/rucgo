@@ -47,6 +47,12 @@ class WorkStep {
       };
 }
 
+/// 清单上正在做的一步，写给别的模型看：「核对入职时间（第 3 步，共 4 步）」。没有正在做的为空。
+String? activeStep(List<WorkStep> steps) => switch (steps.indexWhere((s) => s.active)) {
+      -1 => null,
+      final i => '${steps[i].text}（第 ${i + 1} 步，共 ${steps.length} 步）',
+    };
+
 /// 压缩以后接在摘要后面的清单。
 List<String> stepsState(List<WorkStep> steps) => [
       '步骤：',
@@ -59,8 +65,11 @@ class WorkSteps {
   WorkSteps({required this.nudgeAfter, List<ChatMessage> history = const []}) : _all = _last(history);
 
   /// 停下以后接着办的，从历史里最后一次更新接上。
-  static List<WorkStep> _last(List<ChatMessage> history) {
-    for (final call in history.reversed.expand((m) => m.toolCalls.reversed)) {
+  static List<WorkStep> _last(List<ChatMessage> history) => stepsIn(history.reversed.expand((m) => m.toolCalls.reversed));
+
+  /// 几次调用里最后更新成的清单，[calls] 后做的在前。没有列过为空。
+  static List<WorkStep> stepsIn(Iterable<ToolCall> calls) {
+    for (final call in calls) {
       if (call.name != todoName) continue;
       try {
         return WorkStep.read(ToolArgs.parse(call.arguments).raw['items']);

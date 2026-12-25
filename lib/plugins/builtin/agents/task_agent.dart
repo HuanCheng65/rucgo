@@ -11,10 +11,14 @@ import '../../../agent/agent_line.dart';
 import '../../../agent/agents.dart';
 import '../../../agent/attachments.dart' show freshFile;
 import '../../../agent/tasks/task.dart';
+import '../../../agent/results.dart' show StepsTopic;
 import '../../../agent/tool.dart' show ToolUnavailable;
+import '../../../agent/tools/todo.dart' show WorkSteps, activeStep;
 import '../../../background/refresh.dart' show tellTaskFromChat;
-import '../../../state/assistant.dart' show assistantClockProvider;
+import '../../../state/assistant.dart' show StepView, assistantClockProvider;
+import '../../../state/dependencies.dart' show reminderSchedulerProvider;
 import '../../../state/tasks.dart';
+import '../../../ui/assistant/assistant_labels.dart' show stepDone;
 import '../../../ui/assistant/child_looks.dart';
 import '../../../ui/assistant/task_child.dart';
 import '../../kernel.dart';
@@ -91,7 +95,7 @@ class TaskAgentPlugin extends Plugin {
         to: record.id,
         at: record.at,
         text: request.prompt,
-        words: request.words.lastOrNull,
+        words: request.asked,
         files: _given.remove(record.subject) ?? const [],
       ),
     ),
@@ -130,7 +134,8 @@ class _TaskAgent implements RunningAgent {
   @override
   String get name => _task.name;
 
-  AgentLine? get _line => _ref.read(runningTasksProvider).find(subject)?.line;
+  RunningTask? get _running => _ref.read(runningTasksProvider).find(subject);
+  AgentLine? get _line => _running?.line;
 
   @override
   DateTime? get since => _line?.since;
@@ -138,6 +143,21 @@ class _TaskAgent implements RunningAgent {
   /// 停下来问的话在主对话里，任务自己不停在那里。
   @override
   String? get question => null;
+
+  @override
+  String? get step {
+    final steps = _running?.reply?.steps.toList().reversed ?? const <StepView>[];
+    final now = steps.where((s) => !s.speech && s.topic is! StepsTopic).firstOrNull;
+    return activeStep(WorkSteps.stepsIn([for (final s in steps) s.call])) ??
+        (now == null ? null : stepDone(_ref.read(reminderSchedulerProvider).l10n, now.topic));
+  }
+
+  @override
+  bool stop() {
+    final running = _running;
+    running?.stop();
+    return running != null;
+  }
 
   @override
   Future<void> deliver(AgentMessage message, {required void Function() onSeen}) async {

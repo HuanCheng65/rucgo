@@ -73,6 +73,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       BuildAppTopic() => '制作应用',
       SpawnTopic(:final what) => what.isEmpty ? '开始办理' : what,
       PassOnTopic() => '转达要求',
+      StopTopic() => '停止办理',
       TellMainTopic() => '告诉主对话',
       StepsTopic() => '更新步骤',
       FileTopic(action: FileAction.bash, what: final String w) => w,

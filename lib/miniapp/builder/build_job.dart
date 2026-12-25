@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../agent/tools/todo.dart' show WorkStep;
+import '../../agent/tools/todo.dart' show WorkStep, activeStep;
 import '../../agent/agent_run.dart' show AuthorizeRequest, agentAuthorize;
 import '../../agent/authorization.dart' hide Consequence;
 import '../../agent/authorization.dart' as authz show Consequence;
@@ -403,6 +403,9 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
   String? get question => running ? null : asked?.question;
 
   @override
+  String? get step => running ? activeStep(todos) ?? items.whereType<BuildStep>().lastOrNull?.title : null;
+
+  @override
   Future<void> deliver(AgentMessage message, {required void Function() onSeen}) async {
     // 正在做的当场看到；没赶上这一轮的，停稳了接着说。
     for (var line = _line; line != null; line = _line) {
@@ -627,7 +630,13 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
   Future<AuthSession?> _auth() async =>
       _thread.auth ??= await _jobs.authorization?.call(checkRecordOf(_thread.log));
 
-  void stop() => _stop?.complete();
+  @override
+  bool stop() {
+    final stop = _stop;
+    if (stop == null) return false;
+    if (!stop.isCompleted) stop.complete();
+    return true;
+  }
 
   /// 编译草稿换上预览。编译不过就留着上一份。
   Future<void> refreshPreview() async {

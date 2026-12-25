@@ -657,6 +657,7 @@ IconData _icon(StepView step) => switch (step.topic) {
       PlaceSaveTopic() => Icons.bookmark_add_outlined,
       BuildAppTopic() => Icons.grid_view_rounded,
       SpawnTopic() => Icons.play_circle_outline_rounded,
+      StopTopic() => Icons.stop_circle_outlined,
       PassOnTopic() || TellMainTopic() => Icons.reply_rounded,
       FileTopic(action: FileAction.bash) => Icons.terminal_rounded,
       FileTopic() => Icons.description_outlined,

@@ -86,6 +86,7 @@ class Agents implements AgentSpawner {
     required String description,
     required String prompt,
     List<UserWords> words = const [],
+    UserWords? asked,
     List<File> files = const [],
   }) async {
     final found = _type(type);
@@ -93,22 +94,38 @@ class Agents implements AgentSpawner {
       throw ToolArgumentError('没有叫 $type 的 Agent');
     }
     if (files.isNotEmpty && found.accept == null) throw const ToolArgumentError(_noFiles);
-    final request =
-        AgentRequest(type: type, name: description, subject: '', prompt: prompt, words: words, files: files);
+    final request = AgentRequest(
+      type: type,
+      name: description,
+      subject: '',
+      prompt: prompt,
+      words: words,
+      asked: asked ?? words.lastOrNull,
+      files: files,
+    );
     final ready = request.copyWith(subject: await found.prepare!(request));
     final record = await start(ready);
     found.run!(record, ready);
     return record;
   }
 
-  /// 正在办的、停下来等用户回答的，[before] 以后才启动的不算。
-  Future<List<(AgentRecord, RunningAgent)>> unfinished({required DateTime before}) async {
+  @override
+  Future<String> stop(String id) async {
+    final record = await find(id) ?? (throw ToolArgumentError('没有编号为 $id 的 Agent'));
+    final agent = await _type(record.type)?.find(record.subject);
+    return agent?.stop() ?? false
+        ? '已停止「${record.name}」，不会再发来结果。同一个要求中有先办完、还没有告诉用户的，现在告诉用户。'
+        : '「${record.name}」没有在办理，不用停止。';
+  }
+
+  /// 正在办的、停下来等用户回答的。
+  Future<List<(AgentRecord, RunningAgent)>> unfinished() async {
     final known = await all();
     return [
       for (final type in _kernel.get(agentTypes, null))
         for (final agent in type.active())
           if (known.where((a) => a.type == type.id && a.subject == agent.subject).lastOrNull case final record?
-              when record.reports && record.at.isBefore(before))
+              when record.reports)
             (record, agent),
     ];
   }
@@ -157,6 +174,7 @@ class Agents implements AgentSpawner {
       subject: request.subject,
       parent: request.parent ?? AgentAddress.user,
       at: now,
+      asked: request.asked?.at,
     );
     await _records.put(id, record.toJson());
     return record;
@@ -212,10 +230,10 @@ class _MainOutbox implements AgentOutbox {
   /// 它最近一次在主对话里问了用户、还没有回答：用户这句话回答的就是那个问题。
   String? _asked(AgentRecord record) {
     for (final e in _agents._ref.read(assistantChatProvider.notifier).events.reversed) {
-      if (e is! MessagePosted) continue;
+      if (e is! MessagePosted || e.text.isEmpty) continue;
       final part = e.children.where((c) => c.kind == record.type && c.id == record.subject).firstOrNull;
       if (part == null) continue;
-      return part.outcome == ChildOutcome.asking && e.text.isNotEmpty ? e.text : null;
+      return part.outcome == ChildOutcome.asking ? e.text : null;
     }
     return null;
   }

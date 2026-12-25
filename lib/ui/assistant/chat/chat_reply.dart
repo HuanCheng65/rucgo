@@ -240,7 +240,7 @@ class ChatReply extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ChildHeader(parts: reply.children, at: reply.started),
+        ChildHeader(parts: [for (final c in reply.children) if (c.outcome != ChildOutcome.started) c], at: reply.started),
         Padding(
           padding: inset.copyWith(top: Gap.s),
           child: ChatAnswer(text: reply.answer, streaming: false, citations: Citations.of(reply.answer, (_) => null), onCite: (_) {}),

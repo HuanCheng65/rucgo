@@ -20,13 +20,14 @@ import '../../../agent/chat_store.dart' show ChatStore, ChatSummary, chatHistory
 import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
 import '../../../agent/llm_client.dart' show LlmConfig;
 import '../../../agent/model_usage.dart';
-import '../../../agent/speech.dart' show tellUserName;
 import '../../../agent/sse.dart' show ChatDelta;
+import '../../../agent/tasks/task.dart' show UserWords;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
 import '../../../agent/tools/build_app.dart' show BuildAppTool;
 import '../../../agent/tools/message_agent.dart';
 import '../../../agent/tools/spawn_agent.dart';
+import '../../../agent/tools/stop_agent.dart';
 import '../../../agent/tools/tell_user.dart';
 import '../../../reminders/reminder_plan.dart' show ReminderKind;
 import 'chats.dart';
@@ -57,10 +58,10 @@ const _earlierSection = '''
 - <earlier>：最近三天和用户的对话，只在对话开头出现一次，用来接上话题、认出「那个」「刚才说的」指什么。其中的数据可能过时，使用前重新查询，编号已失效（Agent 的编号除外）。用户当时同意办理的只算当时那一次；当时说过不要做的仍然有效。更早的对话用 conversation_search 查。
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
-- <running>：对话开始时还没有办完的 Agent，每行开头是编号。
+- <running>：正在办理的事，写着编号、名称、已用时间和正在做的一步。用户问进度时照它回答，不去问 Agent，不估计还要多久。
 - <replying_to>：用户这条消息回复的是对话中的哪一条，内容是那条的原文。带有 agent 编号的是单独办理的事：用户要更改或继续时，用 message_agent 发给这个编号；只是提问、你已经知道答案的，直接回答。
 - 没有 <replying_to> 时，按内容判断用户说的是哪件事。有两件以上都说得通时，用 ask_user 问一次。
-- 自动任务和 spawn_agent 启动的 Agent 在后台运行，有结果或需要用户决定时会发消息给你。用户看不到这些消息，由你告诉用户。用户回答了它的问题，或要更改要求时，用 message_agent 转达，不加用户没有说过的要求。
+- 自动任务和 spawn_agent 启动的 Agent 在后台运行，有结果或需要用户决定时会发消息给你。用户看不到这些消息，由你告诉用户。用户回答了它的问题，或要更改要求时，用 message_agent 转达，不加用户没有说过的要求。用户说不用办了，用 stop_agent 停止。
 ''';
 
 /// 对话里几件事交替着说时的写法，接在 `<response_style>` 后面。
@@ -167,10 +168,19 @@ class AllyPlugin extends Plugin {
               if (type.use != null) type,
           ]),
           const MessageAgentTool(),
+          const StopAgentTool(),
           const TellUserTool(),
           const ReactTool(),
         ],
         order: ToolOrder.conversation,
+      )
+      // 正在办的几件随时在变，跟着每一问说，不写进系统提示。
+      ..after(
+        agentPromptTurn,
+        (sections, _) async => [
+          ...sections,
+          if (await _running() case final text when text.isNotEmpty) PromptSection('running', text),
+        ],
       )
       // 没有上级的，上级是主对话：结果先交给 Remi，由它告诉用户。
       ..before(agentStart, (request) => request.parent == null ? request.copyWith(parent: AgentAddress.main) : request)
@@ -199,13 +209,17 @@ class AllyPlugin extends Plugin {
       );
   }
 
-  /// 另起一段时还没有办完的几件，前面的内容不再带上，列一次。
-  Future<String> _running(DateTime before) async {
+  /// 此刻还没有办完的几件，没有为空串。
+  Future<String> _running() async {
+    final now = _now();
     final lines = [
-      for (final (record, agent) in await _ref.read(agentsProvider).unfinished(before: before))
-        '- ${record.id}「${agent.name}」，${switch (agent.question) {
-          final question? => '等用户回答：$question',
-          null => '正在办理',
+      for (final (record, agent) in await _ref.read(agentsProvider).unfinished())
+        '- ${record.id}「${agent.name}」，${switch (agent) {
+          RunningAgent(:final question?) => '等用户回答：$question',
+          RunningAgent(:final since, :final step) => [
+              '已用 ${_spent(now.difference(since ?? now))}',
+              if (step != null) '正在做：$step',
+            ].join('，'),
         }}',
     ];
     return lines.isEmpty ? '' : '<running>\n${lines.join('\n')}\n</running>';
@@ -231,6 +245,11 @@ class AllyPlugin extends Plugin {
       (:final conversation, :final system, :final tools) when open && conversation == id => (system: system, tools: tools),
       _ => await _prompt(),
     };
+    final words = await _ref.read(conversationsProvider).words([
+      for (final q in earlier.questions)
+        if (q.conversation != id) q,
+    ]);
+    final running = await _running();
     final messages = _closed(history);
     return (
       model: model,
@@ -241,11 +260,16 @@ class AllyPlugin extends Plugin {
         ...withEarlier(messages, earlier.text),
       ],
       tools: tools,
-      notes: notes,
+      notes: [...notes, if (running.isNotEmpty) running],
+      posted: open
+          ? chat.events.whereType<MessagePosted>().toList()
+          : [for (final e in log) if (e is PostedEntry) MessagePosted.of(e)],
+      words: open ? chat.words : _wordsIn(log.whereType<ChatTurnEntry>()),
+      earlier: _wordsIn(words.values),
     );
   }
 
-  /// 这段还没有发出过：照新的一段那样组。工具只给用得上的两个。
+  /// 这段还没有发出过：照新的一段那样组。工具只给用得上的几个。
   Future<({ChatMessage system, List<ToolSpec> tools})> _prompt() async {
     final conversation = AgentConversation.open(_ref.read(pluginKernelProvider), ProfilesPlugin.chat);
     try {
@@ -255,7 +279,7 @@ class AllyPlugin extends Plugin {
       );
       return (
         system: prompt.system,
-        tools: [for (final t in prompt.tools) if (t.name == messageAgentName || t.name == tellUserName) t.spec],
+        tools: [for (final t in prompt.tools) if (reportTools.contains(t.name)) t.spec],
       );
     } finally {
       conversation.close();
@@ -335,9 +359,8 @@ class AllyPlugin extends Plugin {
     }
     final words = pickEarlier(logs, before: before);
     final handoff = await _handoff([for (final c in all) c.id], logs, before: before);
-    final running = await _running(before);
     return EarlierWords(
-      text: [?handoff?.block, words.text, running].where((t) => t.isNotEmpty).join('\n'),
+      text: [?handoff?.block, words.text].where((t) => t.isNotEmpty).join('\n'),
       questions: words.questions,
       chats: {...?handoff?.sources, ...words.chats},
     );
@@ -346,7 +369,7 @@ class AllyPlugin extends Plugin {
   /// 给主动说话的那几次看的：先把最近那段的交接单写好，再照新的一段那样带。
   Future<String> _recent() async {
     if ((await _mine()).firstOrNull case final last?) await _write(last.id);
-    return (await _pick('', before: _now())).text;
+    return [(await _pick('', before: _now())).text, await _running()].where((t) => t.isNotEmpty).join('\n');
   }
 
   /// [before] 以前最后写好、还能用的一份。抄过用户删掉的对话的不能用；因为过了保存期限才没有的不算删掉。
@@ -420,6 +443,20 @@ class AllyPlugin extends Plugin {
     }
   }
 }
+
+/// 「不到 1 分钟」「12 分钟」「1 小时 5 分钟」。
+String _spent(Duration d) => switch ((d.inHours, d.inMinutes % 60)) {
+      (0, 0) => '不到 1 分钟',
+      (0, final m) => '$m 分钟',
+      (final h, 0) => '$h 小时',
+      (final h, final m) => '$h 小时 $m 分钟',
+    };
+
+/// 几问里用户的原话。只发了文件的没有。
+List<UserWords> _wordsIn(Iterable<ChatTurnEntry> turns) => [
+      for (final e in turns)
+        if (e.question.isNotEmpty) UserWords(text: e.question, at: e.at, question: e.asked),
+    ];
 
 /// 停在一次没有结果的工具调用上（被停下的）时，去掉那次调用，否则请求不成立。
 List<ChatMessage> _closed(List<ChatMessage> history) => switch (history.lastOrNull) {

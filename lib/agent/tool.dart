@@ -219,7 +219,7 @@ class ToolContext {
   /// 给别的 Agent 或主对话发消息的口子（message_agent）。用户正看着 Agent 的对话时为空：直接说就行。
   final AgentOutbox? outbox;
 
-  /// 启动 Agent 的口子（spawn_agent）。只有主对话有。
+  /// 启动、停止 Agent 的口子（spawn_agent、stop_agent）。只有主对话有。
   final AgentSpawner? spawner;
 
   final AmapClient Function(String key) _amapClient;

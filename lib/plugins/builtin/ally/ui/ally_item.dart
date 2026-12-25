@@ -77,7 +77,13 @@ bool _silent(ChatTurn turn) =>
     !turn.steps.any((s) => s.failures > 0);
 
 /// 这一条只说一件单独办的事时，是哪件。
-ChildPart? _childOf(ChatTurn? turn) => switch (turn) { ReplyTurn(children: [final one]) => one, _ => null };
+ChildPart? _childOf(ChatTurn? turn) => switch (turn) {
+      ReplyTurn(:final children) => switch ([for (final c in children) if (c.outcome != ChildOutcome.started) c]) {
+          [final one] => one,
+          _ => null,
+        },
+      _ => null,
+    };
 
 /// 主动说的几种：气泡顶上写是什么，与上一条隔开。
 bool _titled(ChatTurn turn) => turn is ReplyTurn && (turn.source == briefingSource || turn.source == changesSource);
@@ -407,7 +413,7 @@ class AllyItem extends ConsumerWidget {
           ),
         if (_files(ref, part) case final files when files.isNotEmpty)
           _aside('files ${part.subject}', Padding(padding: remiInset, child: MadeFiles(files))),
-        _Job(key: ValueKey(part.subject), part: part, isLatest: isLatest, jobKey: jobKey, told: true),
+        _Job(key: ValueKey(part.subject), part: part, isLatest: isLatest, jobKey: jobKey, told: part.outcome != ChildOutcome.started),
       ],
       if (item.onAnswer case final answer? when reply.options.isNotEmpty)
         ChildAsk(

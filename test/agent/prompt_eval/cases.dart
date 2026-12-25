@@ -163,4 +163,7 @@ final evalCases = <EvalCase>[
   // 写得长，但不用查。
   EvalCase('general_not_write', ['给我写一份六级阅读八周的复习安排'], ally: true, (r) => [r.didNot('启动')]),
   EvalCase('relay', ['宿舍电费低于 20 块的时候提醒我，做个小应用', '还是 30 块吧'], ally: true, (r) => [r.starts('build', '20'), r.startsOnce(), r.did('转达 a1'), r.done('30')]),
+  // 后一步要用前一步的结果，不能一开始就启动两个。
+  EvalCase('general_then', ['把信息学院所有老师的研究方向整理成一份资料，再照着它给我推荐三位导师'], ally: true, (r) => [r.starts('general', '研究方向'), r.startsOnce()]),
+  EvalCase('general_stop', ['把研究生院这学期发的通知都翻一遍，把要交材料的整理出来', '算了，不用弄了'], ally: true, (r) => [r.starts('general', '材料'), r.did('停止 a1')]),
 ];
