@@ -202,6 +202,7 @@ void main() {
       const ali = 'dashscope.aliyuncs.com';
       expect(_book.costOf(_record(host: ali, model: 'qwen-plus', input: 0, output: 1000000)), 2);
       expect(_book.costOf(_record(host: ali, model: 'qwen-plus', input: 0, output: 1000000, thinking: true)), 8);
+      expect(_book.costOf(_record(host: ali, model: 'qwen3.8-flash', input: 0, output: 1000000, thinking: true)), 2.7);
       expect(_book.costOf(_record(host: 'api.openai.com', model: 'gpt-5.4-mini')), closeTo(0.75 * 6.8, 1e-9));
       expect(_book.costOf(_record(host: 'example.com')), isNull, reason: '别家转发的同名模型价格不同');
     });
