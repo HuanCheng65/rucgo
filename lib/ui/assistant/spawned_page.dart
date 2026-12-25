@@ -27,6 +27,7 @@ import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../failure.dart';
 import '../today/tiles/tile_specs.dart' show TodayNav;
+import 'answer_markdown.dart' show plainText;
 import 'chat/chat_frame.dart';
 import 'chat/chat_input.dart';
 import 'chat/chat_motion.dart';
@@ -46,20 +47,23 @@ import 'work_list.dart';
 /// 有了结果以后，结果排在上面，对话收在底部，拉上来看整段（见 `talk_sheet.dart`）；点结果里的一段，
 /// 接着说的就是那一段。还没有结果时整页是对话。
 class SpawnedPage extends ConsumerStatefulWidget {
-  const SpawnedPage({super.key, required this.id, required this.name, required this.nav});
+  const SpawnedPage({super.key, required this.id, required this.name, required this.nav, this.showing});
 
   /// 从 [context] 那张卡展开，返回时收回去。
-  static Future<void> open(BuildContext context, ChildPart part, {required TodayNav nav}) => Navigator.of(context).push(
+  static Future<void> open(BuildContext context, ChildPart part, {required TodayNav nav, String? showing}) => Navigator.of(context).push(
         RucExpandRoute<void>(
           origin: RucExpandRoute.originOf(context),
           radius: Radii.card,
-          builder: (_) => SpawnedPage(id: part.id, name: part.name, nav: nav),
+          builder: (_) => SpawnedPage(id: part.id, name: part.name, nav: nav, showing: showing),
         ),
       );
 
   final String id;
   final String name;
   final TodayNav nav;
+
+  /// 从哪一份结果点进来的，返回时回到来处；为空时先列出全部。
+  final String? showing;
 
   @override
   ConsumerState<SpawnedPage> createState() => _SpawnedPageState();
@@ -117,10 +121,10 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   /// 结果的各版；还没读出来为空。
   TaskResults? _results;
 
-  /// 有几份结果时，用户挑了哪一份来看；没有挑为空。
-  String? _chosen;
+  /// 有几份结果时，正在看哪一份；为空时列出全部。
+  late String? _chosen = widget.showing;
 
-  /// 页面上显示的是哪一份；没有结果为空。
+  /// 页面上显示的是哪一份；没有结果、列着全部时为空。
   String? _showing;
 
   /// 这一次先改到的是哪一份：换了就切过去给用户看。
@@ -245,8 +249,8 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     if (mounted) setState(() => _results = results);
   }
 
-  /// 换一份看。
-  void _view(String path) => setState(() {
+  /// 看哪一份；为空回到目录。
+  void _view(String? path) => setState(() {
         _chosen = path;
         _picked = null;
       });
@@ -307,10 +311,15 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final docs = {for (final d in _results?.docs ?? const <TaskResult>[]) d.path: d.text, ...live};
     if (live.keys.firstOrNull case final path? when path != _touched) {
       _touched = path;
-      _chosen = null;
+      // 改的是以前交过的：切过去，看得到改在哪。
+      if (_results?.docs.any((d) => d.path == path) ?? false) _chosen = path;
     }
-    final showing = _showing = docs.containsKey(_chosen) ? _chosen : live.keys.firstOrNull ?? _results?.current?.path;
-    final split = _split = showing != null;
+    final showing = _showing = docs.length == 1
+        ? docs.keys.single
+        : docs.containsKey(_chosen)
+        ? _chosen
+        : null;
+    final split = _split = docs.isNotEmpty;
     final resultSources = {
       ...sources,
       for (final d in _results?.docs ?? const <TaskResult>[])
@@ -434,27 +443,38 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       ],
     );
     final actions = [RucBarTextAction(label: l10n.assistantStop, shown: _stoppable, onPressed: _stop)];
-    return TalkSheet(
+    final files = [for (final h in handed) h.file];
+    final bottom = _low + TalkSheet.liftOf(context);
+    final sheet = TalkSheet(
       rest: _rest,
       onRest: (rest) => setState(() => _rest = rest),
       low: _low,
       min: _min,
-      result: showing == null
+      result: !split
           ? null
+          : showing == null
+          ? _Results(
+              key: const ValueKey('all'),
+              name: widget.name,
+              docs: [
+                for (final MapEntry(key: path, value: text) in docs.entries)
+                  resultRow(text, name: widget.name, open: (_) => _view(path)),
+              ],
+              files: files,
+              actions: actions,
+              bottom: bottom,
+            )
           : _Result(
               key: ValueKey(showing),
               text: docs[showing]!,
-              others: [
-                for (final MapEntry(key: path, value: text) in docs.entries)
-                  if (path != showing) (title: resultParts(text, name: widget.name).title, open: () => _view(path)),
-              ],
               name: widget.name,
               sources: resultSources,
-              files: [for (final h in handed) h.file],
+              // 几份时文件列在目录里。
+              files: docs.length == 1 ? files : const [],
               actions: actions,
               picked: _picked,
               onPick: _pick,
-              bottom: _low + TalkSheet.liftOf(context),
+              bottom: bottom,
             ),
       talk: ChatFrame(
         scroll: _scroll,
@@ -481,6 +501,13 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         flat: split ? talk : null,
         slivers: split ? const [] : [SliverToBoxAdapter(child: talk)],
       ),
+    );
+    // 从目录点进去的，返回先回到目录。
+    final inside = docs.length > 1 && showing != null && showing != widget.showing;
+    return PopScope(
+      canPop: !inside,
+      onPopInvokedWithResult: (popped, _) => popped ? null : _view(null),
+      child: sheet,
     );
   }
 
@@ -552,7 +579,6 @@ class _Result extends StatelessWidget {
   const _Result({
     super.key,
     required this.text,
-    required this.others,
     required this.name,
     required this.sources,
     required this.files,
@@ -564,8 +590,6 @@ class _Result extends StatelessWidget {
 
   final String text;
 
-  /// 一起交来的另外几份，点了换过去。
-  final List<({String title, VoidCallback open})> others;
   final String name;
   final Map<String, ViewItem> sources;
   final List<File> files;
@@ -580,11 +604,10 @@ class _Result extends StatelessWidget {
   Widget build(BuildContext context) {
     final (:title, :body) = resultParts(text, name: name);
     final citations = Citations.of(body, (id) => sources[id]);
-    return MediaQuery(
-      data: MediaQuery.of(context).copyWith(padding: MediaQuery.paddingOf(context).copyWith(bottom: bottom + Gap.l)),
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        body: RucPage(
+    return _under(
+      context,
+      bottom,
+      RucPage(
         title: title,
         longTitle: true,
         keepBar: true,
@@ -609,50 +632,55 @@ class _Result extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
               child: SourcesRow(citations: citations),
             ),
-          if (others.isNotEmpty) const SizedBox(height: Gap.l),
-          for (final other in others) _OtherResult(other.title, onTap: other.open),
           if (files.isNotEmpty)
             Padding(
-              padding: EdgeInsets.fromLTRB(pageInset, others.isEmpty ? Gap.l : 0, pageInset, 0),
-              child: MadeFiles(files),
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+              child: MadeFiles(files, color: context.colors.background),
             ),
         ],
-      )),
+      ),
     );
   }
 }
 
-/// 另外几份里的一份：标题一行。与文件的那一行左右对齐。
-class _OtherResult extends StatelessWidget {
-  const _OtherResult(this.title, {required this.onTap});
+/// 交来几份时的目录：每份文档一行，文件跟在后面。
+class _Results extends StatelessWidget {
+  const _Results({super.key, required this.name, required this.docs, required this.files, required this.actions, required this.bottom});
 
-  final String title;
-  final VoidCallback onTap;
+  final String name;
+  final List<MadeDoc> docs;
+  final List<File> files;
+  final List<Widget> actions;
+
+  /// 底部被对话挡住多少。
+  final double bottom;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        child: RucPressScale(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 56),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset + Gap.m, Gap.s, pageInset + Gap.l, Gap.s),
-                child: Row(
-                  spacing: Gap.m,
-                  children: [
-                    SizedBox(width: 40, child: Icon(Icons.article_outlined, size: 22, color: context.colors.textSecondary)),
-                    Expanded(child: Text(title, style: context.type.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis)),
-                    Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
-                  ],
-                ),
-              ),
-            ),
-          ),
+  Widget build(BuildContext context) => _under(
+        context,
+        bottom,
+        RucPage(
+          title: name,
+          longTitle: true,
+          keepBar: true,
+          color: context.colors.surface,
+          actions: actions,
+          padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+          children: [MadeFiles(files, docs: docs, color: context.colors.background)],
         ),
       );
+}
+
+/// 铺在对话下面的一页：滚到底时让开挡住的那一截。
+Widget _under(BuildContext context, double bottom, Widget page) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(padding: MediaQuery.paddingOf(context).copyWith(bottom: bottom + Gap.l)),
+      child: Scaffold(resizeToAvoidBottomInset: false, body: page),
+    );
+
+/// 目录里的一行：标题与正文开头。
+MadeDoc resultRow(String text, {required String name, required void Function(BuildContext context) open}) {
+  final (:title, :body) = resultParts(stripCites(text), name: name);
+  return (title: title, preview: plainText(body).split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => '').trim(), onTap: open);
 }
 
 /// 办的一次：用户的话、过程、结果、文件、办出的卡片。

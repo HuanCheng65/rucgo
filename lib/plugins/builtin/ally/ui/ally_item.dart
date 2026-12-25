@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../agent/agents.dart';
 import '../../../../agent/citations.dart';
 import '../../../../agent/long_answer.dart';
-import '../../../../agent/tasks/task_result.dart' show resultReport;
+import '../../../../agent/tasks/task_result.dart' show TaskResult, resultReport;
 import '../../../../agent/quoted.dart';
 import '../../../../agent/results.dart';
 import '../../../../agent/speech.dart';
@@ -27,6 +27,7 @@ import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_motion.dart' show Staggered;
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/chat/made_file.dart';
+import '../../../../ui/assistant/spawned_page.dart' show resultRow;
 import '../../../../ui/assistant/child_looks.dart';
 import '../../../../ui/assistant/child_views.dart';
 import '../../../../ui/assistant/citation_views.dart' show showSources;
@@ -403,7 +404,15 @@ class AllyItem extends ConsumerWidget {
           card: true,
         ),
       for (final part in reply.children) ...[
-        if (_result(ref, part) case final long?)
+        if (_docs(ref, part) case final docs when docs.length > 1)
+          _aside(
+            'report ${part.subject}',
+            Padding(padding: remiInset, child: MadeFiles(_files(ref, part), docs: [
+              for (final d in docs)
+                resultRow(d.text, name: part.name, open: (row) => childLookOf(ref, part.kind)?.openResult?.call(row, ref, part, d.path)),
+            ])),
+          )
+        else if (_result(ref, part) case final long?)
           _long(
             'report ${part.subject}',
             BubbleActions(
@@ -416,7 +425,7 @@ class AllyItem extends ConsumerWidget {
               onTap: (card) => childLookOf(ref, part.kind)?.open(card, ref, part),
             ),
           ),
-        if (_files(ref, part) case final files when files.isNotEmpty)
+        if (_files(ref, part) case final files when files.isNotEmpty && _docs(ref, part).length < 2)
           _aside('files ${part.subject}', Padding(padding: remiInset, child: MadeFiles(files))),
         _Job(key: ValueKey(part.subject), part: part, isLatest: isLatest, jobKey: jobKey, told: part.outcome != ChildOutcome.started),
       ],
@@ -436,8 +445,15 @@ class AllyItem extends ConsumerWidget {
   /// 结果现在的样子。后来又改过的只留在最后那一条。
   LongAnswer? _result(WidgetRef ref, ChildPart part) {
     if (part.report.isEmpty || !isLatest(resultSubject(part))) return null;
-    final now = switch (childLookOf(ref, part.kind)?.result) { final result? => ref.watch(result(part.id)), null => null };
-    return longAnswer(now == null ? part.report : resultReport(now, name: part.name));
+    final now = _docs(ref, part).firstOrNull;
+    return longAnswer(now == null ? part.report : resultReport(now.text, name: part.name));
+  }
+
+  /// 这件事现在一共有哪几份结果，都放在最后那一条下面。
+  List<TaskResult> _docs(WidgetRef ref, ChildPart part) {
+    if (part.report.isEmpty || !isLatest(resultSubject(part))) return const [];
+    final results = childLookOf(ref, part.kind)?.results;
+    return results == null ? const [] : ref.watch(results(part.id))?.docs ?? const [];
   }
 
   /// 这一条交来的文件，后来又改过的只留在最后那一条。

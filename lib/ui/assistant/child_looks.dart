@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/agents.dart';
+import '../../agent/tasks/task_result.dart' show TaskResults;
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -31,7 +32,8 @@ class ChildLook {
     this.progress = false,
     this.resume,
     this.fileAt,
-    this.result,
+    this.results,
+    this.openResult,
   });
 
   /// 同 [AgentKind.id]。
@@ -64,8 +66,11 @@ class ChildLook {
   /// 它交给用户的文件（[ChildPart.files]）在哪。
   final File? Function(WidgetRef ref, String id, String path)? fileAt;
 
-  /// 它的结果现在的全文。读出来以前是空值，先用消息里带的那份（[ChildPart.report]）。
-  final ProviderListenable<String?> Function(String id)? result;
+  /// 它的结果现在的样子。读出来以前是空值，先用消息里带的那份（[ChildPart.report]）。
+  final ProviderListenable<TaskResults?> Function(String id)? results;
+
+  /// 有几份结果时，打开其中一份。
+  final void Function(BuildContext context, WidgetRef ref, ChildPart part, String path)? openResult;
 }
 
 String _kind(ChildLook look) => look.kind;

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import '../../agent/actions.dart' show TaskConfirm;
 import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
+import '../../agent/tasks/task_result.dart' show TaskResults;
 import '../../agent/workspace.dart' show fileInWorkspace;
 import '../../background/refresh.dart' show tellTaskFromChat;
 import '../../design/tokens.dart';
@@ -37,7 +38,8 @@ const generalLook = ChildLook(
   progress: true,
   resume: _resume,
   fileAt: _fileAt,
-  result: _resultOf,
+  results: _resultsOf,
+  openResult: _openResult,
 );
 
 String _header(L10n l10n, String name, String time) => l10n.childTask(name, time);
@@ -55,7 +57,10 @@ ProviderListenable<ChildNow?> _generalNow(String id) => spawnedNowProvider(id);
 
 void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part.id));
 
-ProviderListenable<String?> _resultOf(String id) => taskResultsProvider(id).select((r) => r.value?.current?.text);
+ProviderListenable<TaskResults?> _resultsOf(String id) => taskResultsProvider(id).select((r) => r.value);
+
+void _openResult(BuildContext context, WidgetRef ref, ChildPart part, String path) =>
+    unawaited(SpawnedPage.open(context, part, nav: ChildOpen.of(context)!.nav, showing: path));
 
 File? _fileAt(WidgetRef ref, String id, String path) {
   final store = ref.read(taskStoreProvider);

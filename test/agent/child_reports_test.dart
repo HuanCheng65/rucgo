@@ -1157,7 +1157,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('一次交来几份文档和附件：先看第一份，点标题换过去，改了哪份看哪份', (tester) async {
+  testWidgets('一次交来几份文档和附件：先列出全部，点开看一份，返回回到目录，改了哪份看哪份', (tester) async {
     const id = '1766452200000';
     await met();
     await tasks.put(AgentTask(
@@ -1198,8 +1198,10 @@ void main() {
     await tester.pump();
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await until(tester, () => models.reports.requests.isNotEmpty && find.text('课程表.xlsx').evaluate().isNotEmpty, '交来了');
-    expect(find.textContaining('偏系统实现'), findsOneWidget);
+    expect(find.text('调研选修方向'), findsWidgets, reason: '标题是这件事');
+    expect(find.text('数据库方向'), findsOneWidget);
     expect(find.text('机器学习方向'), findsOneWidget);
+    expect(find.text('先修概率论，偏数学。'), findsOneWidget);
     expect(find.text('草稿'), findsNothing, reason: '没有交的不显示');
     expect(find.textContaining('.md'), findsNothing);
     expect(find.text('撤销'), findsNothing);
@@ -1208,9 +1210,15 @@ void main() {
     await tester.tap(find.text('机器学习方向'));
     await settle(tester);
     expect(find.textContaining('偏数学'), findsOneWidget);
-    expect(find.textContaining('偏系统实现'), findsNothing);
-    expect(find.text('数据库方向'), findsOneWidget);
+    expect(find.text('数据库方向'), findsNothing);
+    expect(find.text('课程表.xlsx'), findsNothing);
     await _shot(tester, 'r-9-other-light');
+    await tester.tap(find.byTooltip('返回').last);
+    await settle(tester);
+    expect(find.byType(SpawnedPage), findsOneWidget);
+    expect(find.text('数据库方向'), findsOneWidget);
+    await tester.tap(find.text('机器学习方向'));
+    await settle(tester);
 
     now = now.add(const Duration(minutes: 3));
     await tester.enterText(find.byType(EditableText).last, '作业多不多');
@@ -1223,6 +1231,20 @@ void main() {
 
     await tester.tap(find.text('撤销'));
     await until(tester, () => find.textContaining('偏数学').evaluate().isNotEmpty, '撤销了');
+    // 主对话里也是全部列在一张卡里，点哪份开哪份，返回直接回到主对话。
+    await tester.tap(find.byTooltip('返回').last);
+    await settle(tester);
+    await tester.tap(find.byTooltip('返回').last);
+    await settle(tester);
+    expect(find.byType(SpawnedPage), findsNothing);
+    await _shot(tester, 'r-10-chat-light');
+    await tester.tap(find.text('数据库方向'));
+    await settle(tester);
+    expect(find.byType(SpawnedPage), findsOneWidget);
+    expect(find.text('机器学习方向').hitTestable(), findsNothing);
+    await tester.tap(find.byTooltip('返回').last);
+    await settle(tester);
+    expect(find.byType(SpawnedPage), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
