@@ -1,7 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:open_filex/open_filex.dart';
+
+import 'open_file.dart';
 
 /// 放进系统「下载」目录里的一个文件。
 class PublicDownload {
@@ -55,12 +56,11 @@ class PublicDownloads {
   static Future<bool> open(PublicDownload download) async {
     final uri = download.uri;
     if (uri == null) {
-      final result = await OpenFilex.open(download.path!, type: download.mime);
-      return result.type == ResultType.done;
+      return openFile(File(download.path!), type: download.mime);
     }
     return await _channel.invokeMethod<bool>('open', {
           'uri': uri,
-          'mime': download.mime,
+          'mime': openType(download.name, download.mime),
         }) ??
         false;
   }

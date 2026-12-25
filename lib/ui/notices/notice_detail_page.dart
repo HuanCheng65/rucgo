@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:html/parser.dart' as html;
-import 'package:open_filex/open_filex.dart';
 
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -18,6 +17,7 @@ import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/dependencies.dart';
 import '../../state/portal.dart';
+import '../../systems/open_file.dart';
 import '../../systems/portal/notice.dart';
 import '../../systems/public_downloads.dart';
 import '../async_view.dart';
@@ -150,9 +150,8 @@ class _ArticleState extends ConsumerState<_Article> {
           // 留在应用目录里照样能打开。
         }
       }
-      final result = await OpenFilex.open(file.path);
       // 装不下这个格式时系统不会有任何反应，得自己说一声，否则看起来像没点上。
-      if (result.type != ResultType.done) {
+      if (!await openFile(file)) {
         messenger.showRucSnackBar(l10n.attachmentCannotOpen(attachment.name));
       }
     } on Object catch (error) {

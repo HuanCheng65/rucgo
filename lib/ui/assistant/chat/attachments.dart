@@ -8,7 +8,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart' hide PickedFile;
-import 'package:open_filex/open_filex.dart';
 
 import '../../../agent/attachments.dart';
 import '../../../design/components.dart';
@@ -19,6 +18,7 @@ import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/assistant_config.dart';
+import '../../../systems/open_file.dart';
 import '../../photo_view.dart';
 import '../assistant_model_page.dart' show ModelSettingsPage;
 
@@ -445,8 +445,7 @@ class _Photo extends StatelessWidget {
 Future<void> openWithApp(BuildContext context, File file) async {
   final messenger = ScaffoldMessenger.of(context);
   final l10n = L10n.of(context);
-  final result = await OpenFilex.open(file.path);
-  if (result.type != ResultType.done) messenger.showRucSnackBar(l10n.attachNoApp, replace: true);
+  if (!await openFile(file)) messenger.showRucSnackBar(l10n.attachNoApp, replace: true);
 }
 
 /// 一个文件：种类、名字、几页。点了用系统里的应用打开。
