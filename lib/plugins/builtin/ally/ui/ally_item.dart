@@ -305,11 +305,11 @@ class AllyItem extends ConsumerWidget {
     };
     final quote = quoted(text);
     final emoji = reply.reactions[index];
-    final actions = message.open || reply.status == ReplyStatus.running
+    BubbleActions actions(String copy, QuotedMessage quote) => message.open || reply.status == ReplyStatus.running
         ? BubbleActions.none
         : BubbleActions(
             onReply: _quote(quote),
-            copy: text,
+            copy: copy,
             onTrace: onTrace,
             onReact: onReact == null || reply.started == null ? null : (emoji) => onReact!(reply, index, emoji),
             reacted: emoji,
@@ -324,8 +324,9 @@ class AllyItem extends ConsumerWidget {
             key: ValueKey(i == first ? 'text$index' : 'text$index.$i'),
             name: i == first ? name : null,
             onName: onName,
-            actions: actions,
-            reaction: i == last ? emoji : null,
+            actions: actions(text, quote),
+            // 有卡片的贴在卡片上。
+            reaction: i == last && long == null ? emoji : null,
             child: _Text(
               text.trim(),
               streaming: message.open && i == last && long == null,
@@ -337,9 +338,11 @@ class AllyItem extends ConsumerWidget {
         else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
           _card('part$index.$i', widget),
       if (long != null)
-        _aside(
+        _long(
           'long$index',
-          Padding(padding: remiInset, child: LongAnswerCard(long: long, item: item, index: index, chat: chat)),
+          actions(longCopy(long), quoted(long.title)),
+          reaction: emoji,
+          LongAnswerCard(long: long, item: item, index: index, chat: chat),
         ),
       if (onPick case final pick? when options.isNotEmpty)
         RucExpand(
@@ -390,15 +393,16 @@ class AllyItem extends ConsumerWidget {
         ),
       for (final part in reply.children) ...[
         if (longAnswer(part.report) case final long?)
-          _aside(
+          _long(
             'report ${part.subject}',
-            Padding(
-              padding: remiInset,
-              child: LongCard(
-                title: long.title,
-                body: long.body,
-                onTap: (card) => childLookOf(ref, part.kind)?.open(card, ref, part),
-              ),
+            BubbleActions(
+              onReply: _quote(QuotedMessage(long.title, name: part.name, agent: part.agent)),
+              copy: longCopy(long),
+            ),
+            LongCard(
+              title: long.title,
+              body: long.body,
+              onTap: (card) => childLookOf(ref, part.kind)?.open(card, ref, part),
             ),
           ),
         if (_files(ref, part) case final files when files.isNotEmpty)
@@ -435,6 +439,11 @@ class AllyItem extends ConsumerWidget {
 
   /// 气泡以外的一样：长按别的气泡时跟着变淡。
   static Widget _aside(String id, Widget child) => RucMenuBystander(key: ValueKey(id), child: child);
+
+  /// 长内容的卡片：它就是一条消息，长按、右滑与气泡一样。
+  static Widget _long(String id, BubbleActions actions, Widget card, {String? reaction}) => actions.isEmpty
+      ? _aside(id, MessageFrame(reaction: reaction, child: card))
+      : MessageFrame(key: ValueKey(id), actions: actions, reaction: reaction, child: card);
 
   /// 与普通页同一种卡片，右边让到与气泡对齐。
   static Widget _card(String id, Widget child) =>

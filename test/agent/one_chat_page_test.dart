@@ -8,7 +8,7 @@ import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
-import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/services.dart' show FontLoader, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat_store.dart';
@@ -485,6 +485,52 @@ void main() {
       expect(tester.takeException(), isNull);
       final kept = [for (final c in await store.all()) ...(await store.log(c.id)).whereType<ReactedEntry>()];
       expect([for (final e in kept) e.emoji], ['👎', '❤️', null]);
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('整条都收成卡片时，长按卡片与长按气泡一样（${brightness.name}）', (tester) async {
+      final body = '仔细阅读分值最高，每周做两套，限时完成。' * 12;
+      await show(tester, [tells(['**六级阅读复习安排**\n$body'])], brightness: brightness);
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await ask(tester, '六级阅读怎么准备');
+      final card = find.byType(LongAnswerCard);
+      expect(find.byType(Bubble), findsOneWidget, reason: '只有用户那句是气泡');
+      final width = tester.getSize(card).width;
+
+      Future<void> hold() async {
+        final finger = await tester.startGesture(tester.getCenter(card));
+        await tester.pump(const Duration(milliseconds: 600));
+        await settle(tester);
+        // 手指还按着，卡片已经放大，不缩着。
+        expect(tester.getRect(find.descendant(of: card, matching: find.byType(Stack)).first).width, greaterThan(width));
+        await finger.up();
+        await settle(tester);
+      }
+
+      await hold();
+      expect(find.text('回复'), findsOneWidget);
+      await _shot(tester, '48-card-menu-${brightness.name}');
+      await tester.tap(find.text('复制'));
+      await settle(tester);
+      expect(copied, '六级阅读复习安排\n\n$body');
+
+      await hold();
+      await tester.tap(find.text('👍'));
+      await settle(tester);
+      expect(find.descendant(of: find.byType(MessageFrame), matching: find.text('👍')), findsOneWidget);
+      await _shot(tester, '49-card-reacted-${brightness.name}');
+
+      await tester.drag(card, const Offset(120, 0));
+      await settle(tester);
+      expect(find.text('六级阅读复习安排'), findsNWidgets(2), reason: '输入条上写着在回复哪一条');
+      expect(find.byType(LongAnswerPage), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../agent/citations.dart';
 import '../../../../agent/long_answer.dart';
 import '../../../../agent/views.dart';
+import '../../../../design/menu.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
 import '../../../../design/page_transitions.dart';
@@ -13,6 +14,15 @@ import '../../../../ui/assistant/answer_markdown.dart';
 import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart' show AnswerParts;
 import '../../../../ui/assistant/citation_views.dart' show SourcesRow;
+
+/// 去掉标签与标记，只留文字。
+String _plain(String body) => answerText([
+      for (final part in splitAnswer(body))
+        if (part case TextSegment(:final text)) text,
+    ].join('\n'));
+
+/// 长按卡片选「复制」得到的：整份内容，卡片上只露出开头。
+String longCopy(LongAnswer long) => '${long.title}\n\n${_plain(long.body)}';
 
 /// 长内容收成的卡片：标题与开头几行，往下渐隐。
 class LongCard extends StatelessWidget {
@@ -30,16 +40,17 @@ class LongCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final preview = answerText([
-      for (final part in splitAnswer(body))
-        if (part case TextSegment(:final text)) text,
-    ].join('\n'));
+    final preview = _plain(body);
     return Semantics(
       button: true,
-      child: RucPressScale(
+      child: ValueListenableBuilder(
+        valueListenable: RucMenuFocus.of(context),
+        // 菜单出来了，按着的手指还没松开：不再缩着。
+        builder: (context, focused, child) => RucPressScale(enabled: focused == null, child: child!),
         child: GestureDetector(
           onTap: () => onTap(context),
           child: Container(
+            width: double.infinity,
             height: _height,
             decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
             clipBehavior: Clip.antiAlias,

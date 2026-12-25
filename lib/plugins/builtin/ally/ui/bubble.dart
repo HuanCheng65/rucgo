@@ -99,24 +99,7 @@ class Bubble extends StatelessWidget {
         ),
       ),
     );
-    final body = _Reacted(
-      mine: mine,
-      emoji: reaction,
-      onRemove: mine || actions.onReact == null ? null : () => actions.onReact!(reaction!),
-      child: bubble,
-    );
-    final row = Padding(
-      padding: mine ? mineInset : remiInset,
-      child: actions.isEmpty
-          ? Align(alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: body)
-          : _SwipeToReply(
-              onReply: actions.onReply,
-              child: Align(
-                alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                child: _LongPress(actions: actions, mine: mine, child: body),
-              ),
-            ),
-    );
+    final row = MessageFrame(mine: mine, actions: actions, reaction: reaction, child: bubble);
     if (!edited) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -131,6 +114,38 @@ class Bubble extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 一条消息的外框：气泡与长内容的卡片都套它，长按、右滑和表情一样。
+class MessageFrame extends StatelessWidget {
+  const MessageFrame({super.key, this.mine = false, this.actions = BubbleActions.none, this.reaction, required this.child});
+
+  final bool mine;
+  final BubbleActions actions;
+
+  /// 见 [Bubble.reaction]。
+  final String? reaction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final body = _Reacted(
+      mine: mine,
+      emoji: reaction,
+      onRemove: mine || actions.onReact == null ? null : () => actions.onReact!(reaction!),
+      child: child,
+    );
+    return Padding(
+      padding: mine ? mineInset : remiInset,
+      child: _SwipeToReply(
+        onReply: actions.onReply,
+        child: Align(
+          alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+          child: actions.isEmpty ? body : _LongPress(actions: actions, mine: mine, child: body),
+        ),
+      ),
     );
   }
 }
