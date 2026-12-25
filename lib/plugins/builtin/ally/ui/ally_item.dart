@@ -159,7 +159,10 @@ class AllyItem extends ConsumerWidget {
     // 主动发来的就是给用户看的，整段显示。
     final long = reply.source == null ? longAnswer(text) : null;
     final layout = long == null ? whole : lay(long.lead);
-    final parts = layout.fallback ? joinText(layout.parts) : layout.parts;
+    final joined = layout.fallback ? joinText(layout.parts) : layout.parts;
+    // 主动发来的一段说一件事，各放一只气泡：像连着发来的几条，也能只回复其中一条。
+    final split = _titled(reply);
+    final parts = split ? [for (final p in joined) ...p is TextPart ? _paragraphs(p.text) : [p]] : joined;
     final citations = Citations.of(text, (id) => known[id], also: whole.sources);
     final started = startedIn(reply);
     final name = switch (reply.source) {
@@ -168,15 +171,15 @@ class AllyItem extends ConsumerWidget {
       _ => null,
     };
     final said = answerText([for (final p in whole.parts) if (p case TextPart(:final text)) text.trim()].join('\n'));
-    final actions = running
+    BubbleActions actionsOf(String text) => running
         ? BubbleActions.none
         : BubbleActions(
             onReply: _quote(
               started.length == 1
-                  ? QuotedMessage(said, name: started.single.name, agent: started.single.agent)
-                  : QuotedMessage(said, name: name),
+                  ? QuotedMessage(text, name: started.single.name, agent: started.single.agent)
+                  : QuotedMessage(text),
             ),
-            copy: said,
+            copy: text,
             onTrace: reply.trace.isEmpty ? null : () => showTrace(context, reply, citations: citations, onRetry: item.onRetry),
           );
     final firstText = parts.indexWhere((p) => p is TextPart);
@@ -194,7 +197,7 @@ class AllyItem extends ConsumerWidget {
             Bubble(
               key: ValueKey(i == firstText ? 'text' : 'text$i'),
               name: i == firstText ? name : null,
-              actions: actions,
+              actions: actionsOf(split ? answerText(text.trim()) : said),
               child: _Text(
                 text.trim(),
                 streaming: running && i == lastText && long == null,
@@ -299,6 +302,11 @@ class AllyItem extends ConsumerWidget {
   /// 气泡以外的一样：答完才来的淡入；长按别的气泡时跟着变淡。
   static Widget _aside(String id, Widget child) =>
       ChatAppear(key: ValueKey(id), child: RucMenuBystander(child: child));
+
+  /// 空行隔开的各是一段；列表的各项之间有空行时仍算一段。
+  static List<TextPart> _paragraphs(String text) => [
+        for (final p in text.trim().split(RegExp(r'\n\s*\n(?!\s*(?:[-*+]|\d+\.)\s)'))) TextPart(p.trim()),
+      ];
 
   static List<Widget> _stack(List<Widget> children) => [
         for (final (i, child) in children.indexed)
