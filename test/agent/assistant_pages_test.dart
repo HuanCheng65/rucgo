@@ -366,7 +366,13 @@ void main() {
     // 两段思考是灯泡，开头那句话是对话气泡，各画各的。
     expect(find.byIcon(Icons.lightbulb_outline_rounded), findsNWidgets(2));
     expect(find.byIcon(Icons.chat_bubble_outline_rounded), findsOneWidget);
-    final order = ['用户问余额。要查校园卡。', '我先查一下校园卡。', '查询校园卡', '查到了。'];
+    // 思考收成一行，点开看原文。
+    expect(find.text('用户问余额。要查校园卡。'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('思考 3 秒'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final order = ['用户问余额。要查校园卡。', '我先查一下校园卡。', '查询校园卡', '思考 1 秒'];
     final ys = [for (final text in order) tester.getTopLeft(find.text(text).last).dy];
     expect(ys, orderedEquals([...ys]..sort()));
     expect(tester.takeException(), isNull);

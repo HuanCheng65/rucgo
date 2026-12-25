@@ -518,6 +518,7 @@ class ToolRun {
     this.error,
     this.auth,
     this.halt = false,
+    this.done = false,
     this.after = AfterStep.read,
   });
 
@@ -538,11 +539,14 @@ class ToolRun {
   /// 这一轮到此为止（核对没通过的次数到了上限），见 `AgentLimit.checks`。
   final bool halt;
 
+  /// 要改动东西的这一步真的办了：放行并做成。做成待确认卡片的、只是查的为假。
+  final bool done;
+
   final AfterStep after;
 
   /// 换掉发回模型的文本，别的不变。
   ToolRun replacing(String content) =>
-      ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, after: after);
+      ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, done: done, after: after);
 }
 
 /// 一次结果超过多少字就存进工作区（见 `SpillPlugin`），存下时交回开头多少字。
@@ -775,7 +779,18 @@ class ToolBox implements ToolHost {
         for (final t in [...deferred, ..._apps])
           if (!listed.contains(t.name)) t.spec,
       ], query is String ? query : null, skills: context.workspace?.skills ?? builtinSkills);
-      return ToolRun(content: encodeToolResult(found), output: ToolOutput(data: found));
+      return ToolRun(
+        content: encodeToolResult(found),
+        output: ToolOutput(
+          data: found,
+          // 过程里写加载了哪几个：工具的编号，界面换成名字。
+          found: [
+            if (found case {'tools': final List<Object?> tools})
+              for (final t in tools)
+                if (t case {'name': final String name}) Finding(name),
+          ],
+        ),
+      );
     }
     if (_find(call.name) == null && call.name.startsWith('app_')) await _loadApps();
     final tool = _find(call.name);
@@ -822,6 +837,7 @@ class ToolBox implements ToolHost {
             },
             counts: card.counts,
             missing: card.missing,
+            found: card.found,
             cards: card.cards,
             items: card.items,
           );
@@ -879,7 +895,7 @@ class ToolBox implements ToolHost {
               '在回答里说明这个原因。');
         }
         session.executed(step.intent);
-        return ToolRun(content: encodeToolResult(output.data), output: output);
+        return ToolRun(content: encodeToolResult(output.data), output: output, done: true);
       case ToCard(:final reason, :final detail):
         final note = batched
             ? '一段代码里直接办理的已有 $codeWriteLimit 步，这一步已转为待确认卡片，由用户决定。'

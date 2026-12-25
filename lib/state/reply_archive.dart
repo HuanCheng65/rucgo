@@ -95,11 +95,13 @@ Map<String, Object?> archiveReply(
           if (run.error != null && output == null) 'error': stepFailure(l10n, s),
           if (run.auth case final AuthNote note) 'auth': {'kind': note.kind.name, 'detail': ?note.detail},
           if (run.halt) 'halt': true,
+          if (run.done) 'done': true,
           if (output != null)
             'output': {
               if (output.data case {'id': final String id}) 'id': id,
               if (output.counts.isNotEmpty) 'counts': {for (final MapEntry(:key, :value) in output.counts.entries) key.name: value},
               if (output.missing.isNotEmpty) 'missing': [for (final k in output.missing) k.name],
+              if (output.found.isNotEmpty) 'found': [for (final f in output.found) f.toJson()],
               'location': ?output.location?.name,
               if (output.items.isNotEmpty)
                 'items': {
@@ -204,6 +206,7 @@ ReplyTurn? restoreReply(
                 _ => null,
               },
               halt: run['halt'] as bool? ?? false,
+              done: run['done'] as bool? ?? false,
               output: output == null
                   ? null
                   : ToolOutput(
@@ -216,6 +219,7 @@ ReplyTurn? restoreReply(
                           DataKind.values.byName(key): value as int,
                       },
                       missing: {for (final k in output['missing'] as List? ?? const []) DataKind.values.byName(k as String)},
+                      found: [for (final f in output['found'] as List? ?? const []) Finding.fromJson(f as Map<String, dynamic>)],
                       location: switch (output['location']) {
                         final String name => LocationUse.values.byName(name),
                         _ => null,

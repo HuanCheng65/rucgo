@@ -60,8 +60,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       AppTopic(:final app, :final what) => l10n.assistantStepApp(app, what),
       CodeTopic(title: final String t) when t.trim().isNotEmpty => t.trim(),
       CodeTopic() => l10n.assistantStepCode,
-      FindToolsTopic(query: final String q) when q.trim().isNotEmpty => l10n.assistantStepFindToolsFor(q.trim()),
-      FindToolsTopic() => l10n.assistantStepFindTools,
+      FindToolsTopic() => l10n.assistantStepLoadTools,
       PlaceSearchTopic(query: final String q) => l10n.assistantStepPlaceDone(q),
       PlaceSearchTopic() => l10n.assistantStepPlace,
       RouteTopic(to: final String t, :final mode) => l10n.assistantStepRouteDone(t, travelModeName(l10n, mode)),
@@ -103,6 +102,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       TaskNoteTopic() => l10n.assistantStepTaskNote,
       TaskDoneTopic() => l10n.assistantStepTaskDone,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
+      ClassroomsTopic(:final date, building: final String b) => l10n.assistantStepClassroomsAt(b, _day(l10n, date)),
       ClassroomsTopic(:final date) => l10n.assistantStepClassroomsDone(_day(l10n, date)),
       HallSearchTopic(:final query) => l10n.assistantStepMatterDone(query),
       HallStatusTopic() => l10n.assistantStepApplicationsDone,
@@ -223,15 +223,31 @@ String? stepSummary(L10n l10n, StepView step) {
   final parts = [
     for (final MapEntry(key: kind, value: n) in output.counts.entries) ?_count(l10n, kind, n),
     if (output.missing.isNotEmpty) l10n.assistantStepMissing(output.missing.map((k) => kindName(l10n, k)).join('、')),
-    ?switch (output.location) {
+    ?locationNote(l10n, output.location),
+  ];
+  return parts.isEmpty ? null : parts.join('，');
+}
+
+/// 用了用户的位置时写的那一句。
+String? locationNote(L10n l10n, LocationUse? use) => switch (use) {
       LocationUse.here => l10n.assistantStepNearHere,
       LocationUse.guessed => l10n.assistantStepNearGuessed,
       LocationUse.from => l10n.assistantStepFromHere,
       null => null,
-    },
-  ];
-  return parts.isEmpty ? null : parts.join('，');
-}
+    };
+
+/// 一行结果右边写的几个。
+String? findingValue(L10n l10n, Finding finding) => switch (finding) {
+      Finding(count: null) => null,
+      Finding(count: 0) => l10n.assistantFoundNone,
+      Finding(kind: DataKind.classrooms, :final int count) => l10n.assistantFoundRooms(count),
+      Finding(kind: DataKind.spaces, :final int count) => l10n.assistantFoundSpaces(count),
+      Finding(:final int count) => '$count',
+    };
+
+/// 第几大节。没查到时拿不到教务的叫法，照同样的写法写。
+String roomPeriodName(L10n l10n, int n) => l10n
+    .assistantRoomPeriod(l10n.localeName.startsWith('zh') && n >= 1 && n <= 10 ? '一二三四五六七八九十'[n - 1] : '$n');
 
 String? _count(L10n l10n, DataKind kind, int n) => switch (kind) {
       DataKind.courses => l10n.assistantCountCourses(n),

@@ -90,6 +90,9 @@ const _tools = {
   'evaluation_submit': ('提交评教', '提交期末评教'),
 };
 
+/// Remi 的工具 [tool] 给用户看的名字，如「查空闲教室」；没有登记的为空。
+String? remiToolName(String tool) => _tools[tool]?.$1;
+
 const _skills = {
   'visitor-entry': '预约访客入校',
   'course-evaluation': '期末评教',

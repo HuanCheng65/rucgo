@@ -557,9 +557,26 @@ class SpaceSearchTool extends AgentTool {
         if (distance.values.any((m) => m != null)) 'distance': near!.basis,
       },
       counts: {DataKind.spaces: shown.length},
+      found: _found(shown, multi: multi),
       missing: missingKinds,
       location: distance.values.any((m) => m != null) ? near!.use : null,
     );
+  }
+
+  /// 过程里一处楼宇一行（查几天的，一天一行），点开是有空的几间。
+  static List<Finding> _found(List<_Candidate> shown, {required bool multi}) {
+    final groups = <String, Set<String>>{};
+    for (final c in shown) {
+      final where = switch (c.detail['building']) {
+        final String b when b.isNotEmpty => b,
+        _ => c.platform == SpacePlatform.rooms ? '空间预约' : '成长空间',
+      };
+      (groups[multi ? _md(c.date) : where] ??= {}).add(c.place);
+    }
+    return [
+      for (final MapEntry(:key, :value) in groups.entries)
+        Finding(key, kind: DataKind.spaces, count: value.length, details: value.toList()),
+    ];
   }
 
   static String _day(DateTime d) => '${ymd(d)}（${weekdayName(d)}）';

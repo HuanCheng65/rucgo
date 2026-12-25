@@ -2,21 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../agent/authorization.dart' show AuthNote;
-import '../../agent/campus/session.dart';
 import '../../agent/citations.dart';
 import '../../agent/results.dart';
-import '../../agent/views.dart';
-import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
-import '../../python/python.dart';
 import 'assistant_labels.dart';
-import 'citation_views.dart';
 import 'remi.dart';
+import 'step_timeline.dart';
+import 'trace_groups.dart';
 
 /// 一次回答的过程：收起时是一行小字，展开是一条带图标的时间线。
 ///
@@ -33,10 +29,7 @@ import 'remi.dart';
 /// 过学校网站的写「查阅 N 个来源」，N 是读过的不同网页数；再否则写第一个查询。有没
 /// 查到的：整行用提醒色，末尾加「N 项没查到」。点这一行展开时间线。
 ///
-/// 时间线按发生的先后，一条一个图标：思考是灯泡，正文开头那句话是对话气泡，搜索是
-/// 放大镜（下面挂前三条结果和「其余 N 条」），读网页是文章（附件是文件），其余的步
-/// 骤各有各的图标。回答里引用到的网页带上它的来源号，与正文里的角标对得上。界面上不
-/// 出现函数名与 JSON。
+/// 时间线见 [StepTimeline]。
 class StepTrace extends StatefulWidget {
   const StepTrace({
     super.key,
@@ -71,14 +64,8 @@ class StepTrace extends StatefulWidget {
   State<StepTrace> createState() => _StepTraceState();
 }
 
-/// 行首的 Remi、停下时的小方块与时间线的图标占的宽。
-const _lead = 18.0;
-
-/// 时间线与思考预览的正文从这里开始，与标题文字对齐。
-const _indent = _lead + Gap.s;
-
-/// 一行小字的高（rowMeta 13 × 1.3）：图标在这一行里居中。
-const _line = 17.0;
+/// 行首的 Remi。
+const _remi = 18.0;
 
 class _StepTraceState extends State<StepTrace> {
   /// 用户自己点过展开或收起：之后按用户的来，不再自动开合。
@@ -152,7 +139,7 @@ class _StepTraceState extends State<StepTrace> {
       };
     } else if (steps.isEmpty) {
       // 只想了、没动手查：写想了几秒。
-      label = trace.any((i) => i is ThoughtItem) ? l10n.assistantThoughtFor(_seconds(_thoughtTime(trace))) : '';
+      label = trace.any((i) => i is ThoughtItem) ? l10n.assistantThoughtFor(traceSeconds(_thoughtTime(trace))) : '';
       seconds = null;
     } else {
       label = [
@@ -160,7 +147,7 @@ class _StepTraceState extends State<StepTrace> {
         if (failures > 0) l10n.assistantStepsMissing(failures),
       ].join(' · ');
       final total = widget.elapsed ?? _thoughtTime(trace);
-      seconds = total == Duration.zero ? null : _seconds(total);
+      seconds = total == Duration.zero ? null : traceSeconds(total);
     }
 
     final Widget lead;
@@ -179,7 +166,7 @@ class _StepTraceState extends State<StepTrace> {
       // 从想到做事的变形都接得上。
       lead = Remi(
         key: const ValueKey('remi'),
-        size: _lead,
+        size: _remi,
         mood: switch (widget.status) {
           ReplyStatus.running when thinking != null || pending.isEmpty => RemiMood.thinking,
           ReplyStatus.running => RemiMood.working,
@@ -199,10 +186,10 @@ class _StepTraceState extends State<StepTrace> {
     final head = Row(
       children: [
         SizedBox.square(
-          dimension: _lead,
-          child: RucSwitcher(scale: true, alignment: Alignment.center, child: lead),
+          dimension: traceLead,
+          child: Center(child: RucSwitcher(scale: true, alignment: Alignment.center, child: lead)),
         ),
-        const SizedBox(width: Gap.s),
+        const SizedBox(width: traceGap),
         Flexible(
           child: RucSwitcher(
             alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
@@ -259,8 +246,8 @@ class _StepTraceState extends State<StepTrace> {
         RucExpand(
           open: thinking != null && !looking,
           builder: (context) => Padding(
-            padding: const EdgeInsetsDirectional.only(start: _indent, bottom: Gap.xs),
-            child: _ThoughtTail(_lastThought, style: t.rowMeta.copyWith(color: c.textTertiary)),
+            padding: const EdgeInsetsDirectional.only(start: traceLead + traceGap, bottom: Gap.xs),
+            child: ThoughtTail(_lastThought, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
         ),
         RucExpand(
@@ -271,9 +258,6 @@ class _StepTraceState extends State<StepTrace> {
       ],
     );
   }
-
-  /// 不足一秒也写 1 秒：写 0 秒像是什么都没做。
-  static int _seconds(Duration d) => d.inMilliseconds < 1000 ? 1 : (d.inMilliseconds / 1000).round();
 
   static Duration _thoughtTime(List<TraceItem> trace) =>
       trace.whereType<ThoughtItem>().fold(Duration.zero, (sum, t) => sum + (t.elapsed ?? Duration.zero));
@@ -293,363 +277,5 @@ String? traceHeadline(L10n l10n, List<StepView> steps) {
 /// 读到了的学校网页有几个（同一页读了几次算一个）。
 int _readCount(List<StepView> steps) => {
       for (final s in steps)
-        if (s.topic is CampusReadTopic && s.run?.output != null) _readId(s) ?? s.id,
+        if (s.topic is CampusReadTopic && s.run?.output != null) readId(s) ?? s.id,
     }.length;
-
-/// 读网页那一步读的是哪个编号（工具结果里的 `id`）。
-String? _readId(StepView step) => switch (step.run?.output?.data) {
-      {'id': final String id} => id,
-      _ => null,
-    };
-
-/// 展开后的时间线：左边一列图标串在一条细竖线上，右边是每一条的内容。
-/// 过程的时间线，见 [StepTrace]。
-class StepTimeline extends StatelessWidget {
-  const StepTimeline({super.key, required this.trace, required this.running, required this.citations, required this.onRetry});
-
-  final List<TraceItem> trace;
-  final bool running;
-  final Citations? citations;
-  final void Function(String stepId)? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Stack(
-      children: [
-        // 一条细竖线，对着行首 Remi 的中线，把这几条串成同一次回答的过程。图标盖在
-        // 线上，线在图标处断开。
-        PositionedDirectional(
-          start: (_lead - 1.5) / 2,
-          top: Gap.s + _line / 2,
-          bottom: Gap.s,
-          width: 1.5,
-          child: DecoratedBox(
-            decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(1)),
-          ),
-        ),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xs),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (i, item) in trace.indexed)
-                Padding(
-                  // run_code 里调的工具挂在那段代码下面：缩进到它的文字处，间距也收紧。
-                  padding: _isInner(item)
-                      ? const EdgeInsetsDirectional.only(top: Gap.s, start: _lead + Gap.s)
-                      : EdgeInsets.only(top: i == 0 ? 0 : Gap.m),
-                  child: _Entry(item: item, running: running, citations: citations, onRetry: onRetry),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// run_code 里调的一次工具（编号是「那段代码的编号~第几次」，见 `ToolBox`）。
-bool _isInner(TraceItem item) => item is StepView && item.id.contains('~');
-
-/// 时间线的一条：图标与内容。
-class _Entry extends StatelessWidget {
-  const _Entry({required this.item, required this.running, required this.citations, required this.onRetry});
-
-  final TraceItem item;
-  final bool running;
-  final Citations? citations;
-  final void Function(String stepId)? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final (IconData icon, Widget body) = switch (item) {
-      ThoughtItem(:final text, :final open) => (
-          Icons.lightbulb_outline_rounded,
-          open
-              ? _ThoughtTail(hideComponentTags(text), style: t.rowMeta.copyWith(color: c.textTertiary))
-              : _Folded(text: hideComponentTags(text).trim(), style: t.rowMeta.copyWith(color: c.textTertiary)),
-        ),
-      NoteItem(:final text) => (
-          Icons.chat_bubble_outline_rounded,
-          _Folded(text: hideComponentTags(text).trim(), style: t.rowMeta.copyWith(color: c.textSecondary)),
-        ),
-      ActionItem(:final kind) => (
-          Icons.touch_app_outlined,
-          Text(actionDone(l10n, kind), style: t.rowMeta.copyWith(color: c.textPrimary)),
-        ),
-      final StepView s => (
-          _icon(s),
-          _StepBody(
-            step: s,
-            live: running && s.run == null,
-            citations: citations,
-            onRetry: running || !s.failed || !s.retryable || onRetry == null ? null : () => onRetry!(s.id),
-          ),
-        ),
-    };
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: _lead,
-          height: _line,
-          child: Center(
-            child: DecoratedBox(
-              // 盖住后面的竖线。
-              decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 1),
-                child: Icon(icon, size: 14, color: c.textTertiary),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: Gap.s),
-        Expanded(child: body),
-      ],
-    );
-  }
-
-  static IconData _icon(StepView step) => switch (step.topic) {
-        CampusSearchTopic() => Icons.search_rounded,
-        CampusImageTopic() => Icons.image_outlined,
-        CampusReadTopic() => switch (step.run?.output?.items[_readId(step)]) {
-            PageItem(page: CampusPage(attachment: true)) => Icons.description_outlined,
-            _ => Icons.article_outlined,
-          },
-        DayTopic() => Icons.calendar_today_outlined,
-        TodosTopic() || AgendaChangeTopic() => Icons.check_circle_outline_rounded,
-        GradesTopic() => Icons.school_outlined,
-        ExamsTopic() => Icons.edit_calendar_outlined,
-        CardTopic() => Icons.credit_card_rounded,
-        CreditProgressTopic() => Icons.donut_large_rounded,
-        CourseWorkTopic() => Icons.assignment_outlined,
-        CourseSearchTopic() => Icons.manage_search_rounded,
-        FinanceTopic() => Icons.payments_outlined,
-        CrowdTopic() => Icons.groups_outlined,
-        PlaceSearchTopic() => Icons.place_outlined,
-        RouteTopic() => Icons.directions_outlined,
-        WeatherTopic() => Icons.wb_cloudy_outlined,
-        PlaceSaveTopic() => Icons.bookmark_add_outlined,
-        BuildAppTopic() => Icons.grid_view_rounded,
-        SpawnTopic() => Icons.play_circle_outline_rounded,
-        PassOnTopic() || TellMainTopic() => Icons.reply_rounded,
-        FileTopic(action: FileAction.bash) => Icons.terminal_rounded,
-        FileTopic() => Icons.description_outlined,
-        ExternalTopic() => Icons.extension_outlined,
-        AppTopic() => Icons.widgets_outlined,
-        CodeTopic() => Icons.code_rounded,
-        FindToolsTopic() => Icons.travel_explore_rounded,
-        ActivitySearchTopic() || ActivityJoinTopic() => Icons.local_activity_outlined,
-        VisitorBookTopic() => Icons.badge_outlined,
-        CardLossTopic() => Icons.credit_card_off_outlined,
-        EvaluationFillTopic() || EvaluationSubmitTopic() => Icons.rate_review_outlined,
-        TaskCreateTopic() || TaskCancelTopic() || TaskNoteTopic() || TaskDoneTopic() => Icons.schedule_rounded,
-        SpacesTopic() || ClassroomsTopic() => Icons.meeting_room_outlined,
-        HallSearchTopic() || HallStatusTopic() || HallFillTopic() || HallSubmitTopic() => Icons.assignment_outlined,
-        SpaceBookTopic() => Icons.event_available_outlined,
-        BookingCancelTopic() => Icons.event_busy_outlined,
-        AskTopic() => Icons.help_outline_rounded,
-        MemorySaveTopic() || MemorySearchTopic() || MemoryDeleteTopic() => Icons.bookmark_border_rounded,
-        ConversationSearchTopic() => Icons.history_rounded,
-        MailSearchTopic() => Icons.search_rounded,
-        MailReadTopic() => Icons.mail_outline_rounded,
-        MailDraftTopic() => Icons.edit_note_rounded,
-        ArchivedTopic() || SpeechTopic() || UnknownTopic() => Icons.more_horiz_rounded,
-      };
-}
-
-/// 一步的内容：这一步做了什么，下面是结果。搜索的结果列前三条，读过的网页带来源号。
-class _StepBody extends StatelessWidget {
-  const _StepBody({required this.step, required this.live, required this.citations, this.onRetry});
-
-  final StepView step;
-
-  /// 没查到、能重取的一步：原因后面给「重试」。
-  final VoidCallback? onRetry;
-
-  /// 正在做的这一步：标题上扫光。
-  final bool live;
-  final Citations? citations;
-
-  /// 搜索下面最多列几条结果。
-  static const _hits = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    final t = context.type;
-    final title = stepDone(l10n, step.topic);
-    final output = step.run?.output;
-    final hits = (step.topic is CampusSearchTopic || step.topic is MailSearchTopic) && output != null
-        ? [
-            for (final MapEntry(:key, :value) in output.items.entries)
-              if (value is NoticeItem || value is PageItem || value is MailItem) (key, value),
-          ]
-        : const <(String, ViewItem)>[];
-    final read = step.topic is CampusReadTopic ? _readId(step) : null;
-    final readNumber = read == null ? null : citations?.number(read);
-    final meta = step.failed ? stepFailure(l10n, step) : (hits.isEmpty ? stepSummary(l10n, step) : null);
-    final metaStyle = t.rowMeta.copyWith(color: step.failed ? c.warning : c.textSecondary);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (live)
-          RucShimmerText(title, style: t.rowMeta, base: c.textTertiary, highlight: c.textPrimary)
-        else
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(text: title),
-              if (readNumber != null)
-                WidgetSpan(alignment: PlaceholderAlignment.middle, child: CiteMark(number: readNumber)),
-            ]),
-            style: t.rowMeta.copyWith(color: step.failed ? c.warning : c.textPrimary),
-          ),
-        // Python 第一次用到时要下载，等得久，写出到哪了。
-        if (live && step.topic is FileTopic)
-          ValueListenableBuilder(
-            valueListenable: Python.shared.downloading,
-            builder: (_, at, _) => at == null
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(l10n.assistantPythonDownloading((at * 100).floor()), style: metaStyle),
-                  ),
-          ),
-        // 授权关拦下了这一步：警示色写原因。放行的不写。
-        if (step.run?.auth case final AuthNote note)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(authNote(l10n, note), style: t.rowMeta.copyWith(color: c.warning)),
-          ),
-        if (meta != null && (onRetry == null && !step.retrying))
-          Padding(padding: const EdgeInsets.only(top: 2), child: Text(meta, style: metaStyle))
-        else if (meta != null)
-          // 原因与「重试」同一行；重试途中换成转圈。
-          Row(
-            children: [
-              Expanded(child: Text(meta, style: metaStyle)),
-              if (step.retrying)
-                const Padding(padding: EdgeInsets.symmetric(horizontal: Gap.m), child: RucDelayedSpinner(size: 14))
-              else
-                RucTextButton(label: l10n.actionRetry, onPressed: onRetry!),
-            ],
-          ),
-        for (final (id, item) in hits.take(_hits))
-          Padding(
-            padding: const EdgeInsets.only(top: Gap.xs),
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    _hitTitle(item),
-                    style: t.rowMeta.copyWith(color: c.textSecondary),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (citations?.number(id) case final int n) CiteMark(number: n),
-              ],
-            ),
-          ),
-        if (hits.length > _hits)
-          Padding(
-            padding: const EdgeInsets.only(top: Gap.xs),
-            child: Text(l10n.assistantTraceMore(hits.length - _hits), style: t.rowMeta.copyWith(color: c.textTertiary)),
-          ),
-      ],
-    );
-  }
-
-  static String _hitTitle(ViewItem item) => switch (item) {
-        NoticeItem(:final notice) => notice.title,
-        PageItem(:final page) => page.title,
-        MailItem(:final mail) => mail.subject,
-        _ => '',
-      };
-}
-
-/// 默认最多三行的一段字，点一下看全文：思考与正文开头那句话都用它。
-class _Folded extends StatefulWidget {
-  const _Folded({required this.text, required this.style});
-
-  final String text;
-  final TextStyle style;
-
-  @override
-  State<_Folded> createState() => _FoldedState();
-}
-
-class _FoldedState extends State<_Folded> {
-  bool _full = false;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-        button: true,
-        expanded: _full,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => setState(() => _full = !_full),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.enter),
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
-            child: Text(
-              widget.text,
-              style: widget.style,
-              maxLines: _full ? null : 3,
-              overflow: _full ? TextOverflow.visible : TextOverflow.ellipsis,
-            ),
-          ),
-        ),
-      );
-}
-
-/// 正在想的那段的最后两行：文字贴着下沿排，新想到的从下面冒出来，旧的从上沿裁掉。
-class _ThoughtTail extends StatelessWidget {
-  const _ThoughtTail(this.text, {required this.style});
-
-  final String text;
-  final TextStyle style;
-
-  /// 只排最后这么多字：再往前的反正裁掉了，不必每来一个字都重排整段。
-  static const _tail = 240;
-
-  @override
-  Widget build(BuildContext context) {
-    // 换行压成空格：预览是连着读的两行，空行会把它们隔开。
-    final flat = text.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final shown = flat.length > _tail ? flat.substring(flat.length - _tail) : flat;
-    final scaler = MediaQuery.textScalerOf(context);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final painter = TextPainter(
-          text: TextSpan(text: shown, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: scaler,
-        )..layout(maxWidth: constraints.maxWidth);
-        final lines = painter.computeLineMetrics();
-        painter.dispose();
-        final height = lines.take(2).fold(0.0, (sum, l) => sum + l.height);
-        return SizedBox(
-          width: double.infinity,
-          height: height,
-          child: ClipRect(
-            child: OverflowBox(
-              alignment: AlignmentDirectional.bottomStart,
-              maxHeight: double.infinity,
-              child: Text(shown, style: style),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}

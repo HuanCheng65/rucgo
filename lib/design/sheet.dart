@@ -199,6 +199,7 @@ class RucSheetFrame extends StatelessWidget {
     this.titleSuffix,
     this.back,
     this.trailing,
+    this.note,
     this.header,
     this.children,
     this.body,
@@ -216,6 +217,9 @@ class RucSheetFrame extends StatelessWidget {
   final ({bool shown, VoidCallback onTap})? back;
 
   final ({String label, VoidCallback? onTap})? trailing;
+
+  /// 标题行右端的一小段字（过程一共用了几秒），与标题基线对齐。
+  final String? note;
   final Widget? header;
   final List<Widget>? children;
   final Widget? body;
@@ -240,6 +244,8 @@ class RucSheetFrame extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(
                 back == null ? Gap.xl : 0, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
             child: Row(
+              crossAxisAlignment: note == null ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
                 if (back != null) _SheetBack(shown: back.shown, onTap: back.onTap),
                 Expanded(
@@ -248,6 +254,12 @@ class RucSheetFrame extends StatelessWidget {
                     style: t.heading,
                   ),
                 ),
+                if (note case final note?)
+                  Text(note,
+                      style: t.label.copyWith(
+                          fontWeight: FontWeight.w400,
+                          color: c.textTertiary,
+                          fontFeatures: const [FontFeature.tabularFigures()])),
                 if (trailing != null)
                   TextButton(
                     onPressed: trailing.onTap,
