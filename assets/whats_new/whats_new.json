@@ -1,78 +1,64 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "features": [
     {
-      "title": "Remi Ally",
-      "headline": "想你所想，先你一步",
-      "titled": false,
+      "title": "日程",
+      "size": "wide",
+      "open": "timetable",
+      "light": {"color": "#EEECE8", "ink": "#161413", "tile": "schedule-tile-light.webp", "hero": "schedule-hero-light.webp"},
+      "dark": {"color": "#141312", "ink": "#F2EFEC", "tile": "schedule-tile-dark.webp", "hero": "schedule-hero-dark.webp"},
+      "items": [
+        {"title": "全新布局", "body": "一天一行，分为上午、下午、晚上三栏"},
+        {"title": "学期概览", "body": "点顶部的周次，查看整个学期的忙闲和考试"},
+        {"title": "添加日程", "body": "点空白处，再点加号，日期和时间自动填好"}
+      ]
+    },
+    {
+      "title": "照片与文件",
+      "size": "tall",
+      "open": "remi",
+      "light": {"color": "#E9D1C1", "ink": "#52351E", "tile": "files-tile-light.webp", "hero": "files-hero-light.webp"},
+      "dark": {"color": "#473629", "ink": "#F3D4C0", "tile": "files-tile-dark.webp", "hero": "files-hero-dark.webp"},
+      "items": [
+        {"title": "发给 Remi", "body": "照片、PDF、Word、PPT、Excel 和文本文件"},
+        {"title": "制作文件", "body": "制作文档、表格和图表，可保存或分享"},
+        {"title": "填写附件", "body": "用于办事表单、报修单和邮件草稿"}
+      ]
+    },
+    {
+      "title": "图书馆",
+      "size": "small",
+      "open": "library",
+      "light": {"color": "#C5D8ED", "ink": "#123F5C", "tile": "library-tile-light.webp", "hero": "library-hero-light.webp"},
+      "dark": {"color": "#2A3B4B", "ink": "#C4DDF7", "tile": "library-tile-dark.webp", "hero": "library-hero-dark.webp"},
+      "items": [
+        {"title": "借阅", "body": "查看应还日期和借阅历史，可续借"},
+        {"title": "检索", "body": "查看各校区的馆藏、架位和可借数量"},
+        {"title": "到期通知", "body": "图书到期前通知你"}
+      ]
+    },
+    {
+      "title": "校医院",
+      "size": "small",
+      "open": "hospital",
+      "light": {"color": "#BADDD8", "ink": "#01433F", "tile": "hospital-tile-light.webp", "hero": "hospital-hero-light.webp"},
+      "dark": {"color": "#213E3B", "ink": "#B5E3DE", "tile": "hospital-tile-dark.webp", "hero": "hospital-hero-dark.webp"},
+      "items": [
+        {"title": "挂号", "body": "查看近 7 天的号，选择时间，可取消"},
+        {"title": "放号提醒", "body": "约满时，可设置 6:10 放号时提醒"},
+        {"title": "就诊记录", "body": "查看门诊费用和体检报告"}
+      ]
+    },
+    {
+      "title": "Remi Ally 预览",
       "size": "wide",
       "open": "remi",
       "light": {"color": "#F3E8D6", "ink": "#161413", "tile": "ally-tile-light.webp", "hero": "ally-hero-light.webp"},
       "dark": {"color": "#1C1F31", "ink": "#F4F0EC", "tile": "ally-tile-dark.webp", "hero": "ally-hero-dark.webp"},
       "items": [
-        {"title": "每日简报", "body": "每天早上，告诉你当天的重点"},
-        {"title": "变化提醒", "body": "课程、考试和申请有变时，及时通知"},
-        {"title": "学校通知", "body": "从各单位的公告中，选出与你有关的"},
-        {"title": "启用", "body": "在「设置 › Remi」中启用，需填写模型服务的 API Key"}
-      ]
-    },
-    {
-      "title": "日程",
-      "size": "tall",
-      "open": "timetable",
-      "light": {"color": "#EEECE8", "ink": "#161413", "tile": "timetable-tile-light.webp", "hero": "timetable-hero-light.webp"},
-      "dark": {"color": "#141312", "ink": "#F2EFEC", "tile": "timetable-tile-dark.webp", "hero": "timetable-hero-dark.webp"},
-      "items": [
-        {"title": "一处查看", "body": "课程、考试、预约和自己添加的安排"},
-        {"title": "考试安排", "body": "按日期列出开考时间、考场和座位"},
-        {"title": "系统日历", "body": "考试可同步到系统日历"}
-      ]
-    },
-    {
-      "title": "待办",
-      "size": "small",
-      "open": "todos",
-      "light": {"color": "#D6D3EB", "ink": "#393859", "tile": "todos-tile-light.webp", "hero": "todos-hero-light.webp"},
-      "dark": {"color": "#393749", "ink": "#DAD7F5", "tile": "todos-tile-dark.webp", "hero": "todos-hero-dark.webp"},
-      "items": [
-        {"title": "快速添加", "body": "输入、粘贴或说出要做的事，也可以分享群聊截图"},
-        {"title": "自动加入", "body": "欠费和 OBE 作业"},
-        {"title": "提醒", "body": "可设置截止时间和重复"}
-      ]
-    },
-    {
-      "title": "邮件",
-      "size": "small",
-      "open": "mail",
-      "light": {"color": "#C5D8ED", "ink": "#123F5C", "tile": "mail-tile-light.webp", "hero": "mail-hero-light.webp"},
-      "dark": {"color": "#2A3B4B", "ink": "#C4DDF7", "tile": "mail-tile-dark.webp", "hero": "mail-hero-dark.webp"},
-      "items": [
-        {"title": "收发邮件", "body": "添加学校邮箱或其他邮箱"},
-        {"title": "待处理", "body": "经你同意后，找出新邮件中要办的事"},
-        {"title": "翻译", "body": "将外文邮件译成中文，对照原文阅读"},
-        {"title": "提交作业", "body": "选好文件、写好邮件，由你确认后发出"}
-      ]
-    },
-    {
-      "title": "我的课程",
-      "size": "small",
-      "open": "myCourses",
-      "light": {"color": "#E9D1C1", "ink": "#52351E", "tile": "courses-tile-light.webp", "hero": "courses-hero-light.webp"},
-      "dark": {"color": "#473629", "ink": "#F3D4C0", "tile": "courses-tile-dark.webp", "hero": "courses-hero-dark.webp"},
-      "items": [
-        {"title": "按课程汇总", "body": "查看每门课的作业、待办和邮件"},
-        {"title": "OBE", "body": "信息学院同学登录后查看作业与课件"}
-      ]
-    },
-    {
-      "title": "研讨室",
-      "size": "small",
-      "open": "booking",
-      "light": {"color": "#BADDD8", "ink": "#01433F", "tile": "booking-tile-light.webp", "hero": "booking-hero-light.webp"},
-      "dark": {"color": "#213E3B", "ink": "#B5E3DE", "tile": "booking-tile-dark.webp", "hero": "booking-hero-dark.webp"},
-      "items": [
-        {"title": "时间条", "body": "直接看到每间可预约的时段"},
-        {"title": "选择时段", "body": "放大后拖动调整"}
+        {"title": "一段对话", "body": "不相干的事也可以接着说，无需新建对话"},
+        {"title": "单独办理", "body": "费时的事在后台办理，完成后告诉你结果"},
+        {"title": "回复", "body": "长按消息，针对某一件事接着说"}
       ]
     }
   ],
@@ -80,18 +66,18 @@
     {
       "title": "更新",
       "items": [
-        {"title": "活动", "body": "标明名额是否已满和参与分"},
-        {"title": "迷你应用", "body": "可以调整 RUCGo 的页面，也可以有自己的设置页"},
-        {"title": "Remi 用量", "body": "查看模型每月的用量和估算费用"}
+        {"title": "联网", "body": "Remi 可以搜索互联网和论文，阅读校外网页"},
+        {"title": "自动任务", "body": "对时间要求严格的任务可准时办理"},
+        {"title": "回答排版", "body": "Remi 的回答可显示标题、表格和代码"},
+        {"title": "存储空间", "body": "查看各部分占用，分别清理"}
       ]
     },
     {
       "title": "修复",
       "items": [
-        {"body": "考试提醒中课程与考场颠倒"},
-        {"body": "打开磁贴库后，部分页面显示示例数据"},
-        {"body": "滑动公告正文时卡顿"},
-        {"body": "更新后第一次打开时卡顿"}
+        {"body": "每日简报有时在打开 RUCGo 后才开始生成"},
+        {"body": "每日简报显示不完整"},
+        {"body": "在 Remi 对话中弹出键盘时，最新消息被遮住"}
       ]
     }
   ]
