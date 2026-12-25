@@ -12,7 +12,7 @@ import 'step_lines.dart';
 
 /// 正在办时整张清单都在；办完以后收成 [summary] 一行，点开是整张清单与每一项的几步。
 class WorkList extends StatefulWidget {
-  const WorkList(this.parts, {super.key, this.thinking, this.summary, this.stopped = false, this.onOpen});
+  const WorkList(this.parts, {super.key, this.thinking, this.summary, this.stopped = false});
 
   final List<WorkPart> parts;
 
@@ -24,9 +24,6 @@ class WorkList extends StatefulWidget {
 
   /// 停在半路、还没接着办：清单先展开着，看得到做到哪一项。
   final bool stopped;
-
-  /// 点开了收着的过程。
-  final VoidCallback? onOpen;
 
   @override
   State<WorkList> createState() => _WorkListState();
@@ -47,10 +44,7 @@ class _WorkListState extends State<WorkList> {
       children: [
         RucExpand(
           open: !running,
-          builder: (context) => FoldRow(label: summary ?? '', open: open, onTap: () {
-            setState(() => _open = !open);
-            if (!open) widget.onOpen?.call();
-          }),
+          builder: (context) => FoldRow(label: summary ?? '', open: open, onTap: () => setState(() => _open = !open)),
         ),
         // 办完的那一刻从整张清单收成上面一行，不是换成另一块。
         RucExpand(

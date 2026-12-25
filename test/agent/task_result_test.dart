@@ -55,6 +55,17 @@ void main() {
     expect(results.undone, {_at(2)});
   });
 
+  test('刚改过的几份写「已更新」，新写的不算；按过「完成」以后再办一次，又回到待查看', () {
+    final log = <TaskLogEntry>[_wrote(1, 'A'), _wrote(1, 'B', '/work/b.md'), _run(1)];
+    expect(taskResults(log).updated, isEmpty);
+    log.addAll([_wrote(2, 'B2', '/work/b.md'), _wrote(2, 'D', '/work/d.md'), _run(2)]);
+    expect(taskResults(log).updated, {'/work/b.md'});
+    expect(taskResults(log).reviewed, isFalse);
+    log.add(TaskReviewedEntry(_at(3)));
+    expect(taskResults(log).reviewed, isTrue);
+    expect(taskResults([...log, _run(4)]).reviewed, isFalse);
+  });
+
   test('全文直接发了出来：存成文件，告诉它在哪；写成文件的不用', () {
     expect(spokenNote([_run(1, text: first)]), contains(spokenPath));
     expect(spokenNote([_wrote(1, first), _run(1)]), isNull);
@@ -66,6 +77,7 @@ void main() {
     TaskLogEntry back(TaskLogEntry e) => TaskLogEntry.fromJson(jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>);
     expect((back(_wrote(1, first)) as TaskResultEntry).text, first);
     expect(back(TaskResultUndoneEntry(_at(2))), isA<TaskResultUndoneEntry>());
+    expect(back(TaskReviewedEntry(_at(2))), isA<TaskReviewedEntry>());
   });
 
   test('标题：第一行的一级标题或单独加粗的，没有就用这件事的名字', () {

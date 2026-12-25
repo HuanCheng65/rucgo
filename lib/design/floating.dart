@@ -45,14 +45,17 @@ GlassQuality get floatingGlassQuality =>
 /// 浮层后面时不是被一条直线切开，而是慢慢没进去。[t] 为 1 时完全显出，随浮层让开
 /// 降到 0。与顶栏是同一种渐进模糊。
 class RucBottomFade extends StatelessWidget {
-  const RucBottomFade({super.key, this.t = 1});
+  const RucBottomFade({super.key, this.t = 1, this.color});
 
   final double t;
+
+  /// 渐隐成什么颜色，不给就是 `background`。
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     if (t <= 0) return const SizedBox.shrink();
-    final bg = context.colors.background;
+    final bg = color ?? context.colors.background;
     final opaque = rucReduceTransparency(context);
     return IgnorePointer(
       child: Stack(

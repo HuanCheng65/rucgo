@@ -49,7 +49,8 @@ class ChatFrame extends ConsumerStatefulWidget {
     this.latestAside = false,
     this.over,
     this.notice,
-    this.flat,
+    this.above,
+    this.color,
   });
 
   final ChatScroll scroll;
@@ -100,8 +101,11 @@ class ChatFrame extends ConsumerStatefulWidget {
   /// 输入条上方居中的一句提示，说完就收起。
   final String? notice;
 
-  /// 放在别的页面下半截时的内容，代替标题栏与 [slivers]：不够一屏的贴着输入条。
-  final Widget? flat;
+  /// 输入条上沿的一块；有 [over] 时让给它。
+  final Widget? above;
+
+  /// 整页的底色，不给就是 `background`。
+  final Color? color;
   final ValueChanged<String> onSend;
   final VoidCallback onStop;
 
@@ -175,29 +179,16 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
         ),
       );
 
-  Widget _flat(BuildContext context, Widget child, double reserved) => ColoredBox(
-        color: context.colors.background,
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            controller: widget.scroll.controller,
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: EdgeInsets.only(bottom: reserved),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: math.max(0, constraints.maxHeight - reserved)),
-              child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [child]),
-            ),
-          ),
-        ),
-      );
-
   /// 输入条里、字上面的几样：[ChatFrame.over]，选好的照片和文件。
   Widget? _top(ChatInput input) {
     final over = widget.over;
-    if (over == null && input.files.isEmpty) return null;
+    final above = over == null ? widget.above : null;
+    if (over == null && above == null && input.files.isEmpty) return null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        ?above,
         if (over != null) QuotedBar(over),
         if (input.files.isNotEmpty) PendingFilesView(files: input.files),
       ],
@@ -238,6 +229,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
         scroll.place(height: media.size.height, reserved: reserved);
         return ProgressiveBlurGroup(
           child: Scaffold(
+            backgroundColor: widget.color,
             resizeToAvoidBottomInset: false,
             // 浮在底部的玻璃（示例/接着问的小块、回到最新、输入条）编成一组，共用一次背景
             // 读取。页面正文里的玻璃不进组。
@@ -265,7 +257,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             behavior: HitTestBehavior.translucent,
                             excludeFromSemantics: true,
                             onTap: input.focus.unfocus,
-                            child: switch (widget.flat) { final flat? => _flat(context, flat, reserved), null => RucPage(
+                            child: RucPage(
                             title: widget.title,
                             barChild: widget.barChild,
                             titleLeading: remi == null ? null : _titleRemi(remi),
@@ -294,7 +286,8 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                             actions: widget.actions,
                             slivers: widget.slivers,
-                          )}),
+                            color: widget.color,
+                          )),
                         ),
                       ),
                     ),
@@ -349,7 +342,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                   // 输入条上方一段由淡到浓的底色渐隐：有对话内容滚到它下面时才画，空页纯底色
                   // 无需额外叠层。
                   if (ready && !empty)
-                    Positioned(left: 0, right: 0, bottom: 0, height: reserved + Gap.xl, child: const RucBottomFade()),
+                    Positioned(left: 0, right: 0, bottom: 0, height: reserved + Gap.xl, child: RucBottomFade(color: widget.color)),
                   if (ready)
                     Positioned(
                       left: floatInset,

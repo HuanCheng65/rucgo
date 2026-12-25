@@ -58,8 +58,8 @@ class MadeFiles extends StatelessWidget {
   }
 }
 
-/// 一份文档：标题、开头一句，点了打开。
-typedef MadeDoc = ({String title, String preview, void Function(BuildContext context) onTap});
+/// 一份文档：标题、开头一句，点了打开。[MadeDoc.updated] 是刚改过，写「已更新」。
+typedef MadeDoc = ({String title, String preview, bool updated, void Function(BuildContext context) onTap});
 
 /// 与文件的一行同样大小、左右对齐。
 class _DocRow extends StatelessWidget {
@@ -97,6 +97,11 @@ class _DocRow extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (doc.updated)
+                  Text(
+                    L10n.of(context).jobResultUpdated,
+                    style: t.rowMeta.copyWith(color: c.positive, fontWeight: FontWeight.w600),
+                  ),
                 Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
               ],
             ),

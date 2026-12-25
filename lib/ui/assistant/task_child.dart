@@ -24,6 +24,7 @@ import '../background_notice.dart';
 import 'child_looks.dart';
 import 'child_open.dart';
 import 'result_cards.dart';
+import 'result_page.dart';
 import 'spawned_page.dart';
 
 const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: TaskCards.new);
@@ -59,8 +60,8 @@ void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part
 
 ProviderListenable<TaskResults?> _resultsOf(String id) => taskResultsProvider(id).select((r) => r.value);
 
-void _openResult(BuildContext context, WidgetRef ref, ChildPart part, String path) =>
-    unawaited(SpawnedPage.open(context, part, nav: ChildOpen.of(context)!.nav, showing: path));
+void _openResult(BuildContext context, WidgetRef ref, ChildPart part, String? path) =>
+    unawaited(ResultPage.open(context, id: part.id, name: part.name, nav: ChildOpen.of(context)!.nav, path: path));
 
 File? _fileAt(WidgetRef ref, String id, String path) {
   final store = ref.read(taskStoreProvider);

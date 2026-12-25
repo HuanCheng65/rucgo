@@ -396,6 +396,12 @@ Future<void> undoTaskResult(WidgetRef ref, String id) async {
   ref.invalidate(taskResultsProvider(id));
 }
 
+/// 用户看过、满意了。
+Future<void> reviewTask(WidgetRef ref, String id) async {
+  await ref.read(taskStoreProvider).append(id, TaskReviewedEntry(ref.read(assistantClockProvider)()));
+  ref.invalidate(taskResultsProvider(id));
+}
+
 Future<AgentRecord?> _agentOf(ProviderContainer c, AgentTask task) =>
     c.read(agentsProvider).latest(agentTypeOf(task), task.id);
 

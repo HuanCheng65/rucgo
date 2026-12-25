@@ -19,12 +19,21 @@ bool isReadable(String path) => !path.startsWith('/files/') && RegExp(r'\.(md|ma
 /// 一份结果的一版。[run] 是哪一次写的（[TaskRunEntry.at]），那一次还没记完为空。
 typedef TaskResult = ({String path, String text, Map<String, ViewItem> sources, DateTime? run});
 
-/// 一件事的结果。[versions] 是各版，按记下的先后；[undone] 是撤销掉的那几次。
+/// 一件事的结果。[versions] 是各版，按记下的先后；[undone] 是撤销掉的那几次；[reviewed] 是最近一次办完以后，
+/// 用户按过「完成」。
 class TaskResults {
-  const TaskResults(this.versions, [this.undone = const {}]);
+  const TaskResults(this.versions, [this.undone = const {}, this.reviewed = false]);
 
   final List<TaskResult> versions;
   final Set<DateTime> undone;
+  final bool reviewed;
+
+  /// 最近一次修改改到的几份，新写的不算。
+  Set<String> get updated => {
+        if (undoable case final run?)
+          for (final v in versions)
+            if (v.run == run && _before(v) != null) v.path,
+      };
 
   /// 每一份现在的样子，按头一次交来的先后。
   List<TaskResult> get docs => {for (final v in versions) v.path: v}.values.toList();
@@ -50,7 +59,7 @@ class TaskResults {
         final run => TaskResults([
             for (final v in versions)
               if (v.run != run || _before(v) == null) v,
-          ], {...undone, run}),
+          ], {...undone, run}, reviewed),
       };
 }
 
@@ -62,10 +71,13 @@ TaskResults taskResults(Iterable<TaskLogEntry> log) {
   for (final e in log) {
     switch (e) {
       case TaskResultEntry(:final path, :final text, :final sources):
-        results = TaskResults([...results.versions, (path: path, text: text, sources: sources, run: null)], results.undone);
+        results = TaskResults([...results.versions, (path: path, text: text, sources: sources, run: null)], results.undone, results.reviewed);
       case TaskResultUndoneEntry():
         results = results._undo();
+      case TaskReviewedEntry():
+        results = TaskResults(results.versions, results.undone, true);
       case TaskRunEntry(:final at, :final sources):
+        results = TaskResults(results.versions, results.undone);
         if (results.versions.any((v) => v.run == null)) {
           results = TaskResults([
             for (final v in results.versions) v.run == null ? (path: v.path, text: v.text, sources: v.sources, run: at) : v,

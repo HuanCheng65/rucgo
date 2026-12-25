@@ -94,6 +94,7 @@ sealed class TaskLogEntry {
           sources: _sources(json['sources']),
         ),
       'result_undone' => TaskResultUndoneEntry(at),
+      'reviewed' => TaskReviewedEntry(at),
       'turn' => ChatTurnEntry(
           at,
           question: json['question'] as String,
@@ -227,6 +228,15 @@ class TaskResultUndoneEntry extends TaskLogEntry {
 
   @override
   Map<String, Object?> body() => {'kind': 'result_undone'};
+}
+
+/// 用户看过、满意了，按下「完成」。以后又办过的不算。
+@immutable
+class TaskReviewedEntry extends TaskLogEntry {
+  const TaskReviewedEntry(super.at);
+
+  @override
+  Map<String, Object?> body() => {'kind': 'reviewed'};
 }
 
 /// 后台那一次怎么结束的：办完了、停下来等用户、用户叫停、没有办成。
@@ -806,7 +816,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
         history.addAll(messages);
       case TaskCompactedEntry(:final messages):
         history = [...messages];
-      case TaskResultEntry() || TaskResultUndoneEntry() || TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
+      case TaskResultEntry() || TaskResultUndoneEntry() || TaskReviewedEntry() || TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
             ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry() || ReactedEntry() || ChatRewoundEntry():
         break;
     }
@@ -829,7 +839,7 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskResultUndoneEntry():
         notes.add('用户撤销了上一次修改，文件已恢复成修改前的内容');
-      case TaskResultEntry() || TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
+      case TaskResultEntry() || TaskReviewedEntry() || TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
       case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
             ReactedEntry() || ChatRewoundEntry():

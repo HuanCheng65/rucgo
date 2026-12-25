@@ -60,6 +60,8 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
 import 'package:rucgo/ui/assistant/citation_views.dart' show CiteMark;
+import 'package:rucgo/ui/assistant/chat/made_file.dart';
+import 'package:rucgo/ui/assistant/result_page.dart';
 import 'package:rucgo/ui/assistant/spawned_page.dart';
 import 'package:rucgo/ui/assistant/work_list.dart';
 import 'package:rucgo/ui/live_updates.dart';
@@ -859,21 +861,22 @@ void main() {
       now = now.add(const Duration(minutes: 3));
       await tester.tap(find.text('继续'));
       await until(tester, () => find.text('问卷分析报告.docx').evaluate().isNotEmpty, '结果和文件');
-      expect(find.textContaining('最想要的功能'), findsOneWidget);
+      expect(find.text('问卷统计结果'), findsOneWidget);
       await shot('6-page-done');
       await tester.tap(find.byTooltip('返回').last);
       await until(tester, () => find.textContaining('大家最想要联机对战').evaluate().isNotEmpty, 'Remi 说结果');
       expect(find.byType(WorkingDock), findsNothing);
       expect(find.text('问卷分析报告.docx'), findsOneWidget);
-      // 全文收成一张卡片，点开到它的页面。
+      // 结果与文件在同一张卡里，点开看全文。
       expect(find.text('问卷统计结果'), findsOneWidget);
-      expect(find.textContaining('最想要的功能是联机对战'), findsOneWidget);
       expect(find.text('问卷结果'), findsNothing, reason: 'Remi 又写了一遍的全文不再放一张');
       await shot('7-told');
       expect(models.reports.requests.last.last.content, allOf(contains('<result>\n# 问卷统计结果'), contains('| 排行榜 | 6 |'), contains('那是结果全文，会显示成卡片')));
       await tester.tap(find.text('问卷统计结果'));
       await settle(tester);
-      expect(find.byType(SpawnedPage), findsOneWidget);
+      expect(find.byType(ResultPage), findsOneWidget);
+      expect(find.textContaining('最想要的功能是联机对战'), findsOneWidget);
+      await shot('7b-result');
       await tester.tap(find.byTooltip('返回').last);
       await settle(tester);
 
@@ -1038,8 +1041,16 @@ void main() {
         builder: (_) => SpawnedPage(id: id, name: '整理新入职教师名单', nav: TodayNav(openCard: () {}, openTimetable: () {})),
       )));
       await until(tester, () => find.text('信息学院 2026 年新入职教师').evaluate().isNotEmpty, '结果');
+      await settle(tester);
+      expect(find.text('待查看'), findsOneWidget);
+      expect(find.text('整理今年信息学院新入职的老师'), findsOneWidget, reason: '对话从要求开始');
       expect(find.text('撤销'), findsNothing, reason: '只有一版');
+      expect(find.text('陆明'), findsNothing, reason: '全文在结果页');
       await shot('1-page');
+      await tester.tap(find.text('信息学院 2026 年新入职教师'));
+      await settle(tester);
+      expect(find.byType(ResultPage), findsOneWidget);
+      await shot('1b-result');
 
       await tester.tap(find.text('陆明'));
       await settle(tester);
@@ -1067,18 +1078,28 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await until(tester, () => find.text('撤销').evaluate().isNotEmpty && models.reports.requests.isNotEmpty, '改好了');
       expect(find.text('周言'), findsNothing);
-      expect(find.textContaining('一共 2 位'), findsOneWidget);
+      expect(find.textContaining('一共 2 位').hitTestable(), findsOneWidget);
+      expect(find.text('去掉兼职的').hitTestable(), findsOneWidget);
+      expect(find.text('已去掉兼职的 1 位。').hitTestable(), findsOneWidget);
       expect(models.task.requests.first.map((m) => m.content).join(), contains('用户指着 /work/result.md 中的这一段说：「周言，系统（兼职），zhouyan@example.edu」'));
       expect(File(path).readAsStringSync(), isNot(contains('周言')));
       // 主对话的 Remi 拿到的是改过的全文。
       expect(models.reports.requests.last.last.content, allOf(contains('<result>'), contains('一共 2 位'), isNot(contains('周言'))));
       await shot('3-edited');
 
+      // 点那一问一答，回到这件事的页面：说过的都在对话里。
+      await tester.tap(find.text('已去掉兼职的 1 位。').hitTestable());
+      await until(tester, () => find.text('已更新').evaluate().isNotEmpty, '任务页');
+      await settle(tester);
+      expect(find.byType(ResultPage), findsNothing);
+      expect(find.text('周言，系统（兼职），zhouyan@example.edu'), findsOneWidget, reason: '说的是哪一段');
+      await shot('4-task');
+
       await tester.tap(find.text('撤销'));
-      await until(tester, () => find.text('周言').evaluate().isNotEmpty, '撤销了');
-      expect(find.text('已撤销'), findsOneWidget);
+      await until(tester, () => find.text('已撤销').evaluate().isNotEmpty, '撤销了');
       expect(find.text('撤销'), findsNothing);
-      await shot('4-undone');
+      expect(find.text('已更新'), findsNothing);
+      await shot('5-undone');
 
       // 接着说：它知道撤销过，文件也已经恢复。
       models.task.script.addAll([
@@ -1095,20 +1116,30 @@ void main() {
       expect(File(path).readAsStringSync(), doc);
       expect((await tasks.log(id)).whereType<TaskResultEntry>(), hasLength(1), reason: '没有改到的不记');
 
-      await tester.drag(find.bySemanticsLabel('展开对话'), const Offset(0, -500));
+      // 看过、满意了；再说一句又重新打开。
       await settle(tester);
-      expect(find.bySemanticsLabel('收起对话'), findsOneWidget);
-      await shot('5-full');
-      await tester.tap(find.bySemanticsLabel('收起对话'));
+      await tester.tap(find.text('完成'));
+      await until(tester, () => find.text('已完成').evaluate().isNotEmpty, '完成');
       await settle(tester);
-      await tester.drag(find.bySemanticsLabel('展开对话'), const Offset(0, 400));
+      expect(find.text('完成'), findsNothing);
+      expect((await tasks.log(id)).last, isA<TaskReviewedEntry>());
+      await shot('6-finished');
+      models.task.script.addAll([
+        [calls([('s3', 'message_agent', {'message': '不客气。', 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['不客气。']));
+      now = now.add(const Duration(minutes: 3));
+      await tester.enterText(find.byType(EditableText).last, '谢谢');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await until(tester, () => find.text('不客气。').evaluate().isNotEmpty && find.text('待查看').evaluate().isNotEmpty, '重新打开');
       await settle(tester);
-      await shot('6-min');
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('没有办成：写原因，原文能复制；露出的那截不切气泡', (tester) async {
+  testWidgets('没有办成：写原因，原文能复制，以前的结果还在', (tester) async {
     const id = '1766452200000';
     const raw = "FileSystemException: Failed to decode data using encoding 'utf-8', path = '/data/result.md'";
     await met();
@@ -1136,19 +1167,18 @@ void main() {
       builder: (_) => SpawnedPage(id: id, name: '整理新入职教师资料', nav: TodayNav(openCard: () {}, openTimetable: () {})),
     )));
     await until(tester, () => find.text('一共 3 位。').evaluate().isNotEmpty, '结果');
+    expect(find.text('未完成'), findsOneWidget);
+    expect(find.text('完成'), findsNothing);
     await _shot(tester, 'r-7-failed-dark');
     expect(find.textContaining('FileSystemException'), findsNothing);
-    final sheet = tester.getTopLeft(find.bySemanticsLabel('展开对话')).dy;
-    // 气泡在字下面还有 10；把手那条上面 19 不透明。
-    expect(tester.getBottomLeft(find.textContaining('不确定的单独列出来')).dy + 10, lessThan(sheet + 19), reason: '气泡不露半截');
-    expect(tester.getTopLeft(find.text('没有办成：App 出错了')).dy, greaterThan(sheet + 26));
-
     String? copied;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
       return null;
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.ensureVisible(find.text('复制错误信息'));
+    await settle(tester);
     await tester.tap(find.text('复制错误信息'));
     await settle(tester);
     expect(copied, raw);
@@ -1157,7 +1187,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('一次交来几份文档和附件：先列出全部，点开看一份，返回回到目录，改了哪份看哪份', (tester) async {
+  testWidgets('一次交来几份文档和附件：在任务页列出全部，点开看一份，在那里改的就是那一份', (tester) async {
     const id = '1766452200000';
     await met();
     await tasks.put(AgentTask(
@@ -1209,12 +1239,14 @@ void main() {
 
     await tester.tap(find.text('机器学习方向'));
     await settle(tester);
-    expect(find.textContaining('偏数学'), findsOneWidget);
-    expect(find.text('数据库方向'), findsNothing);
-    expect(find.text('课程表.xlsx'), findsNothing);
+    expect(find.byType(ResultPage), findsOneWidget);
+    expect(find.textContaining('偏数学').hitTestable(), findsOneWidget);
+    expect(find.text('数据库方向').hitTestable(), findsNothing);
+    expect(find.text('课程表.xlsx').hitTestable(), findsNothing);
     await _shot(tester, 'r-9-other-light');
     await tester.tap(find.byTooltip('返回').last);
     await settle(tester);
+    expect(find.byType(ResultPage), findsNothing);
     expect(find.byType(SpawnedPage), findsOneWidget);
     expect(find.text('数据库方向'), findsOneWidget);
     await tester.tap(find.text('机器学习方向'));
@@ -1226,11 +1258,12 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await until(tester, () => models.reports.requests.length > 1 && find.text('撤销').evaluate().isNotEmpty, '改好了');
     expect(models.task.requests.last.map((m) => m.content).join(), contains('用户说这句时在看 /work/机器学习.md'));
-    expect(find.textContaining('每周两次作业'), findsOneWidget);
+    expect(find.textContaining('每周两次作业').hitTestable(), findsOneWidget);
+    await _shot(tester, 'r-9b-changed-light');
     expect(models.reports.requests.last.last.content, contains('每周两次作业'));
 
-    await tester.tap(find.text('撤销'));
-    await until(tester, () => find.textContaining('偏数学').evaluate().isNotEmpty, '撤销了');
+    await tester.tap(find.text('撤销').hitTestable());
+    await until(tester, () => find.textContaining('偏数学').hitTestable().evaluate().isNotEmpty, '撤销了');
     // 主对话里也是全部列在一张卡里，点哪份开哪份，返回直接回到主对话。
     await tester.tap(find.byTooltip('返回').last);
     await settle(tester);
@@ -1240,11 +1273,15 @@ void main() {
     await _shot(tester, 'r-10-chat-light');
     await tester.tap(find.text('数据库方向'));
     await settle(tester);
-    expect(find.byType(SpawnedPage), findsOneWidget);
+    expect(find.byType(ResultPage), findsOneWidget);
     expect(find.text('机器学习方向').hitTestable(), findsNothing);
     await tester.tap(find.byTooltip('返回').last);
     await settle(tester);
-    expect(find.byType(SpawnedPage), findsNothing);
+    expect(find.byType(ResultPage), findsNothing);
+    // 气泡上的名字进任务页。
+    await tester.tap(find.text('调研选修方向').first);
+    await settle(tester);
+    expect(find.byType(SpawnedPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -1304,7 +1341,7 @@ void main() {
     }
     expect(find.textContaining('12月28日'), findsOneWidget);
 
-    // 办完：结果一出来就在原位，对话从顶栏下面落到底部，露出结果。
+    // 办完：结果在对话上面长出来，过程收成一行；已经画出来的一帧一帧挪，不跳。
     models.task.script.addAll([
       [calls([todo(3)])],
       [calls([('s1', 'message_agent', {'message': '**讨论时间**\n周四下午两人都没课。', 'to': 'main'})])],
@@ -1314,24 +1351,20 @@ void main() {
     final third = models.gate!;
     models.gate = null;
     third.complete();
-    final result = find.textContaining('两人都没课');
-    final handle = find.bySemanticsLabel('展开对话');
-    double? before, place;
-    final tops = <double>[];
+    final said = find.text('挑时段');
+    double? before;
+    final steps = <double>[];
     for (var i = 0; i < 200; i++) {
       await step('end');
-      if (result.evaluate().isEmpty) continue;
-      final y = tester.getTopLeft(result.first).dy;
-      place ??= y;
-      expect(y, place, reason: '第 $i 帧，结果动了');
-      final top = tester.getTopLeft(handle).dy;
-      tops.add(top);
-      if (before != null) expect(top - before, inInclusiveRange(-1, 140), reason: '第 $i 帧，对话跳了');
-      before = top;
+      if (said.evaluate().isEmpty) continue;
+      final y = tester.getTopLeft(said.first).dy;
+      if (before != null) steps.add(y - before);
+      before = y;
     }
+    expect(steps.where((d) => d.abs() > 40), isEmpty, reason: '对话跳了：$steps');
     expect(find.textContaining('共 7 步'), findsOneWidget);
-    expect(tops.first, lessThan(160));
-    expect(tops.last, greaterThan(400));
+    expect(find.text('讨论时间'), findsOneWidget);
+    expect(find.text('待查看'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await _shot(tester, 'w-9-large-done');
   });
@@ -1369,7 +1402,12 @@ void main() {
       unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
         builder: (_) => SpawnedPage(id: '1766452200000', name: '整理新入职教师名单', nav: TodayNav(openCard: () {}, openTimetable: () {})),
       )));
-      await until(tester, () => find.text('2 个来源').evaluate().isNotEmpty, '结果');
+      final row = find.descendant(of: find.byType(MadeFiles), matching: find.text('整理新入职教师名单'));
+      await until(tester, () => row.evaluate().isNotEmpty, '结果');
+      await settle(tester);
+      await tester.tap(row);
+      await until(tester, () => find.text('2 个来源').evaluate().isNotEmpty, '全文');
+      await settle(tester);
       final shown = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text.toPlainText()).join('\n');
       expect(shown, contains('一、已核实'));
       for (final raw in ['##', '|', 'n_', '**', '---']) {
@@ -1380,7 +1418,9 @@ void main() {
       expect(find.byType(CiteMark), findsNWidgets(3 + 2));
       expect(tester.takeException(), isNull);
       await _shot(tester, 'm1-markdown-${brightness.name}');
-      // 过程收成一行，点了才展开。
+      // 过程在任务页里收成一行，点了才展开。
+      await tester.tap(find.byTooltip('返回').last);
+      await settle(tester);
       expect(find.text('读了 6 个网页'), findsNothing);
       await tester.tap(find.text('共 23 步，用时 4 分钟'));
       await tester.pump();
