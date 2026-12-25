@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../agent/quoted.dart';
 import '../../../../agent/views.dart';
 import '../../../../agent/workspace.dart' show fileInWorkspace;
 import '../../../../design/tokens.dart';
@@ -22,7 +21,7 @@ class PastView extends ConsumerWidget {
 
   /// 见 [AllyItem]。单独看一段时用普通页的画法，不要。
   final GlobalKey Function(String subject)? jobKey;
-  final ValueChanged<QuotedMessage>? onQuote;
+  final OnQuote? onQuote;
   final void Function(String chat, ReplyTurn reply, int index, String emoji)? onReact;
 
   /// 只看这一段，不看接在上面的各段。
@@ -52,7 +51,7 @@ class PastView extends ConsumerWidget {
     List<ChatTurn>? before;
     for (final chat in chats) {
       // 单独看一段时标题已经写了日期，点日期删当天对话也不是说它。
-      final breaks = only == null ? dayBreaks(chat.turns, after: before) : const <int, DateTime>{};
+      final breaks = only == null ? chatPauses(chat.turns, after: before) : const <int, ChatPause>{};
       final above = before?.lastOrNull;
       before = chat.turns;
       final places = questionStarts(chat.turns, taken);
@@ -61,7 +60,7 @@ class PastView extends ConsumerWidget {
         index++;
         final at = index;
         final last = i > 0 ? chat.turns[i - 1] : above;
-        if (breaks[i] case final day?) children.add(DaySpace(child: DayBreak(day: day)));
+        if (breaks[i] case final pause?) children.add(PauseSpace(child: PauseBreak(pause)));
         final item = ChatItem(
           turn: turn,
           index: i,

@@ -39,7 +39,7 @@ class AppLinks extends ConsumerWidget {
             first: i == 0,
             last: i == links.length - 1,
             child: RucListRow(
-              title: _title(l10n, entries, link),
+              title: appLinkTitle(l10n, entries, link),
               meta: _meta(l10n, link),
               trailing: Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -49,25 +49,12 @@ class AppLinks extends ConsumerWidget {
                   color: c.textTertiary,
                 ),
               ),
-              onTap: () => _open(context, ref, link),
+              onTap: () => openAppLink(context, ref, link, nav: nav),
             ),
           ),
       ],
     );
   }
-
-  static String _title(L10n l10n, AppEntries entries, AppLink link) => switch (link) {
-        FeatureLink(:final feature) => entries.feature(feature)!.label(l10n),
-        TimetableLink(week: final int week) => l10n.assistantLinkTimetableWeek(week),
-        TimetableLink() => l10n.assistantLinkTimetable,
-        CardLink() => l10n.assistantLinkCard,
-        PayCodeLink() => l10n.assistantLinkPayCode,
-        NoticeLink(:final notice) => notice.title,
-        MatterLink(:final matter) => matter.name,
-        RoomLink(:final room) => '${room.type.venue.name} · ${room.name}',
-        CommunityLink(:final name) => name,
-        WebLink(:final title) => title,
-      };
 
   static String? _meta(L10n l10n, AppLink link) => switch (link) {
         NoticeLink(:final notice) => notice.org,
@@ -76,36 +63,51 @@ class AppLinks extends ConsumerWidget {
         WebLink(:final url) => url.host,
         _ => null,
       };
+}
 
-  void _open(BuildContext context, WidgetRef ref, AppLink link) {
-    final navigator = Navigator.of(context);
-    Future<void> push(Widget page) => navigator.push(MaterialPageRoute<void>(builder: (_) => page));
-    // 标签页在最底下那一层，先退回去再切。
-    void tab(VoidCallback select) {
-      navigator.popUntil((route) => route.isFirst);
-      select();
-    }
+/// 入口写什么。
+String appLinkTitle(L10n l10n, AppEntries entries, AppLink link) => switch (link) {
+      FeatureLink(:final feature) => entries.feature(feature)!.label(l10n),
+      TimetableLink(week: final int week) => l10n.assistantLinkTimetableWeek(week),
+      TimetableLink() => l10n.assistantLinkTimetable,
+      CardLink() => l10n.assistantLinkCard,
+      PayCodeLink() => l10n.assistantLinkPayCode,
+      NoticeLink(:final notice) => notice.title,
+      MatterLink(:final matter) => matter.name,
+      RoomLink(:final room) => '${room.type.venue.name} · ${room.name}',
+      CommunityLink(:final name) => name,
+      WebLink(:final title) => title,
+    };
 
-    switch (link) {
-      case FeatureLink(:final feature):
-        ref.read(appEntriesProvider).feature(feature)!.open(context);
-      case TimetableLink(:final week):
-        if (week != null) ref.read(timetableWeekRequestProvider.notifier).request(week);
-        tab(nav.openTimetable);
-      case CardLink():
-        tab(nav.openCard);
-      case PayCodeLink():
-        PayCodePage.open(context);
-      case NoticeLink(:final notice):
-        openNotice(context, notice);
-      case MatterLink(:final matter):
-        openHallMatter(context, matter);
-      case RoomLink(:final room, :final date):
-        push(RoomBookingPage(room: room, date: date));
-      case CommunityLink(:final resourceId, :final name):
-        push(AppPages.reserveRoom.of(ReserveResourcePage(resourceId: resourceId, title: name), data: resourceId));
-      case WebLink(:final url, :final title):
-        openInApp(context, url, title);
-    }
+/// 打开入口指的那一页。[nav] 切到课表、校园卡标签页。
+void openAppLink(BuildContext context, WidgetRef ref, AppLink link, {required TodayNav nav}) {
+  final navigator = Navigator.of(context);
+  Future<void> push(Widget page) => navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+  // 标签页在最底下那一层，先退回去再切。
+  void tab(VoidCallback select) {
+    navigator.popUntil((route) => route.isFirst);
+    select();
+  }
+
+  switch (link) {
+    case FeatureLink(:final feature):
+      ref.read(appEntriesProvider).feature(feature)!.open(context);
+    case TimetableLink(:final week):
+      if (week != null) ref.read(timetableWeekRequestProvider.notifier).request(week);
+      tab(nav.openTimetable);
+    case CardLink():
+      tab(nav.openCard);
+    case PayCodeLink():
+      PayCodePage.open(context);
+    case NoticeLink(:final notice):
+      openNotice(context, notice);
+    case MatterLink(:final matter):
+      openHallMatter(context, matter);
+    case RoomLink(:final room, :final date):
+      push(RoomBookingPage(room: room, date: date));
+    case CommunityLink(:final resourceId, :final name):
+      push(AppPages.reserveRoom.of(ReserveResourcePage(resourceId: resourceId, title: name), data: resourceId));
+    case WebLink(:final url, :final title):
+      openInApp(context, url, title);
   }
 }

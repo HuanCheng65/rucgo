@@ -55,7 +55,7 @@ class ChatMessages extends ConsumerWidget {
   /// 各条的画法，不给就是普通页的样子。
   final ChatItemStyle? style;
 
-  /// 第几条的上面另有一样东西（日期）。
+  /// 第几条的上面另有一样东西（时间）。
   final Map<int, Widget> before;
 
   /// 给第几条套一层。

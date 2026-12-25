@@ -599,13 +599,13 @@ class _AppShellState extends ConsumerState<AppShell>
         'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
         'news' => AppPages.news(const NewsFeedPage()),
         'services' => AppPages.services(ServicesPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
-        // Remi 页的输入条与底栏隔一个浮层间距，和底栏与屏幕底边一样。外壳的
-        // Scaffold 在键盘弹起时已经把正文缩到键盘上方：那时只空出浮层的间距，
-        // 不能再按键盘高度、底栏高度往上抬一遍。
+        // Remi 页的输入条与底栏隔一个浮层间距，和底栏与屏幕底边一样。键盘弹起时外壳的
+        // Scaffold 把正文缩到键盘上方，这一页就只有那么高；键盘升过底栏以前，输入条不动。
         _remi => MediaQuery(
             data: media.copyWith(
+              size: Size(media.size.width, media.size.height - media.viewInsets.bottom),
               padding: media.padding.copyWith(
-                bottom: media.viewInsets.bottom > 0 ? 0 : media.padding.bottom + floatGap + _barHeight,
+                bottom: math.max(0, media.viewPadding.bottom + floatGap + _barHeight - media.viewInsets.bottom),
               ),
               viewInsets: EdgeInsets.zero,
             ),
