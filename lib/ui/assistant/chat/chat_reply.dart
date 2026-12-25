@@ -206,7 +206,7 @@ class ChatReply extends StatelessWidget {
             ),
         // 搜索引擎要求验证，这一问没搜成：由用户去验证，回来接着问。
         if (!running && answerable)
-          if (_blockedSite(reply) case final String site)
+          if (blockedSite(reply) case final String site)
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
               child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
@@ -277,34 +277,6 @@ class ChatReply extends StatelessWidget {
   }
 }
 
-/// 最后一次搜索因为要求验证没做成时的那家的名称。后来又搜到了的不算。
-String? _blockedSite(ReplyTurn reply) =>
-    switch (reply.steps.where((s) => s.topic is WebSearchTopic).lastOrNull?.run?.error) {
-      WebSearchUnavailable(:final blocked) => blocked,
-      _ => null,
-    };
-
-class _VerifyButton extends ConsumerWidget {
-  const _VerifyButton({required this.site, required this.onDone});
-
-  final String site;
-
-  /// 验证过了、搜索已经恢复。
-  final VoidCallback onDone;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: RucButton(
-          label: L10n.of(context).webVerify,
-          onPressed: () async {
-            final BlockedSite? blocked =
-                ref.read(blockedSitesProvider).where((s) => s.name == site).firstOrNull;
-            // 已经在设置里验证过的，直接接着问。
-            if (blocked == null || await verifySite(context, blocked) && context.mounted) onDone();
-          },
-        ),
-      );
 /// 答完以后写在末尾的状态：出错的原因、碰到了哪种上限。没有的为空。
 String? replyStatus(L10n l10n, ReplyTurn reply) => switch (reply.status) {
       ReplyStatus.failed => chatFailure(l10n, reply.error!),
@@ -376,6 +348,36 @@ Widget? answerPart(AnswerPart part, {required File? Function(String path) fileAt
     FilePart(:final path) => switch (fileAt(path)) { final file? => inset(MadeFile(file)), null => null },
     final ComponentPart component => inset(ViewComponent(part: component, openTimetable: nav.openTimetable)),
   };
+}
+
+/// 最后一次搜索因为要求验证没做成时的那家的名称。后来又搜到了的不算。
+String? blockedSite(ReplyTurn reply) =>
+    switch (reply.steps.where((s) => s.topic is WebSearchTopic).lastOrNull?.run?.error) {
+      WebSearchUnavailable(:final blocked) => blocked,
+      _ => null,
+    };
+
+/// 让用户去 [site] 验证。验证过了、搜索已经恢复时调 [onDone]。
+Future<void> verifySearch(BuildContext context, WidgetRef ref, String site, {required VoidCallback onDone}) async {
+  final BlockedSite? blocked = ref.read(blockedSitesProvider).where((s) => s.name == site).firstOrNull;
+  // 已经在设置里验证过的，直接接着问。
+  if (blocked == null || await verifySite(context, blocked) && context.mounted) onDone();
+}
+
+class _VerifyButton extends ConsumerWidget {
+  const _VerifyButton({required this.site, required this.onDone});
+
+  final String site;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: RucButton(
+          label: L10n.of(context).webVerify,
+          onPressed: () => verifySearch(context, ref, site, onDone: onDone),
+        ),
+      );
 }
 
 /// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。
