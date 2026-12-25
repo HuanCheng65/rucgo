@@ -91,6 +91,9 @@ class _Models implements ChatModel {
 
   /// 名字是这个的那件，一直停在第一次请求上，叫停才结束。
   String? held;
+
+  /// 写给用户的那一条，每段之前隔多久。
+  Duration? pace;
   final build = ScriptedModel([]);
 
   ScriptedModel _of(List<ChatMessage> messages) {
@@ -116,7 +119,12 @@ class _Models implements ChatModel {
       await Future.any([gate.future, cancelled.then((_) => stopped = true)]);
       if (stopped) throw const ChatCancelled();
     }
-    yield* model.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+    final said = model.stream(messages, tools, cancelled: cancelled, toolChoice: toolChoice, format: format);
+    final pace = identical(model, reports) ? this.pace : null;
+    await for (final delta in said) {
+      if (pace != null) await Future<void>.delayed(pace);
+      yield delta;
+    }
   }
 }
 
@@ -966,6 +974,89 @@ void main() {
     });
   }
 
+  testWidgets('清单逐帧看：新的一步进来时下面几项不动；办完时过程收起来，不跳', (tester) async {
+    final film = Platform.environment['WORK_FILM'];
+    var frame = 0;
+    Future<void> step(String name) async {
+      await tester.pump(const Duration(milliseconds: 16));
+      if (film == null) return;
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
+      await tester.runAsync(() async {
+        final bytes = await (await boundary.toImage()).toByteData(format: ImageByteFormat.png);
+        await File('$film/$name-${'${frame++}'.padLeft(3, '0')}.png').writeAsBytes(bytes!.buffer.asUint8List());
+      });
+    }
+
+    const items = ['找出这周哪几天有课', '核对每天的空闲时间，两个人的课表都要对一遍，再看看研讨室哪几段空着', '写成安排'];
+    (String, String, Map<String, Object?>) todo(int at) => (
+      't$at',
+      'todo',
+      {'items': [for (final (i, text) in items.indexed) {'text': text, 'status': i < at ? 'done' : i == at ? 'in_progress' : 'pending'}]},
+    );
+    (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2026-12-$n'});
+    await met();
+    await show(tester, Brightness.light);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final first = models.gate = Completer<void>();
+    models.chat.script.addAll([
+      [
+        calls([('g1', 'spawn_agent', {'type': 'general', 'description': '安排小组讨论，顺便看看研讨室哪几段空着', 'prompt': '挑时段'})]),
+      ],
+      tells(['好，我来看。']),
+    ]);
+    models.task.script.add([calls([todo(1), for (var n = 22; n < 28; n++) day(n)])]);
+    await ask(tester, '帮我挑一下这周小组讨论的时间');
+    await until(tester, () => find.text('进行中').evaluate().isNotEmpty, '进行中的卡片');
+    final second = models.gate = Completer<void>();
+    first.complete();
+    await until(tester, () => find.text('2/3').evaluate().isNotEmpty, '卡片');
+    await settle(tester);
+    await _shot(tester, 'w-7-large-card');
+    await tester.tap(find.text('2/3'));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    await _shot(tester, 'w-8-large-page');
+
+    // 又做了一步：最早的那行收走，新的一行进来，下面的项不动。
+    final last = find.text(items[2]);
+    final at = tester.getTopLeft(last).dy;
+    models.gate = Completer<void>();
+    models.task.script.add([calls([day(28)])]);
+    second.complete();
+    for (var i = 0; i < 60; i++) {
+      await step('add');
+      expect(tester.getTopLeft(last).dy, moreOrLessEquals(at, epsilon: 1), reason: '第 $i 帧');
+    }
+    expect(find.textContaining('12月28日'), findsOneWidget);
+
+    // 办完：清单收成一行，结果跟着上来。
+    models.task.script.addAll([
+      [calls([todo(3)])],
+      [calls([('s1', 'message_agent', {'message': '**讨论时间**\n周四下午两人都没课。', 'to': 'main'})])],
+      [done],
+    ]);
+    models.reports.script.add(tells(['周四下午最合适。']));
+    final third = models.gate!;
+    models.gate = null;
+    third.complete();
+    final result = find.textContaining('两人都没课');
+    double? before;
+    var fastest = 0.0;
+    for (var i = 0; i < 200; i++) {
+      await step('end');
+      if (result.evaluate().isEmpty) continue;
+      final y = tester.getTopLeft(result.first).dy;
+      if (before != null && (y - before).abs() > fastest) fastest = (y - before).abs();
+      before = y;
+    }
+    expect(find.textContaining('共 7 步'), findsOneWidget);
+    // 收起来有两三百像素，一帧里走不完。
+    expect(fastest, inExclusiveRange(0, 120));
+    expect(tester.takeException(), isNull);
+    await _shot(tester, 'w-9-large-done');
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('单独办的事的页面：长结果的标题、表格、来源都排出来（${brightness.name}）', (tester) async {
       await met();
@@ -1019,6 +1110,31 @@ void main() {
       await _shot(tester, 'm2-steps-${brightness.name}');
     });
   }
+
+  testWidgets('Remi 说得慢：一直有新内容就等它说完，一分钟没有动静才直接放原文', (tester) async {
+    await met();
+    await show(tester, Brightness.light);
+    models.reports.script.addAll([
+      [const TextDelta('先看看'), const TextDelta('再想想'), ...tells(['研讨室约好了。'])],
+      tells(['不会等到这一句。']),
+    ]);
+    Future<String?> hear(AgentMessage m, Duration pace) async {
+      models.pace = pace;
+      String? said;
+      unawaited(report(m).then((r) => said = r?.said));
+      for (var i = 0; i < 60 && said == null; i++) {
+        await tester.pump(const Duration(seconds: 5));
+      }
+      return said;
+    }
+
+    expect(await hear(taskReport('已约下立德 310。'), const Duration(seconds: 40)), '研讨室约好了。');
+    now = now.add(const Duration(minutes: 5));
+    expect(await hear(taskReport('已改到立德 410。'), const Duration(seconds: 90)), '已改到立德 410。');
+    // 迟到的那几段不算数。
+    await tester.pump(const Duration(minutes: 5));
+    expect(await posted(), hasLength(2));
+  });
 
   testWidgets('自动任务要确认：在主对话里按「办理」，转给任务，只放行那一步', (tester) async {
     await met();

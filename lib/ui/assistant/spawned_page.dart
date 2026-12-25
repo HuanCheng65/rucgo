@@ -102,6 +102,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   /// 正在办的那一次。停下以后留到记录读出来，中间不空一下。
   RunningTask? _running;
 
+  /// 页面开着时刚办完的那一次：过程从正在办的样子收起来。
+  DateTime? _landed;
+
   /// 说了话、它还没开始办的几句。
   final _said = <String>[];
   Object? _failed;
@@ -142,7 +145,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     }
     if (!mounted) return;
     setState(() {
-      if (!_tasks.busy(widget.id)) _running = null;
+      if (_tasks.busy(widget.id)) return;
+      _landed = _running != null ? _runs().lastOrNull?.entry.at : null;
+      _running = null;
     });
   }
 
@@ -235,6 +240,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   work: _workOf(run.entry),
                   stopped: idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed),
                   summary: _summary(l10n, run.entry),
+                  landed: run.entry.at == _landed,
                   text: _resultOf(run.entry),
                   sources: sources,
                   // 改过的文件只留在最后交来的那一次。
@@ -365,6 +371,7 @@ class _Run extends StatelessWidget {
     this.work = const [],
     this.thinking,
     this.stopped = false,
+    this.landed = false,
     this.summary,
     this.text = '',
     this.sources = const {},
@@ -384,6 +391,9 @@ class _Run extends StatelessWidget {
 
   /// 停在半路，还没接着办。
   final bool stopped;
+
+  /// 刚办完：先画正在办的样子，再收起。
+  final bool landed;
 
   /// 办完了：过程只留这一行。正在办的为空。
   final String? summary;
@@ -417,7 +427,15 @@ class _Run extends StatelessWidget {
         if (steps.isNotEmpty || work.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
-            child: work.isEmpty ? _Steps(steps, summary: summary) : WorkList(work, thinking: thinking, summary: summary, stopped: stopped),
+            child: _Landing(
+              landed: landed,
+              builder: (context, settled) {
+                final summary = settled ? this.summary : null;
+                return work.isEmpty
+                    ? _Steps(steps, summary: summary)
+                    : WorkList(work, thinking: thinking, summary: summary, stopped: stopped);
+              },
+            ),
           ),
         if (text.trim().isNotEmpty)
           Padding(
@@ -446,6 +464,33 @@ class _Run extends StatelessWidget {
       ],
     );
   }
+}
+
+/// [landed] 时第一帧还没落定，下一帧落定。
+class _Landing extends StatefulWidget {
+  const _Landing({required this.landed, required this.builder});
+
+  final bool landed;
+  final Widget Function(BuildContext context, bool settled) builder;
+
+  @override
+  State<_Landing> createState() => _LandingState();
+}
+
+class _LandingState extends State<_Landing> {
+  late bool _settled = !widget.landed;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_settled) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _settled = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _settled);
 }
 
 /// 过程：办完以后收成一行；正在办时留着最近几步，更早的收成一行。点那一行全部展开。

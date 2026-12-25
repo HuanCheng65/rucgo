@@ -56,7 +56,7 @@ const reportRules = '''
 /// 等一等再看：前后脚的几条放在一起。
 const _gather = Duration(seconds: 2);
 
-/// 模型多久没说完就不等了。
+/// 模型多久没有新内容就不等了。结果长、要接着启动下一件时会问好几轮，不限总共多久。
 const _patience = Duration(seconds: 60);
 
 /// 看一次消息至多几轮：发过消息要再问一轮。
@@ -207,6 +207,7 @@ class Reports {
   Future<_Reply?> _answer(List<AgentMessage> reports) async {
     final reply = _Reply();
     final cancel = Completer<void>();
+    final silent = _Silence()..start(_patience);
     var interrupted = false;
     final sub = _ref.listen(assistantChatProvider, (_, now) {
       // 已经回过话、启动过的不重来，说完再让用户那一问接上。
@@ -215,7 +216,8 @@ class Reports {
       cancel.complete();
     });
     try {
-      if (await _ask(reports, reply, cancel.future).timeout(_patience) case final said?) {
+      final asking = _ask(reports, reply, cancel.future, onProgress: () => silent.start(_patience));
+      if (await Future.any([asking, silent.future]) case final said?) {
         return reply..said = _once(said, [...reports.map((r) => r.text), ...reply.held.map((p) => p.report)]);
       }
     } on Object catch (error, stack) {
@@ -223,6 +225,7 @@ class Reports {
       developer.log('Remi 没能看这几条，直接放原文', name: 'ally', error: error, stackTrace: stack);
     } finally {
       sub.close();
+      silent.stop();
       if (!cancel.isCompleted) cancel.complete();
     }
     if (interrupted) return null;
@@ -255,7 +258,12 @@ class Reports {
   }
 
   /// 返回告诉用户的几条，不用告诉的没有；没有给出可用的回应为空。
-  Future<List<SaidMessage>?> _ask(List<AgentMessage> reports, _Reply reply, Future<void> cancelled) async {
+  Future<List<SaidMessage>?> _ask(
+    List<AgentMessage> reports,
+    _Reply reply,
+    Future<void> cancelled, {
+    required void Function() onProgress,
+  }) async {
     final talk = await context(await _ref.read(conversationsProvider).next());
     if (talk == null) return null;
     final agents = {for (final a in await _ref.read(agentsProvider).all()) a.id: a};
@@ -281,6 +289,7 @@ class Reports {
       final reasoning = StringBuffer();
       var calls = const <ToolCall>[];
       await for (final delta in talk.model.stream(joinUserRuns(messages), talk.tools, cancelled: cancelled)) {
+        onProgress();
         switch (delta) {
           case TextDelta(text: final piece):
             text.write(piece);
@@ -372,4 +381,20 @@ class Reports {
     sent.add('你回了 ${args.string('to')}：${clip(args.string('message')!, _keptChars)}');
     return encodeToolResult({'note': note});
   }
+}
+
+/// 数着多久没有动静：每次 [start] 重新数，到了时间 [future] 以超时结束。
+class _Silence {
+  final _over = Completer<Never>();
+  Timer? _timer;
+
+  Future<Never> get future => _over.future;
+
+  void start(Duration patience) {
+    if (_over.isCompleted) return;
+    _timer?.cancel();
+    _timer = Timer(patience, () => _over.completeError(TimeoutException('模型没有新内容', patience)));
+  }
+
+  void stop() => _timer?.cancel();
 }

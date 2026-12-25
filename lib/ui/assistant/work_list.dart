@@ -7,7 +7,6 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import 'chat/chat_motion.dart' show ChatAppear;
 import 'fold_row.dart';
 import 'step_lines.dart';
 
@@ -40,36 +39,42 @@ class _WorkListState extends State<WorkList> {
     final running = summary == null;
     final open = _open ?? widget.stopped;
     final loose = running && !widget.parts.any((p) => p.step.active) ? widget.thinking : null;
-    final list = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (i, part) in widget.parts.indexed)
-          _Item(
-            key: ValueKey(i),
-            part: running && part.step.active && widget.thinking != null
-                ? (step: part.step, lines: [...part.lines, widget.thinking!])
-                : part,
-            running: running,
-            stopped: widget.stopped,
-          ),
-        RucExpand(
-          open: loose != null,
-          builder: (context) => Padding(
-            padding: const EdgeInsetsDirectional.only(start: _textStart),
-            child: loose == null ? const SizedBox.shrink() : _Line(loose),
-          ),
-        ),
-      ],
-    );
-    if (running) return list;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FoldRow(label: summary, open: open, onTap: () => setState(() => _open = !open)),
         RucExpand(
-          open: open,
-          // 与下面的结果隔开。
-          builder: (context) => Padding(padding: const EdgeInsets.only(bottom: Gap.m), child: list),
+          open: !running,
+          builder: (context) => FoldRow(label: summary ?? '', open: open, onTap: () => setState(() => _open = !open)),
+        ),
+        // 办完的那一刻从整张清单收成上面一行，不是换成另一块。
+        RucExpand(
+          open: running || open,
+          builder: (context) => Padding(
+            // 与下面的结果隔开。
+            padding: EdgeInsets.only(bottom: running ? 0 : Gap.m),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, part) in widget.parts.indexed)
+                  _Item(
+                    key: ValueKey(i),
+                    part: running && part.step.active && widget.thinking != null
+                        ? (step: part.step, lines: [...part.lines, widget.thinking!])
+                        : part,
+                    running: running,
+                    // 收起途中不展开各项。
+                    all: !running && open && !widget.stopped,
+                  ),
+                RucExpand(
+                  open: loose != null,
+                  builder: (context) => Padding(
+                    padding: const EdgeInsetsDirectional.only(start: _textStart),
+                    child: loose == null ? const SizedBox.shrink() : _Line(loose),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -82,15 +87,15 @@ const _mark = 20.0;
 const _textStart = _mark + Gap.m;
 
 class _Item extends StatefulWidget {
-  const _Item({super.key, required this.part, required this.running, required this.stopped});
+  const _Item({super.key, required this.part, required this.running, required this.all});
 
   final WorkPart part;
 
   /// 这件事还在办。
   final bool running;
 
-  /// 停在半路。
-  final bool stopped;
+  /// 办完以后看过程：每一项都展开。
+  final bool all;
 
   @override
   State<_Item> createState() => _ItemState();
@@ -104,15 +109,24 @@ class _ItemState extends State<_Item> {
   static const _recent = 3;
   bool _earlier = false;
 
+  /// 打开页面时已经有的几步不做动画。
+  bool _built = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _built = true);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final (:step, :lines) = widget.part;
     final active = widget.running && step.active;
     final foldable = !active && lines.isNotEmpty;
-    final unfinished = widget.running || widget.stopped;
-    final open = active || (_open ?? (step.active || !unfinished));
-    final hidden = unfinished && step.active ? (lines.length - _recent).clamp(0, lines.length) : 0;
+    final open = active || (_open ?? (step.active || widget.all));
+    // 用户点开的、办完以后看的都列全；做完时自己收起的照原来的样子收。
+    final hidden = _open != true && !widget.all && lines.length > _recent + 1 ? lines.length - _recent : 0;
     final color = active
         ? c.textPrimary
         : step.done || lines.isNotEmpty
@@ -135,15 +149,18 @@ class _ItemState extends State<_Item> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: RucSwitcher(
-                        fast: true,
-                        scale: true,
-                        alignment: Alignment.center,
-                        child: step.done
-                            ? Icon(Icons.check_rounded, key: const ValueKey('done'), size: _mark, color: c.textSecondary)
-                            : _Ring(key: ValueKey(active), turning: active),
+                    SizedBox(
+                      // 与文字的第一行居中，字号放大时也是。
+                      height: MediaQuery.textScalerOf(context).scale(16) * 24 / 16,
+                      child: Center(
+                        child: RucSwitcher(
+                          fast: true,
+                          scale: true,
+                          alignment: Alignment.center,
+                          child: step.done
+                              ? Icon(Icons.check_rounded, key: const ValueKey('done'), size: _mark, color: c.textSecondary)
+                              : _Ring(key: ValueKey(active), turning: active),
+                        ),
                       ),
                     ),
                     const SizedBox(width: Gap.m),
@@ -191,11 +208,7 @@ class _ItemState extends State<_Item> {
                   ),
                 ),
                 for (final (i, line) in lines.indexed)
-                  RucExpand(
-                    key: ValueKey(i),
-                    open: _earlier || i >= hidden,
-                    builder: (context) => active ? ChatAppear(child: _Line(line)) : _Line(line),
-                  ),
+                  _Slot(key: ValueKey(i), shown: _earlier || i >= hidden, animate: _built, child: _Line(line)),
               ],
             ),
           ),
@@ -203,6 +216,35 @@ class _ItemState extends State<_Item> {
       ],
     );
   }
+}
+
+/// 一步占的位置：出现时从零长高，收起时缩回去。新的一步与被它顶掉的那一步用同一条曲线，加起来一直是
+/// 一行高，下面的几项不动。
+class _Slot extends StatelessWidget {
+  const _Slot({super.key, required this.shown, required this.animate, required this.child});
+
+  final bool shown;
+
+  /// 第一次出现要不要动画。
+  final bool animate;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: animate || !shown ? 0 : 1, end: shown ? 1 : 0),
+        duration: Motion.of(context, Motion.enter),
+        curve: Motion.enterCurve,
+        builder: (context, v, child) => v == 0
+            ? const SizedBox(width: double.infinity)
+            : ClipRect(
+                child: Align(
+                  alignment: AlignmentDirectional.bottomStart,
+                  heightFactor: v,
+                  child: v == 1 ? child : Opacity(opacity: v, child: child),
+                ),
+              ),
+        child: child,
+      );
 }
 
 /// 一项里的一步，只占一行；没通过核对的下面写原因。
