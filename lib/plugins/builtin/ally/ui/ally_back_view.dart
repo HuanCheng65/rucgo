@@ -35,22 +35,21 @@ class AllyBackView extends StatelessWidget {
   final Widget? remi;
 
   /// 上面让出顶栏与它下面那段渐隐。
-  static double topOf(MediaQueryData media) => media.padding.top + barHeight + Gap.xl;
+  static double topOf(BuildContext context) => MediaQuery.paddingOf(context).top + barHeight + Gap.xl;
 
   /// 从屏幕顶上到底部那几样有多高。
-  static double heightOf(MediaQueryData media, {required double bottom}) => media.size.height - bottom;
+  static double heightOf(BuildContext context, {required double bottom}) => MediaQuery.sizeOf(context).height - bottom;
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final height = heightOf(media, bottom: media.padding.bottom);
+    final height = heightOf(context, bottom: MediaQuery.paddingOf(context).bottom);
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(height: topOf(media)),
-          if (newDay) DayLabel(day: now, now: now),
+          SizedBox(height: topOf(context)),
+          if (newDay) PauseLabel(pause: (at: now, newDay: true), now: now),
           SizedBox(height: (height * 0.1).clamp(Gap.s, 72)),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),

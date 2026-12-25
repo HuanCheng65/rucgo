@@ -213,14 +213,15 @@ void main() {
       ], brightness: brightness);
       expect(find.text('嗨，我是 Remi'), findsNothing);
       expect(find.byTooltip('新对话'), findsNothing);
-      expect(find.text('昨天'), findsOneWidget);
-      expect(find.text('今天'), findsOneWidget);
+      expect(find.text('昨天 20:10'), findsOneWidget);
+      expect(find.text('今天 09:02'), findsOneWidget);
       expect(find.text('立德楼现在有空教室吗'), findsOneWidget);
       await _shot(tester, '1-open-${brightness.name}');
 
       now = DateTime(2026, 12, 23, 15, 20);
       await ask(tester, '六个人');
-      expect(find.text('今天'), findsOneWidget, reason: '同一天不再写一遍');
+      expect(find.text('今天 09:02', skipOffstage: false), findsOneWidget);
+      expect(find.text('15:20'), findsOneWidget, reason: '同一天隔了一阵，只写时间');
       expect(find.text('立德楼现在有空教室吗', skipOffstage: false), findsOneWidget);
       expect(find.text('六个人'), findsOneWidget);
       expect(find.textContaining('图书馆 309'), findsOneWidget);
@@ -317,9 +318,9 @@ void main() {
   testWidgets('点日期：删掉当天的对话', (tester) async {
     await several();
     await show(tester, const []);
-    await tester.ensureVisible(find.text('昨天', skipOffstage: false));
+    await tester.ensureVisible(find.textContaining('昨天 ', skipOffstage: false));
     await settle(tester);
-    await tester.tap(find.text('昨天'));
+    await tester.tap(find.textContaining('昨天 '));
     await settle(tester);
     await _shot(tester, '8-day-menu');
     await tester.tap(find.text('删除当天对话'));
@@ -330,7 +331,7 @@ void main() {
     final left = await store.all();
     expect(left.any((c) => c.id == 'c22'), isFalse);
     expect(left.any((c) => c.id == 'c21'), isTrue);
-    expect(find.text('昨天'), findsNothing);
+    expect(find.textContaining('昨天 '), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -586,7 +587,7 @@ void main() {
       final line = find.text(said.text);
       expect(line.hitTestable(), findsOneWidget);
       expect(above(tester, '宿舍还剩多少电'), isTrue);
-      final day = tester.getTopLeft(find.text('今天')).dy;
+      final day = tester.getTopLeft(find.textContaining('今天 ')).dy;
       expect(day, inInclusiveRange(47 + 52 + 20, 47 + 52 + 50));
       await _shot(tester, '20-back-${brightness.name}');
 
@@ -596,19 +597,19 @@ void main() {
       await _shot(tester, '21-back-up-${brightness.name}');
       await tester.tap(find.byIcon(Icons.arrow_downward_rounded));
       await settle(tester);
-      expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1));
+      expect(tester.getTopLeft(find.textContaining('今天 ')).dy, moreOrLessEquals(day, epsilon: 1));
 
       await tester.tap(find.text('怎么去明德楼 0301'));
       for (var i = 0; i < 16; i++) {
         await tester.pump(const Duration(milliseconds: 40));
         if (brightness == Brightness.light) await _shot(tester, '22-ask-${i.toString().padLeft(2, '0')}');
-        expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1), reason: '第 $i 帧');
+        expect(tester.getTopLeft(find.textContaining('今天 ')).dy, moreOrLessEquals(day, epsilon: 1), reason: '第 $i 帧');
       }
       await settle(tester);
       expect(line, findsNothing);
       expect(find.textContaining('大约 9 分钟').hitTestable(), findsOneWidget);
       expect(above(tester, '宿舍还剩多少电'), isTrue);
-      expect(tester.getTopLeft(find.text('今天')).dy, moreOrLessEquals(day, epsilon: 1));
+      expect(tester.getTopLeft(find.textContaining('今天 ')).dy, moreOrLessEquals(day, epsilon: 1));
       await _shot(tester, '23-asked-${brightness.name}');
       expect(tester.takeException(), isNull);
     });
@@ -650,7 +651,7 @@ void main() {
     now = DateTime(2026, 12, 23, 11, 40);
     await show(tester, const []);
     expect(find.text(said.text), findsNothing);
-    expect(tester.getTopLeft(find.text('今天')).dy, inInclusiveRange(47 + 52, 47 + 52 + 50));
+    expect(tester.getTopLeft(find.textContaining('今天 ')).dy, inInclusiveRange(47 + 52, 47 + 52 + 50));
     expect(above(tester, '宿舍还剩多少电'), isTrue);
     await _shot(tester, '24-brief');
     for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {

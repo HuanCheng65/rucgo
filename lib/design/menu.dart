@@ -242,8 +242,9 @@ class RucLongPressMenu extends StatefulWidget {
   State<RucLongPressMenu> createState() => _RucLongPressMenuState();
 }
 
-/// 被按的那一项放大到多少。
+/// 被按的那一项放大到多少，宽的最多宽出 [_liftWidth]。
 const _lift = 1.06;
+const _liftWidth = 10.0;
 
 /// 其余各项淡到多少。
 const _dimmed = 0.35;
@@ -258,6 +259,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses, S
   /// 菜单离这一项的边多远：有一排表情时让出它，整块放不下时往这一项里收。
   double _gap = Gap.s;
   bool _above = false;
+  double _scale = _lift;
   List<List<RucMenuItem>> _groups = const [];
   ValueNotifier<Object?>? _focus;
 
@@ -293,6 +295,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses, S
     final above = rect.top - media.padding.top;
     setState(() {
       _groups = groups;
+      _scale = math.min(_lift, 1 + _liftWidth / rect.width);
       _above = below < height && above > below;
       final short = row == 0 ? 0.0 : math.max(0, height + Gap.s - (_above ? above : below));
       _gap = Gap.s + row - short;
@@ -367,7 +370,7 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses, S
             duration: Motion.enter,
             curve: Motion.enterCurve,
             child: AnimatedScale(
-              scale: focused == this ? _lift : 1,
+              scale: focused == this ? _scale : 1,
               duration: duration,
               curve: Motion.pressCurve,
               child: child,

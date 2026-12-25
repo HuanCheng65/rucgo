@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -207,13 +209,14 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
     // 键盘弹起时输入条贴在键盘上方，否则在手势条上方。键盘的升降本身是逐帧的动画，
     // 输入条跟着它的每一帧走。
     final keyboard = media.viewInsets.bottom;
-    final barBottom = (keyboard > 0 ? keyboard : media.padding.bottom) + floatGap;
+    final barBottom = math.max(keyboard, keyboard > 0 ? media.viewPadding.bottom : media.padding.bottom) + floatGap;
     return ListenableBuilder(
       listenable: Listenable.merge([_composerHeight, _dockRoom]),
       builder: (context, _) {
         final composer = _composerHeight.value;
         final above = suggestions.isEmpty ? 0.0 : chipHeight + Gap.s;
-        final reserved = scroll.reserved = barBottom + composer + Gap.l + above + _dockRoom.value * (dockHeight + Gap.xs);
+        final reserved = barBottom + composer + Gap.l + above + _dockRoom.value * (dockHeight + Gap.xs);
+        scroll.place(height: media.size.height, reserved: reserved);
         return ProgressiveBlurGroup(
           child: Scaffold(
             resizeToAvoidBottomInset: false,
@@ -229,13 +232,21 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                       enabled: false,
                       child: MediaQuery(
                         data: media.copyWith(padding: media.padding.copyWith(bottom: reserved)),
-                        child: NotificationListener<ScrollStartNotification>(
-                          // 用户自己拖了一下：不再跟着最新的走。程序滚动不带拖动信息。
+                        child: NotificationListener<ScrollNotification>(
+                          // 用户自己拖了一下：不再跟着最新的走，停下时又在最下面的接着跟。程序滚动不带
+                          // 拖动信息。
                           onNotification: (n) {
-                            if (n.dragDetails != null) scroll.release();
+                            if (n.depth > 0) return false;
+                            if (n is ScrollStartNotification && n.dragDetails != null) scroll.dragged();
+                            if (n is ScrollEndNotification) scroll.settled();
                             return false;
                           },
-                          child: RucPage(
+                          // 点空白处收起键盘。
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            excludeFromSemantics: true,
+                            onTap: input.focus.unfocus,
+                            child: RucPage(
                             title: widget.title,
                             barChild: widget.barChild,
                             titleLeading: remi == null ? null : _titleRemi(remi),
@@ -264,7 +275,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                             actions: widget.actions,
                             slivers: widget.slivers,
-                          ),
+                          )),
                         ),
                       ),
                     ),

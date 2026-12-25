@@ -13,14 +13,17 @@ import '../../../../state/chat_log.dart' show MessageReacted;
 
 /// 对话里一条两侧各让出多少：用户的靠右，Remi 的靠左，一眼看出是谁说的。
 const mineInset = EdgeInsetsDirectional.only(start: pageInset + 56, end: pageInset);
-const remiInset = EdgeInsetsDirectional.only(start: pageInset, end: pageInset + 36);
+const remiInset = EdgeInsetsDirectional.only(start: pageInset, end: pageInset + remiRoom);
+
+/// Remi 说的每一样右边都多让这么多：气泡、文件、卡片的右边在一条线上。
+const remiRoom = 36.0;
 
 /// 长按一条能做的。不能做的为空，菜单里就没有。
 class BubbleActions {
   const BubbleActions({this.onReply, this.onEdit, this.copy, this.onTrace, this.onReact, this.reacted});
 
-  /// 回复这一条：长按选「回复」，或向右滑。
-  final VoidCallback? onReply;
+  /// 回复这一条：长按选「回复」，或向右滑。收到的是这只气泡的 context。
+  final ValueChanged<BuildContext>? onReply;
 
   /// 改这一条：用户自己刚发的。
   final VoidCallback? onEdit;
@@ -77,15 +80,21 @@ class Bubble extends StatelessWidget {
     final bubble = Builder(
       builder: (context) => DecoratedBox(
         decoration: ShapeDecoration(color: mine ? c.bubble : c.surface, shape: rucShape(radius)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (name case final name?) BubbleLink(name, strong: true, onTap: onName == null ? null : () => onName!(context)),
-              child,
-            ],
+        // 「正在思考」换成字、又多了一行时，大小跟着变过去。
+        child: AnimatedSize(
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
+          alignment: mine ? AlignmentDirectional.topEnd : AlignmentDirectional.topStart,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (name case final name?) BubbleLink(name, strong: true, onTap: onName == null ? null : () => onName!(context)),
+                child,
+              ],
+            ),
           ),
         ),
       ),
@@ -130,8 +139,9 @@ class Bubble extends StatelessWidget {
 class _Reacted extends StatelessWidget {
   const _Reacted({required this.mine, required this.emoji, required this.onRemove, required this.child});
 
-  /// 伸到气泡外面多少。
+  /// 伸到气泡外面多少，与下一条再隔开多少。
   static const _out = 21.0;
+  static const _room = Gap.xs;
 
   final bool mine;
   final String? emoji;
@@ -145,7 +155,7 @@ class _Reacted extends StatelessWidget {
     return Stack(
       children: [
         AnimatedPadding(
-          padding: EdgeInsets.only(bottom: emoji == null ? 0 : _out),
+          padding: EdgeInsets.only(bottom: emoji == null ? 0 : _out + _room),
           duration: Motion.of(context, Motion.enter),
           curve: Motion.enterCurve,
           child: child,
@@ -153,7 +163,7 @@ class _Reacted extends StatelessWidget {
         PositionedDirectional(
           start: mine ? null : Gap.m + 2,
           end: mine ? Gap.m + 2 : null,
-          bottom: 0,
+          bottom: emoji == null ? 0 : _room,
           child: RucSwitcher(
             scale: true,
             alignment: Alignment.center,
@@ -189,12 +199,15 @@ class _Reacted extends StatelessWidget {
   }
 }
 
-/// 气泡里能点的一行小字：顶上的名字、末尾的来源。
+/// 气泡里能点的一行小字：顶上的名字，末尾的来源、能打开的功能。
 class BubbleLink extends StatelessWidget {
-  const BubbleLink(this.label, {super.key, this.strong = false, this.onTap});
+  const BubbleLink(this.label, {super.key, this.strong = false, this.outside = false, this.onTap});
 
   final String label;
   final bool strong;
+
+  /// 打开的是外面的网页。
+  final bool outside;
   final VoidCallback? onTap;
 
   @override
@@ -217,7 +230,8 @@ class BubbleLink extends StatelessWidget {
               ),
             ),
           ),
-          if (onTap != null) Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
+          if (onTap != null)
+            Icon(outside ? Icons.north_east_rounded : Icons.chevron_right_rounded, size: outside ? 14 : 16, color: c.textTertiary),
         ],
       ),
     );
@@ -242,7 +256,8 @@ class _LongPress extends StatelessWidget {
     final l10n = L10n.of(context);
     return Semantics(
       customSemanticsActions: {
-        CustomSemanticsAction(label: l10n.messageReply): ?actions.onReply,
+        if (actions.onReply case final reply?)
+          CustomSemanticsAction(label: l10n.messageReply): () => reply(context),
       },
       child: RucLongPressMenu(
         semanticLabel: l10n.chatMore,
@@ -264,7 +279,7 @@ class _LongPress extends StatelessWidget {
         groups: () => [
           [
             if (actions.onReply case final reply?)
-              RucMenuItem(icon: Icons.reply_rounded, label: l10n.messageReply, onTap: reply),
+              RucMenuItem(icon: Icons.reply_rounded, label: l10n.messageReply, onTap: () => reply(context)),
             if (actions.onEdit case final edit?)
               RucMenuItem(icon: Icons.edit_outlined, label: l10n.messageEdit, onTap: edit),
             if (actions.copy case final text?)
@@ -293,7 +308,7 @@ class _LongPress extends StatelessWidget {
 class _SwipeToReply extends StatefulWidget {
   const _SwipeToReply({required this.onReply, required this.child});
 
-  final VoidCallback? onReply;
+  final ValueChanged<BuildContext>? onReply;
   final Widget child;
 
   @override
@@ -332,7 +347,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
     } else {
       _shift.animateTo(0, duration: Motion.enter, curve: Motion.enterCurve);
     }
-    if (due) widget.onReply?.call();
+    if (due) widget.onReply?.call(context);
   }
 
   @override
@@ -373,21 +388,19 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
   }
 }
 
-/// 新来的一条：用户的从输入条那里升上来，Remi 的原地淡入。[animate] 为假的（打开时已经在的）直接显示。
-class BubbleAppear extends StatefulWidget {
-  const BubbleAppear({super.key, required this.mine, required this.animate, required this.child});
-
-  final bool mine;
+/// 用户刚说的一句：从输入条那里升上来。[animate] 为假的（打开时已经在的）直接显示。
+class BubbleRise extends StatefulWidget {
+  const BubbleRise({super.key, required this.animate, required this.child});
 
   /// 只认第一次给的。
   final bool animate;
   final Widget child;
 
   @override
-  State<BubbleAppear> createState() => _BubbleAppearState();
+  State<BubbleRise> createState() => _BubbleRiseState();
 }
 
-class _BubbleAppearState extends State<BubbleAppear> with SingleTickerProviderStateMixin {
+class _BubbleRiseState extends State<BubbleRise> with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this, duration: Motion.page, value: widget.animate ? 0 : 1);
   late final _curve = CurvedAnimation(parent: _controller, curve: Motion.pageCurve);
 
@@ -406,12 +419,109 @@ class _BubbleAppearState extends State<BubbleAppear> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final rise = widget.mine && !Motion.reduced(context) ? 54.0 : 0.0;
-    final from = widget.mine ? 0.2 : 0.0;
+    final rise = Motion.reduced(context) ? 0.0 : 54.0;
     return AnimatedBuilder(
       animation: _curve,
       builder: (context, child) => Opacity(
-        opacity: from + (1 - from) * _curve.value,
+        opacity: 0.2 + 0.8 * _curve.value,
+        child: Transform.translate(offset: Offset(0, rise * (1 - _curve.value)), child: child),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+/// Remi 的一问里先后来的几样（各包一层 [Arrive]）：新来的淡入，一起来的一样接一样。
+class Arrivals extends StatefulWidget {
+  const Arrivals({super.key, required this.animate, this.wait = Duration.zero, required this.child});
+
+  /// 为假时，建这一问时就在的那几样直接显示。只认第一次给的。
+  final bool animate;
+
+  /// 建这一问时就在的等多久再出来：用户那句话先到位。
+  final Duration wait;
+  final Widget child;
+
+  @override
+  State<Arrivals> createState() => _ArrivalsState();
+}
+
+class _ArrivalsState extends State<Arrivals> {
+  late Duration? _wait = widget.animate ? widget.wait : null;
+
+  /// 这一帧里来的第几样。
+  int _index = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _nextFrame(() => _wait = Duration.zero);
+  }
+
+  void _nextFrame(VoidCallback then) => WidgetsBinding.instance.addPostFrameCallback((_) => then());
+
+  /// 刚来的这一样等多久再出来。为空是直接显示。
+  Duration? _take() {
+    final wait = _wait;
+    if (wait == null) return null;
+    if (_index == 0) _nextFrame(() => _index = 0);
+    return wait + Motion.press * _index++;
+  }
+
+  @override
+  Widget build(BuildContext context) => _ArrivalsScope(state: this, child: widget.child);
+}
+
+class _ArrivalsScope extends InheritedWidget {
+  const _ArrivalsScope({required this.state, required super.child});
+
+  final _ArrivalsState state;
+
+  @override
+  bool updateShouldNotify(_ArrivalsScope old) => false;
+}
+
+/// 见 [Arrivals]：淡入，同时从下方 8 处移上来。
+class Arrive extends StatefulWidget {
+  const Arrive({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<Arrive> createState() => _ArriveState();
+}
+
+class _ArriveState extends State<Arrive> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _curve;
+
+  @override
+  void initState() {
+    super.initState();
+    final wait = context.getInheritedWidgetOfExactType<_ArrivalsScope>()!.state._take();
+    final total = (wait ?? Duration.zero) + Motion.enter;
+    _controller = AnimationController(vsync: this, duration: total, value: wait == null ? 1 : 0);
+    _curve = CurvedAnimation(
+      parent: _controller,
+      curve: Interval(1 - Motion.enter.inMicroseconds / total.inMicroseconds, 1, curve: Motion.enterCurve),
+    );
+    if (wait != null) _controller.forward();
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rise = Motion.reduced(context) ? 0.0 : 8.0;
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) => Opacity(
+        opacity: _curve.value,
         child: Transform.translate(offset: Offset(0, rise * (1 - _curve.value)), child: child),
       ),
       child: widget.child,

@@ -10,6 +10,7 @@ import '../../../../agent/results.dart';
 import '../../../../agent/speech.dart';
 import '../../../../agent/views.dart';
 import '../../../../design/menu.dart';
+import '../../../../design/motion.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/sheet.dart';
 import '../../../../design/tokens.dart';
@@ -17,10 +18,11 @@ import '../../../../l10n/l10n.dart';
 import '../../../../state/assistant.dart';
 import '../../../../state/child_now.dart';
 import '../../../../ui/assistant/answer_markdown.dart';
+import '../../../../ui/assistant/app_links.dart' show appLinkTitle, openAppLink;
 import '../../../../ui/assistant/assistant_labels.dart' show stepDone;
 import '../../../../ui/assistant/chat/attachments.dart' show SentFilesView;
 import '../../../../ui/assistant/chat/chat_item.dart';
-import '../../../../ui/assistant/chat/chat_motion.dart' show ChatAppear, Staggered;
+import '../../../../ui/assistant/chat/chat_motion.dart' show Staggered;
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/chat/made_file.dart';
 import '../../../../ui/assistant/child_looks.dart';
@@ -31,6 +33,8 @@ import '../../../../ui/assistant/result_cards.dart';
 import '../../../../ui/assistant/step_trace.dart' show StepTimeline;
 import '../../../../ui/assistant/streaming_text.dart';
 import '../../../../ui/assistant/view_components.dart';
+import '../../../../ui/entries.dart' show appEntriesProvider;
+import '../../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../settings.dart';
 import '../welcome.dart';
 import 'ally_intro.dart';
@@ -40,6 +44,9 @@ import 'long_answer.dart';
 /// 同一方接着说的两条之间、换了一方之间空多少。
 const _near = Gap.xs;
 const _apart = Gap.l + 2;
+
+/// 选项按钮：用满整行，尽量排在一行里。
+const _optionsInset = EdgeInsets.fromLTRB(pageInset, Gap.xs, pageInset, 0);
 
 /// 第 [i] 条上面空多少。[before] 是第一条接在谁后面；[breaks] 里的上面写着日期，不再空。
 double itemGap(List<ChatTurn> turns, int i, {ChatTurn? before, required Set<int> breaks}) {
@@ -74,6 +81,8 @@ ChildPart? _childOf(ChatTurn? turn) => switch (turn) { ReplyTurn(children: [fina
 /// 主动说的几种：气泡顶上写是什么，与上一条隔开。
 bool _titled(ChatTurn turn) => turn is ReplyTurn && (turn.source == briefingSource || turn.source == changesSource);
 
+typedef OnQuote = void Function(QuotedMessage message, BuildContext bubble);
+
 /// Remi Ally 的对话里的一条：双方都是气泡，单独办的事、文件、长内容各是一张卡。
 class AllyItem extends ConsumerWidget {
   const AllyItem({
@@ -105,8 +114,8 @@ class AllyItem extends ConsumerWidget {
   /// 单独办的那件事的卡片在哪：滑出视线时输入条上方要留一枚。
   final GlobalKey Function(String subject) jobKey;
 
-  /// 回复这一条。
-  final ValueChanged<QuotedMessage>? onQuote;
+  /// 回复这一条，给的是它的气泡的 context。
+  final OnQuote? onQuote;
 
   /// 点了一条消息下面的按钮；[quoted] 不为空时是回答其中这一条。只看的为空。
   final void Function(String option, QuotedMessage? quoted)? onPick;
@@ -125,12 +134,12 @@ class AllyItem extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => switch (item.turn) {
-        final UserTurn user => BubbleAppear(mine: true, animate: fresh, child: _user(context, ref, user)),
+        final UserTurn user => BubbleRise(animate: fresh, child: _user(context, ref, user)),
         ReplyTurn(source: welcomeSource, :final text) =>
           AllyIntro(text: text, reveal: ref.read(allyWelcomeProvider).stage == WelcomeStage.looking),
-        final ReplyTurn reply => BubbleAppear(
-            mine: false,
+        final ReplyTurn reply => Arrivals(
             animate: fresh,
+            wait: before is UserTurn && !Motion.reduced(context) ? Motion.page : Duration.zero,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: reply.children.isEmpty ? _reply(context, reply) : _told(context, ref, reply),
@@ -173,7 +182,8 @@ class AllyItem extends ConsumerWidget {
       ? null
       : toldChildren(ref.read(chat!).turns).values.where((p) => p.agent == agent).firstOrNull;
 
-  VoidCallback? _quote(QuotedMessage message) => onQuote == null ? null : () => onQuote!(message);
+  ValueChanged<BuildContext>? _quote(QuotedMessage message) =>
+      onQuote == null ? null : (bubble) => onQuote!(message, bubble);
 
   /// Remi 自己答的一问，主动发来的简报与变化提醒。
   List<Widget> _reply(BuildContext context, ReplyTurn reply) {
@@ -223,14 +233,14 @@ class AllyItem extends ConsumerWidget {
           _aside(
             'trailing$i',
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: pageInset),
+              padding: remiInset,
               child: ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [item])),
             ),
           ),
         for (final (i, card) in looseCards(reply.cards, own: own).where((c) => c is! ChildCard).indexed)
           _aside(
             'card$i',
-            Padding(padding: const EdgeInsets.symmetric(horizontal: pageInset), child: ResultCard(card: card)),
+            Padding(padding: remiInset, child: ResultCard(card: card)),
           ),
       ],
       for (final part in started) _Job(part: part, isLatest: isLatest, jobKey: jobKey, key: ValueKey(part.subject)),
@@ -259,7 +269,8 @@ class AllyItem extends ConsumerWidget {
     return reply.trace.skip(last + 1).any((t) => t is StepView && !t.speech);
   }
 
-  /// 说的一条：文字在气泡里，夹着的组件、文件照先后排，长内容收成卡片，选项按钮跟在下面。
+  /// 说的一条：文字在气泡里，紧跟着的入口是它末尾的几行；夹着的组件、文件照先后排，长内容收成卡片，选项
+  /// 按钮跟在下面。
   List<Widget> _message(
     BuildContext context,
     ReplyTurn reply,
@@ -302,6 +313,7 @@ class AllyItem extends ConsumerWidget {
             onReact: onReact == null || reply.started == null ? null : (emoji) => onReact!(reply, index, emoji),
             reacted: emoji,
           );
+    List<AppLink> linksAfter(int i) => switch (parts.elementAtOrNull(i + 1)) { LinksPart(:final links) => links, _ => const [] };
     final first = parts.indexWhere((p) => p is TextPart);
     final last = parts.lastIndexWhere((p) => p is TextPart);
     final several = (reply.status == ReplyStatus.running ? reply.said : reply.messages).length > 1;
@@ -318,10 +330,15 @@ class AllyItem extends ConsumerWidget {
               text.trim(),
               streaming: message.open && i == last && long == null,
               citations: i == last && !message.open && !citations.isEmpty ? citations : null,
+              links: linksAfter(i),
+              nav: item.nav,
             ),
           )
+        else if (part case LinksPart(:final links))
+          if (i == 0 || parts[i - 1] is! TextPart)
+            Bubble(key: ValueKey('links$index.$i'), child: _Links(links, nav: item.nav))
         else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
-          _aside('part$index.$i', widget),
+          _card('part$index.$i', widget),
       if (long != null)
         _aside(
           'long$index',
@@ -332,7 +349,7 @@ class AllyItem extends ConsumerWidget {
           key: ValueKey('options$index'),
           open: item.answerable && reply.status != ReplyStatus.running,
           builder: (context) => Padding(
-            padding: remiInset.add(const EdgeInsets.only(top: Gap.xs)),
+            padding: _optionsInset,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
               child: Wrap(
@@ -399,20 +416,23 @@ class AllyItem extends ConsumerWidget {
       ];
 
   Widget _options(AskView ask, ValueChanged<String> onAnswer) => Padding(
-        padding: remiInset.add(const EdgeInsets.only(top: Gap.xs)),
+        padding: _optionsInset,
         child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: AskOptions(ask: ask, onAnswer: onAnswer, onOther: item.onOther ?? () {}, height: 44),
         ),
       );
 
-  /// 气泡以外的一样：答完才来的淡入；长按别的气泡时跟着变淡。
-  static Widget _aside(String id, Widget child) =>
-      ChatAppear(key: ValueKey(id), child: RucMenuBystander(child: child));
+  /// 气泡以外的一样：长按别的气泡时跟着变淡。
+  static Widget _aside(String id, Widget child) => RucMenuBystander(key: ValueKey(id), child: child);
+
+  /// 与普通页同一种卡片，右边让到与气泡对齐。
+  static Widget _card(String id, Widget child) =>
+      _aside(id, Padding(padding: const EdgeInsetsDirectional.only(end: remiRoom), child: child));
 
   static List<Widget> _stack(List<Widget> children) => [
         for (final (i, child) in children.indexed)
-          Padding(key: child.key, padding: EdgeInsets.only(top: i == 0 ? 0 : _near), child: child),
+          Padding(key: child.key, padding: EdgeInsets.only(top: i == 0 ? 0 : _near), child: Arrive(child: child)),
       ];
 }
 
@@ -449,15 +469,17 @@ Future<void> showTrace(
       ),
     );
 
-/// 气泡里的正文，末尾是来源。
+/// 气泡里的正文，末尾是能打开的功能与来源。
 class _Text extends StatelessWidget {
-  const _Text(this.text, {required this.streaming, this.citations});
+  const _Text(this.text, {required this.streaming, required this.links, required this.nav, this.citations});
 
   final String text;
   final bool streaming;
 
   /// 引用到的来源，没有的为空。
   final Citations? citations;
+  final List<AppLink> links;
+  final TodayNav nav;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -470,6 +492,7 @@ class _Text extends StatelessWidget {
             compact: true,
             style: context.type.body.copyWith(color: context.colors.textPrimary),
           ),
+          if (links.isNotEmpty) _Links(links, nav: nav),
           if (citations case final citations?)
             BubbleLink(
               L10n.of(context).assistantSourcesCount(citations.sources.length),
@@ -477,6 +500,31 @@ class _Text extends StatelessWidget {
             ),
         ],
       );
+}
+
+/// 能打开的功能，一行一个。
+class _Links extends ConsumerWidget {
+  const _Links(this.links, {required this.nav});
+
+  final List<AppLink> links;
+  final TodayNav nav;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entries = ref.watch(appEntriesProvider);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final link in links)
+          BubbleLink(
+            appLinkTitle(L10n.of(context), entries, link),
+            outside: link is WebLink,
+            onTap: () => openAppLink(context, ref, link, nav: nav),
+          ),
+      ],
+    );
+  }
 }
 
 /// 还没有字：Remi 在做事，后面一句是正在做的那一步。

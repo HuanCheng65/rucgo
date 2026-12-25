@@ -157,7 +157,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
 
   /// 顶栏一直在，也要让开它下面那段渐隐。接在新的一屏后面时，与那一屏的「今天」同高。
   @override
-  double get topLine => AllyBackView.topOf(MediaQuery.of(context)) + (_gap ? 0 : Gap.s);
+  double get topLine => AllyBackView.topOf(context) + (_gap ? 0 : Gap.s);
 
   @override
   void initState() {
@@ -263,7 +263,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     }
     if (!_back || (!now.busy && now.turns.length == before?.turns.length)) return;
     if (!now.busy && now.turns.lastOrNull is! ReplyTurn) return;
-    scroll.spacer.value = AllyBackView.heightOf(MediaQuery.of(context), bottom: scroll.reserved);
+    scroll.spacer.value = AllyBackView.heightOf(context, bottom: scroll.reserved);
     setState(() {
       _back = false;
       _backLeaving = false;
@@ -288,9 +288,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
 
   /// 哪几张单独办的事的卡片不在视线里：被顶栏、输入条盖住一半以上的也算。
   void _measureJobs() {
-    final media = MediaQuery.of(context);
-    final top = AllyBackView.topOf(media);
-    final bottom = media.size.height - scroll.reserved;
+    final top = AllyBackView.topOf(context);
     final away = <String>{};
     for (final MapEntry(:key, :value) in _jobKeys.entries) {
       final box = value.currentContext?.findRenderObject();
@@ -299,7 +297,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
         continue;
       }
       final middle = box.localToGlobal(box.size.centerLeft(Offset.zero)).dy;
-      if (middle < top || middle > bottom) away.add(key);
+      if (middle < top || middle > scroll.bottom) away.add(key);
     }
     if (setEquals(away, _away)) return;
     _away = away;
@@ -309,9 +307,9 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
       ..ensureVisualUpdate();
   }
 
-  void _quote(QuotedMessage message) {
-    // 引用条占了地方：本来停在最下面的，跟着让上去。
-    if (!scroll.behind.value) scroll.follow();
+  void _quote(QuotedMessage message, BuildContext bubble) {
+    // 引用条、键盘占了地方：回复的那一条一直看得见。
+    scroll.keep(bubble);
     setState(() {
       _quoted = message;
       if (_draft != null) input.text.clear();
@@ -321,7 +319,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   }
 
   void _edit(String text) {
-    if (!scroll.behind.value) scroll.follow();
+    scroll.keep(null);
     setState(() {
       _quoted = null;
       _draft ??= input.text.text;
@@ -403,7 +401,9 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
       if (!mounted) return;
     }
     // 最新的一直在最下面，写长了跟着往下走。
-    scroll.follow();
+    scroll
+      ..keep(null)
+      ..follow();
     final quoted = about ?? _quoted;
     final edits = _draft != null;
     setState(() {
@@ -419,7 +419,6 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final media = MediaQuery.of(context);
     final now = ref.read(assistantClockProvider)();
     final state = ref.watch(chat);
     final past = ref.watch(pastChatsProvider);
@@ -437,14 +436,14 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     final last = turns.lastOrNull;
     final lastAsked = turns.lastIndexWhere((t) => t is UserTurn);
 
-    // 接在以前的各段后面：换了一天才再写日期。整段对话从自我介绍开始时，标题就是那句招呼，当天不写「今天」。
-    final breaks = dayBreaks(turns, after: past.shown.lastOrNull?.turns);
+    // 整段对话从自我介绍开始时，标题就是那句招呼，当天不写「今天」。
+    final breaks = chatPauses(turns, after: past.shown.lastOrNull?.turns);
     final introduced = past.more.isEmpty &&
         switch ((past.shown.firstOrNull?.turns ?? turns).firstOrNull) {
           ReplyTurn(source: welcomeSource) => true,
           _ => false,
         };
-    if (introduced && past.shown.isEmpty && DateUtils.isSameDay(breaks[0], now)) breaks.remove(0);
+    if (introduced && past.shown.isEmpty && DateUtils.isSameDay(breaks[0]?.at, now)) breaks.remove(0);
     final starts = questionStarts(turns, {});
     final told = lastTold(turns);
     final above = past.shown.lastOrNull?.turns.lastOrNull;
@@ -499,7 +498,10 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
                 icon: Icons.reply_rounded,
                 label: quoteLabel(quoted),
                 cancel: l10n.messageQuoteCancel,
-                onCancel: () => setState(() => _quoted = null),
+                onCancel: () {
+                  scroll.keep(null);
+                  setState(() => _quoted = null);
+                },
               ),
             null => null,
           },
@@ -549,13 +551,13 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
                 ),
                 before: {
                   for (final MapEntry(:key, :value) in breaks.entries)
-                    // 排在顶上的那一条，日期就在新的一屏写「今天」的地方。
-                    key: _gap && key == _pinned ? DayBreak(day: value) : DaySpace(child: DayBreak(day: value)),
+                    // 排在顶上的那一条，时间就在新的一屏写「今天」的地方。
+                    key: _gap && key == _pinned ? PauseBreak(value) : PauseSpace(child: PauseBreak(value)),
                 },
                 wrap: (i, message) => spotlit(starts[i], _placeKey, _found, message),
                 spacer: back == null && _pinned != null,
                 head: [
-                  if (_gap && back == null && turns.isNotEmpty) SizedBox(height: AllyBackView.topOf(media)),
+                  if (_gap && back == null && turns.isNotEmpty) SizedBox(height: AllyBackView.topOf(context)),
                 ],
                 tail: [
                   if (back == null) const SizedBox(height: Gap.l),
