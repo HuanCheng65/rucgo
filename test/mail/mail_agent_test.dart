@@ -9,6 +9,7 @@ import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/agent/tools/mail.dart';
+import 'package:rucgo/agent/tools/web_fetch.dart';
 import 'package:rucgo/mail/mail_account.dart';
 import 'package:rucgo/mail/mail_client.dart';
 import 'package:rucgo/mail/mail_desk.dart';
@@ -87,6 +88,32 @@ void main() {
     });
     Future<Map<String, Object?>> run(AgentTool tool, Map<String, Object?> args) async =>
         (await tool.run(ToolArgs(args), context)).data! as Map<String, Object?>;
+
+    test('收到的附件带编号，按编号下载到 /files；之后不让 Remi 看这封时下载不了', () async {
+      final tmp = Directory.systemTemp.createTempSync('received');
+      addTearDown(() => tmp.deleteSync(recursive: true));
+      var accounts = [rucMail];
+      context = ToolContext(
+        data: FakeData(),
+        refs: RefTable(),
+        now: mailNow,
+        mail: MailDesk(client: client, accounts: () => accounts, now: () => mailNow),
+        workspace: ChatWorkspace(shell: () async => '', filesDir: tmp.path),
+      );
+      final mail = sampleMails.firstWhere((m) => m.attachments.isNotEmpty).summary;
+      final id = context.refs.put('l', mail.key, mail);
+      final read = await run(const MailReadTool(), {'ids': [id]});
+      final file = (((read['mails']! as List).single as Map)['attachments'] as List).single as Map;
+      expect(file, {'id': 'f_1', 'name': '开题报告模板.docx'});
+
+      final fetch = WebFetchTool(directory: testDirectory);
+      accounts = [rucMail.copyWith(remi: false)];
+      await expectLater(run(fetch, {'target': 'f_1'}), throwsA(isA<ToolUnavailable>()));
+      expect(tmp.listSync(), isEmpty);
+      accounts = [rucMail];
+      expect((await run(fetch, {'target': 'f_1'}))['path'], '/files/开题报告模板.docx');
+      expect(File('${tmp.path}/开题报告模板.docx').lengthSync(), 4);
+    });
 
     test('附件填用户发来的文件；改正文时留着，再给就换掉，用户自己加的不动', () async {
       final tmp = Directory.systemTemp.createTempSync('sent');

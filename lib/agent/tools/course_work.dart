@@ -3,6 +3,7 @@ import '../../handin/handin.dart';
 import '../../state/obe.dart' show ObeWork, obeTodoId;
 import '../../systems/obe/obe.dart';
 import '../assistant_data.dart';
+import '../attachments.dart' show RemoteFile;
 import '../results.dart';
 import '../tool.dart';
 import '../views.dart';
@@ -25,13 +26,14 @@ class CourseWorkTool extends AgentTool {
   @override
   String get returns =>
       '{courses: string[], homework: {id?: string, title: string, course?: string, status: "未交"|"已截止，未交"|"已交", '
-      'due?: string, requirement?: string, attachments?: string[], source: "OBE"|"用户添加"}[], '
-      'files?: {name: string, uploaded?: string}[], obe?: string, unavailable?: object[]}（homework 按截止时间排；obe 是 OBE 没有接入时的说明）';
+      'due?: string, requirement?: string, attachments?: {id: string, name: string}[], source: "OBE"|"用户添加"}[], '
+      'files?: {id: string, name: string, uploaded?: string}[], obe?: string, unavailable?: object[]}（homework 按截止时间排；obe 是 OBE 没有接入时的说明）';
 
   @override
   String get description => '''
 查询本学期课程的作业和课件，数据来自课程平台 OBE 和用户自己添加的作业。
 - course：课程名。传入时返回这门课的全部作业、作业要求和课件；不传时返回各门课没有交的作业。
+作业附件和课件只列出名称和编号（f_），需要查看时用 web_fetch 下载。
 只有部分老师使用 OBE。没有查到作业时写「没有查到作业」，不写「没有作业」。
 有 id 的作业，用户说已经交了，可以用 agenda_change 标为完成。作业在「我的课程」中提交，不能代交。''';
 
@@ -78,7 +80,7 @@ class CourseWorkTool extends AgentTool {
 
     for (final w in all.works) {
       if (!wanted.contains(w.course.name) || (asked.isEmpty && !w.open(context.now))) continue;
-      add(obeTodoId(w.id), w.due, (id) => _obe(w, id, context.now, full: asked.isNotEmpty));
+      add(obeTodoId(w.id), w.due, (id) => _obe(w, id, context, full: asked.isNotEmpty));
     }
     for (final h in all.handins) {
       if (asked.isEmpty ? h.done : !wanted.contains(h.course?.title)) continue;
@@ -105,7 +107,7 @@ class CourseWorkTool extends AgentTool {
         'homework': [for (final r in rows) r.data],
         if (files.isNotEmpty)
           'files': [
-            for (final f in files.take(fileCount)) {'name': f.name, if (f.at case final at?) 'uploaded': ymd(at)},
+            for (final f in files.take(fileCount)) {..._file(f, context), if (f.at case final at?) 'uploaded': ymd(at)},
           ],
         if (files.length > fileCount) 'files_more': files.length - fileCount,
         if (!all.connected) 'obe': '用户没有登录 OBE，查不到老师在 OBE 上布置的作业。请用户在「我的课程」登录 OBE，回答里放 <open to="myCourses"/>。',
@@ -113,7 +115,7 @@ class CourseWorkTool extends AgentTool {
           'unavailable': [
             for (final MapEntry(:key, :value) in all.failed.entries)
               value is ObeSignInRequired
-                  ? {'what': key, 'reason': 'OBE 需要重新登录。请用户在「我的课程」登录，回答里放 <open to="myCourses"/>。'}
+                  ? {'what': key, 'reason': _signInAgain}
                   : failureEntry(key, value),
           ],
       },
@@ -146,15 +148,35 @@ class CourseWorkTool extends AgentTool {
 
   static String _text(String text) => text.length <= _textLength ? text : '${text.substring(0, _textLength)}……';
 
-  static Map<String, Object?> _obe(ObeWork w, String? id, DateTime now, {required bool full}) => {
+  static const _signInAgain = 'OBE 需要重新登录。请用户在「我的课程」登录，回答里放 <open to="myCourses"/>。';
+
+  static Map<String, Object?> _file(ObeFile file, ToolContext context) => {
+        'id': context.refs.put(
+          'f',
+          'obe:${file.path}/${file.id}',
+          RemoteFile(
+            name: file.name,
+            save: (path) async {
+              try {
+                await context.data.courseFile(file, path);
+              } on ObeSignInRequired {
+                throw const ToolUnavailable(_signInAgain);
+              }
+            },
+          ),
+        ),
+        'name': file.name,
+      };
+
+  static Map<String, Object?> _obe(ObeWork w, String? id, ToolContext context, {required bool full}) => {
         'id': ?id,
         'title': w.homework.title,
         'course': w.course.name,
-        'status': _status(done: w.done, past: w.past(now)),
+        'status': _status(done: w.done, past: w.past(context.now)),
         if (w.marked) 'marked_by_user': true,
         if (w.homework.due case final due?) 'due': _due(due),
         if (full && w.homework.text.isNotEmpty) 'requirement': _text(w.homework.text),
-        if (full && w.homework.files.isNotEmpty) 'attachments': [for (final f in w.homework.files) f.name],
+        if (full && w.homework.files.isNotEmpty) 'attachments': [for (final f in w.homework.files) _file(f, context)],
         'source': 'OBE',
       };
 

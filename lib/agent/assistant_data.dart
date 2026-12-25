@@ -6,6 +6,7 @@ import '../handin/handin.dart';
 import '../state/activities.dart' show ScoreBreakdown;
 import '../state/evaluation.dart' show EvaluationRound;
 import '../state/obe.dart' show ObeWork;
+import '../systems/obe/obe.dart' show ObeFile;
 import '../state/smartcard.dart';
 import '../systems/activities/activity.dart';
 import '../systems/booking/booking_site.dart';
@@ -125,6 +126,9 @@ abstract interface class AssistantData {
 
   /// 本学期各门课的作业与课件。
   Future<CourseWork> courseWork();
+
+  /// 把作业附件或课件 [file] 下载到 [path]。
+  Future<void> courseFile(ObeFile file, String path);
 
   /// 全校课程查询的学期清单（新的在前）与默认学期，本科查教务，其余查研究生系统。
   Future<({List<Term> terms, Term initial})> courseTerms();

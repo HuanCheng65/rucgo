@@ -20,6 +20,7 @@ import 'package:rucgo/state/activities.dart' show ScoreBreakdown;
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/evaluation.dart' show EvaluationRound;
 import 'package:rucgo/state/smartcard.dart';
+import 'package:rucgo/systems/obe/obe.dart' show ObeFile;
 import 'package:rucgo/systems/activities/activity.dart';
 import 'package:rucgo/systems/booking/booking.dart';
 import 'package:rucgo/systems/booking/booking_site.dart';
@@ -87,6 +88,9 @@ class FakeData implements AssistantData {
 
   @override
   Future<CourseWork> courseWork() async => work ?? (throw const NotProvided('作业'));
+
+  @override
+  Future<void> courseFile(ObeFile file, String path) async => File(path).writeAsStringSync('课件 ${file.id}');
 
   @override
   Future<List<AgendaEvent>> agendaAhead() async => ahead;

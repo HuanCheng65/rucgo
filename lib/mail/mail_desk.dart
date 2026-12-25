@@ -100,13 +100,24 @@ class MailDesk {
 
   /// 读一封。范围改过以后，之前查到的编号也要再过一遍限制。
   Future<MailMessage> read(MailSummary mail) async {
+    final a = _readable(mail);
+    return _with(a, () => client.read(a, mail));
+  }
+
+  /// 给 Remi 下载附件，限制同 [read]。
+  Future<Uint8List> attachment(MailSummary mail, MailAttachment attachment) async {
+    final a = _readable(mail);
+    return _with(a, () => client.download(a, mail, attachment));
+  }
+
+  MailAccount _readable(MailSummary mail) {
     final a = account(mail.account);
     if (a == null) throw const MailRefused('这个邮箱已经移除');
     final earliest = a.range.since(now());
     if (!a.remi || !a.folders.any((f) => f.path == mail.folder) || a.blocks(mail.from) || (earliest != null && mail.date.isBefore(earliest))) {
       throw const MailRefused('用户设置了不查看这封邮件');
     }
-    return _with(a, () => client.read(a, mail));
+    return a;
   }
 
   /// 用户自己点开一封：不受给 Remi 设的范围限制。

@@ -1,5 +1,6 @@
 // 课程的作业与课件：哪些算没交、按课程查、OBE 没登录或取不到时怎么说。
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,8 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
 import 'package:rucgo/agent/tools/course_work.dart';
+import 'package:rucgo/agent/tools/web_fetch.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/courses/my_course.dart';
 import 'package:rucgo/courses/obe_match.dart';
 import 'package:rucgo/handin/handin.dart';
@@ -59,6 +62,14 @@ CourseWork _all({bool connected = true, Map<String, Object> failed = const {}}) 
       failed: failed,
     );
 
+class _Files extends FakeData {
+  bool expired = false;
+
+  @override
+  Future<void> courseFile(ObeFile file, String path) =>
+      expired ? throw const ObeSignInRequired() : super.courseFile(file, path);
+}
+
 void main() {
   Future<(Map<String, dynamic>, ToolOutput)> run(FakeData data, [Map<String, Object?> raw = const {}]) async {
     final out = await const CourseWorkTool().run(args(raw), contextWith(data));
@@ -81,13 +92,42 @@ void main() {
     expect(r['files'], isNull);
   });
 
+  test('课件按编号下载到 /files，同一个只下载一次；OBE 掉线时请用户登录', () async {
+    final folder = Directory.systemTemp.createTempSync('course-files-');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final data = _Files()..work = _all();
+    final context = ToolContext(
+      data: data,
+      refs: RefTable(),
+      now: DateTime(2026, 12, 1, 10),
+      workspace: ChatWorkspace(shell: () async => '', filesDir: folder.path),
+    );
+    await const CourseWorkTool().run(args({'course': '数据库'}), context);
+    final fetch = WebFetchTool(directory: testDirectory);
+    data.expired = true;
+    await expectLater(
+      fetch.run(args({'target': 'f_1'}), context),
+      throwsA(isA<ToolUnavailable>().having((e) => '$e', 'message', contains('重新登录'))),
+    );
+    expect(folder.listSync(), isEmpty);
+    data.expired = false;
+    for (var i = 0; i < 2; i++) {
+      final out = (await fetch.run(args({'target': 'f_1'}), context)).data! as Map;
+      expect((out['id'], out['title'], out['path']), ('f_1', '第三章.pdf', '/files/第三章.pdf'));
+    }
+    expect(folder.listSync(), hasLength(1));
+    expect(File('${folder.path}/第三章.pdf').readAsStringSync(), '课件 f');
+    final topic = fetch.topic(args({'target': 'f_1'}), context) as CampusReadTopic;
+    expect((topic.title, topic.download), ('第三章.pdf', true));
+  });
+
   test('给课程时连已交、已截止的一起列，带要求与课件；课名可以只写一部分', () async {
     final (r, _) = await run(FakeData()..work = _all(), {'course': '数据库'});
     expect(r['courses'], ['数据库系统']);
     expect({for (final h in r['homework'] as List) h['title']: h['status']}, {'作业 1': '已截止，未交', '作业 3': '已交', '作业 2': '未交'});
     expect((r['homework'] as List).last['requirement'], '完成第三章习题');
     expect(r['files'], [
-      {'name': '第三章.pdf', 'uploaded': '2026-11-28'},
+      {'id': 'f_1', 'name': '第三章.pdf', 'uploaded': '2026-11-28'},
     ]);
     await expectLater(run(FakeData()..work = _all(), {'course': '高等代数'}), throwsA(isA<ToolArgumentError>()));
   });
