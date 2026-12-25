@@ -156,7 +156,8 @@ class AllyItem extends ConsumerWidget {
           streaming: reply.status != ReplyStatus.done,
         );
     final whole = lay(text);
-    final long = longAnswer(text);
+    // 主动发来的就是给用户看的，整段显示。
+    final long = reply.source == null ? longAnswer(text) : null;
     final layout = long == null ? whole : lay(long.lead);
     final parts = layout.fallback ? joinText(layout.parts) : layout.parts;
     final citations = Citations.of(text, (id) => known[id], also: whole.sources);

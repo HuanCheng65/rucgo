@@ -16,6 +16,7 @@ import '../../../state/sources.dart';
 import '../../../systems/activities/activity.dart';
 import '../../../systems/news/news.dart';
 import '../../../systems/watch.dart' show fingerprint;
+import 'settings.dart' show ProactiveInterest;
 
 /// 几天以内发的才算新：有的列表不按日期排，旧的会忽然冒出来；第一次看时也不把整页都当成新的。
 const _freshDays = 7;
@@ -98,6 +99,25 @@ List<ActivitySummary> freshActivities(Iterable<ActivitySummary> all, Seen seen, 
   ]..sort((a, b) => a.begin.compareTo(b.begin));
 }
 
+/// [a] 可不可能属于 [interests]。活动的类别分得清的在这里定；分不清的（竞赛、交流项目没有单独的类别）
+/// 只要选了这几样之一就留下，由模型看名字判断。
+bool mayInterest(ActivitySummary a, Set<ProactiveInterest> interests) => interests.any(
+  (i) => switch (i) {
+    // 奖学金与资助只有通知，没有活动。
+    ProactiveInterest.scholarship => false,
+    ProactiveInterest.credits => a.awardsPoints,
+    ProactiveInterest.policy => a.type.level2 == ActivityType.currentAffairs,
+    ProactiveInterest.lecture =>
+      a.type.level2 != ActivityType.currentAffairs || a.type.level3 == ActivityType.currentAffairsLecture,
+    ProactiveInterest.contest ||
+    ProactiveInterest.career ||
+    ProactiveInterest.exchange ||
+    ProactiveInterest.volunteer ||
+    ProactiveInterest.culture ||
+    ProactiveInterest.research => a.type.level2 != ActivityType.currentAffairs,
+  },
+);
+
 String activityKey(int id) => 'activity:$id';
 
 class CampusFeed {
@@ -142,15 +162,18 @@ class CampusFeed {
         ),
   ];
 
-  /// 能报名的活动，和已经报了、明天开始的。选了感兴趣的内容才去取前一种。
-  Future<({List<ActivitySummary> open, List<JoinedActivity> tomorrow})> activities(DateTime now, {required bool open}) async {
+  /// 能报名、可能属于 [interests] 的活动，和已经报了、明天开始的。一样都没选就不取前一种。
+  Future<({List<ActivitySummary> open, List<JoinedActivity> tomorrow})> activities(
+    DateTime now, {
+    required Set<ProactiveInterest> interests,
+  }) async {
     final c = _ref.container;
     final (upcoming, joined) = await (
-      open ? _orEmpty(freshOf(c, upcomingActivitiesProvider)) : Future.value(const <ActivitySummary>[]),
+      interests.isNotEmpty ? _orEmpty(freshOf(c, upcomingActivitiesProvider)) : Future.value(const <ActivitySummary>[]),
       _orEmpty(freshOf(c, joinedActivitiesProvider)),
     ).wait;
     final tomorrow = ymd(DateTime(now.year, now.month, now.day + 1));
-    return (open: upcoming, tomorrow: [for (final a in joined) if (ymd(a.begin) == tomorrow) a]);
+    return (open: [for (final a in upcoming) if (mayInterest(a, interests)) a], tomorrow: [for (final a in joined) if (ymd(a.begin) == tomorrow) a]);
   }
 
   /// [all] 里前几个用户自己真能报上的：列表写着能报的，已经报了的、名额按人群分的，以各活动自己的报名状态为准。

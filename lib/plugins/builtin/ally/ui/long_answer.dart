@@ -17,17 +17,11 @@ import '../../../../ui/assistant/citation_views.dart' show SourcesRow;
 /// 单独一行、整行加粗的标题，或 Markdown 的标题。
 final _title = RegExp(r'^\s*(?:\*\*([^*\n]+)\*\*|#{1,3}\s+(\S[^\n]*?))\s*$');
 
-/// 气泡里至多排这么多行，再长的收成卡片。
-const _maxLines = 14;
-
-/// 一行大约排几个字，估行数用。
-const _perLine = 19;
-
 /// 一段回答分成两截：[lead] 留在气泡里，[body] 是要收成卡片的长内容，标题单独拿出来。
 typedef LongAnswer = ({String lead, String title, String body});
 
 /// [text] 里要收成卡片的长内容；没有的为空。说明要求长内容的第一行单独写标题（`chat_style`），从那一行起
-/// 都是；没写标题但太长的，整段都是。
+/// 都是。没写标题的多长都留在气泡里：收起来看不出是什么。
 LongAnswer? longAnswer(String text) {
   final lines = text.split('\n');
   for (final (i, line) in lines.indexed) {
@@ -37,8 +31,7 @@ LongAnswer? longAnswer(String text) {
     if (body.isEmpty) return null;
     return (lead: lines.take(i).join('\n').trim(), title: (match[1] ?? match[2]!).trim(), body: body);
   }
-  final rows = lines.where((l) => l.trim().isNotEmpty).fold(0, (n, l) => n + (l.length / _perLine).ceil());
-  return rows > _maxLines ? (lead: '', title: '', body: text.trim()) : null;
+  return null;
 }
 
 /// 长内容收成的卡片：标题与开头几行，往下渐隐。点了从这张卡展开成整页。
@@ -78,13 +71,12 @@ class LongAnswerCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: Gap.xs,
                     children: [
-                      if (long.title.isNotEmpty)
-                        Text(
-                          long.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.rowTitle.copyWith(fontWeight: FontWeight.w600),
-                        ),
+                      Text(
+                        long.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.rowTitle.copyWith(fontWeight: FontWeight.w600),
+                      ),
                       Expanded(
                         child: Text(
                           preview,
