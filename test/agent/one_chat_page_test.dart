@@ -502,6 +502,35 @@ void main() {
     await _shot(tester, '45-edited');
   });
 
+  testWidgets('改办过事的那句：原来的回答留着，气泡下面写「已编辑」', (tester) async {
+    await show(tester, [
+      [
+        calls([
+          ('w1', 'agenda_change', {
+            'changes': [
+              {'action': 'add_todo', 'title': '打成绩单', 'due': '2026-12-23 15:30'},
+            ],
+          }),
+        ]),
+      ],
+      tells(['好，15:30 提醒你。']),
+      tells(['已改到 16:30。']),
+    ]);
+    await ask(tester, '三点半提醒我打成绩单');
+    await tester.longPress(find.text('三点半提醒我打成绩单'));
+    await settle(tester);
+    await tester.tap(find.text('编辑'));
+    await settle(tester);
+    await ask(tester, '四点半提醒我打成绩单');
+    expect(find.text('四点半提醒我打成绩单'), findsOneWidget);
+    expect(find.text('三点半提醒我打成绩单'), findsNothing);
+    expect(find.text('已编辑'), findsOneWidget);
+    expect(find.text('好，15:30 提醒你。'), findsOneWidget);
+    expect(find.text('已改到 16:30。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await _shot(tester, '46-edited-after');
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('页面开着时发来简报：原来的接在上面，新的一条写着是什么、几点（${brightness.name}）', (tester) async {
       now = DateTime(2026, 12, 23, 21, 10);
