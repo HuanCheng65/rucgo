@@ -114,6 +114,7 @@ sealed class StepTopic {
       'spawn' => SpawnTopic(s('what')!),
       'passOn' => const PassOnTopic(),
       'tellMain' => const TellMainTopic(),
+      'speech' => const SpeechTopic(),
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
@@ -677,6 +678,14 @@ class MailDraftTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'mailDraft', if (reply) 'reply': true, if (revise) 'revise': true};
 }
 
+/// 对用户说话（见 `speech.dart`）：过程里不列。
+class SpeechTopic extends StepTopic {
+  const SpeechTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'speech'};
+}
+
 /// 模型要了一个不存在的工具。
 class UnknownTopic extends StepTopic {
   const UnknownTopic();
@@ -706,7 +715,7 @@ class ToolOutput {
     this.images = const [],
     this.location,
     this.told = const {},
-    this.ends = false,
+    this.after = AfterStep.read,
   });
 
   /// 发回模型的那份，会编成 JSON。
@@ -734,8 +743,26 @@ class ToolOutput {
   /// 已经知道，不再当成变化告诉它。
   final Map<(String tag, String key), OpeningFact?> told;
 
-  /// 做完这一步这一问就结束，见 `ToolRun.ends`。
-  final bool ends;
+  final AfterStep after;
+}
+
+/// 做完一步以后，这一问还要不要往下走。
+enum AfterStep {
+  /// 结果要给模型看，再请求一次。
+  read,
+
+  /// 办妥了，结果看不看都行：由同一轮里别的几步定。
+  settled,
+
+  /// 要说的都说完了：同一轮里别的几步也都不用看结果时，这一问到此结束。
+  stop,
+
+  /// 事情办完了（写应用的 finish 通过）：不管别的几步，这一问到此结束。
+  end;
+
+  /// 同一轮里的几步都做完了，这一问是不是到此结束。结果照样记进历史。
+  static bool over(Iterable<AfterStep> steps) =>
+      steps.contains(end) || (steps.contains(stop) && !steps.contains(read));
 }
 
 /// 一步怎么用的位置。

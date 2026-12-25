@@ -151,11 +151,11 @@ class ChatReply extends StatelessWidget {
     final t = context.type;
     final running = reply.status == ReplyStatus.running;
     // 还没有任何动静（模型没开口、没在想）时也给一行「正在思考」，不让人对着空白等。
-    final trace = reply.trace.isNotEmpty || (running && reply.text.isEmpty) || reply.status == ReplyStatus.stopped;
+    final trace = reply.process.isNotEmpty || (running && reply.answer.isEmpty) || reply.status == ReplyStatus.stopped;
     final cards = reply.cards;
     const inset = EdgeInsets.symmetric(horizontal: pageInset + Gap.xs);
     final status = replyStatus(l10n, reply);
-    final text = running ? visibleAnswer(reply.text) : reply.text;
+    final text = running ? visibleAnswer(reply.answer) : reply.answer;
     final own = reply.items;
     final known = mergeItems(earlier, own);
     final layout = layoutAnswer(
@@ -178,7 +178,7 @@ class ChatReply extends StatelessWidget {
           Padding(
             padding: inset,
             child: StepTrace(
-              trace: reply.trace,
+              trace: reply.process,
               status: reply.status,
               started: reply.started,
               elapsed: reply.elapsed,
@@ -255,7 +255,7 @@ class ChatReply extends StatelessWidget {
         ChildHeader(parts: reply.children, at: reply.started),
         Padding(
           padding: inset.copyWith(top: Gap.s),
-          child: ChatAnswer(text: reply.text, streaming: false, citations: Citations.of(reply.text, (_) => null), onCite: (_) {}),
+          child: ChatAnswer(text: reply.answer, streaming: false, citations: Citations.of(reply.answer, (_) => null), onCite: (_) {}),
         ),
         if (reply.children.any((c) => c.outcome == ChildOutcome.asking))
           ChildAsk(

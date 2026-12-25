@@ -8,18 +8,17 @@ import '../results.dart';
 import '../tasks/task.dart' show UserWords;
 import '../tool.dart';
 
-const sendMessageName = 'send_message';
-const noReplyName = 'no_reply';
+const messageAgentName = 'message_agent';
 
-class SendMessageTool extends AgentTool {
-  const SendMessageTool();
+class MessageAgentTool extends AgentTool {
+  const MessageAgentTool();
 
   @override
-  String get name => sendMessageName;
+  String get name => messageAgentName;
 
   @override
   String get description => '''
-给另一个 Agent 发消息。
+给另一个 Agent 发消息，用户看不到。
 - 对方正在运行时，会在下一步之前看到；已经结束的，会带着完整的上下文继续。
 - 对方看不到你这边的对话。不要写「刚才那个」，写明是哪一件，如「周四 14:00 的研讨室改到 16:00」。
 - 对方的回复也会作为消息发来，不用等待。''';
@@ -59,6 +58,7 @@ class SendMessageTool extends AgentTool {
             fileAt: context.workspace?.fileAt,
           ),
         },
+        after: AfterStep.settled,
       );
 }
 
@@ -76,28 +76,4 @@ Future<String> sendWith(AgentOutbox? outbox, ToolArgs args, {UserWords? words, F
   final to = args.string('to')?.trim() ?? '';
   if (to.isEmpty) throw const ToolArgumentError('to 必填：Agent 的编号，或 main');
   return outbox.send(to, message, words: words, files: handedFiles(args, fileAt));
-}
-
-/// 主对话收到 Agent 的消息、不用告诉用户时调。
-class NoReplyTool extends AgentTool {
-  const NoReplyTool();
-
-  @override
-  String get name => noReplyName;
-
-  @override
-  String get description => '收到 Agent 的消息、不需要告诉用户时调用。回答用户时不用。';
-
-  @override
-  Map<String, Object?> get parameters => const {'type': 'object', 'properties': <String, Object?>{}};
-
-  @override
-  Set<String> get sites => const {};
-
-  @override
-  StepTopic topic(ToolArgs args, ToolContext context) => const UnknownTopic();
-
-  @override
-  Future<ToolOutput> run(ToolArgs args, ToolContext context) async =>
-      throw const ToolUnavailable('用户在等你回答，写出回答');
 }

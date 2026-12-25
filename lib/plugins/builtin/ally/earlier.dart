@@ -40,6 +40,12 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
   final said = <({DateTime at, String chat, String text, EarlierQuestion? question})>[];
   for (final MapEntry(key: id, value: log) in logs.entries) {
     var question = 0;
+    // 用户给各条点的表情，后来的算数。
+    final reacted = {for (final e in log) if (e is ReactedEntry) (e.of, e.index): e};
+    List<String> reactions(DateTime at) => [
+          for (final e in reacted.values)
+            if (e.of == at && e.emoji != null) '用户给「${_line(e.about, _answerChars)}」点了 ${e.emoji}',
+        ];
     for (final e in log) {
       switch (e) {
         case TaskDoneEntry(:final at, :final intent) when _within(at, from, before):
@@ -56,6 +62,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
                 if (e.files.isNotEmpty) '（发来${e.files.map((f) => f.name).join('、')}）',
               ].join(), _questionChars)}',
               if (_line(hideComponentTags(e.answer), _answerChars) case final answer when answer.isNotEmpty) '你：$answer',
+              ...reactions(e.at),
             ].join('\n'),
             question: (conversation: id, question: at),
           ));
@@ -66,6 +73,7 @@ EarlierWords pickEarlier(Map<String, List<TaskLogEntry>> logs, {required DateTim
             text: [
               '你 ${hm(at)}（主动发出）：${_line(hideComponentTags(text), _answerChars)}',
               if (children.isNotEmpty) '说的是 ${children.map((c) => '${_line(c.name, _answerChars)}${c.agent == null ? '' : '（${c.agent}）'}').join('、')}',
+              ...reactions(at),
             ].join('\n'),
             question: null,
           ));

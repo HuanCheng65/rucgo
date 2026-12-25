@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/citations.dart';
-import '../../../../agent/followups.dart' show visibleAnswer;
 import '../../../../agent/views.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
@@ -36,12 +35,15 @@ LongAnswer? longAnswer(String text) {
 
 /// 长内容收成的卡片：标题与开头几行，往下渐隐。点了从这张卡展开成整页。
 class LongAnswerCard extends StatelessWidget {
-  const LongAnswerCard({super.key, required this.long, required this.item, required this.chat});
+  const LongAnswerCard({super.key, required this.long, required this.item, required this.index, required this.chat});
 
   static const _height = 136.0;
 
   final LongAnswer long;
   final ChatItem item;
+
+  /// 是那一问的第几条（[ReplyTurn.messages]）。
+  final int index;
 
   /// 开着的那段对话：还在写的，页面里跟着长。只看的为空。
   final NotifierProvider<AssistantChat, ChatState>? chat;
@@ -58,7 +60,7 @@ class LongAnswerCard extends StatelessWidget {
       button: true,
       child: RucPressScale(
         child: GestureDetector(
-          onTap: () => LongAnswerPage.open(context, item: item, chat: chat),
+          onTap: () => LongAnswerPage.open(context, item: item, index: index, chat: chat),
           child: Container(
             height: _height,
             decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
@@ -114,19 +116,24 @@ class LongAnswerCard extends StatelessWidget {
 
 /// 长内容的整页。
 class LongAnswerPage extends ConsumerWidget {
-  const LongAnswerPage({super.key, required this.item, required this.chat});
+  const LongAnswerPage({super.key, required this.item, required this.index, required this.chat});
 
   /// 从 [context] 那张卡展开。
-  static Future<void> open(BuildContext context, {required ChatItem item, NotifierProvider<AssistantChat, ChatState>? chat}) =>
+  static Future<void> open(BuildContext context, {
+    required ChatItem item,
+    required int index,
+    NotifierProvider<AssistantChat, ChatState>? chat,
+  }) =>
       Navigator.of(context).push(
         RucExpandRoute<void>(
           origin: RucExpandRoute.originOf(context),
           radius: Radii.card,
-          builder: (_) => LongAnswerPage(item: item, chat: chat),
+          builder: (_) => LongAnswerPage(item: item, index: index, chat: chat),
         ),
       );
 
   final ChatItem item;
+  final int index;
   final NotifierProvider<AssistantChat, ChatState>? chat;
 
   @override
@@ -140,18 +147,19 @@ class LongAnswerPage extends ConsumerWidget {
       _ => null,
     };
     final reply = now ?? before;
-    final running = reply.status == ReplyStatus.running;
-    // 写到一半又去查东西时正文会暂时空着：留着打开时的。
-    final long = longAnswer(running ? visibleAnswer(reply.text) : reply.text) ?? longAnswer(before.text);
+    // 断线重写时这一条会暂时没有：留着打开时的。
+    final message = reply.messages.elementAtOrNull(index) ?? before.messages[index];
+    final running = message.open;
+    final long = longAnswer(message.text) ?? longAnswer(before.messages[index].text);
     final known = mergeItems(item.earlier, reply.items);
     final layout = layoutAnswer(
-      long?.body ?? reply.text,
+      long?.body ?? message.text,
       lookup: (id) => known[id],
       own: const [],
       features: item.features,
-      streaming: reply.status != ReplyStatus.done,
+      streaming: running || reply.status != ReplyStatus.done,
     );
-    final citations = Citations.of(long?.body ?? reply.text, (id) => known[id], also: layout.sources);
+    final citations = Citations.of(long?.body ?? message.text, (id) => known[id], also: layout.sources);
     return Scaffold(
       body: RucPage(
         title: long?.title ?? '',

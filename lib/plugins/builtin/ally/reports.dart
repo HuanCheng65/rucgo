@@ -12,11 +12,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../agent/chat.dart';
 import '../../../agent/agents.dart';
 import '../../../agent/llm_client.dart' show ChatModel;
+import '../../../agent/results.dart' show AfterStep;
+import '../../../agent/speech.dart';
 import '../../../agent/sse.dart' show ReasoningDelta, TextDelta, TurnEnd;
 import '../../../agent/tool.dart';
 import '../../../agent/tools/format.dart';
-import '../../../agent/tools/send_message.dart';
-import '../../../agent/views.dart' show hideComponentTags;
+import '../../../agent/tools/message_agent.dart';
+import '../../../agent/tools/tell_user.dart';
 import '../../../state/agents.dart';
 import 'chats.dart';
 import '../../../state/assistant.dart';
@@ -28,13 +30,13 @@ import 'settings.dart' show childSource;
 const reportRules = '''
 <rules>
 上面是 Agent 发给你的消息，用户看不到。
-- 有结果、需要用户决定、没有办成，或用户正在等的，告诉用户。
-- 已经说过的、用户说过不用提的、对用户没有用处的，调用 no_reply。
-- 它问的事用户在前面已经回答过，用 send_message 转达，然后调用 no_reply。
+- 有结果、需要用户决定、没有办成，或用户正在等的，用 tell_user 告诉用户。
+- 已经说过的、用户说过不用提的、对用户没有用处的，不发消息，直接停下。
+- 它问的事用户在前面已经回答过，用 message_agent 转达，然后停下。
 - 其他工具现在不能用。
 
 告诉用户时：
-- 一件事一两句，先说结果，用户需要做什么时再说。几件事分段写，写明是哪一件。
+- 一件事一两句，先说结果，用户需要做什么时再说。几件事分成几条发，写明是哪一件。
 - 数字、时间、地点、名称和网址照抄消息，不补充、不猜测。
 - 需要用户决定的，把问题问完整。选项会显示成按钮，不在正文里列出。
 - 没有办成的，说清原因和解决的办法，不道歉。
@@ -60,8 +62,8 @@ typedef TalkContext = ({ChatModel model, List<ChatMessage> messages, List<ToolSp
 
 typedef _Waiting = ({AgentMessage report, Completer<MessageReceipt> heard});
 
-/// Remi 看完的结果：告诉用户的话（不告诉的为空串），给哪几件事回了话。
-typedef _Reply = ({String said, List<String> sent});
+/// Remi 看完的结果：告诉用户的几条（不告诉的没有），给哪几件事回了话。
+typedef _Reply = ({List<SaidMessage> said, List<String> sent});
 
 class Reports {
   Reports(this._ref, {required this.context});
@@ -115,7 +117,7 @@ class Reports {
         }
         await _post(reports, reply);
         for (final w in batch) {
-          w.heard.complete(MessageReceipt(reply.said.isEmpty ? null : reply.said));
+          w.heard.complete(MessageReceipt(reply.said.isEmpty ? null : joinSaid(reply.said)));
         }
       } on Object catch (error, stack) {
         // 没放进去：存着的那份还在，下次打开再送。
@@ -136,14 +138,14 @@ class Reports {
           ..add(part);
       }
     }
+    final options = reports.where((r) => r.options.isNotEmpty && parts.contains(r.part)).lastOrNull?.options ?? const <String>[];
     return _ref.read(conversationsProvider).post(
           source: childSource,
           key: reports.last.key,
-          text: reply.said,
+          // 那件事自己给了选项的，用它的。
+          messages: [for (final m in reply.said) options.isEmpty ? m : SaidMessage(m.text)],
           children: reply.said.isEmpty ? const [] : parts,
-          options: reply.said.isEmpty
-              ? const []
-              : reports.where((r) => r.options.isNotEmpty && parts.contains(r.part)).lastOrNull?.options ?? const [],
+          options: reply.said.isEmpty ? const [] : options,
           received: [
             'Agent 发给你的消息，不是用户说的：',
             for (final r in reports) r.block(limit: _keptChars),
@@ -186,13 +188,13 @@ class Reports {
     }
     if (interrupted) return null;
     return (
-      said: [for (final r in reports) reports.length == 1 ? r.text : '**${r.part?.name ?? ''}**\n${r.text}'].join('\n\n'),
+      said: [for (final r in reports) SaidMessage(reports.length == 1 ? r.text : '${r.part?.name ?? ''}：${r.text}')],
       sent: sent,
     );
   }
 
-  /// 返回告诉用户的话，不用告诉的为空串；没有给出可用的回应为空。
-  Future<String?> _ask(List<AgentMessage> reports, List<String> sent, Future<void> cancelled) async {
+  /// 返回告诉用户的几条，不用告诉的没有；没有给出可用的回应为空。
+  Future<List<SaidMessage>?> _ask(List<AgentMessage> reports, List<String> sent, Future<void> cancelled) async {
     final talk = await context(await _ref.read(conversationsProvider).next());
     if (talk == null) return null;
     final now = _ref.read(assistantClockProvider)();
@@ -205,6 +207,7 @@ class Reports {
         reportRules,
       ].join('\n')),
     ];
+    final said = <SaidMessage>[];
     for (var round = 1; round <= _maxRounds; round++) {
       final text = StringBuffer();
       final reasoning = StringBuffer();
@@ -221,45 +224,52 @@ class Reports {
             break;
         }
       }
-      if (calls.isEmpty) {
-        final said = hideComponentTags('$text').trim();
-        return said.isEmpty ? null : said;
-      }
+      final after = <AfterStep>[];
       messages.add(ChatMessage.assistant('$text', toolCalls: calls, reasoning: '$reasoning'));
-      var quiet = false;
       for (final call in calls) {
-        final String result;
-        if (call.name == noReplyName) {
-          // 停着等回答的，不告诉用户、也没回答它，就一直停在那里。
-          final open = [
-            for (final r in reports)
-              if (r.part?.outcome == ChildOutcome.asking && !sent.any((s) => s.contains(r.from))) r.part!.name,
-          ];
-          quiet = open.isEmpty;
-          result = quiet ? '好' : '「${open.join('、')}」在等用户决定：告诉用户，或用 send_message 回答它';
-        } else if (call.name == sendMessageName) {
-          result = await _send(call, sent);
-        } else {
-          result = '现在只能用 $sendMessageName 和 $noReplyName';
-        }
+        final (:result, after: step) = await _call(call, said, sent);
+        after.add(step);
         messages.add(ChatMessage.tool(callId: call.id, content: result));
       }
-      if (quiet) return '';
+      if (calls.isNotEmpty && !AfterStep.over(after)) continue;
+      // 停着等回答的，不告诉用户、也没回答它，就一直停在那里。
+      final open = [
+        for (final r in reports)
+          if (r.part?.outcome == ChildOutcome.asking && said.isEmpty && !sent.any((s) => s.contains(r.from))) r.part!.name,
+      ];
+      if (open.isEmpty) return said;
+      messages.add(ChatMessage.user(
+        '（应用提示，不是用户说的）「${open.join('、')}」在等用户决定：用 $tellUserName 告诉用户，或用 $messageAgentName 回答它',
+      ));
     }
-    return null;
+    return said.isEmpty ? null : said;
   }
 
-  Future<String> _send(ToolCall call, List<String> sent) async {
+  /// 执行一次调用。说给用户的放进 [said]，回给别的 Agent 的放进 [sent]。
+  Future<({String result, AfterStep after})> _call(ToolCall call, List<SaidMessage> said, List<String> sent) async {
     final args = ToolArgs.parse(call.arguments);
-    if (args.invalid case final invalid?) return invalid;
+    if (args.invalid case final invalid?) return (result: invalid, after: AfterStep.read);
     try {
-      final note = await sendWith(_ref.read(agentsProvider).main, args, fileAt: _ref.read(assistantChatProvider.notifier).fileAt);
-      sent.add('你回了 ${args.string('to')}：${clip(args.string('message')!, _keptChars)}');
-      return encodeToolResult({'note': note});
+      switch (call.name) {
+        case tellUserName:
+          final after = tellAfter(args);
+          said.add(SaidMessage.read(call.arguments)!);
+          return (result: toldResult, after: after);
+        case messageAgentName:
+          return (result: await _send(args, sent), after: AfterStep.settled);
+        case _:
+          return (result: '现在只能用 $tellUserName 和 $messageAgentName', after: AfterStep.read);
+      }
     } on ToolArgumentError catch (error) {
-      return '参数有误：${error.message}';
+      return (result: '参数有误：${error.message}', after: AfterStep.read);
     } on ToolUnavailable catch (error) {
-      return error.message;
+      return (result: error.message, after: AfterStep.read);
     }
+  }
+
+  Future<String> _send(ToolArgs args, List<String> sent) async {
+    final note = await sendWith(_ref.read(agentsProvider).main, args, fileAt: _ref.read(assistantChatProvider.notifier).fileAt);
+    sent.add('你回了 ${args.string('to')}：${clip(args.string('message')!, _keptChars)}');
+    return encodeToolResult({'note': note});
   }
 }

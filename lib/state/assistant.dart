@@ -205,7 +205,8 @@ class AssistantChat extends Notifier<ChatState> {
           turns.addAll([UserTurn(question, sent: sent), ReplyTurn(text: answer, status: ReplyStatus.done)]);
         case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
           break;
-        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry():
+        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
+              ReactedEntry() || ChatRewoundEntry():
           throw StateError('任务记录里不该有主对话或制作页的条目');
       }
     }
@@ -550,12 +551,14 @@ class AssistantChat extends Notifier<ChatState> {
   void _send(
     String text, {
     List<PickedFile> files = const [],
+    Sent? kept,
+    String? edited,
     QuotedMessage? quoted,
     required Map<String, String> features,
     required String mainCampus,
   }) {
     final question = text.trim();
-    if (question.isEmpty && files.isEmpty) return;
+    if (question.isEmpty && files.isEmpty && kept == null) return;
     // 上一问停在一个问题上：这句话就是回答，作为那次 ask_user 的结果发回去，不另起
     // 一条用户消息（带着调用、没有结果的回复后面不能直接接用户消息）。
     final pending = _pendingAsk();
@@ -565,15 +568,73 @@ class AssistantChat extends Notifier<ChatState> {
       _openedBy = task == null ? ref.read(conversationsProvider).place(null).opener : null;
       _openingUnsaved = _openedBy != null;
     }
-    final sent = files.isEmpty ? null : storeFiles(files, _workspaceNow().filesPath);
-    _add(QuestionSent(_now(), question, asked: pending == null ? null : _askedIn(pending), sent: sent, quoted: quoted));
+    final stored = files.isEmpty ? null : storeFiles(files, _workspaceNow().filesPath);
+    final sent = kept == null || stored == null ? stored ?? kept : Sent(stored.folder, [...kept.files, ...stored.files]);
+    _add(QuestionSent(
+      _now(),
+      question,
+      asked: pending == null ? null : _askedIn(pending),
+      sent: sent,
+      quoted: quoted,
+      edits: edited != null,
+    ));
     final cancel = _cancel = Completer<void>();
-    _run = _ask(question, sent, quoted, pending, features, mainCampus, cancel.future, _log).listen(
+    _run = _ask(question, sent, quoted, edited, pending, features, mainCampus, cancel.future, _log).listen(
       _apply,
       onError: (Object error) => _end(ReplyStatus.failed, error: error),
       cancelOnError: true,
     );
   }
+
+  /// 用户改了自己最后说的那一句。还在回答的先停下。还没办过事的，退回那一句之前，照改过的重新回答；
+  /// 办过事的都留着，告诉模型改成了什么，由它接着改办。随那一句发来的文件留着，回复的是哪一条不变。
+  Future<void> edit(
+    String text, {
+    List<PickedFile> files = const [],
+    required Map<String, String> features,
+    required String mainCampus,
+    required L10n l10n,
+  }) async {
+    final log = _log;
+    if (state.busy) {
+      final done = _done = Completer<void>();
+      stop();
+      await done.future;
+      if (!identical(log, _log)) return;
+    }
+    final at = state.turns.lastIndexWhere((t) => t is UserTurn);
+    if (at < 0) return;
+    final UserTurn(text: before, :sent, :quoted) = state.turns[at] as UserTurn;
+    if (files.isEmpty && (text.trim().isEmpty && sent == null || text.trim() == before)) return;
+    final acted = state.turns.skip(at + 1).whereType<ReplyTurn>().any(
+          (r) => r.trace.any((i) => i is ActionItem || i is StepView && i.writes),
+        );
+    final rewound = acted ? null : _log.rewind(_now());
+    if (rewound != null) {
+      _add(rewound);
+      _told = _toldBefore ?? _told;
+      // 核对记录里也有那一句，重新建。
+      _thread.auth = null;
+      _earlier.clear();
+    }
+    _pressed = null;
+    _l10n = l10n;
+    _send(
+      text,
+      files: files,
+      kept: sent,
+      quoted: quoted,
+      edited: rewound == null ? before : null,
+      features: features,
+      mainCampus: mainCampus,
+    );
+  }
+
+  /// 等这一问结束，见 [edit]。
+  Completer<void>? _done;
+
+  /// 用户给 [reply] 里第 [index] 条点了 [emoji]；原来点的就是它时取消。
+  void react(ReplyTurn reply, int index, String emoji) => _add(reactionTo(_now(), reply, index, emoji));
 
   /// 历史停在一个还没答的 ask_user 上：那次调用的标识。按历史认，不按界面上的回答
   /// 认：补上结果之前出了错（设置不全），最后一条回答是那条错误，问题却还悬着，下一
@@ -615,6 +676,9 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 已经写给模型的开头资料，换对话时换新的；重新打开的旧对话从头写一份。
   ToldOpening _told = ToldOpening();
+
+  /// 问最后那一句以前的，见 [edit]。
+  ToldOpening? _toldBefore;
 
   /// 现取一份开头资料，每一问更新。
   Future<List<OpeningBlock>> Function()? _resources;
@@ -659,6 +723,7 @@ class AssistantChat extends Notifier<ChatState> {
     String question,
     Sent? sent,
     QuotedMessage? quoted,
+    String? edited,
     String? answering,
     Map<String, String> features,
     String mainCampus,
@@ -797,6 +862,7 @@ class AssistantChat extends Notifier<ChatState> {
     _resources = resources;
     final trace = CallTrace(agentPromptOpening.name);
     final blocks = await resources(trace);
+    _toldBefore = _told.copy();
     // 哪一段不见了，是给它的插件关了、停用了；有插件这次出了错时不算，仍按上次说的。
     final (:opening, :updates) = _told.next(
       blocks,
@@ -811,6 +877,7 @@ class AssistantChat extends Notifier<ChatState> {
         callId: answering,
         content: encodeToolResult({
           'replying_to': ?quoted?.block,
+          'edited': ?_editedNote(edited),
           'answer': question,
           'attachments': ?attached?.block,
           'now': nowText(now, week: term?.week),
@@ -826,7 +893,7 @@ class AssistantChat extends Notifier<ChatState> {
         week: term?.week,
         opening: opening,
         updates: updates,
-        blocks: [for (final b in turnBlocks) b.text, ?quoted?.block],
+        blocks: [for (final b in turnBlocks) b.text, ?quoted?.block, ?_editedNote(edited)],
         events: events,
         text: question,
         attachments: attached?.block,
@@ -895,6 +962,9 @@ class AssistantChat extends Notifier<ChatState> {
     );
   }
 
+  static String? _editedNote(String? before) =>
+      before == null ? null : '（应用提示，不是用户说的）用户把前面的「$before」那条改成了下面这样，之前已经办的按新的要求改。';
+
   static const _publishInterval = Duration(milliseconds: 32);
 
   /// 这一问结束。
@@ -937,6 +1007,8 @@ class AssistantChat extends Notifier<ChatState> {
     _waiting.clear();
     waiting.forEach(_add);
     if (_saving) ref.invalidate(chatListProvider);
+    _done?.complete();
+    _done = null;
   }
 
   void _apply(AgentEvent event) {
@@ -949,7 +1021,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _thread.apply(event, retryable: (call) => _box!.retryable(call));
     switch (event) {
-      case AgentText() || AgentReasoning():
+      case AgentText() || AgentReasoning() || AgentSaying():
         _publishTimer ??= Timer(_publishInterval, _publish);
       case AgentRetrying():
         _publish();
@@ -1116,6 +1188,7 @@ class AssistantChat extends Notifier<ChatState> {
     }
     _thread.close();
     _told = ToldOpening();
+    _toldBefore = null;
     _resources = null;
     _openingAsked = false;
     _refs = RefTable();

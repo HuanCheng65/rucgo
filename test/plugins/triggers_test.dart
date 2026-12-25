@@ -188,7 +188,9 @@ void main() {
     ]);
     final answers = <String>[];
     await kernel().install(_Plugin(const DailyAt(7, 30), (f) async {
-      answers.add(await f.ask(const BackgroundAsk(system: '写今天的简报。', opening: '日程没有变化。', tools: ['day_overview'], maxRounds: 3)));
+      final answer = await f.ask(const BackgroundAsk(system: '写今天的简报。', opening: '日程没有变化。', tools: ['day_overview'], maxRounds: 3));
+      expect(answer.said, isEmpty);
+      answers.add(answer.text);
     }));
     await pass();
     now = DateTime(2026, 12, 2, 7, 30);

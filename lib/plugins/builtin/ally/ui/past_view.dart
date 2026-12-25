@@ -18,11 +18,12 @@ import 'day_break.dart';
 
 /// 以前的各段，见 [PastChats]。只看：选项、重试都不给。
 class PastView extends ConsumerWidget {
-  const PastView({super.key, required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only, this.jobKey, this.onQuote});
+  const PastView({super.key, required this.nav, required this.placeKey, required this.found, required this.onSettled, this.only, this.jobKey, this.onQuote, this.onReact});
 
   /// 见 [AllyItem]。单独看一段时用普通页的画法，不要。
   final GlobalKey Function(String subject)? jobKey;
   final ValueChanged<QuotedMessage>? onQuote;
+  final void Function(String chat, ReplyTurn reply, int index, String emoji)? onReact;
 
   /// 只看这一段，不看接在上面的各段。
   final PastChat? only;
@@ -87,6 +88,8 @@ class PastView extends ConsumerWidget {
                         isLatest: (subject) => told[subject] == at && !live.contains(subject),
                         jobKey: jobKey!,
                         onQuote: onQuote,
+                        after: chat.turns.elementAtOrNull(i + 1),
+                        onReact: onReact == null ? null : (reply, index, emoji) => onReact!(chat.id, reply, index, emoji),
                       )
                     : ChatMessages.plain(item),
               ),

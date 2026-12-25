@@ -10,7 +10,7 @@ import 'agent_run.dart';
 import 'agents.dart';
 import 'tasks/task.dart' show UserWords;
 import 'tool.dart';
-import 'tools/send_message.dart';
+import 'tools/message_agent.dart';
 
 /// 发给上级的一条，与随它交出的文件（自己工作区里的路径）。
 typedef ToldMessage = ({String text, List<String> files});
@@ -69,7 +69,7 @@ class AgentLine implements AgentOutbox {
 
   /// 开始调一个工具：前面发的都是途中的，送出去。
   void onStep(String tool) {
-    if (tool == sendMessageName || bookkeeping.contains(tool)) return;
+    if (tool == messageAgentName || bookkeeping.contains(tool)) return;
     flush();
   }
 
@@ -129,12 +129,12 @@ class _Incoming {
   }
 }
 
-const _unsent = '（应用提示，不是用户说的）你刚才写的内容没有发给主对话。需要告诉用户的，用 send_message 发给 main；不需要的，直接停下，不用再写。';
+const _unsent = '（应用提示，不是用户说的）你刚才写的内容没有发给主对话。需要告诉用户的，用 message_agent 发给 main；不需要的，直接停下，不用再写。';
 
 /// 所有有上级的 Agent 共用的一段系统提示。
 const agentSection = PromptSection('agent', '''
 <agent>
-你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话只能收到你用 send_message 发给 main 的消息；你写的回答显示在这件事自己的页面上，用户点开才能看到。
+你在后台单独办理一件事。用户在主对话里，由 Remi 和用户交谈。主对话只能收到你用 message_agent 发给 main 的消息；你写的回答显示在这件事自己的页面上，用户点开才能看到。
 - 办完或没有办成时，先把结果发给 main。写一两句，说清结论、时间、地点和数字；没有办成的说明原因。做好的文件填在 files 中。
 - 发完以后，内容多、一两句说不完的，再把完整的结果写成回答，然后停下。
 - 办理途中，只在要换做法或用户需要早点知道时发，发完继续办理。
@@ -163,7 +163,7 @@ class AgentReportsPlugin extends Plugin {
   @override
   void setup(PluginScope scope) {
     scope
-      ..contribute(agentTools, (_) => const [SendMessageTool()], order: ToolOrder.conversation)
+      ..contribute(agentTools, (_) => const [MessageAgentTool()], order: ToolOrder.conversation)
       ..after(
         agentPromptSession,
         (parts, _) => parts.without(_spoken).insertAfter('role', agentSection),

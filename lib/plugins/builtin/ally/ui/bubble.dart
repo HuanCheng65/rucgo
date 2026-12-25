@@ -6,8 +6,10 @@ import 'package:flutter/services.dart';
 
 import '../../../../design/menu.dart';
 import '../../../../design/motion.dart';
+import '../../../../design/motion_kit.dart';
 import '../../../../design/tokens.dart';
 import '../../../../l10n/l10n.dart';
+import '../../../../state/chat_log.dart' show MessageReacted;
 
 /// 对话里一条两侧各让出多少：用户的靠右，Remi 的靠左，一眼看出是谁说的。
 const mineInset = EdgeInsetsDirectional.only(start: pageInset + 56, end: pageInset);
@@ -15,10 +17,13 @@ const remiInset = EdgeInsetsDirectional.only(start: pageInset, end: pageInset + 
 
 /// 长按一条能做的。不能做的为空，菜单里就没有。
 class BubbleActions {
-  const BubbleActions({this.onReply, this.copy, this.onTrace});
+  const BubbleActions({this.onReply, this.onEdit, this.copy, this.onTrace, this.onReact, this.reacted});
 
   /// 回复这一条：长按选「回复」，或向右滑。
   final VoidCallback? onReply;
+
+  /// 改这一条：用户自己刚发的。
+  final VoidCallback? onEdit;
 
   /// 「复制」写进剪贴板的文字。
   final String? copy;
@@ -26,9 +31,13 @@ class BubbleActions {
   /// 看这一条的过程。
   final VoidCallback? onTrace;
 
+  /// 点一个表情，点的是 [reacted]（已经点了的）就取消。
+  final ValueChanged<String>? onReact;
+  final String? reacted;
+
   static const none = BubbleActions();
 
-  bool get isEmpty => onReply == null && copy == null && onTrace == null;
+  bool get isEmpty => onReply == null && onEdit == null && copy == null && onTrace == null && onReact == null;
 }
 
 /// 对话里的一只气泡。[mine] 是用户说的。
@@ -42,6 +51,8 @@ class Bubble extends StatelessWidget {
     this.name,
     this.onName,
     this.actions = BubbleActions.none,
+    this.reaction,
+    this.edited = false,
   });
 
   final bool mine;
@@ -50,6 +61,12 @@ class Bubble extends StatelessWidget {
   /// 点了名字。收到的是这只气泡的 context，从它的位置展开时用。
   final void Function(BuildContext context)? onName;
   final BubbleActions actions;
+
+  /// 贴在下沿的表情：Remi 的气泡上是用户点的，用户的气泡上是 Remi 加的。
+  final String? reaction;
+
+  /// 发出以后改过。
+  final bool edited;
   final Widget child;
 
   static const radius = Radii.card;
@@ -57,7 +74,7 @@ class Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final body = Builder(
+    final bubble = Builder(
       builder: (context) => DecoratedBox(
         decoration: ShapeDecoration(color: mine ? c.bubble : c.surface, shape: rucShape(radius)),
         child: Padding(
@@ -73,7 +90,13 @@ class Bubble extends StatelessWidget {
         ),
       ),
     );
-    return Padding(
+    final body = _Reacted(
+      mine: mine,
+      emoji: reaction,
+      onRemove: mine || actions.onReact == null ? null : () => actions.onReact!(reaction!),
+      child: bubble,
+    );
+    final row = Padding(
       padding: mine ? mineInset : remiInset,
       child: actions.isEmpty
           ? Align(alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart, child: body)
@@ -81,9 +104,87 @@ class Bubble extends StatelessWidget {
               onReply: actions.onReply,
               child: Align(
                 alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
-                child: _LongPress(actions: actions, child: body),
+                child: _LongPress(actions: actions, mine: mine, child: body),
               ),
             ),
+    );
+    if (!edited) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        Padding(
+          padding: mineInset.add(const EdgeInsetsDirectional.only(top: Gap.xs, end: Gap.m + 2)),
+          child: Text(
+            L10n.of(context).messageEdited,
+            textAlign: TextAlign.end,
+            style: context.type.rowMeta.copyWith(color: c.textTertiary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 气泡下沿的表情：一半压在气泡上，下面让出它伸出去的那一截。[onRemove] 不为空时点了取消。
+class _Reacted extends StatelessWidget {
+  const _Reacted({required this.mine, required this.emoji, required this.onRemove, required this.child});
+
+  /// 伸到气泡外面多少。
+  static const _out = 21.0;
+
+  final bool mine;
+  final String? emoji;
+  final VoidCallback? onRemove;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final l10n = L10n.of(context);
+    return Stack(
+      children: [
+        AnimatedPadding(
+          padding: EdgeInsets.only(bottom: emoji == null ? 0 : _out),
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
+          child: child,
+        ),
+        PositionedDirectional(
+          start: mine ? null : Gap.m + 2,
+          end: mine ? Gap.m + 2 : null,
+          bottom: 0,
+          child: RucSwitcher(
+            scale: true,
+            alignment: Alignment.center,
+            child: switch (emoji) {
+              null => const SizedBox.shrink(key: ValueKey('none')),
+              final emoji => Semantics(
+                  key: ValueKey(emoji),
+                  button: onRemove != null,
+                  label: mine ? l10n.reactionOfRemi(emoji) : l10n.reactionRemove(emoji),
+                  excludeSemantics: true,
+                  onTap: onRemove,
+                  child: GestureDetector(
+                    onTap: onRemove,
+                    child: Container(
+                      width: 34,
+                      height: 28,
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                        color: c.surface,
+                        shape: StadiumBorder(
+                          side: BorderSide(color: c.background, width: 2, strokeAlign: BorderSide.strokeAlignOutside),
+                        ),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 15, height: 1), textScaler: TextScaler.noScaling),
+                    ),
+                  ),
+                ),
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -129,7 +230,9 @@ class BubbleLink extends StatelessWidget {
 }
 
 class _LongPress extends StatelessWidget {
-  const _LongPress({required this.actions, required this.child});
+  const _LongPress({required this.actions, required this.mine, required this.child});
+
+  final bool mine;
 
   final BubbleActions actions;
   final Widget child;
@@ -143,10 +246,27 @@ class _LongPress extends StatelessWidget {
       },
       child: RucLongPressMenu(
         semanticLabel: l10n.chatMore,
+        alignEnd: mine,
+        emojis: switch (actions.onReact) {
+          null => null,
+          final onReact => RucMenuEmojis(
+              labels: {
+                '👍': l10n.reactLike,
+                '❤️': l10n.reactLove,
+                '😄': l10n.reactHappy,
+                '🎉': l10n.reactCelebrate,
+                MessageReacted.dislike: l10n.reactDislike,
+              },
+              current: actions.reacted,
+              onPick: onReact,
+            ),
+        },
         groups: () => [
           [
             if (actions.onReply case final reply?)
               RucMenuItem(icon: Icons.reply_rounded, label: l10n.messageReply, onTap: reply),
+            if (actions.onEdit case final edit?)
+              RucMenuItem(icon: Icons.edit_outlined, label: l10n.messageEdit, onTap: edit),
             if (actions.copy case final text?)
               RucMenuItem(
                 icon: Icons.copy_rounded,

@@ -48,7 +48,7 @@ class BuildAgentPlugin extends Plugin {
         final agent = await _ref.read(agentsProvider).latest(buildKind, project);
         throw ToolUnavailable(
           agent != null && agent.reports
-              ? '「${app!.name}」正在修改，用 send_message 把要求发给 ${agent.id}'
+              ? '「${app!.name}」正在修改，用 message_agent 把要求发给 ${agent.id}'
               : '「${app!.name}」正在制作中，请用户打开制作页接着说',
         );
       }

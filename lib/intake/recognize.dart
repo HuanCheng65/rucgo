@@ -98,7 +98,7 @@ Future<String> _ask(ChatModel model, String system, ChatMessage message, Future<
         out.clear();
       case TurnEnd():
         ended = true;
-      case ReasoningDelta() || ToolCallsBegun():
+      case ReasoningDelta() || ToolCallsBegun() || ToolCallWriting():
         break;
     }
   }

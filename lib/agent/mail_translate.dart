@@ -170,7 +170,7 @@ Future<void> translateMail(
           read = 0;
         case TurnEnd():
           ended = true;
-        case ReasoningDelta() || ToolCallsBegun():
+        case ReasoningDelta() || ToolCallsBegun() || ToolCallWriting():
           break;
       }
     }

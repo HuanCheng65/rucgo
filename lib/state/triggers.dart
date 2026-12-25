@@ -17,9 +17,11 @@ import '../agent/chat.dart';
 import '../agent/authorization.dart' show Consequence;
 import '../agent/citations.dart';
 import '../agent/model_usage.dart';
+import '../agent/speech.dart';
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/workspace.dart';
+import '../agent/tools/tell_user.dart';
 import '../background/isolate_lock.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
@@ -145,7 +147,7 @@ bool _readOnly(AgentTool t) =>
 
 /// 单独起一段 Remi 会话，见 [TriggerFire.ask]。
 /// [from] 是哪件事要问的，记用量用。
-Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n, {String? from}) async {
+Future<BackgroundAnswer> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n, {String? from}) async {
   final directory = await c.read(siteDirectoryProvider.future);
   final clock = c.read(assistantClockProvider);
   final thread = AgentThread(now: clock)..open(c.read(pluginKernelProvider), ProfilesPlugin.background, maxRounds: ask.maxRounds);
@@ -156,7 +158,7 @@ Future<String> askInBackground(ProviderContainer c, BackgroundAsk ask, L10n l10n
   }
 }
 
-Future<String> _ask(
+Future<BackgroundAnswer> _ask(
   ProviderContainer c,
   BackgroundAsk ask,
   L10n l10n,
@@ -175,6 +177,7 @@ Future<String> _ask(
         final t when !_readOnly(t) => throw ArgumentError('$name 不是只查询的工具，后台不能用'),
         final t => t,
       },
+    if (ask.tells) const TellUserTool(),
   ];
   final settings = await c.read(assistantConfigProvider.future);
   final llm = settings.llm.forUse(ModelUseKind.trigger, from);
@@ -224,7 +227,14 @@ Future<String> _ask(
   } finally {
     workspace.dispose();
   }
+  if (ask.tells) {
+    final reply = thread.turns.last as ReplyTurn;
+    return (
+      said: [for (final m in reply.said) SaidMessage(stripCites(m.text).trim(), options: m.options)],
+      text: stripCites(reply.text).trim(),
+    );
+  }
   // 查到一半说的话不要，只要最后写的那段。
   final last = thread.history.lastWhere((m) => m.role == ChatRole.assistant);
-  return stripCites(last.content).trim();
+  return (said: const <SaidMessage>[], text: stripCites(last.content).trim());
 }

@@ -133,7 +133,7 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       MailDraftTopic(reply: true) => l10n.assistantStepMailReply,
       MailDraftTopic() => l10n.assistantStepMailDraft,
       ArchivedTopic(text: final String t) => t,
-      ArchivedTopic() || UnknownTopic() => l10n.assistantStepOtherDone,
+      ArchivedTopic() || SpeechTopic() || UnknownTopic() => l10n.assistantStepOtherDone,
     };
 
 /// 改动了学校系统里的东西的那几步：标题只写一个动作时先挑它们。

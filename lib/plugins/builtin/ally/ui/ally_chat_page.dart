@@ -18,6 +18,7 @@ import '../../../../l10n/l10n.dart';
 import '../../../../state/assistant.dart';
 import '../../../../state/assistant_prefill.dart';
 import '../../../../state/chat_history.dart' show chatStoreProvider;
+import '../../../../state/chat_log.dart' show MessageReacted;
 import '../../../../state/conversations.dart' show conversationsProvider;
 import '../../../../ui/assistant/action_cards.dart' show TaskEditScope;
 import '../../../../ui/assistant/assistant_page.dart';
@@ -83,10 +84,21 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     onSettled: scroll.wake,
     jobKey: _jobKey,
     onQuote: _quote,
+    onReact: (id, reply, index, emoji) {
+      _told(reply, index, emoji);
+      unawaited(ref.read(pastChatsProvider.notifier).react(id, reply, index, emoji));
+    },
   );
 
   /// 正在回复的那一条，跟着下一句发出去。
   QuotedMessage? _quoted;
+
+  /// 正在改刚才发的那一句；里面是改之前输入框里写着的。
+  String? _draft;
+
+  /// 输入条上方的一句提示，过一会儿收起。
+  String? _notice;
+  Timer? _noticeOver;
 
   /// 从第几条起是页面开着时新来的，出现时有动画。
   int _fresh = 1 << 30;
@@ -183,6 +195,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   void dispose() {
     _lifecycle.dispose();
     _meeting?.cancel();
+    _noticeOver?.cancel();
     _backAway.dispose();
     _found.dispose();
     super.dispose();
@@ -299,8 +312,35 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   void _quote(QuotedMessage message) {
     // 引用条占了地方：本来停在最下面的，跟着让上去。
     if (!scroll.behind.value) scroll.follow();
-    setState(() => _quoted = message);
+    setState(() {
+      _quoted = message;
+      if (_draft != null) input.text.clear();
+      _draft = null;
+    });
     input.focus.requestFocus();
+  }
+
+  void _edit(String text) {
+    if (!scroll.behind.value) scroll.follow();
+    setState(() {
+      _quoted = null;
+      _draft ??= input.text.text;
+    });
+    input.write(text);
+  }
+
+  void _cancelEdit() {
+    input.write(_draft!);
+    setState(() => _draft = null);
+  }
+
+  /// 点了 👎 的简报、变化提醒：告诉用户以后会怎样。
+  void _told(ReplyTurn reply, int index, String emoji) {
+    if (emoji != MessageReacted.dislike || reply.reactions[index] == emoji) return;
+    if (reply.source != briefingSource && reply.source != changesSource) return;
+    _noticeOver?.cancel();
+    _noticeOver = Timer(const Duration(milliseconds: 2600), () => setState(() => _notice = null));
+    setState(() => _notice = L10n.of(context).reactFewer);
   }
 
   void _meet(bool due) {
@@ -343,7 +383,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     if (mounted && scroll.jumpTo(_placeKey(at))) _found.value = at;
   }
 
-  Future<void> _send(String text) async {
+  Future<void> _send(String text, {QuotedMessage? about}) async {
     if (!input.sendable(text)) return;
     if (!ref.read(pastChatsProvider).ready) {
       // 最近那段还在打开：等它开好，才知道是接着说还是另起一段。
@@ -364,9 +404,13 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     }
     // 最新的一直在最下面，写长了跟着往下走。
     scroll.follow();
-    final quoted = _quoted;
-    setState(() => _quoted = null);
-    ask(text, quoted: quoted);
+    final quoted = about ?? _quoted;
+    final edits = _draft != null;
+    setState(() {
+      _quoted = null;
+      _draft = null;
+    });
+    ask(text, quoted: quoted, edits: edits);
   }
 
   Widget _remi(GlobalKey key, double size, int greetings) =>
@@ -391,6 +435,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     _meet(widget.active && ready && empty && welcome.stage == WelcomeStage.hello);
     final back = _back && ready && past.ready ? ref.watch(allyBackProvider(l10n)) : null;
     final last = turns.lastOrNull;
+    final lastAsked = turns.lastIndexWhere((t) => t is UserTurn);
 
     // 接在以前的各段后面：换了一天才再写日期。整段对话从自我介绍开始时，标题就是那句招呼，当天不写「今天」。
     final breaks = dayBreaks(turns, after: past.shown.lastOrNull?.turns);
@@ -430,7 +475,8 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
               : null,
           ready: ready,
           empty: empty,
-          busy: state.busy,
+          // 正在改刚才那句：发出时先让它停下。
+          busy: state.busy && _draft == null,
           examples: empty && welcome.stage != WelcomeStage.hello ? introLabels(ref, l10n) : const [],
           suggestions: switch (last) {
             _ when back != null => _backLeaving ? const [] : back.asks,
@@ -442,10 +488,22 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
           hint: mailHint(l10n, state),
           latestAside: true,
           dock: hidden.isEmpty ? null : WorkingDock(parts: working.length > 1 ? working : hidden),
-          quoted: switch (_quoted) {
-            final quoted? => (label: quoteLabel(quoted), onCancel: () => setState(() => _quoted = null)),
+          over: switch (_quoted) {
+            _ when _draft != null => (
+                icon: Icons.edit_outlined,
+                label: l10n.messageEdit,
+                cancel: l10n.messageEditCancel,
+                onCancel: _cancelEdit,
+              ),
+            final quoted? => (
+                icon: Icons.reply_rounded,
+                label: quoteLabel(quoted),
+                cancel: l10n.messageQuoteCancel,
+                onCancel: () => setState(() => _quoted = null),
+              ),
             null => null,
           },
+          notice: _notice,
           onSend: _send,
           onStop: () => ref.read(chat.notifier).stop(),
           actions: [
@@ -475,6 +533,16 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
                     isLatest: (subject) => told[subject] == item.index,
                     jobKey: _jobKey,
                     onQuote: _quote,
+                    after: turns.elementAtOrNull(item.index + 1),
+                    onPick: (option, quoted) => _send(option, about: quoted),
+                    onReact: (reply, index, emoji) {
+                      _told(reply, index, emoji);
+                      ref.read(chat.notifier).react(reply, index, emoji);
+                    },
+                    onEdit: switch (item.turn) {
+                      UserTurn(:final text) when item.index == lastAsked => () => _edit(text),
+                      _ => null,
+                    },
                     chat: chat,
                     fresh: item.index >= _fresh,
                   ),

@@ -255,7 +255,7 @@ class LlmClient implements ModelConnection {
             for (final call in delta.toolCalls) {
               wrote.write(call.arguments);
             }
-          case ToolCallsBegun() || StreamRestarted():
+          case ToolCallsBegun() || ToolCallWriting() || StreamRestarted():
             break;
         }
         yield delta;
@@ -386,7 +386,7 @@ class LlmClient implements ModelConnection {
           text.write(piece);
         case TurnEnd():
           ended = true;
-        case ReasoningDelta() || ToolCallsBegun() || StreamRestarted():
+        case ReasoningDelta() || ToolCallsBegun() || ToolCallWriting() || StreamRestarted():
           break;
       }
     }
