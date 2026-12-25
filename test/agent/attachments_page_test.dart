@@ -194,6 +194,10 @@ void main() {
       expect(find.text('exams.xlsx'), findsNothing);
 
       await tester.tap(send());
+      // 读文件要真的时间，机器慢时不止一轮。
+      for (var i = 0; i < 40 && model.requests.isEmpty; i++) {
+        await settle(tester);
+      }
       await settle(tester);
       expect(find.byType(PendingFilesView), findsNothing);
       expect(find.byType(SentFilesView), findsOneWidget);
