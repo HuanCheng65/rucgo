@@ -19,9 +19,7 @@ import '../../../ui/assistant/child_looks.dart';
 import '../../../ui/assistant/task_child.dart';
 import '../../kernel.dart';
 
-const _generalUse = '单独办理一件需要较长时间的事，能用的工具和你一样。适用于：统计、整理用户发来的文件；'
-    '写报告、做演示文稿；翻阅大量邮件、通知或网页后给出结论。'
-    '查询、预约、提交、记待办，以及一条消息就能答完的问题，自己办。';
+const _generalUse = '能用的工具和你一样，办理制作应用以外的各种事，如整理资料、翻阅大量邮件或通知、处理文件、写报告。';
 
 class TaskAgentPlugin extends Plugin {
   TaskAgentPlugin(this._ref);
