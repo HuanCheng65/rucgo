@@ -550,9 +550,8 @@ wrap('$point', (l, Original) => l.name === '网络与通信'
     final block = find.ancestor(of: badge.first, matching: find.byType(PluginWrap<LessonProps>)).first;
     expect(tester.getRect(block).contains(tester.getRect(badge.first).bottomRight), isTrue);
     expect(find.ancestor(of: find.text('小组讨论'), matching: find.byType(PluginWrap<LessonProps>)), findsNothing);
-    // 展开有课的那一天：画出来的是哪几天随今天星期几变。
-    final row = find.ancestor(of: badge.hitTestable().last, matching: find.byType(DayRow)).first;
-    await tester.tap(find.descendant(of: row, matching: find.text('${tester.widget<DayRow>(row).day.day}')).first);
+    // 展开有课的那一天。它露出多少随今天星期几变，不一定点得到，直接展开；点开另有测试。
+    tester.widget<DayRow>(find.ancestor(of: badge.first, matching: find.byType(DayRow)).first).onToggle();
     await tester.pumpAndSettle();
     expect(badge, findsWidgets);
     await _shot(tester, 'day-plugin');
