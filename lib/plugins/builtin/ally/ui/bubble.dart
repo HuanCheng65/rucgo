@@ -199,15 +199,12 @@ class _Reacted extends StatelessWidget {
   }
 }
 
-/// 气泡里能点的一行小字：顶上的名字，末尾的来源、能打开的功能。
+/// 气泡里能点的一行小字：顶上的名字，末尾的来源。
 class BubbleLink extends StatelessWidget {
-  const BubbleLink(this.label, {super.key, this.strong = false, this.outside = false, this.onTap});
+  const BubbleLink(this.label, {super.key, this.strong = false, this.onTap});
 
   final String label;
   final bool strong;
-
-  /// 打开的是外面的网页。
-  final bool outside;
   final VoidCallback? onTap;
 
   @override
@@ -231,7 +228,7 @@ class BubbleLink extends StatelessWidget {
             ),
           ),
           if (onTap != null)
-            Icon(outside ? Icons.north_east_rounded : Icons.chevron_right_rounded, size: outside ? 14 : 16, color: c.textTertiary),
+            Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
         ],
       ),
     );

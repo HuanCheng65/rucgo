@@ -79,6 +79,18 @@ String appLinkTitle(L10n l10n, AppEntries entries, AppLink link) => switch (link
       WebLink(:final title) => title,
     };
 
+/// 入口的图标，服务页上有的用同一个。
+IconData appLinkIcon(AppEntries entries, AppLink link) => switch (link) {
+      FeatureLink(:final feature) => entries.feature(feature)!.icon,
+      TimetableLink() => Icons.calendar_view_week_rounded,
+      CardLink() => Icons.credit_card_rounded,
+      PayCodeLink() => Icons.qr_code_2_rounded,
+      NoticeLink() => Icons.campaign_rounded,
+      MatterLink() => Icons.assignment_rounded,
+      RoomLink() || CommunityLink() => Icons.meeting_room_rounded,
+      WebLink() => Icons.north_east_rounded,
+    };
+
 /// 打开入口指的那一页。[nav] 切到课表、校园卡标签页。
 void openAppLink(BuildContext context, WidgetRef ref, AppLink link, {required TodayNav nav}) {
   final navigator = Navigator.of(context);

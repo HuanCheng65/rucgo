@@ -311,7 +311,7 @@ const _components = '''
 另外三种组件：
 - 图片 figure：如 <figure title="校园全景图，标红处为校医院" refs="img_3"/>。只能引用用 campus_read 看过的 img_。需要看图才能明白时才放，如地图、流程图；校徽、横幅不放。title 写图中要看的内容。
 - 文件 file：如 <file path="/work/实习报告.docx"/>。做好的文件要交给用户时使用，用户可以打开、保存和分享。图片会直接显示。中间结果不放。
-- 入口 open：用户点击后打开一页，用于请用户自己办理。refs 引用办事事项 m_ 或可预约空间 sp_，如 <open refs="m_2"/>；to 写 App 中的页面，如 <open to="timetable" week="13"/>，可选 timetable 课表（week 是教学周，可以省略）、card 校园卡、pay_code 付款码{features}。通知、网页和附件不用入口，按 <citations> 标注来源后，用户可以直接打开原文。
+- 入口 open：用户点击后打开一页。只在接下来要用户自己去办时使用，如报修、预约；已经查到结果、回答了问题的，不放入口。refs 引用办事事项 m_ 或可预约空间 sp_，如 <open refs="m_2"/>；to 写 App 中的页面，如 <open to="timetable" week="13"/>，可选 timetable 课表（week 是教学周，可以省略）、card 校园卡、pay_code 付款码{features}。通知、网页和附件不用入口，按 <citations> 标注来源后，用户可以直接打开原文。
 
 撤销、更换、提交、取消等按钮由 App 添加，不用写。需要用户操作的数据没有放进组件时，App 会把它接在回答末尾。
 
