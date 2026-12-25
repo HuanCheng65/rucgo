@@ -1,20 +1,14 @@
-/// 后台取数：每两小时由系统的 WorkManager 唤起一次，取余额、电量、成绩与日程，排
-/// 提醒、刷新桌面小组件。
+/// 系统的 WorkManager 叫醒后台时走的入口。
 ///
-/// **同一时刻只有一方在写 Cookie 罐与设置。**两边各在自己的 isolate 里有一份罐子与
-/// 设置的内存副本，PersistCookieJar 写盘是整表重写，两边同时写，后写的会把先写的
-/// 盖掉。所以 App 开着（界面的 isolate 还在，哪怕退到了后台）时，后台不自己取，
-/// 把这一次交给界面那边的容器去取，见 [ForegroundRefresh]。
+/// 取数每两小时一次：取余额、电量、成绩与日程，排提醒、刷新桌面小组件。到点要 Remi 做的事另约
+/// 时间叫醒，见 `due_jobs.dart`。App 开着时都交给 App 做，见 `foreground.dart`。
 library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' as developer;
-import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../capabilities/campus/common.dart';
@@ -38,15 +32,17 @@ import '../state/mail.dart' show MailKeys;
 import '../state/mail_tidy.dart' show mailTidyStore;
 import '../state/settings.dart';
 import '../widgets/widget_snapshot.dart';
+import '../l10n/l10n.dart';
+import '../state/due.dart';
+import 'due_jobs.dart';
+import 'exact_alarm.dart';
+import 'foreground.dart';
 import 'isolate_lock.dart';
 import 'mail_watch.dart';
 import 'refresh.dart';
 import 'refresh_log.dart';
 
 const _task = 'refresh';
-
-/// 界面的 isolate 登记的端口名。
-const _foregroundPort = 'rucgo.foreground';
 
 /// 向系统登记周期任务。已经登记过的不重置下一次的时刻，但条件按这里的更新。
 ///
@@ -93,27 +89,6 @@ Future<void> scheduleMiniAppClock(String caller, DateTime at) => Workmanager().r
       existingWorkPolicy: ExistingWorkPolicy.replace,
     );
 
-/// 到 [at] 另跑一遍后台取数：自动任务里「课前 10 分钟」这类到点要查、要办的，两小时
-/// 一遍赶不上。只留最近的一次（新的盖掉旧的）。
-///
-/// WorkManager 的一次性任务不是精确闹钟：系统打盹（Doze）时会推到下一个维护窗口，
-/// 晚几分钟到十几分钟都可能。只通知的不走这里，提前排给系统的通知是准的。
-Future<void> scheduleTaskWake(DateTime at) => _scheduleWake('task-wake', at);
-
-/// 同 [scheduleTaskWake]，给插件登记的到点要做的事（见 state/triggers.dart）。
-Future<void> scheduleTriggerWake(DateTime at) => _scheduleWake('trigger-wake', at);
-
-Future<void> _scheduleWake(String name, DateTime at) {
-  final raw = at.difference(DateTime.now());
-  return Workmanager().registerOneOffTask(
-    name,
-    _task,
-    initialDelay: raw.isNegative ? Duration.zero : raw,
-    constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingWorkPolicy.replace,
-  );
-}
-
 @pragma('vm:entry-point')
 void backgroundDispatcher() {
   Workmanager().executeTask((task, inputData) async {
@@ -137,23 +112,12 @@ void backgroundDispatcher() {
       if (DateTime.now().hour >= 6) await _watchMail();
       return true;
     }
-    if (task != _task) throw ArgumentError('不认识的后台任务：$task');
-    DartPluginRegistrant.ensureInitialized();
-    final preferences = await openPreferences();
-    DateTime? taskWake, triggerWake;
-    final outcome = await _run(
-      preferences,
-      wakeAt: (at) async => taskWake = at,
-      triggerWakeAt: (at) async => triggerWake = at,
-    );
-    // 交给前台的那次由前台自己记。
-    if (outcome != RefreshOutcome.handedOff) {
-      await RefreshRecord(DateTime.now(), outcome).write(preferences);
+    if (task == dueTask) {
+      await runDueJob();
+      return true;
     }
-    // 叫醒放到最后才登记：这一次可能正是上一个叫醒，同名替换会连正在跑的这一个一起
-    // 撤掉。每一遍算的都是全部任务里最早的下一次，取最后算的那个。
-    if (taskWake case final at? when at.isAfter(DateTime.now())) await scheduleTaskWake(at);
-    if (triggerWake case final at? when at.isAfter(DateTime.now())) await scheduleTriggerWake(at);
+    if (task != _task) throw ArgumentError('不认识的后台任务：$task');
+    await _runRefresh();
     return true;
   });
 }
@@ -189,152 +153,126 @@ Future<void> _watchMail() async {
   if (arrived) await wakeMiniApps(scope: '$eventWake${EventKinds.mail}');
 }
 
-Future<RefreshOutcome> _run(SharedPreferencesWithCache preferences,
-    {required Future<void> Function(DateTime at) wakeAt, required Future<void> Function(DateTime at) triggerWakeAt}) async {
+/// App 开着时后台可以交过去的活。
+final foregroundJobs = <String, ForegroundJob>{
+  _task: refreshInApp,
+  'due': dueInApp,
+  'exact': (c) => dueInApp(c, onlyExact: true),
+  'due.stop': stopDueInApp,
+};
+
+Future<void> _runRefresh() async {
+  final started = DateTime.now();
+  Future<void> write(RefreshOutcome outcome, [Object? error]) => backgroundLog.add(BackgroundRun(
+    started,
+    _task,
+    outcome.name,
+    took: DateTime.now().difference(started),
+    error: error?.toString(),
+  ));
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
-  if (DateTime.now().hour < 6) return RefreshOutcome.night;
-  if (await ForegroundRefresh.handOff()) return RefreshOutcome.handedOff;
-  // 和迷你应用的后台叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
-  return withIsolateLock(cookieLock, () => _refresh(preferences, wakeAt: wakeAt, triggerWakeAt: triggerWakeAt));
-}
-
-Future<RefreshOutcome> _refresh(SharedPreferencesWithCache preferences,
-    {required Future<void> Function(DateTime at) wakeAt, required Future<void> Function(DateTime at) triggerWakeAt}) async {
-  final userAgent = preferences.getString(SettingKeys.userAgent);
-  if (userAgent == null) return RefreshOutcome.noUserAgent;
-  final services = await AppServices.open(
-      preferences: preferences, userAgent: userAgent, webView: false);
-  if (!await services.portal.hasAccount()) return RefreshOutcome.signedOut;
-
-  // 观察者排提醒、写小组件的那些活在微任务里，取数返回时可能还没做完；isolate 一
-  // 结束它们就没了。收集起来，等全部做完再返回。出错由这里接，记进调试页。
-  final jobs = <Future<void>>[];
-  // 这一遍比出了新事件的类别：取完再叫醒等着的应用（用这一遍的容器，不另开 Cookie 罐）。
-  final arrived = <String>{};
-  if (UserApps.installed.isEmpty) await UserApps.load();
-  final container = ProviderContainer(
-    retry: (_, _) => null,
-    observers: [
-      ReminderObserver(services.reminders, classesChanged: planClassTaskBatch, track: jobs.add),
-      WidgetSnapshotObserver(track: jobs.add),
-      EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
-    ],
-    overrides: [...services.overrides, taskWakeProvider.overrideWithValue(wakeAt), triggerWakeProvider.overrideWithValue(triggerWakeAt), warmHooksProvider.overrideWithValue(false)],
-  );
+  if (started.hour < quietUntil) return write(RefreshOutcome.night);
+  if (await handOff(_task, within: const Duration(minutes: 9)) != null) return;
+  DartPluginRegistrant.ensureInitialized();
+  DueNext? next;
+  L10n? l10n;
   try {
-    // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。
-    // 让出来，下一次由界面接手。
-    final outcome = await refreshAll(container,
-        yieldTo: () => IsolateNameServer.lookupPortByName(_foregroundPort) != null);
-    while (jobs.isNotEmpty) {
-      final batch = [...jobs];
-      jobs.clear();
-      await Future.wait(batch);
-    }
-    if (arrived.isNotEmpty) {
-      await runEventTaskBatch(container, arrived);
-      await runWaitingApps(
-        arrived,
-        appCapabilities(
-          spaces: () async => services.reserve,
-          campus: CampusData(() async => container),
-          cookies: () async => services.store.jar,
-        ),
-      );
-    }
-    return outcome;
+    final open = await inBackground((c, settle) async {
+      // 取到一半 App 被打开了：界面那边从磁盘读的罐子与设置，这边再写就会互相盖掉。让出来，下一次由
+      // 界面接手。有准时的任务要办，也让出来。
+      final outcome = await refreshAll(c, yieldTo: () => appOpen || exactWaiting);
+      await settle();
+      await write(outcome);
+      // 取到了新的课表、比出了新记录，或上一次叫醒没约上：重新算下一次。
+      next = await nextDue(c);
+      l10n = c.read(reminderSchedulerProvider).l10n;
+    });
+    if (!open) await write(RefreshOutcome.signedOut);
   } catch (e) {
     // 没预料到的错误：记下原文给调试页，再照原样抛给 WorkManager（它记为失败）。
-    await RefreshRecord(DateTime.now(), RefreshOutcome.failed, '$e').write(preferences);
+    await write(RefreshOutcome.failed, e);
     rethrow;
-  } finally {
-    // 改数据的应用在这个 isolate 里各起了一份。
-    MiniAppHosts.stopAll();
-    container.dispose();
-    services.dispose();
+  }
+  // 有人正在做到点的事时不约：做完的那一方会约。
+  if (next case final next? when !appOpen && !await isolateLockHeld(dueLock)) {
+    await scheduleDue(next, l10n!, const PlatformExactAlarm());
   }
 }
 
-/// 界面这一侧：登记一个端口，后台到点时把那一次交过来，在界面的容器里取。
+/// 界面这一侧接过后台取数的那一次。不让出：开着的正是自己。
+Future<Map<String, Object?>> refreshInApp(ProviderContainer c) async {
+  final started = DateTime.now();
+  Future<void> write(RefreshOutcome outcome, [Object? error]) => backgroundLog.add(BackgroundRun(
+    started,
+    _task,
+    outcome.name,
+    took: DateTime.now().difference(started),
+    inApp: true,
+    error: error?.toString(),
+  ));
+  try {
+    await write(await refreshAll(c));
+  } on Object catch (e) {
+    await write(RefreshOutcome.failed, e);
+    rethrow;
+  }
+  return const {};
+}
+
+/// 在后台的 isolate 里打开一份容器，拿着登录信息的锁跑 [body]。`settle` 等旁观者排提醒、写小组件、叫醒
+/// 应用的活做完：isolate 一结束它们就没了。
 ///
-/// 由外壳在界面起来时 [start]、销毁时 [stop]。
-class ForegroundRefresh {
-  ForegroundRefresh._(this._port, this._sub);
-
-  final ReceivePort _port;
-  final StreamSubscription<Object?> _sub;
-
-  /// 后台问「在不在」到收到回话的时限。
-  ///
-  /// 登记的端口在界面的 isolate 没走 [stop] 就没了时（进程里的引擎被系统拆掉）
-  /// 仍留在名册上，往上面发消息不报错、只是没人收。等不到回话就当界面不在。
-  static const _answerWithin = Duration(seconds: 5);
-
-  /// 后台等待前台取数完成的最长时间：超过后放行 WorkManager，避免长时间占着任务槽。
-  static const _finishWithin = Duration(seconds: 90);
-
-  static ForegroundRefresh start(ProviderContainer Function() container) {
-    final port = ReceivePort();
-    IsolateNameServer.removePortNameMapping(_foregroundPort);
-    IsolateNameServer.registerPortWithName(port.sendPort, _foregroundPort);
-    // 订阅所有权移交给 ForegroundRefresh._sub，在 stop() 中取消。
-    // ignore: cancel_subscriptions
-    final sub = port.listen((message) {
-      if (message is! SendPort) throw ArgumentError('前台刷新收到了不认识的消息：$message');
-      // 两阶段回话：先立刻回 ack 表示前台活着并已接手（5 秒死端口检测），取数跑完
-      // 再回 done，让 WorkManager 在取数期间保持 WakeLock、避免后台缓存态被系统冻结。
-      message.send(true);
-      unawaited(_refresh(container()).whenComplete(() => message.send(false)));
-    });
-    return ForegroundRefresh._(port, sub);
-  }
-
-  static Future<void> _refresh(ProviderContainer container) async {
-    final preferences = container.read(preferencesProvider);
-    try {
-      // 界面这一侧不让出：登记端口的正是自己，照后台的条件判断，第一步之前就会停下。
-      final outcome = await refreshAll(container);
-      await RefreshRecord(DateTime.now(), outcome).write(preferences);
-    } catch (e, st) {
-      await RefreshRecord(DateTime.now(), RefreshOutcome.failed, '$e').write(preferences);
-      developer.log('前台接手后台刷新失败：$e', name: 'worker', error: e, stackTrace: st);
-    }
-  }
-
-  /// 名册上还是自己时才除名。换身份时外壳整个重建，新的一个先登记、旧的后销毁；
-  /// 不看是谁就除名，会把新登记的那个除掉，之后后台以为界面不在、自己去取。
-  void stop() {
-    if (IsolateNameServer.lookupPortByName(_foregroundPort) == _port.sendPort) {
-      IsolateNameServer.removePortNameMapping(_foregroundPort);
-    }
-    unawaited(_sub.cancel());
-    _port.close();
-  }
-
-  /// 后台这一侧：界面在就交过去，等它跑完再返回 true。
-  static Future<bool> handOff() async {
-    final foreground = IsolateNameServer.lookupPortByName(_foregroundPort);
-    if (foreground == null) return false;
-    final reply = ReceivePort();
-    final iter = StreamIterator<Object?>(reply);
-    try {
-      foreground.send(reply.sendPort);
-      final accepted = await iter.moveNext().timeout(_answerWithin);
-      if (!accepted) return false;
-      // 等前台把这次刷新跑完，期间由 WorkManager 保住 WakeLock。
-      try {
-        await iter.moveNext().timeout(_finishWithin);
-      } on TimeoutException {
-        // 已由前台接手；超时只释放 WorkManager，不重复执行后台取数。
+/// 没登录、没打开过 App 的返回 false，不跑。
+Future<bool> inBackground(Future<void> Function(ProviderContainer c, Future<void> Function() settle) body) =>
+    // 和迷你应用的后台叫醒轮流用 Cookie 罐（见 isolate_lock.dart）。
+    withIsolateLock(cookieLock, () async {
+      final preferences = await openPreferences();
+      final userAgent = preferences.getString(SettingKeys.userAgent);
+      if (userAgent == null) return false;
+      final services = await AppServices.open(preferences: preferences, userAgent: userAgent, webView: false);
+      if (!await services.portal.hasAccount()) {
+        services.dispose();
+        return false;
       }
-      return true;
-    } on TimeoutException {
-      // 名册上是一个已经没人收的端口，见 [_answerWithin]。
-      IsolateNameServer.removePortNameMapping(_foregroundPort);
-      return false;
-    } finally {
-      await iter.cancel();
-      reply.close();
-    }
-  }
-}
+      final jobs = <Future<void>>[];
+      // 比出了新事件的类别：叫醒等着的应用（用这一遍的容器，不另开 Cookie 罐）。
+      final arrived = <String>{};
+      if (UserApps.installed.isEmpty) await UserApps.load();
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        observers: [
+          ReminderObserver(services.reminders, classesChanged: planClassTaskBatch, track: jobs.add),
+          WidgetSnapshotObserver(track: jobs.add),
+          EventObserver(appEventLog, arrived: (_, kinds) async => arrived.addAll(kinds), track: jobs.add),
+        ],
+        overrides: [...services.overrides, warmHooksProvider.overrideWithValue(false)],
+      );
+      Future<void> settle() async {
+        while (jobs.isNotEmpty) {
+          final batch = [...jobs];
+          jobs.clear();
+          await Future.wait(batch);
+        }
+        if (arrived.isEmpty) return;
+        final kinds = {...arrived};
+        arrived.clear();
+        await runWaitingApps(
+          kinds,
+          appCapabilities(
+            spaces: () async => services.reserve,
+            campus: CampusData(() async => container),
+            cookies: () async => services.store.jar,
+          ),
+        );
+      }
+
+      try {
+        await body(container, settle);
+        return true;
+      } finally {
+        // 改数据的应用在这个 isolate 里各起了一份。
+        MiniAppHosts.stopAll();
+        container.dispose();
+        services.dispose();
+      }
+    });

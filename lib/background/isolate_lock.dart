@@ -56,6 +56,12 @@ Future<T> withIsolateLock<T>(
   }
 }
 
+/// 有没有人正拿着锁 [name]。拿着的 isolate 已经没了的不算。
+Future<bool> isolateLockHeld(String name) async => switch (IsolateNameServer.lookupPortByName(name)) {
+  final holder? => _alive(holder),
+  null => false,
+};
+
 Future<bool> _alive(SendPort holder) async {
   final answer = ReceivePort();
   try {

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../background/refresh_log.dart' show backgroundKeys;
 import '../calendar/calendar_sync.dart' show CalendarKeys;
 import '../reminders/reminder_settings.dart' show ReminderKeys;
 import '../update/update_policy.dart' show UpdateKeys;
@@ -21,6 +20,8 @@ import 'mailbox.dart' show MailboxKeys;
 import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
 import 'tasks.dart' show TaskKeys;
+import 'background_access.dart' show BackgroundKeys;
+import 'due.dart' show dueLedgerKey;
 import 'triggers.dart' show triggersKey;
 import 'news.dart' show newsKeys;
 import 'onboarding.dart' show OnboardingKeys;
@@ -123,7 +124,6 @@ abstract final class SettingKeys {
     brightenPayCode,
     grace,
     userAgent,
-    ...backgroundKeys,
     for (final scope in AuthScope.values) guard(scope),
     todayTilesKey,
     todayStacksKey,
@@ -142,6 +142,8 @@ abstract final class SettingKeys {
     ...RepairKeys.all,
     ...TaskKeys.all,
     triggersKey,
+    dueLedgerKey,
+    ...BackgroundKeys.all,
     ...ModelUsageKeys.all,
     visitorUsedKey,
     ...LibraryKeys.all,

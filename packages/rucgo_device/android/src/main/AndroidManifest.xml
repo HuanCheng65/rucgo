@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS"/>
+    <!-- 准时的任务（DueAlarm.kt）：办的时候不让 CPU 睡，请用户关掉电池优化。 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application>
         <!-- SMS_RECEIVED 在隐式广播的豁免名单里，清单里登记就收得到（应用没开也行）。 -->
         <receiver
@@ -24,5 +28,19 @@
         <receiver
             android:name="me.starrydream.rucgo_device.LiveActionReceiver"
             android:exported="false"/>
+        <service
+            android:name="me.starrydream.rucgo_device.DueService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+        <!-- 闹钟到点；开机、更新、刚能设精确闹钟时重设。 -->
+        <receiver
+            android:name="me.starrydream.rucgo_device.DueReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

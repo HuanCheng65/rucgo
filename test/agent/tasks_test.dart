@@ -93,9 +93,17 @@ class _Env {
           cancelled.add(id);
           pending.remove(id);
         },
-        wakeAt: (at) async => wakes.add(at),
         events: events,
       ));
+
+  /// 到点了的做一遍，记下下一次什么时候醒。
+  Future<void> pass() async {
+    for (final due in (await runner().look()).due) {
+      await runner().execute(due);
+    }
+    final later = [for (final d in (await runner().look()).later) d.at]..sort();
+    if (later.firstOrNull case final next?) wakes.add(next);
+  }
 }
 
 final _said = UserWords(text: '每周二到周五早八点和晚八点看看立德有没有空的研讨室，有就约两小时', at: DateTime(2026, 11, 30, 9, 50));
@@ -216,7 +224,7 @@ void main() {
           ..quiet = false
           ..pending.add(3000000);
         await env.store.put(reminder(const ClassTrigger(after: false, minutes: 10)));
-        await env.runner().run('1');
+        await env.pass();
         expect([for (final n in env.notices) n.at], const ClassTrigger(after: false, minutes: 10).times(week));
         final ids = [for (final n in env.notices) n.id!];
         expect(ids.toSet(), hasLength(5));
@@ -231,7 +239,7 @@ void main() {
           ..sessions = week
           ..quiet = false;
         await env.store.put(reminder(const ClassTrigger(after: false, minutes: 10)));
-        await env.runner().run('1');
+        await env.pass();
         final first = (await env.store.get('1'))!.planned;
         env
           ..now = DateTime(2026, 12, 1, 9)
@@ -248,7 +256,7 @@ void main() {
       test('上课期间不通知：落在别的课上的推到那节下课；正好上课那一刻不推', () async {
         final env = _Env()..sessions = week;
         await env.store.put(reminder(const ClassTrigger(after: false, minutes: 0, course: '数据结构')));
-        await env.runner().run('1');
+        await env.pass();
         expect([for (final n in env.notices) n.at], [DateTime(2026, 11, 30, 13, 30), DateTime(2026, 12, 1, 10)]);
       });
 
@@ -261,13 +269,13 @@ void main() {
           wakes: const [ClassWake(ClassTrigger(after: false, minutes: 10))],
           instruction: [_said],
         ));
-        await env.runner().runAll();
+        await env.pass();
         expect(env.blocks, isEmpty);
         expect(env.wakes, isEmpty);
         env
           ..sessions = week
           ..now = DateTime(2026, 11, 30, 13, 20);
-        await env.runner().runAll();
+        await env.pass();
         expect(env.blocks, hasLength(1));
         expect(env.wakes, [DateTime(2026, 12, 1, 7, 50)]);
       });
@@ -278,7 +286,7 @@ void main() {
     test('没到唤醒时刻：不调模型、不扣额度；叫醒排到下一次', () async {
       final env = _Env();
       await env.store.put(_task());
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks, isEmpty);
       expect(env.budget.left, 20);
       expect(env.wakes, [_firstWake]);
@@ -287,7 +295,7 @@ void main() {
     test('到点：在任务对话里起后台 Remi，消息里有原话与上次笔记；什么都没说就不记、不通知', () async {
       final env = _Env()..now = _firstWake;
       await env.store.put(_task(note: '11月30日 已看过，没有空位'));
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks.single, '<task_run time="2026-12-01（周二）08:00" run="1">\n'
           '任务：立德研讨室\n'
           '原话：\n'
@@ -304,7 +312,7 @@ void main() {
       expect(env.notices, isEmpty);
       expect(env.wakes, [DateTime(2026, 12, 1, 20)]);
       // 同一刻再来一遍（打开 App 与后台挨着）：不再醒。
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks, hasLength(1));
     });
 
@@ -317,7 +325,7 @@ void main() {
             acted: 1,
           );
       await env.store.put(_task());
-      await env.runner().runAll();
+      await env.pass();
       final entry = (await env.store.log('1')).single as TaskRunEntry;
       expect(entry.headline, '已办理');
       expect(entry.ok, true);
@@ -336,7 +344,7 @@ void main() {
             acted: 0,
           );
       await env.store.put(_task());
-      await env.runner().run('1');
+      await env.pass();
       expect((await env.store.get('1'))!.pending, 1);
       final entry = (await env.store.log('1')).single as TaskRunEntry;
       expect(entry.headline, '待你确认');
@@ -351,7 +359,7 @@ void main() {
         ..classEnd = DateTime(2026, 12, 1, 9, 35);
       env.agent = (_, _) async => const TaskRunResult(text: '成绩出了一门。', steps: [], cards: [], acted: 0);
       await env.store.put(_task());
-      await env.runner().runAll();
+      await env.pass();
       expect(env.notices.single.at, DateTime(2026, 12, 1, 9, 35));
       expect((await env.store.log('1')).single.at, _firstWake);
     });
@@ -363,7 +371,7 @@ void main() {
         return const TaskRunResult(text: '已约成，任务结束。', steps: [], cards: [], acted: 0);
       };
       await env.store.put(_task());
-      await env.runner().run('1');
+      await env.pass();
       final task = (await env.store.get('1'))!;
       expect(task.state, TaskState.ended);
       expect(task.note, '已约成');
@@ -375,32 +383,80 @@ void main() {
       final env = _Env(budget: 0)..now = _firstWake;
       await env.store.put(_task());
       await env.store.put(AgentTask(id: '2', name: '成绩', created: testNow, wakes: const [AtWake(at: Duration(hours: 8))], instruction: [_said]));
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks, isEmpty);
       expect(env.notices.single.title, '今日后台额度已用完');
       expect((await env.store.get('1'))!.lastWake, _firstWake);
       env.now = DateTime(2026, 12, 1, 20);
-      await env.runner().runAll();
+      await env.pass();
       expect(env.notices, hasLength(1));
     });
 
-    test('连续三次出错：第三次才通知一次；成功一次后重新计数', () async {
+    test('试满了还是不行：会再醒的只说一回，办成一次后重新算', () async {
       final env = _Env();
       env.agent = (_, _) => throw const FormatException('模型答复读不懂');
       await env.store.put(_task());
-      for (final at in [_firstWake, DateTime(2026, 12, 1, 20), DateTime(2026, 12, 2, 8), DateTime(2026, 12, 2, 20)]) {
+      for (final at in [_firstWake, DateTime(2026, 12, 1, 20), DateTime(2026, 12, 2, 8)]) {
         env.now = at;
-        await env.runner().run('1');
+        final due = (await env.runner().look()).due.single;
+        expect(due.at, at);
+        await expectLater(env.runner().execute(due), throwsFormatException);
+        // 没办成的还在名单里，时刻不变。
+        expect((await env.runner().look()).due.single.at, at);
+        await env.runner().giveUp(due, const FormatException('模型答复读不懂'), tries: 3);
+        expect((await env.runner().look()).due, isEmpty);
       }
-      expect(env.notices.single.body, contains('连续 3 次'));
-      expect((await env.store.get('1'))!.failures, 4);
+      expect(env.notices.single.body, contains('3 次'));
+      final failed = (await env.store.get('1'))!;
+      expect((failed.failures, failed.active), (3, true));
       env
         ..agent = ((_, _) async => _silent)
         ..now = DateTime(2026, 12, 3, 8);
-      await env.runner().run('1');
+      await env.pass();
       final task = (await env.store.get('1'))!;
       expect(task.failures, 0);
       expect(task.failureNoticed, false);
+    });
+
+    test('只办一次的试满了：说清楚没办成，问要不要再试', () async {
+      final env = _Env()..now = DateTime(2026, 12, 4, 8);
+      env.agent = (_, _) => throw const FormatException('连不上');
+      await env.store.put(AgentTask(
+        id: '1',
+        name: '约立德 310',
+        created: testNow,
+        wakes: [AtWake(at: const Duration(hours: 8), date: DateTime(2026, 12, 4))],
+        instruction: [_said],
+        exact: true,
+      ));
+      final due = (await env.runner().look()).due.single;
+      await expectLater(env.runner().execute(due), throwsFormatException);
+      await env.runner().giveUp(due, const FormatException('连不上'), tries: 3);
+      final entry = (await env.store.log('1')).single as TaskRunEntry;
+      expect((entry.headline, entry.end, entry.ok), ('没有办成', TaskRunEnd.failed, false));
+      expect(entry.options, ['再试一次', '不用了']);
+      expect(env.notices, hasLength(1));
+      expect((await env.runner().look()).due, isEmpty);
+    });
+
+    test('要准时的晚了才开始：告诉 Remi 晚了多久，也记在这一次里；差两分钟不算', () async {
+      for (final (minutes, late) in [(2, null), (17, 17)]) {
+        final env = _Env()..now = DateTime(2026, 12, 4, 8, minutes);
+        env.agent = (_, _) async => const TaskRunResult(text: '约满了', steps: [], cards: [], acted: 0);
+        await env.store.put(AgentTask(
+          id: '1',
+          name: '约立德 310',
+          created: testNow,
+          wakes: [AtWake(at: const Duration(hours: 8), date: DateTime(2026, 12, 4))],
+          instruction: [_said],
+          exact: true,
+        ));
+        await env.pass();
+        expect(env.blocks.single, late == null ? isNot(contains('晚了')) : contains('本该 2026-12-04 08:00 开始，晚了 17 分钟'));
+        final entry = (await env.store.log('1')).single as TaskRunEntry;
+        expect(entry.late, late);
+        expect((TaskLogEntry.fromJson(entry.toJson()) as TaskRunEntry).late, late);
+      }
     });
 
     test('上次以后用户在卡片上撤销、暂不办理的：写进这次唤醒的消息；之后有了对话就不再写', () async {
@@ -413,7 +469,7 @@ void main() {
       ]));
       await env.store.append('1', TaskCardEntry(of.add(const Duration(minutes: 5)), of: of, index: 0, outcome: CardOutcome.undone));
       await env.store.append('1', TaskCardEntry(of.add(const Duration(minutes: 6)), of: of, index: 1, outcome: CardOutcome.declined));
-      await env.runner().run('1');
+      await env.pass();
       expect(env.blocks.single, endsWith('上次笔记：无\n'
           '上次唤醒以后，用户在卡片上的操作：\n'
           '- 用户撤销了约下的 立德 310 2026-12-04（周五）18:00-20:00\n'
@@ -428,7 +484,7 @@ void main() {
       final env = _Env()..now = _firstWake;
       env.agent = (_, _) => throw SessionExpired(undergraduateSystem, undergraduateSystem.probe, undergraduateSystem.probe);
       await env.store.put(_task());
-      await expectLater(env.runner().run('1'), throwsA(isA<SessionExpired>()));
+      await expectLater(env.pass(), throwsA(isA<SessionExpired>()));
       final task = (await env.store.get('1'))!;
       expect(task.failures, 0);
       expect(task.runs, 0);
@@ -445,7 +501,7 @@ void main() {
         instruction: [_said],
         lastWake: DateTime(2026, 12, 4, 20),
       ));
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks, isEmpty);
       expect((await env.store.get('1'))!.state, TaskState.ended);
       expect((await env.store.get('2'))!.state, TaskState.ended);
@@ -455,7 +511,7 @@ void main() {
     test('结束前最后一次没赶上（App 没开）：过了结束时刻才醒，那一次照样补跑', () async {
       final env = _Env()..now = DateTime(2026, 12, 4, 21);
       await env.store.put(_task(until: DateTime(2026, 12, 4, 20, 30), lastWake: DateTime(2026, 12, 4, 8)));
-      await env.runner().run('1');
+      await env.pass();
       expect(env.blocks, hasLength(1));
     });
 
@@ -479,8 +535,8 @@ void main() {
         await env.inner.put(AgentTask.fromJson({'id': id, 'name': '旧的$state', 'created': testNow.toIso8601String(), 'state': state}));
         await env.inner.append(id, TaskRunEntry(testNow, run: 1, headline: '已查看', steps: const [], text: ''));
       }
-      await env.runner().runAll();
-      await env.runner().runAll();
+      await env.pass();
+      await env.pass();
       expect(env.notices.single.body, contains('已停止运行'));
       expect([for (final t in await env.store.all()) t.id], ['9']);
       expect(await env.store.log('7'), isEmpty);
@@ -502,15 +558,15 @@ void main() {
     test('提前把下一次交给系统，不调模型；响过以后记进任务对话、排下一次', () async {
       final env = _Env()..quiet = false;
       await env.store.put(reminder());
-      await env.runner().runAll();
+      await env.pass();
       expect(env.blocks, isEmpty);
       expect(env.notices.single.at, DateTime(2026, 12, 2, 20));
       expect(env.notices.single.body, '今晚交数据结构作业');
-      await env.runner().runAll();
+      await env.pass();
       expect(env.notices, hasLength(1));
       expect(await env.store.log('1'), isEmpty);
       env.now = DateTime(2026, 12, 3, 9);
-      await env.runner().runAll();
+      await env.pass();
       expect(env.notices.last.at, DateTime(2026, 12, 9, 20));
       expect((await env.store.log('1')).single.at, DateTime(2026, 12, 2, 20));
     });
@@ -518,10 +574,10 @@ void main() {
     test('只一次的响过就结束；上课时推到下课', () async {
       final env = _Env()..classEnd = DateTime(2026, 12, 4, 21, 35);
       await env.store.put(reminder(wakes: [AtWake(at: const Duration(hours: 20), date: DateTime(2026, 12, 4))]));
-      await env.runner().runAll();
+      await env.pass();
       expect(env.notices.single.at, DateTime(2026, 12, 4, 21, 35));
       env.now = DateTime(2026, 12, 5);
-      await env.runner().runAll();
+      await env.pass();
       expect((await env.store.get('1'))!.state, TaskState.ended);
       expect(await env.store.log('1'), hasLength(1));
     });
@@ -529,7 +585,7 @@ void main() {
     test('通知设置变了：排过还没到的那一次重新交', () async {
       final env = _Env()..quiet = false;
       await env.store.put(reminder());
-      await env.runner().runAll();
+      await env.pass();
       env.notices.clear();
       await env.runner().planNotices();
       expect(env.notices.single.at, DateTime(2026, 12, 2, 20));
@@ -580,6 +636,24 @@ void main() {
       expect(step.consequence, Consequence.irreversible);
       expect(step.intent, contains('结束：由 Remi 判断办完后结束'));
       expect(step.intent, contains('含撤不回的提交'));
+    });
+
+    test('准时：写进任务与核对的一句；只用于固定时间、相对课表，提醒不给', () async {
+      final c = context();
+      final base = create(until: null);
+      final step = await const TaskCreateTool().prepare(args({...base, 'exact': true}), c) as WriteStep;
+      expect(step.intent, contains('08:00、20:00（固定钟点），准时开始，结束'));
+      await step.execute();
+      final task = (await c.tasks.all()).single;
+      expect(task.exact, true);
+      expect(AgentTask.fromJson(task.toJson()).exact, true);
+      for (final wrong in [
+        {...base, 'exact': true, 'wake': [{'every_hours': 2}]},
+        {...base, 'exact': true, 'wake': [{'at': '08:00'}, {'event': 'grade'}]},
+        {'name': '交作业', 'reminder': '今晚交', 'exact': true, 'wake': [{'at': '20:00'}]},
+      ]) {
+        await expectLater(const TaskCreateTool().prepare(args(wrong), c), throwsA(isA<ToolArgumentError>()));
+      }
     });
 
     test('学期末读不到校历：不猜，交回去问用户', () async {
@@ -809,7 +883,7 @@ void main() {
       ));
       clock = testNow.add(const Duration(hours: 1));
       await log.add(EventKinds.cardTrade, [trade('big', -6000), trade('small', -100)]);
-      await env.runner().runEvents({EventKinds.cardTrade});
+      await env.pass();
       expect(env.blocks, hasLength(1));
       expect(env.blocks.single, contains('有新的校园卡流水'));
       expect(env.blocks.single, contains('-6000'));
@@ -817,10 +891,10 @@ void main() {
       expect(env.blocks.single, isNot(contains('-100,')));
       final saved = await env.store.get('7');
       expect((saved!.wakes.single as EventWake).after, 3);
-      await env.runner().runEvents({EventKinds.cardTrade});
+      await env.pass();
       expect(env.blocks, hasLength(1));
       // 别的类别有新记录不叫醒它。
-      await env.runner().runEvents({EventKinds.notice});
+      await env.pass();
       expect(env.blocks, hasLength(1));
       expect(describeWakes(saved.wakes), contains('有新的校园卡流水时'));
     });

@@ -306,6 +306,7 @@ class AgentTask {
     this.acts = TaskActs.notify,
     this.until,
     this.untilSemesterEnd = false,
+    this.exact = false,
     this.state = TaskState.active,
     this.note,
     this.runs = 0,
@@ -334,6 +335,7 @@ class AgentTask {
         acts = TaskActs.notify,
         until = null,
         untilSemesterEnd = false,
+        exact = false,
         state = TaskState.invalid,
         note = null,
         runs = 0,
@@ -370,6 +372,9 @@ class AgentTask {
   /// [until] 是按校历换算的学期末。
   final bool untilSemesterEnd;
 
+  /// 要准时开始：晚几分钟就办不成的，如抢名额、抢场地。到点由精确闹钟叫醒，办的时候开着前台服务。
+  final bool exact;
+
   final TaskState state;
 
   /// Remi 给下一次的自己记的一句（task_note）。
@@ -390,10 +395,10 @@ class AgentTask {
   /// 待确认的有几项。
   final int pending;
 
-  /// 连续失败几次（模型服务出错、取数出错）。成功一次清零。
+  /// 最近一次试了几回都没办成（模型服务出错、取数出错）。成功一次清零。
   final int failures;
 
-  /// 连续失败到上限、已通知过一次。
+  /// 没办成的事已经告诉过用户。
   final bool failureNoticed;
 
   /// 旧格式失效、已通知过一次。
@@ -405,9 +410,6 @@ class AgentTask {
   bool get active => state == TaskState.active;
 
   bool get isReminder => reminder != null;
-
-  /// 连续失败几次就标出、通知一次。
-  static const failureLimit = 3;
 
   /// 用户原话连成一段，给卡片与通知用。
   String get instructionText => [for (final w in instruction) w.text].join(' ');
@@ -438,6 +440,7 @@ class AgentTask {
         acts: acts,
         until: until,
         untilSemesterEnd: untilSemesterEnd,
+        exact: exact,
         state: state ?? this.state,
         note: note ?? this.note,
         runs: runs ?? this.runs,
@@ -462,6 +465,7 @@ class AgentTask {
         'acts': acts.name,
         if (until case final u?) 'until': u.toIso8601String(),
         if (untilSemesterEnd) 'until_semester_end': true,
+        if (exact) 'exact': true,
         'state': state.name,
         'note': ?note,
         'runs': runs,
@@ -501,6 +505,7 @@ class AgentTask {
       acts: TaskActs.values.byName(json['acts'] as String),
       until: json['until'] == null ? null : DateTime.parse(json['until'] as String),
       untilSemesterEnd: json['until_semester_end'] as bool? ?? false,
+      exact: json['exact'] as bool? ?? false,
       state: TaskState.values.byName(json['state'] as String),
       note: json['note'] as String?,
       runs: json['runs'] as int,

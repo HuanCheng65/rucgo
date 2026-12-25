@@ -1,8 +1,7 @@
 /// 自动任务：存哪、设置（每日后台模型调用上限）、怎么跑。「上课期间不通知」与任务通知的
 /// 开关在提醒的设置里（设置 › 通知）。
 ///
-/// 前台打开 App 时与后台每两小时各跑一遍（见 `background/refresh.dart`），两边用同一
-/// 段 [runTasks]。
+/// 到点了由 `state/due.dart` 统一叫起，这里是它的一个来源（[lookTasks]），前台后台一样。
 library;
 
 import 'dart:async';
@@ -58,6 +57,7 @@ import 'mail.dart' show mailAccountsProvider, mailDeskProvider;
 import 'capabilities.dart' show capabilityRegistryProvider, miniAppSource;
 import 'places.dart';
 import 'dependencies.dart';
+import 'due.dart';
 import 'portal.dart';
 import 'plugged.dart';
 import 'plugins.dart' show pluginKernelProvider, warmHooks;
@@ -86,6 +86,13 @@ final taskStoreProvider = Provider<TaskStore>(
   (ref) => throw UnimplementedError('taskStoreProvider 要在 AppServices 里给'),
   name: 'taskStore',
 );
+
+/// 有任务建了、改了、删了。
+class TaskChanges extends ChangeNotifier {
+  void ping() => notifyListeners();
+}
+
+final taskChangesProvider = Provider<TaskChanges>((ref) => TaskChanges(), name: 'taskChanges');
 
 /// 全部任务，自动任务页与任务对话用。改了任务的地方作废它。
 final tasksProvider = FutureProvider.autoDispose<List<AgentTask>>(
@@ -158,35 +165,48 @@ int taskNoticeId(String taskId) => 2000000 + (int.parse(taskId) ~/ 1000) % 10000
 /// 自动任务的通知：各任务那一个（200 万段）与相对课表的各次（300 万段）。
 bool isTaskNoticeId(int id) => id >= 2000000 && id < TaskRunner.classNoticeBase + TaskRunner.classNoticeRange;
 
-/// 自动任务对外的几个口子：发通知、看排着的通知、撤通知、到点叫醒。前台后台各给各的。
+/// 自动任务对外的几个口子：发通知、看排着的通知、撤通知。
 class TaskOutlet {
   const TaskOutlet({
     required this.notify,
     required this.pendingNotices,
     required this.cancelNotice,
-    required this.wakeAt,
   });
 
   final Future<void> Function(TaskNotice notice) notify;
   final Future<List<int>> Function() pendingNotices;
   final Future<void> Function(int id) cancelNotice;
-  final Future<void> Function(DateTime at) wakeAt;
 }
 
-/// 跑一遍全部任务。[container] 是前台或后台的容器。
-Future<void> runTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
-  await TaskRunner(await _env(container, outlet, l10n)).runAll();
-  container.invalidate(tasksProvider);
+/// 自动任务里到点了的，与以后的各次。[container] 是前台或后台的容器。
+Future<DueLook> lookTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
+  final runner = TaskRunner(await _env(container, outlet, l10n));
+  final (:due, :later) = await runner.look();
+  Future<void> then(Future<void> Function() job) async {
+    try {
+      await job();
+    } finally {
+      container.invalidate(tasksProvider);
+    }
+  }
+
+  return (
+    due: [
+      for (final d in due)
+        DueWork(
+          key: d.task.id,
+          name: d.task.name,
+          due: d.at,
+          exact: d.task.exact,
+          run: () => then(() => runner.execute(d)),
+          giveUp: (error) => then(() => runner.giveUp(d, error, tries: dueTries)),
+        ),
+    ],
+    later: [for (final d in later) (at: d.at, exact: d.task.exact, key: d.task.id, name: d.task.name)],
+  );
 }
 
-/// 课表更新了：相对课表的任务按新课表重排。
-/// 有新事件了：等这几类事件的任务各跑一次（见 [TaskRunner.runEvents]）。
-Future<void> runEventTasks(ProviderContainer container, Set<String> kinds,
-    {required TaskOutlet outlet, required L10n l10n}) async {
-  await TaskRunner(await _env(container, outlet, l10n)).runEvents(kinds);
-  container.invalidate(tasksProvider);
-}
-
+/// 课表更新了：只提醒的、相对课表的任务按新课表重排。
 Future<void> planClassTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
   await TaskRunner(await _env(container, outlet, l10n)).planClasses();
   container.invalidate(tasksProvider);
@@ -345,6 +365,13 @@ class RunningTasks extends ChangeNotifier {
   }
 }
 
+/// 停下正在办的自动任务。
+void stopTasks(ProviderContainer c) {
+  for (final running in [...c.read(runningTasksProvider).all]) {
+    if (!running.task.spawned) running.stop();
+  }
+}
+
 final runningTasksProvider = Provider<RunningTasks>((ref) => RunningTasks(), name: 'runningTasks');
 
 Future<AgentRecord?> _agentOf(ProviderContainer c, AgentTask task) =>
@@ -428,7 +455,6 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n, 
     classes: () => _classes(container),
     pendingNotices: outlet.pendingNotices,
     cancelNotice: outlet.cancelNotice,
-    wakeAt: outlet.wakeAt,
     events: appEventLog,
   );
 }

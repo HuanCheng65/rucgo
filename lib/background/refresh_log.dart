@@ -1,11 +1,14 @@
-/// 后台取数最近一次的结果，存在设置里，调试页上显示。
+/// 后台每次运行的记录：什么时候、做了什么、结果如何，调试页上能看到最近的几十次。
 ///
-/// 后台没有界面，出了错用户看不见；这一条记录是它唯一看得见的地方。
+/// 后台没有界面，出了错用户看不见；这份记录是它唯一看得见的地方。前台与后台各在自己的 isolate
+/// 里写，所以存成只追加的文件。
 library;
 
 import 'dart:convert';
+import 'dart:developer' show log;
+import 'dart:io';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// 一次取数怎么结束的。
 enum RefreshOutcome {
@@ -21,10 +24,7 @@ enum RefreshOutcome {
   /// 前台还没存过 User-Agent：装上之后一次都没打开过。
   noUserAgent,
 
-  /// App 开着，交给前台去取。
-  handedOff,
-
-  /// 取到一半 App 被打开了，让给前台。
+  /// 取到一半 App 被打开了，或有准时的任务要办，让出来。
   yielded,
 
   /// 连不上学校的服务器。
@@ -36,39 +36,82 @@ enum RefreshOutcome {
   /// 统一身份认证要求二次验证。
   verificationNeeded,
 
-  /// 没见过的错误，[RefreshRecord.error] 里是原文。
+  /// 没见过的错误，[BackgroundRun.error] 里是原文。
   failed,
 }
 
-const _lastRunKey = 'background.lastRun';
+/// 后台的一次运行。
+class BackgroundRun {
+  const BackgroundRun(this.at, this.job, this.outcome, {this.what, this.took, this.inApp = false, this.error});
 
-/// 设置存储的名单里要有的键，见 SettingKeys.all。
-const backgroundKeys = {_lastRunKey};
-
-class RefreshRecord {
-  const RefreshRecord(this.at, this.outcome, [this.error]);
-
+  /// 开始的时刻。
   final DateTime at;
-  final RefreshOutcome outcome;
+
+  /// `refresh` 取数，`due` 到点要做的事，`exact` 准时的。
+  final String job;
+  final String outcome;
+
+  /// 做的是哪一件。
+  final String? what;
+  final Duration? took;
+
+  /// App 还开着，交给它做的。
+  final bool inApp;
   final String? error;
 
-  static RefreshRecord? read(SharedPreferencesWithCache prefs) {
-    final saved = prefs.getString(_lastRunKey);
-    if (saved == null) return null;
-    final map = jsonDecode(saved) as Map<String, dynamic>;
-    return RefreshRecord(
-      DateTime.fromMillisecondsSinceEpoch(map['at'] as int),
-      RefreshOutcome.values.byName(map['outcome'] as String),
-      map['error'] as String?,
-    );
+  factory BackgroundRun.fromJson(Map<String, dynamic> json) => BackgroundRun(
+    DateTime.parse(json['at'] as String),
+    json['job'] as String,
+    json['outcome'] as String,
+    what: json['what'] as String?,
+    took: json['took'] == null ? null : Duration(milliseconds: json['took'] as int),
+    inApp: json['in_app'] as bool? ?? false,
+    error: json['error'] as String?,
+  );
+
+  Map<String, Object?> toJson() => {
+    'at': at.toIso8601String(),
+    'job': job,
+    'outcome': outcome,
+    'what': ?what,
+    'took': ?took?.inMilliseconds,
+    if (inApp) 'in_app': true,
+    'error': ?error,
+  };
+}
+
+class BackgroundLog {
+  const BackgroundLog(this._directory);
+
+  final Future<Directory> Function() _directory;
+
+  static const _keep = 100;
+
+  Future<File> _file() async => File('${(await _directory()).path}/background_runs.jsonl');
+
+  /// 记不下来不影响做事。
+  Future<void> add(BackgroundRun run) async {
+    try {
+      final file = await _file();
+      await file.writeAsString('${jsonEncode(run.toJson())}\n', mode: FileMode.append, flush: true);
+      final lines = await file.readAsLines();
+      if (lines.length > _keep * 2) {
+        await file.writeAsString('${lines.sublist(lines.length - _keep).join('\n')}\n', flush: true);
+      }
+    } on Object catch (error) {
+      log('后台记录没写成：$error', name: 'background');
+    }
   }
 
-  Future<void> write(SharedPreferencesWithCache prefs) => prefs.setString(
-        _lastRunKey,
-        jsonEncode({
-          'at': at.millisecondsSinceEpoch,
-          'outcome': outcome.name,
-          if (error != null) 'error': error,
-        }),
-      );
+  /// 最近的几次，新的在前。
+  Future<List<BackgroundRun>> recent() async {
+    final file = await _file();
+    if (!await file.exists()) return const [];
+    final lines = (await file.readAsLines()).where((l) => l.isNotEmpty).toList();
+    return [
+      for (final line in lines.reversed.take(_keep)) BackgroundRun.fromJson(jsonDecode(line) as Map<String, dynamic>),
+    ];
+  }
 }
+
+final backgroundLog = BackgroundLog(getApplicationSupportDirectory);

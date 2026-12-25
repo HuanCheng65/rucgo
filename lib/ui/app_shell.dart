@@ -17,6 +17,8 @@ import '../miniapp/manage/manage_parts.dart' show pushManage;
 import '../state/campus_actions.dart' show rootNavigatorProvider;
 import '../auth/topology.dart';
 import '../background/refresh.dart';
+import '../background/due_jobs.dart';
+import '../background/foreground.dart';
 import '../background/worker.dart';
 import '../design/floating.dart';
 import '../design/page.dart';
@@ -81,6 +83,7 @@ import '../state/assistant_prefill.dart';
 import '../state/shared.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
+import '../state/tasks.dart' show TaskChanges, taskChangesProvider;
 import '../state/plugged.dart';
 import 'news/news_feed_page.dart';
 import '../debug/render_switches.dart';
@@ -150,8 +153,10 @@ class _AppShellState extends ConsumerState<AppShell>
 
   late final ValueNotifier<bool> _promptDue;
 
-  /// 后台到点时把那一次取数交到这里，见 [ForegroundRefresh]。
-  late final ForegroundRefresh _foregroundRefresh;
+  /// 后台到点时把那一次取数交到这里，见 [ForegroundJobs]。
+  late final ForegroundJobs _foregroundJobs;
+  late final TaskChanges _taskChanges;
+  Timer? _rescheduling;
 
   /// 后台收到短信、点了迷你应用通知按钮时交到这里，见 [MiniAppForeground]。
   late final MiniAppForeground _miniApps;
@@ -198,8 +203,8 @@ class _AppShellState extends ConsumerState<AppShell>
     final taps = ref.read(reminderTapsProvider);
     _taps = taps.taps.listen(_openReminder);
     _widgetTaps = HomeWidget.widgetClicked.listen(_openWidget);
-    _foregroundRefresh =
-        ForegroundRefresh.start(() => ProviderScope.containerOf(context, listen: false));
+    _foregroundJobs =
+        ForegroundJobs.start(() => ProviderScope.containerOf(context, listen: false), foregroundJobs);
     _miniApps = MiniAppForeground.start(() => ref.read(capabilityRegistryProvider));
     _live = LiveUpdates.start(ref);
     final liveChannel = ref.read(liveChannelProvider);
@@ -223,10 +228,13 @@ class _AppShellState extends ConsumerState<AppShell>
           if (ref.read(obeBookProvider.exists)) {
             ref.read(obeBookProvider.notifier).reread().ignore();
           }
+          // 不在前台时到点了、没做成的，现在做。
+          unawaited(checkDue(ProviderScope.containerOf(context, listen: false)));
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。
         onHide: () {
+          unawaited(keepDueAlive());
           // 删除、移动等着撤销的几秒里切走，马上做掉：应用可能就此被收走。
           if (ref.read(mailboxProvider.exists)) unawaited(ref.read(mailboxProvider.notifier).settle());
           if (_voice.listening) _voice.cancel();
@@ -234,6 +242,7 @@ class _AppShellState extends ConsumerState<AppShell>
         });
     _handoffs = _voice.handoffs;
     _voice.addListener(_onVoice);
+    _taskChanges = ref.read(taskChangesProvider)..addListener(_onTaskChanged);
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
       ..addListener(_maybePrompt);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
@@ -288,6 +297,14 @@ class _AppShellState extends ConsumerState<AppShell>
     });
   }
 
+  /// 任务有变动：重新约下一次叫醒。一次改动要存几回，等停下来再算。
+  void _onTaskChanged() {
+    _rescheduling?.cancel();
+    _rescheduling = Timer(const Duration(seconds: 1), () {
+      if (mounted) unawaited(rescheduleDue(ProviderScope.containerOf(context, listen: false)));
+    });
+  }
+
   void _openWidget(Uri? uri) {
     if (uri == null) return;
     _openReminder(widgetTarget(uri));
@@ -308,6 +325,8 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void dispose() {
     _mailApps.removeListener(_scheduleMailWatch);
+    _taskChanges.removeListener(_onTaskChanged);
+    _rescheduling?.cancel();
     DebugRender.premiumGlass.removeListener(_onDebugRender);
     DebugRender.frostGhost.removeListener(_onDebugRender);
     DebugRender.premiumLens.removeListener(_onDebugRender);
@@ -316,7 +335,7 @@ class _AppShellState extends ConsumerState<AppShell>
     if (identical(FrameBench.instance.driver, _benchDriver)) FrameBench.instance.driver = null;
     _taps.cancel();
     _widgetTaps.cancel();
-    _foregroundRefresh.stop();
+    _foregroundJobs.stop();
     _miniApps.stop();
     _live.stop();
     unawaited(_liveTaps.cancel());

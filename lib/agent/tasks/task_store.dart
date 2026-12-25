@@ -156,12 +156,15 @@ class FileTaskStore implements TaskStore {
 /// 任务没了它照样会响。所有改任务的路径（卡片上删、task_cancel、后台结束、退出登录）
 /// 都经过存储，在这一处撤。
 class NoticeCancellingTaskStore implements TaskStore {
-  NoticeCancellingTaskStore(this.inner, {required this.cancel});
+  NoticeCancellingTaskStore(this.inner, {required this.cancel, this.changed});
 
   final TaskStore inner;
 
   /// 撤掉这个任务排着的通知：它自己那一个，加上相对课表排好的各次（[AgentTask.planned]）。
   final Future<void> Function(AgentTask task) cancel;
+
+  /// 任务建了、改了、删了：下一次什么时候叫醒要重新算。
+  final void Function()? changed;
 
   @override
   Future<List<AgentTask>> all() => inner.all();
@@ -179,6 +182,7 @@ class NoticeCancellingTaskStore implements TaskStore {
   Future<void> put(AgentTask task) async {
     await inner.put(task);
     if (!task.active) await cancel(task);
+    changed?.call();
   }
 
   @override
@@ -186,6 +190,7 @@ class NoticeCancellingTaskStore implements TaskStore {
     final task = await inner.get(id);
     await inner.delete(id);
     if (task != null) await cancel(task);
+    changed?.call();
   }
 
   @override
@@ -195,6 +200,7 @@ class NoticeCancellingTaskStore implements TaskStore {
     for (final task in tasks) {
       await cancel(task);
     }
+    changed?.call();
   }
 
   @override

@@ -34,6 +34,9 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
     // 方法通道 rucgo/language：认一段文字是什么语言（lib/state/mail_translation.dart）。
     private lateinit var language: MethodChannel
 
+    // 方法通道 rucgo/due：准时任务的闹钟与授权（DueAlarm.kt）。后台引擎也要约下一次。
+    private lateinit var due: MethodChannel
+
     // 方法通道 rucgo/live：进行中通知（LiveNotes.kt）。只在有界面的那个引擎上接：后台引擎
     // （WorkManager、通知按钮）不管写应用和 Remi。
     private var live: MethodChannel? = null
@@ -52,11 +55,14 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
         channel.setMethodCallHandler(this)
         language = MethodChannel(binding.binaryMessenger, "rucgo/language")
         language.setMethodCallHandler(::onLanguageCall)
+        due = MethodChannel(binding.binaryMessenger, "rucgo/due")
+        due.setMethodCallHandler { call, result -> DueAlarm.onCall(context, activity?.activity, call, result) }
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         language.setMethodCallHandler(null)
+        due.setMethodCallHandler(null)
         if (live != null) LiveNotes.onAction = null
         live?.setMethodCallHandler(null)
         live = null
