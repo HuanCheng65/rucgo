@@ -15,6 +15,7 @@ import '../chat.dart';
 import '../agents.dart';
 import '../mail_draft.dart';
 import '../quoted.dart';
+import '../speech.dart' show SaidMessage;
 import '../tools/format.dart';
 import 'task.dart' show UserWords;
 
@@ -88,6 +89,7 @@ sealed class TaskLogEntry {
           },
           groups: (json['groups'] as List?)?.cast<int>(),
           reply: json['reply'] as Map<String, dynamic>?,
+          edits: json['edits'] as bool? ?? false,
         ),
       'cards' => ChatCardsEntry(
           at,
@@ -106,7 +108,17 @@ sealed class TaskLogEntry {
           children: [for (final c in json['children'] as List? ?? const []) ChildPart.fromJson(c as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
           received: json['received'] as String? ?? '',
+          messages: [for (final m in json['messages'] as List? ?? const []) SaidMessage.fromJson(m as Map<String, dynamic>)],
         ),
+      'reacted' => ReactedEntry(
+          at,
+          of: DateTime.parse(json['of'] as String),
+          index: json['index'] as int,
+          about: json['about'] as String,
+          emoji: json['emoji'] as String?,
+          source: json['source'] as String?,
+        ),
+      'rewound' => ChatRewoundEntry(at),
       'plugin' => PluginEntry(
           at,
           plugin: json['plugin'] as String,
@@ -300,6 +312,7 @@ class ChatTurnEntry extends TaskLogEntry {
     this.ask,
     this.groups,
     this.reply,
+    this.edits = false,
   });
 
   /// 用户的原话。只发了文件时是空串。
@@ -310,6 +323,9 @@ class ChatTurnEntry extends TaskLogEntry {
 
   /// 用户回复的是哪一条。
   final QuotedMessage? quoted;
+
+  /// 用户把上一句改成了这一句，之前办的都留着。
+  final bool edits;
 
   /// 这句话回答的是 Remi 的哪个提问（ask_user）；新起的一问为空。
   final String? asked;
@@ -344,6 +360,7 @@ class ChatTurnEntry extends TaskLogEntry {
         ask: ask,
         groups: groups,
         reply: reply,
+        edits: edits,
       );
 
   /// [cards] 按放出它们的卡分组，每组几张（只供看的卡为 0）。与 [reply] 一起写；
@@ -369,6 +386,7 @@ class ChatTurnEntry extends TaskLogEntry {
         if (ask case (:final question, :final options)) 'ask': {'question': question, 'options': options},
         'groups': ?groups,
         'reply': ?reply,
+        if (edits) 'edits': true,
       };
 }
 
@@ -446,6 +464,7 @@ class PostedEntry extends TaskLogEntry {
     this.children = const [],
     this.options = const [],
     this.received = '',
+    this.messages = const [],
   });
 
   final String source;
@@ -463,6 +482,9 @@ class PostedEntry extends TaskLogEntry {
   /// Remi 收到什么消息才说了这一条，写给模型看的。
   final String received;
 
+  /// 分成几条说的，各是什么；[text] 是它们连起来的。
+  final List<SaidMessage> messages;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'posted',
@@ -472,7 +494,55 @@ class PostedEntry extends TaskLogEntry {
         if (children.isNotEmpty) 'children': [for (final c in children) c.toJson()],
         if (options.isNotEmpty) 'options': options,
         if (received.isNotEmpty) 'received': received,
+        if (messages.isNotEmpty) 'messages': [for (final m in messages) m.toJson()],
       };
+}
+
+/// 用户给 Remi 的一条消息点了表情；[emoji] 为空是取消。同一条后来的算数。
+@immutable
+class ReactedEntry extends TaskLogEntry {
+  const ReactedEntry(super.at, {required this.of, required this.index, required this.about, this.emoji, this.source});
+
+  /// 那一问的 [ChatTurnEntry.at] 或 [PostedEntry.at]，与其中的第几条。
+  final DateTime of;
+  final int index;
+
+  /// 那一条的开头。
+  final String about;
+  final String? emoji;
+
+  /// 那一条是谁主动发的（[PostedEntry.source]），回答里的为空。
+  final String? source;
+
+  @override
+  Map<String, Object?> body() =>
+      {'kind': 'reacted', 'of': of.toIso8601String(), 'index': index, 'about': about, 'emoji': ?emoji, 'source': ?source};
+}
+
+/// 用户改了最后那一句重新问：前面最后一问作废。接着是一条 [TaskCompactedEntry]，写着那一问之前的历史。
+@immutable
+class ChatRewoundEntry extends TaskLogEntry {
+  const ChatRewoundEntry(super.at);
+
+  @override
+  Map<String, Object?> body() => {'kind': 'rewound'};
+}
+
+/// 去掉作废的几问：读对话记录都先过这一道，别处不用再管。
+List<TaskLogEntry> withoutRewound(List<TaskLogEntry> log) {
+  if (!log.any((e) => e is ChatRewoundEntry)) return log;
+  final out = <TaskLogEntry>[];
+  for (final e in log) {
+    if (e is! ChatRewoundEntry) {
+      out.add(e);
+      continue;
+    }
+    final last = out.lastIndexWhere((e) => e is ChatTurnEntry);
+    if (last < 0) continue;
+    final at = out.removeAt(last).at;
+    out.removeWhere((e) => e is ChatCardsEntry && e.of == at || e is ReactedEntry && e.of == at);
+  }
+  return out;
 }
 
 /// 主对话里一张卡此刻的样子：重建要的数据与结局（没有结局的待确认卡重开时已过期）。
@@ -653,7 +723,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
       case TaskCompactedEntry(:final messages):
         history = [...messages];
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
-            ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry():
+            ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry() || ReactedEntry() || ChatRewoundEntry():
         break;
     }
   }
@@ -675,7 +745,8 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
-      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry():
+      case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
+            ReactedEntry() || ChatRewoundEntry():
         throw StateError('任务记录里不该有主对话或制作页的条目');
     }
   }

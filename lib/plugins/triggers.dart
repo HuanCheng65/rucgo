@@ -2,6 +2,7 @@
 /// 插件停用时它的几项一起撤。
 library;
 
+import '../agent/speech.dart' show SaidMessage;
 import 'kernel.dart';
 
 /// 什么时候跑。
@@ -84,13 +85,19 @@ class TriggerFire {
 
   Duration get late => now.difference(due);
 
-  /// 起一段单独的 Remi 会话，不进主对话，交回它最后写的话。算进「每日后台模型调用上限」。
-  final Future<String> Function(BackgroundAsk ask) ask;
+  /// 起一段单独的 Remi 会话，不进主对话，交回它要说的话。算进「每日后台模型调用上限」。
+  final Future<BackgroundAnswer> Function(BackgroundAsk ask) ask;
 }
 
 /// 单独问一次 Remi。
 class BackgroundAsk {
-  const BackgroundAsk({required this.system, required this.opening, this.tools = const [], this.maxRounds = 8});
+  const BackgroundAsk({
+    required this.system,
+    required this.opening,
+    this.tools = const [],
+    this.tells = false,
+    this.maxRounds = 8,
+  });
 
   /// 整份系统提示：App 平时的那份不带。
   final String system;
@@ -101,9 +108,16 @@ class BackgroundAsk {
   /// 能用哪些工具，写名字。只能是查询的：写了会改数据、能提交、要问用户的，或没有的名字，当场报错。
   final List<String> tools;
 
+  /// 要告诉用户的用 `tell_user` 说，可以分成几条。
+  final bool tells;
+
   /// 最多几轮，一轮是一次模型请求。
   final int maxRounds;
 }
+
+/// 后台问的一次得到的：[said] 是要告诉用户的几条（[BackgroundAsk.tells] 时才有），[text] 是最后直接写的，
+/// 已经用 `tell_user` 说完的为空。
+typedef BackgroundAnswer = ({List<SaidMessage> said, String text});
 
 /// 今天的后台模型调用用完了。这一次不再试。
 class BackgroundBudgetSpent implements Exception {

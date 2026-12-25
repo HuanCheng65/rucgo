@@ -257,7 +257,7 @@ void main() {
 
     test('前后脚的几件合成一条，由 Remi 看着最近的对话写；同一件说过就不再说', () async {
       await met();
-      models.reports.script.add([const TextDelta('研讨室约好了。\n\n电费提醒也做好了。'), done]);
+      models.reports.script.add(tells(['研讨室约好了。', '电费提醒也做好了。']));
       final a = taskReport('已约下立德 310，周四 14:00。');
       final b = AgentMessage(
         from: 'b001',
@@ -287,15 +287,15 @@ void main() {
       expect((await posted()).single.text, '已约下立德 310。');
     });
 
-    test('不用告诉用户的：调用 no_reply，对话里不出现；停着等回答的不能这样放过', () async {
+    test('不用告诉用户的：不发消息直接停下，对话里不出现；停着等回答的不能这样放过', () async {
       await met();
-      models.reports.script.add([calls([('n1', 'no_reply', const {})])]);
+      models.reports.script.add([const TextDelta('没有变化，不用说。'), done]);
       expect((await report(taskReport('没有变化')))!.said, isNull);
       expect((await posted()).single.text, isEmpty);
 
       models.reports.script.addAll([
-        [calls([('n2', 'no_reply', const {})])],
-        [const TextDelta('310 约满了，换 410 可以吗？'), done],
+        [done],
+        tells(['310 约满了，换 410 可以吗？']),
       ]);
       now = now.add(const Duration(minutes: 5));
       expect((await report(taskReport('换 410 吗？', outcome: ChildOutcome.asking)))!.said, '310 约满了，换 410 可以吗？');
@@ -399,7 +399,7 @@ void main() {
         ),
       );
       await show(tester, brightness);
-      models.reports.script.add([const TextDelta('周四下午的研讨室约好了，立德公寓 310，14:00 到 16:00。'), done]);
+      models.reports.script.add(tells(['周四下午的研讨室约好了，立德公寓 310，14:00 到 16:00。']));
       unawaited(report(taskReport('已约下立德公寓 310，12月24日 14:00–16:00。')));
       await until(tester, () => find.textContaining('研讨室约好了').evaluate().isNotEmpty, 'Remi 说约好了');
       expect(find.text('周四研讨室'), findsOneWidget);
@@ -409,15 +409,15 @@ void main() {
       now = DateTime(2026, 12, 23, 11, 40);
       models.chat.script.addAll([
         [
-          calls([('p1', 'send_message', {'message': '指周四 14:00 的那段', 'to': 'a7f3'})]),
+          calls([('p1', 'message_agent', {'message': '指周四 14:00 的那段', 'to': 'a7f3'})]),
         ],
-        [const TextDelta('好，换到 16:00，办好了告诉你。'), done],
+        tells(['好，换到 16:00，办好了告诉你。']),
       ]);
       models.task.script.addAll([
-        [calls([('s1', 'send_message', {'message': '16:00–18:00 已经被约走，310 没有别的空位。还要换吗？', 'to': 'main'})])],
+        [calls([('s1', 'message_agent', {'message': '16:00–18:00 已经被约走，310 没有别的空位。还要换吗？', 'to': 'main'})])],
         [done],
       ]);
-      models.reports.script.add([const TextDelta('310 周四 16:00 以后已经约满，原来的 14:00 还留着。'), done]);
+      models.reports.script.add(tells(['310 周四 16:00 以后已经约满，原来的 14:00 还留着。']));
       await ask(tester, '换到 16:00');
       await until(tester, () => find.textContaining('原来的 14:00 还留着').evaluate().isNotEmpty, '办完再说一次');
       final told = models.task.requests.first.last.content;
@@ -443,14 +443,14 @@ void main() {
       [
         calls([('g1', 'spawn_agent', {'type': 'general', 'description': '整理报销通知', 'prompt': '找出这学期和报销有关的通知，列出截止时间'})]),
       ],
-      [const TextDelta('开始找了，找到告诉你。'), done],
+      tells(['开始找了，找到告诉你。']),
     ]);
     models.task.script.addAll([
       [calls([('q1', 'ask_user', {'question': '只看财务处的，还是学院的也要？', 'options': ['只看财务处', '都要']})])],
-      [calls([('s1', 'send_message', {'message': '共 2 条，最近的 12 月 30 日截止。', 'to': 'main'})])],
+      [calls([('s1', 'message_agent', {'message': '共 2 条，最近的 12 月 30 日截止。', 'to': 'main'})])],
       [done],
     ]);
-    models.reports.script.add([const TextDelta('只看财务处的通知，还是学院的也算上？'), done]);
+    models.reports.script.add(tells(['只看财务处的通知，还是学院的也算上？']));
     await ask(tester, '帮我找找这学期报销的通知');
     await until(tester, () => find.text('都要').evaluate().isNotEmpty, '选项');
     await _shot(tester, 'g1-general-ask');
@@ -468,11 +468,11 @@ void main() {
 
     models.chat.script.addAll([
       [
-        calls([('g2', 'send_message', {'message': '学院的也要', 'to': agent.id})]),
+        calls([('g2', 'message_agent', {'message': '学院的也要', 'to': agent.id})]),
       ],
-      [const TextDelta('好，学院的也算上。'), done],
+      tells(['好，学院的也算上。']),
     ]);
-    models.reports.script.add([const TextDelta('一共 2 条，最近的 12 月 30 日截止。'), done]);
+    models.reports.script.add(tells(['一共 2 条，最近的 12 月 30 日截止。']));
     now = DateTime(2026, 12, 23, 11, 36);
     await tester.tap(find.text('都要'));
     await until(tester, () => find.textContaining('一共 2 条').evaluate().isNotEmpty, '结果');
@@ -494,7 +494,7 @@ void main() {
         [
           calls([('g1', 'spawn_agent', {'type': 'general', 'description': '统计问卷结果', 'prompt': '统计问卷，写成报告'})]),
         ],
-        [const TextDelta('好，我来统计，做完告诉你。'), done],
+        tells(['好，我来统计，做完告诉你。']),
       ]);
       models.task.script.add([calls([('d1', 'day_overview', {'from': '2026-12-23'})])]);
       await ask(tester, '帮我统计和整理一下问卷的结果');
@@ -508,13 +508,11 @@ void main() {
       await until(tester, () => find.text('进行中').evaluate().isEmpty, '卡片写正在做的一步');
 
       models.chat.script.addAll([
-        [const TextDelta('14:00，「网络与通信」，在明德楼 0301。上午空着。'), done],
-        [
-          const TextDelta('到 6 月中旬还有 24 周，先练仔细阅读，分值最高。\n\n**六级阅读复习安排**\n'),
-          TextDelta('第 1 到 8 周，仔细阅读。每周两套真题，限时 18 分钟，做完把错题的定位句标出来。\n\n' * 6),
-          done,
-        ],
-        [const TextDelta('可以，周日晚上我提醒你。\n\n第一套用 2025 年 12 月的那份。'), done],
+        tells(['14:00，「网络与通信」，在明德楼 0301。上午空着。']),
+        tells([
+          '到 6 月中旬还有 24 周，先练仔细阅读，分值最高。\n\n**六级阅读复习安排**\n${'第 1 到 8 周，仔细阅读。每周两套真题，限时 18 分钟，做完把错题的定位句标出来。\n\n' * 6}',
+        ]),
+        tells(['可以，周日晚上我提醒你。\n\n第一套用 2025 年 12 月的那份。']),
       ]);
       await ask(tester, '明天第一节课几点');
       await ask(tester, '六级阅读怎么准备');
@@ -549,10 +547,10 @@ void main() {
       const files = ['/files/问卷分析报告.docx', '/files/问卷统计表.xlsx'];
       models.gate = null;
       models.task.script.addAll([
-          [calls([('s1', 'send_message', {'message': '统计完了，44 份里 6 份矛盾，没有计入。', 'to': 'main', 'files': files})])],
+          [calls([('s1', 'message_agent', {'message': '统计完了，44 份里 6 份矛盾，没有计入。', 'to': 'main', 'files': files})])],
           [const TextDelta('38 份有效问卷，另有 6 份选了「没有玩过」却给了评分，没有计入。\n\n最想要的功能是联机对战，27 人选择，占 71%。'), done],
         ]);
-      models.reports.script.add([const TextDelta('统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。'), done]);
+      models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。']));
       now = now.add(const Duration(minutes: 3));
       await tester.tap(find.text('继续'));
       await until(tester, () => find.textContaining('最想要的功能').evaluate().isNotEmpty, '结果全文');
@@ -573,15 +571,15 @@ void main() {
       final agent = (await container.read(agentsProvider).all()).single;
       models.chat.script.addAll([
         [
-          calls([('g2', 'send_message', {'message': '第 3 题换成饼图', 'to': agent.id})]),
+          calls([('g2', 'message_agent', {'message': '第 3 题换成饼图', 'to': agent.id})]),
         ],
-        [const TextDelta('好，正在改。'), done],
+        tells(['好，正在改。']),
       ]);
       models.task.script.addAll([
-        [calls([('s2', 'send_message', {'message': '改好了', 'to': 'main', 'files': files})])],
+        [calls([('s2', 'message_agent', {'message': '改好了', 'to': 'main', 'files': files})])],
         [done],
       ]);
-      models.reports.script.add([const TextDelta('第 3 题换成饼图了，报告和统计表都已更新。'), done]);
+      models.reports.script.add(tells(['第 3 题换成饼图了，报告和统计表都已更新。']));
       await ask(tester, '第 3 题换成饼图');
       expect(find.byType(QuotedBar), findsNothing);
       await until(tester, () => find.textContaining('都已更新').evaluate().isNotEmpty, '改好了');
@@ -631,15 +629,15 @@ void main() {
       ),
     );
     await show(tester, Brightness.light);
-    models.reports.script.add([const TextDelta('310 周四下午只剩 16:00 到 18:00，要约这段吗？'), done]);
+    models.reports.script.add(tells(['310 周四下午只剩 16:00 到 18:00，要约这段吗？']));
     unawaited(report(taskReport('310 周四只剩 16:00–18:00，要约吗？', outcome: ChildOutcome.asking)));
     await until(tester, () => find.text('办理').evaluate().isNotEmpty, '待确认的卡片');
     await _shot(tester, 'c4-confirm');
     models.task.script.addAll([
-      [calls([('s1', 'send_message', {'message': '已约下 310。', 'to': 'main'})])],
+      [calls([('s1', 'message_agent', {'message': '已约下 310。', 'to': 'main'})])],
       [done],
     ]);
-    models.reports.script.add([const TextDelta('约好了。'), done]);
+    models.reports.script.add(tells(['约好了。']));
     now = DateTime(2026, 12, 23, 11, 45);
     await tester.tap(find.text('办理'));
     await until(tester, () => find.textContaining('约好了。').evaluate().isNotEmpty, '办完再说一次');
@@ -691,9 +689,9 @@ void main() {
         [
           calls([('a1', 'spawn_agent', {'type': 'build', 'description': '制作电费提醒', 'prompt': '宿舍电量低时提醒我'})]),
         ],
-        [const TextDelta('开始做「电费提醒」了。'), done],
+        tells(['开始做「电费提醒」了。']),
       ]);
-      models.reports.script.add([const TextDelta('「电费提醒」要定一个数：电量低于多少时提醒你？'), done]);
+      models.reports.script.add(tells(['「电费提醒」要定一个数：电量低于多少时提醒你？']));
       await tester.runAsync(() async {});
       await ask(tester, '做个应用，宿舍快没电了提醒我');
       await until(tester, () => find.text('20 kWh').evaluate().isNotEmpty, '选项');
@@ -705,11 +703,11 @@ void main() {
       expect(agent.parent, 'main');
       models.chat.script.addAll([
         [
-          calls([('a2', 'send_message', {'message': '低于 20 kWh 时提醒', 'to': agent.id})]),
+          calls([('a2', 'message_agent', {'message': '低于 20 kWh 时提醒', 'to': agent.id})]),
         ],
-        [const TextDelta('好，按 20 kWh 做。'), done],
+        tells(['好，按 20 kWh 做。']),
       ]);
-      models.reports.script.add([const TextDelta('电费提醒做好了，低于 20 kWh 时通知你。'), done]);
+      models.reports.script.add(tells(['电费提醒做好了，低于 20 kWh 时通知你。']));
       now = DateTime(2026, 12, 23, 11, 36);
       await tester.tap(find.text('20 kWh'));
       await until(tester, () => find.textContaining('电费提醒做好了').evaluate().isNotEmpty, '做好了');

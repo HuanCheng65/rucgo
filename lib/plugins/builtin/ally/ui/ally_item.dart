@@ -5,9 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../agent/agents.dart';
 import '../../../../agent/citations.dart';
-import '../../../../agent/followups.dart' show visibleAnswer;
 import '../../../../agent/quoted.dart';
 import '../../../../agent/results.dart';
+import '../../../../agent/speech.dart';
 import '../../../../agent/views.dart';
 import '../../../../design/menu.dart';
 import '../../../../design/motion_kit.dart';
@@ -20,7 +20,7 @@ import '../../../../ui/assistant/answer_markdown.dart';
 import '../../../../ui/assistant/assistant_labels.dart' show stepDone;
 import '../../../../ui/assistant/chat/attachments.dart' show SentFilesView;
 import '../../../../ui/assistant/chat/chat_item.dart';
-import '../../../../ui/assistant/chat/chat_motion.dart' show ChatAppear;
+import '../../../../ui/assistant/chat/chat_motion.dart' show ChatAppear, Staggered;
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/chat/made_file.dart';
 import '../../../../ui/assistant/child_looks.dart';
@@ -43,13 +43,30 @@ const _apart = Gap.l + 2;
 
 /// 第 [i] 条上面空多少。[before] 是第一条接在谁后面；[breaks] 里的上面写着日期，不再空。
 double itemGap(List<ChatTurn> turns, int i, {ChatTurn? before, required Set<int> breaks}) {
-  final last = i == 0 ? before : turns[i - 1];
-  if (last == null || breaks.contains(i)) return 0;
   final turn = turns[i];
+  if (breaks.contains(i) || _silent(turn)) return 0;
+  var above = i - 1;
+  while (above >= 0 && _silent(turns[above])) {
+    above--;
+  }
+  final last = above < 0 ? before : turns[above];
+  if (last == null) return 0;
+  // 上一句只得到一个表情：用户接着说。
+  if (turn is UserTurn && last is UserTurn) return _near;
   if (turn is UserTurn || last is UserTurn) return _apart;
   // 换了一件事说。
   return _childOf(turn)?.subject == _childOf(last)?.subject && !_titled(turn) ? _near : _apart;
 }
+
+/// 只加了个表情、什么都没说的回答：画在用户那句话上，自己不占地方。
+bool _silent(ChatTurn turn) =>
+    turn is ReplyTurn &&
+    turn.status == ReplyStatus.done &&
+    turn.reaction != null &&
+    turn.messages.isEmpty &&
+    turn.cards.isEmpty &&
+    !turn.items.values.any((i) => i.acts) &&
+    !turn.steps.any((s) => s.failures > 0);
 
 /// 这一条只说一件单独办的事时，是哪件。
 ChildPart? _childOf(ChatTurn? turn) => switch (turn) { ReplyTurn(children: [final one]) => one, _ => null };
@@ -66,6 +83,10 @@ class AllyItem extends ConsumerWidget {
     required this.isLatest,
     required this.jobKey,
     required this.onQuote,
+    this.after,
+    this.onPick,
+    this.onReact,
+    this.onEdit,
     this.chat,
     this.fresh = false,
   });
@@ -75,6 +96,9 @@ class AllyItem extends ConsumerWidget {
   /// 上面那一条。
   final ChatTurn? before;
 
+  /// 下面那一条：Remi 给用户这句话加的表情在里面。
+  final ChatTurn? after;
+
   /// 只留一张的卡片、文件（见 [lastTold]），最后说到它的是不是这一条。
   final bool Function(String subject) isLatest;
 
@@ -83,6 +107,15 @@ class AllyItem extends ConsumerWidget {
 
   /// 回复这一条。
   final ValueChanged<QuotedMessage>? onQuote;
+
+  /// 点了一条消息下面的按钮；[quoted] 不为空时是回答其中这一条。只看的为空。
+  final void Function(String option, QuotedMessage? quoted)? onPick;
+
+  /// 给那一问的第几条点表情。
+  final void Function(ReplyTurn reply, int index, String emoji)? onReact;
+
+  /// 改用户这一句：只有最后一句能改。
+  final VoidCallback? onEdit;
 
   /// 开着的那段对话；只看的为空。
   final NotifierProvider<AssistantChat, ChatState>? chat;
@@ -126,7 +159,9 @@ class AllyItem extends ConsumerWidget {
             mine: true,
             name: quoted == null ? null : quoteLabel(quoted),
             onName: part == null ? null : (context) => childLookOf(ref, part.kind)?.open(context, ref, part),
-            actions: BubbleActions(onReply: _quote(QuotedMessage(text)), copy: text),
+            actions: BubbleActions(onReply: _quote(QuotedMessage(text)), onEdit: onEdit, copy: text),
+            reaction: switch (after) { final ReplyTurn reply => reply.reaction, _ => null },
+            edited: turn.edited,
             child: Text(text, style: context.type.body.copyWith(color: context.colors.textPrimary)),
           ),
       ],
@@ -140,77 +175,49 @@ class AllyItem extends ConsumerWidget {
 
   VoidCallback? _quote(QuotedMessage message) => onQuote == null ? null : () => onQuote!(message);
 
-  /// Remi 自己答的一问。
+  /// Remi 自己答的一问，主动发来的简报与变化提醒。
   List<Widget> _reply(BuildContext context, ReplyTurn reply) {
     final l10n = L10n.of(context);
     final running = reply.status == ReplyStatus.running;
-    final text = running ? visibleAnswer(reply.text) : reply.text;
+    // 用户只看得到用工具发出的。直接写的字要等这一问结束，才知道是不是唯一的回答。
+    final messages = running ? reply.said : reply.messages;
     final own = reply.items;
     final known = mergeItems(item.earlier, own);
-    AnswerLayout lay(String text) => layoutAnswer(
-          text,
-          lookup: (id) => known[id],
-          own: own.values.toList(),
-          features: item.features,
-          // 答完以外（进行中、停下、出错）末尾那行半截标签都不露出来。
-          streaming: reply.status != ReplyStatus.done,
-        );
-    final whole = lay(text);
-    // 主动发来的就是给用户看的，整段显示。
-    final long = reply.source == null ? longAnswer(text) : null;
-    final layout = long == null ? whole : lay(long.lead);
-    final joined = layout.fallback ? joinText(layout.parts) : layout.parts;
-    // 主动发来的一段说一件事，各放一只气泡：像连着发来的几条，也能只回复其中一条。
-    final split = _titled(reply);
-    final parts = split ? [for (final p in joined) ...p is TextPart ? _paragraphs(p.text) : [p]] : joined;
-    final citations = Citations.of(text, (id) => known[id], also: whole.sources);
+    final whole = layoutAnswer(
+      joinSaid(messages),
+      lookup: (id) => known[id],
+      own: own.values.toList(),
+      features: item.features,
+      streaming: reply.status != ReplyStatus.done,
+    );
     final started = startedIn(reply);
-    final name = switch (reply.source) {
+    final about = started.length == 1 ? started.single : null;
+    final title = switch (reply.source) {
       briefingSource => l10n.proactiveBriefing,
       changesSource => l10n.proactiveChanges,
       _ => null,
     };
-    final said = answerText([for (final p in whole.parts) if (p case TextPart(:final text)) text.trim()].join('\n'));
-    BubbleActions actionsOf(String text) => running
-        ? BubbleActions.none
-        : BubbleActions(
-            onReply: _quote(
-              started.length == 1
-                  ? QuotedMessage(text, name: started.single.name, agent: started.single.agent)
-                  : QuotedMessage(text),
-            ),
-            copy: text,
-            onTrace: reply.trace.isEmpty ? null : () => showTrace(context, reply, citations: citations, onRetry: item.onRetry),
-          );
-    final firstText = parts.indexWhere((p) => p is TextPart);
-    final lastText = parts.lastIndexWhere((p) => p is TextPart);
+    void trace(Citations citations) => showTrace(context, reply, citations: citations, onRetry: item.onRetry);
+    final sources = Citations.of(joinSaid(messages), (id) => known[id], also: whole.sources);
     final missing = running ? 0 : reply.steps.fold(0, (n, s) => n + s.failures);
     final status = replyStatus(l10n, reply) ?? (reply.status == ReplyStatus.stopped ? l10n.assistantStopped : null);
-    // 还没有字时是一只「正在做什么」的气泡，字来了就在同一只里换成字。
-    final thinking = running && text.trim().isEmpty;
     return _stack([
-      if (thinking)
-        Bubble(key: const ValueKey('text'), child: _Thinking(reply))
-      else
-        for (final (i, part) in parts.indexed)
-          if (part case TextPart(:final text))
-            Bubble(
-              key: ValueKey(i == firstText ? 'text' : 'text$i'),
-              name: i == firstText ? name : null,
-              actions: actionsOf(split ? answerText(text.trim()) : said),
-              child: _Text(
-                text.trim(),
-                streaming: running && i == lastText && long == null,
-                citations: i == lastText && !running && !citations.isEmpty ? citations : null,
-              ),
-            )
-          else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
-            _aside('part$i', widget),
-      if (long != null)
-        _aside(
-          'long',
-          Padding(padding: remiInset, child: LongAnswerCard(long: long, item: item, chat: chat)),
+      for (final (i, message) in messages.indexed)
+        ..._message(
+          context,
+          reply,
+          i,
+          message,
+          // 问的问题带着自己的选项。
+          options: reply.ask != null && i == messages.length - 1 ? const [] : message.options,
+          quoted: (text) => QuotedMessage(text, name: about?.name, agent: about?.agent),
+          name: i == 0 ? title : null,
+          onTrace: reply.process.isEmpty ? null : () => trace(sources),
+          // 主动发来的就是给用户看的，整段显示。
+          card: reply.source == null,
         ),
+      // 与它写出来的下一条是同一只气泡：字来了就在里面换成字。
+      if (running && _working(reply)) Bubble(key: ValueKey('text${messages.length}'), child: _Thinking(reply)),
       if (!running) ...[
         for (final (i, item) in whole.trailing.indexed)
           _aside(
@@ -237,35 +244,135 @@ class AllyItem extends ConsumerWidget {
         _Status(
           key: const ValueKey('status'),
           status ?? l10n.assistantStepsMissing(missing),
-          onTap: reply.trace.isEmpty ? null : () => showTrace(context, reply, citations: citations, onRetry: item.onRetry),
+          onTap: reply.process.isEmpty ? null : () => trace(sources),
         ),
     ]);
   }
 
-  /// 单独办的事有了结果，由 Remi 告诉用户的一条。
+  /// 正在做的事要不要单独写一只气泡：还什么都没说，或说完一条又接着查了。
+  static bool _working(ReplyTurn reply) {
+    if (reply.said.isEmpty) return true;
+    final last = reply.trace.lastIndexWhere((t) => t is StepView && t.call.name == tellUserName);
+    final StepView(:call, :run) = reply.trace[last] as StepView;
+    // 下一条刚开始写，还没有字。
+    if (run == null && SaidMessage.read(call.arguments, open: true) == null) return true;
+    return reply.trace.skip(last + 1).any((t) => t is StepView && !t.speech);
+  }
+
+  /// 说的一条：文字在气泡里，夹着的组件、文件照先后排，长内容收成卡片，选项按钮跟在下面。
+  List<Widget> _message(
+    BuildContext context,
+    ReplyTurn reply,
+    int index,
+    SaidMessage message, {
+    required List<String> options,
+    required QuotedMessage Function(String text) quoted,
+    String? name,
+    void Function(BuildContext context)? onName,
+    VoidCallback? onTrace,
+    required bool card,
+  }) {
+    final known = mergeItems(item.earlier, reply.items);
+    final long = card ? longAnswer(message.text) : null;
+    final layout = layoutAnswer(
+      long?.lead ?? message.text,
+      lookup: (id) => known[id],
+      own: reply.items.values.toList(),
+      features: item.features,
+      // 没写完的（停下、出错）末尾那行半截标签都不露出来。
+      streaming: message.open || reply.status != ReplyStatus.done,
+    );
+    final parts = [
+      for (final p in layout.fallback ? joinText(layout.parts) : layout.parts)
+        if (p is! TextPart || p.text.trim().isNotEmpty) p,
+    ];
+    final citations = Citations.of(message.text, (id) => known[id], also: layout.sources);
+    final text = switch (answerText([for (final p in parts) if (p case TextPart(:final text)) text.trim()].join('\n'))) {
+      '' => long?.title ?? '',
+      final text => text,
+    };
+    final quote = quoted(text);
+    final emoji = reply.reactions[index];
+    final actions = message.open || reply.status == ReplyStatus.running
+        ? BubbleActions.none
+        : BubbleActions(
+            onReply: _quote(quote),
+            copy: text,
+            onTrace: onTrace,
+            onReact: onReact == null || reply.started == null ? null : (emoji) => onReact!(reply, index, emoji),
+            reacted: emoji,
+          );
+    final first = parts.indexWhere((p) => p is TextPart);
+    final last = parts.lastIndexWhere((p) => p is TextPart);
+    final several = (reply.status == ReplyStatus.running ? reply.said : reply.messages).length > 1;
+    return [
+      for (final (i, part) in parts.indexed)
+        if (part case TextPart(:final text))
+          Bubble(
+            key: ValueKey(i == first ? 'text$index' : 'text$index.$i'),
+            name: i == first ? name : null,
+            onName: onName,
+            actions: actions,
+            reaction: i == last ? emoji : null,
+            child: _Text(
+              text.trim(),
+              streaming: message.open && i == last && long == null,
+              citations: i == last && !message.open && !citations.isEmpty ? citations : null,
+            ),
+          )
+        else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
+          _aside('part$index.$i', widget),
+      if (long != null)
+        _aside(
+          'long$index',
+          Padding(padding: remiInset, child: LongAnswerCard(long: long, item: item, index: index, chat: chat)),
+        ),
+      if (onPick case final pick? when options.isNotEmpty)
+        RucExpand(
+          key: ValueKey('options$index'),
+          open: item.answerable && reply.status != ReplyStatus.running,
+          builder: (context) => Padding(
+            padding: remiInset.add(const EdgeInsets.only(top: Gap.xs)),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Wrap(
+                spacing: Gap.s,
+                runSpacing: Gap.s,
+                children: [
+                  for (final (i, o) in options.indexed)
+                    Staggered(
+                      index: i,
+                      // 说了几条时写明是在回答哪一条。
+                      child: ChatOption(label: o, height: 44, onTap: () => pick(o, several ? quote : null)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+    ];
+  }
+
+  /// 单独办的事有了结果，由 Remi 告诉用户的。
   List<Widget> _told(BuildContext context, WidgetRef ref, ReplyTurn reply) {
     final one = _childOf(reply);
     final look = one == null ? null : childLookOf(ref, one.kind);
-    final text = answerText(reply.text);
-    final long = longAnswer(reply.text);
-    final bubble = long == null ? reply.text : long.lead;
     void open(BuildContext context) => look!.open(context, ref, one!);
     return _stack([
-      if (bubble.trim().isNotEmpty)
-        Bubble(
-          key: const ValueKey('text'),
+      for (final (i, message) in reply.messages.indexed)
+        ..._message(
+          context,
+          reply,
+          i,
+          message,
+          options: message.options,
+          quoted: (text) => QuotedMessage(text, name: one?.name, agent: one?.agent),
           // 接着说同一件事的不再写名字。
-          name: one == null || _childOf(before)?.subject == one.subject ? null : one.name,
+          name: i > 0 || one == null || _childOf(before)?.subject == one.subject ? null : one.name,
           onName: look == null ? null : open,
-          actions: BubbleActions(
-            onReply: _quote(QuotedMessage(text, name: one?.name, agent: one?.agent)),
-            copy: text,
-            onTrace: look == null ? null : () => open(context),
-          ),
-          child: _Text(bubble.trim(), streaming: false),
+          onTrace: look == null ? null : () => open(context),
+          card: true,
         ),
-      if (long != null)
-        _aside('long', Padding(padding: remiInset, child: LongAnswerCard(long: long, item: item, chat: chat))),
       for (final part in reply.children) ...[
         if (_files(ref, part) case final files when files.isNotEmpty)
           _aside('files ${part.subject}', Padding(padding: remiInset, child: MadeFiles(files))),
@@ -303,11 +410,6 @@ class AllyItem extends ConsumerWidget {
   static Widget _aside(String id, Widget child) =>
       ChatAppear(key: ValueKey(id), child: RucMenuBystander(child: child));
 
-  /// 空行隔开的各是一段；列表的各项之间有空行时仍算一段。
-  static List<TextPart> _paragraphs(String text) => [
-        for (final p in text.trim().split(RegExp(r'\n\s*\n(?!\s*(?:[-*+]|\d+\.)\s)'))) TextPart(p.trim()),
-      ];
-
   static List<Widget> _stack(List<Widget> children) => [
         for (final (i, child) in children.indexed)
           Padding(key: child.key, padding: EdgeInsets.only(top: i == 0 ? 0 : _near), child: child),
@@ -332,7 +434,7 @@ Future<void> showTrace(
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.m),
             child: StepTimeline(
-              trace: reply.trace,
+              trace: reply.process,
               running: false,
               citations: citations,
               onRetry: onRetry == null

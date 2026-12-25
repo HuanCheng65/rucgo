@@ -96,3 +96,30 @@ TurnEnd calls(List<(String, String, Map<String, Object?>)> list) => TurnEnd(
 
 const done = TurnEnd(toolCalls: [], finishReason: 'stop');
 
+
+var _told = 0;
+
+/// 用 `tell_user` 发出这几条，一条在流里分两截来；[last] 是发完就停。
+List<ChatDelta> tells(List<String> messages, {List<String> options = const [], bool last = true}) {
+  final written = calls([
+    for (final (i, m) in messages.indexed)
+      (
+        'tell${_told++}',
+        'tell_user',
+        {
+          'message': m,
+          if (options.isNotEmpty && i == messages.length - 1) 'options': options,
+          if (last && i == messages.length - 1) 'last': true,
+        },
+      ),
+  ]);
+  return [
+    for (final call in written.toolCalls)
+      for (final piece in [
+        call.arguments.substring(0, call.arguments.length * 4 ~/ 5),
+        call.arguments.substring(call.arguments.length * 4 ~/ 5),
+      ])
+        ToolCallWriting(id: call.id, name: call.name, piece: piece),
+    written,
+  ];
+}

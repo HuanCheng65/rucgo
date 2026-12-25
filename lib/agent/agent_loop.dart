@@ -37,6 +37,16 @@ class AgentThoughtEnded extends AgentEvent {
   const AgentThoughtEnded();
 }
 
+/// 模型正在写一条给用户的消息（`tell_user`）。[arguments] 是到现在为止写出来的参数。写完以后是一次
+/// 普通的调用，有它自己的 [StepStarted]。
+class AgentSaying extends AgentEvent {
+  const AgentSaying({required this.callId, required this.tool, required this.arguments});
+
+  final String callId;
+  final String tool;
+  final String arguments;
+}
+
 /// 开始一次工具调用。
 class StepStarted extends AgentEvent {
   const StepStarted(this.call, this.topic);

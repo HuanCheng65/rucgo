@@ -29,6 +29,15 @@ class ToolCallsBegun extends ChatDelta {
   const ToolCallsBegun();
 }
 
+/// 一个工具调用的参数又来了一截。[piece] 是新来的这一截。
+class ToolCallWriting extends ChatDelta {
+  const ToolCallWriting({required this.id, required this.name, required this.piece});
+
+  final String id;
+  final String name;
+  final String piece;
+}
+
 /// 这一次回复结束：拼好的工具调用（可能没有），以及服务端给的结束原因。
 class TurnEnd extends ChatDelta {
   const TurnEnd({required this.toolCalls, required this.finishReason, this.usage});
@@ -199,6 +208,7 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
     }
     final toolCalls = delta['tool_calls'];
     var started = false;
+    final written = <_PartialCall>{};
     if (toolCalls is List) {
       for (final raw in toolCalls) {
         if (raw is! Map<String, dynamic>) continue;
@@ -213,11 +223,21 @@ Stream<ChatDelta> parseChatStream(Stream<String> events) async* {
         if (raw['id'] case final String id when id.isNotEmpty) call.id = id;
         if (raw['function'] case final Map<String, dynamic> fn) {
           if (fn['name'] case final String name when name.isNotEmpty) call.name = name;
-          if (fn['arguments'] case final String args) call.arguments.write(args);
+          if (fn['arguments'] case final String args when args.isNotEmpty) {
+            call.arguments.write(args);
+            call.fresh.write(args);
+            written.add(call);
+          }
         }
       }
     }
     if (started) yield const ToolCallsBegun();
+    for (final call in written) {
+      if ((call.id, call.name) case (final id?, final name?)) {
+        yield ToolCallWriting(id: id, name: name, piece: '${call.fresh}');
+        call.fresh.clear();
+      }
+    }
   }
   final indices = calls.keys.toList()..sort();
   yield TurnEnd(
@@ -233,6 +253,9 @@ class _PartialCall {
   String? id;
   String? name;
   final arguments = StringBuffer();
+
+  /// [arguments] 里还没交出去的。
+  final fresh = StringBuffer();
 
   ToolCall build(int index) {
     final id = this.id, name = this.name;

@@ -7,7 +7,7 @@ import '../agents.dart';
 import '../results.dart';
 import '../tasks/task.dart' show UserWords;
 import '../tool.dart';
-import 'send_message.dart' show handedFiles;
+import 'message_agent.dart' show handedFiles;
 
 const spawnAgentName = 'spawn_agent';
 
@@ -41,7 +41,7 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
 
 用法：
 - 每次调用都启动一个新的 Agent。它看不到这段对话，也不记得以前办过的事，prompt 要写全。
-- 要继续已经启动的 Agent，用 send_message 发给它的编号，它保留着完整的上下文。
+- 要继续已经启动的 Agent，用 message_agent 发给它的编号，它保留着完整的上下文。
 - 启动后用一句话告诉用户，不用说明步骤和用时，App 会在下面显示进度。结果会作为消息发来，收到之前不要猜测结果，也不要自己再办一遍。
 - 用户看不到它发给你的结果，由你告诉用户。''';
 
@@ -94,6 +94,7 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
       files: [for (final f in handedFiles(args, context.workspace?.fileAt)) f.file],
     );
     return ToolOutput(
+      after: AfterStep.settled,
       data: {'status': 'started', 'agent_id': record.id, 'description': record.name},
       cards: [ChildCard(kind: record.type, id: record.subject, name: record.name, agent: record.id)],
     );

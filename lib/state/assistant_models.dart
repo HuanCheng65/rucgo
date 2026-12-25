@@ -8,6 +8,7 @@ import '../agent/chat.dart';
 import '../agent/agents.dart';
 import '../agent/quoted.dart';
 import '../agent/results.dart';
+import '../agent/speech.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';
 import '../agent/views.dart';
@@ -62,6 +63,7 @@ class StepView extends TraceItem {
     required this.retryable,
     this.run,
     this.retrying = false,
+    this.writes = false,
   });
 
   final ToolCall call;
@@ -69,6 +71,9 @@ class StepView extends TraceItem {
 
   /// 没取到时能不能在界面上重试，见 [AgentTool.writes]。
   final bool retryable;
+
+  /// 会改动学校系统或本机的数据，或叫别的 Agent 去办。
+  final bool writes;
 
   /// 还在执行时为空。
   final ToolRun? run;
@@ -90,9 +95,12 @@ class StepView extends TraceItem {
         ToolRun(:final error) => error == null ? 0 : 1,
       };
 
-  StepView finish(ToolRun run) => StepView(call: call, topic: topic, retryable: retryable, run: run);
+  /// 对用户说的话（见 `speech.dart`），过程里不列。
+  bool get speech => isSpeech(call.name);
 
-  StepView get retried => StepView(call: call, topic: topic, retryable: retryable, run: run, retrying: true);
+  StepView finish(ToolRun run) => StepView(call: call, topic: topic, retryable: retryable, run: run, writes: writes);
+
+  StepView get retried => StepView(call: call, topic: topic, retryable: retryable, run: run, retrying: true, writes: writes);
 }
 
 /// 用户在卡片上按下以后做成的一步（撤销预约、取消预约、提交申请），接在这一问的过程
@@ -126,7 +134,7 @@ sealed class ChatTurn {
 }
 
 class UserTurn extends ChatTurn {
-  const UserTurn(this.text, {this.sent, this.quoted});
+  const UserTurn(this.text, {this.sent, this.quoted, this.edited = false});
 
   final String text;
 
@@ -135,6 +143,9 @@ class UserTurn extends ChatTurn {
 
   /// 它回复的是哪一条。
   final QuotedMessage? quoted;
+
+  /// 发出后改过，改之前办的留在下面。
+  final bool edited;
 }
 
 enum ReplyStatus { running, done, stopped, failed }
@@ -155,6 +166,8 @@ class ReplyTurn extends ChatTurn {
     this.source,
     this.children = const [],
     this.options = const [],
+    this.posted = const [],
+    this.reactions = const {},
   });
 
   /// 不是在回答用户、由 App 里别处放进来的（`MessagePosted`）：谁放的。
@@ -165,6 +178,12 @@ class ReplyTurn extends ChatTurn {
 
   /// 其中要用户回答的，给出的选项。
   final List<String> options;
+
+  /// 放进来的分成几条说的，各是什么；[text] 是它们连起来的。
+  final List<SaidMessage> posted;
+
+  /// 用户给 [messages] 里第几条点了什么表情。
+  final Map<int, String> reactions;
 
   /// 从对话记录重开的一问：卡片的快照，与 [toolCards] 一一对应（重建出来的卡一张对一条）。
   /// 按下一张卡时，别的卡照这里的重记。当场问的为空。
@@ -201,7 +220,46 @@ class ReplyTurn extends ChatTurn {
   /// 从发问到这一问结束（答完、停下或出错）用了多久。进行中为空。
   final Duration? elapsed;
 
-  List<StepView> get steps => trace.whereType<StepView>().toList();
+  /// 对用户说的几条，按先后。用工具发的各是一条；直接写成回答的是一条，接在最后。
+  List<SaidMessage> get messages => [
+        ...said,
+        if (posted.isEmpty && text.trim().isNotEmpty) SaidMessage(text, open: status == ReplyStatus.running),
+      ];
+
+  /// [messages] 里除去直接写成回答的。
+  List<SaidMessage> get said => posted.isNotEmpty
+      ? posted
+      : [
+          for (final s in trace.whereType<StepView>())
+            if (s.call.name == tellUserName && (s.run == null || s.run!.output != null))
+              ?SaidMessage.read(s.call.arguments, open: s.run == null),
+        ];
+
+  /// 对用户说的全部，连成一份。
+  String get answer => said.isEmpty ? text : joinSaid(messages);
+
+  /// Remi 给用户那句话加的表情。
+  String? get reaction => switch (trace.lastWhere(
+        (i) => i is StepView && i.call.name == reactName && i.run?.output != null,
+        orElse: () => const NoteItem(''),
+      )) {
+        StepView(:final call) => readReaction(call.arguments),
+        _ => null,
+      };
+
+  /// 用户给第 [index] 条点了 [emoji]，为空是取消。
+  ReplyTurn reacted(int index, String? emoji) => copyWith(
+        reactions: {
+          for (final MapEntry(:key, :value) in reactions.entries)
+            if (key != index) key: value,
+          index: ?emoji,
+        },
+      );
+
+  /// 过程里要列出来的。
+  List<TraceItem> get process => [for (final i in trace) if (!(i is StepView && i.speech)) i];
+
+  List<StepView> get steps => [for (final i in trace) if (i is StepView && !i.speech) i];
 
   /// 这一问里各段思考加起来的时长，只算想完了的。
   Duration get thoughtTime =>
@@ -253,6 +311,7 @@ class ReplyTurn extends ChatTurn {
     AskView? ask,
     AgentLimit? limit,
     Duration? elapsed,
+    Map<int, String>? reactions,
   }) =>
       ReplyTurn(
         text: text ?? this.text,
@@ -269,6 +328,8 @@ class ReplyTurn extends ChatTurn {
         source: source,
         children: children,
         options: options,
+        posted: posted,
+        reactions: reactions ?? this.reactions,
       );
 
   ReplyTurn withRestored(List<CardSnapshot> snapshots) => ReplyTurn(
@@ -286,6 +347,8 @@ class ReplyTurn extends ChatTurn {
         source: source,
         children: children,
         options: options,
+        posted: posted,
+        reactions: reactions,
       );
 }
 

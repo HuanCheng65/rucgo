@@ -21,13 +21,13 @@ import '../../agent/chat.dart';
 import '../../agent/agent_line.dart' show AgentLine, agentSection;
 import '../../agent/agents.dart' show AgentOutbox;
 import '../../agent/llm_client.dart';
-import '../../agent/results.dart' show StepTopic, ToolImage, ToolOutput, UnknownTopic;
+import '../../agent/results.dart' show AfterStep, StepTopic, ToolImage, ToolOutput, UnknownTopic;
 import '../../agent/sse.dart';
 import '../../agent/tool.dart' show ImageSupport, StepSink, ToolHost, ToolRun;
 import '../../state/chat_log.dart';
 import '../../agent/tool.dart' show ToolArgs, ToolArgumentError, ToolUnavailable;
 import '../../agent/tools/ask_user.dart';
-import '../../agent/tools/send_message.dart';
+import '../../agent/tools/message_agent.dart';
 import 'tools.dart';
 
 sealed class BuildEvent {
@@ -190,7 +190,7 @@ class BuildSession {
       s.name == BuildTools.finishName
           ? ToolSpec(name: s.name, description: '${s.description}summary 会作为结果发给 main，不用再另发消息。', parameters: s.parameters)
           : s,
-    const SendMessageTool().spec,
+    const MessageAgentTool().spec,
   ];
 
   /// 模型能不能看图（与 Remi 共用同一份记录）：带图被拒时去掉图重发并记下。
@@ -262,7 +262,7 @@ class BuildSession {
             yield BuildText(text);
           case AgentReasoning(:final text):
             yield BuildThinking(text);
-          case AgentThoughtEnded() || AgentRoundSkipped():
+          case AgentThoughtEnded() || AgentRoundSkipped() || AgentSaying():
             break;
           case AgentRetrying(:final attempt, :final delay):
             yield BuildRetrying(attempt, delay);
@@ -352,7 +352,7 @@ class BuildSession {
       },
       BuildTools.todoName => '更新步骤',
       BuildTools.finishName => '交付',
-      sendMessageName => '告诉主对话',
+      messageAgentName => '告诉主对话',
       _ => tool,
     };
   }
@@ -411,7 +411,7 @@ class _BuildHost implements ToolHost {
       result = const BuildToolResult('参数不是合法的 JSON 对象，请按工具的参数格式重新调用。', ok: false);
     } else if (call.name == AskUserTool.toolName) {
       result = BuildToolResult(AskUserTool.refusal(ToolArgs(args)), ok: false);
-    } else if ((call.name, outbox) case (sendMessageName, final outbox?)) {
+    } else if ((call.name, outbox) case (messageAgentName, final outbox?)) {
       try {
         result = BuildToolResult(await sendWith(outbox(), ToolArgs(args)));
       } on ToolArgumentError catch (e) {
@@ -430,7 +430,7 @@ class _BuildHost implements ToolHost {
     return ToolRun(
       content: result.text,
       failure: result.ok ? null : result.text,
-      ends: result.finished != null,
+      after: result.finished == null ? AfterStep.read : AfterStep.end,
       output: result.shots.isEmpty
           ? null
           : ToolOutput(data: null, images: [

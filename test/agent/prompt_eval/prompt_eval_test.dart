@@ -22,6 +22,7 @@ import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/memory.dart';
 import 'package:rucgo/capabilities/general/files.dart' show MemoryFileArea;
+import 'package:rucgo/agent/speech.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tool.dart';
@@ -123,6 +124,7 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
         words: [for (final (j, w) in c.say.indexed) if (j <= i) UserWords(text: w, at: testNow.add(Duration(minutes: 2 * j)))],
       );
       final text = StringBuffer();
+      final said = <String>[];
       final started = <String, ToolCall>{};
       final loop = AgentLoop(model: model, tools: _box(context, prompt), maxRounds: 12);
       await for (final e in loop.run([...history], cancelled: Completer<void>().future).timeout(const Duration(minutes: 4))) {
@@ -132,9 +134,11 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
           case StepStarted(:final call):
             started[call.id] = call;
             text.clear();
+            // 启用 Remi Ally 时用工具发的才是回答，直接写的只在一条都没发时算。
+            if (call.name == tellUserName) said.add(SaidMessage.read(call.arguments)?.text ?? '');
           case StepFinished(:final callId, :final run):
             final call = started[callId]!;
-            out.result.tools.add(call.name);
+            if (!isSpeech(call.name)) out.result.tools.add(call.name);
             if (run.failure != null) out.failures++;
             if (call.name == 'booking_cancel' && run.failure == null && call.arguments.contains('bk_')) world.cancelAsked = true;
             final inner = callId.contains('~') ? '↳ ' : '';
@@ -155,8 +159,9 @@ Future<_Outcome> _run(ChatModel model, EvalCase c, int round) async {
             break;
         }
       }
-      out.result.answers.add('$text');
-      out.transcript.writeln('## 回答\n\n$text\n');
+      final answer = [...said, if (said.isEmpty || asked != null) '$text'].join('\n\n');
+      out.result.answers.add(answer);
+      out.transcript.writeln('## 回答\n\n$answer\n');
     }
     if (base.fillings.open(World.matterId) case final f?) {
       out.result.filled = {for (final x in f.fields) x.label: f.textOf(x) ?? ''};

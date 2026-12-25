@@ -62,7 +62,7 @@ Future<({String body, List<({int start, int end})>? changed})> reviseMail(
         out.clear();
       case TurnEnd():
         ended = true;
-      case ReasoningDelta() || ToolCallsBegun():
+      case ReasoningDelta() || ToolCallsBegun() || ToolCallWriting():
         break;
     }
   }

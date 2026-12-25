@@ -8,7 +8,7 @@
 library;
 
 import '../agent/actions.dart';
-import '../agent/agent_loop.dart' show AgentLimit;
+import '../agent/agent_loop.dart' show AgentLimit, AgentSaying;
 import '../agent/attachments.dart';
 import '../agent/chat.dart';
 import '../agent/agents.dart';
@@ -17,10 +17,11 @@ import '../agent/followups.dart';
 import '../agent/intent_check.dart' show CheckRecord;
 import '../agent/quoted.dart';
 import '../agent/results.dart';
+import '../agent/speech.dart';
 import '../agent/tasks/task.dart' show UserWords;
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart' show ToolRun;
-import '../agent/tools/format.dart' show hm, ymd;
+import '../agent/tools/format.dart' show clip, hm, ymd;
 import '../agent/views.dart';
 import 'assistant_models.dart';
 
@@ -33,14 +34,85 @@ sealed class ChatEvent {
 
 /// 用户问了一句，新的一问开始。[asked] 不为空时，这句话是回答 Remi 的那个提问。
 class QuestionSent extends ChatEvent {
-  const QuestionSent(super.at, this.question, {this.asked, this.sent, this.quoted});
+  const QuestionSent(super.at, this.question, {this.asked, this.sent, this.quoted, this.edits = false});
 
   /// 只发了文件时是空串。
   final String question;
   final Sent? sent;
   final QuotedMessage? quoted;
   final String? asked;
+
+  /// 用户把上一句改成了这一句，而那一句已经办过事：之前的都留着，接着改办。
+  final bool edits;
 }
+
+/// 用户改了最后那一句，还没办过事：那一问当作没有问过。接着是改过的 [QuestionSent]。
+class QuestionRewound extends ChatEvent {
+  const QuestionRewound(super.at, {required this.history, required this.words, required this.notes});
+
+  /// 问那一句之前，发给模型的历史、用户说过的话与还没告诉模型的事。
+  final List<ChatMessage> history;
+  final List<UserWords> words;
+  final List<String> notes;
+}
+
+/// 用户给 Remi 的一条消息点了表情，或取消了。
+class MessageReacted extends ChatEvent {
+  const MessageReacted(super.at, {required this.of, required this.index, required this.about, this.emoji, this.before, this.source});
+
+  factory MessageReacted.of(ReactedEntry e) =>
+      MessageReacted(e.at, of: e.of, index: e.index, about: e.about, emoji: e.emoji, source: e.source);
+
+  /// 哪一条：那一问（[ReplyTurn.started]）的第几条（[ReplyTurn.messages]）。
+  final DateTime of;
+  final int index;
+
+  /// 那一条的开头。
+  final String about;
+
+  /// 那一条是谁主动发的，见 [ReplyTurn.source]。
+  final String? source;
+
+  /// 为空是取消。
+  final String? emoji;
+
+  /// 原来点的是什么。
+  final String? before;
+
+  ReactedEntry get entry => ReactedEntry(at, of: of, index: index, about: about, emoji: emoji, source: source);
+
+  /// 告诉模型的话。表情只表示态度，不能当成同意办理。
+  String _note(String emoji) => '用户给你的这条消息点了 $emoji：「$about」。${emoji == dislike && source != null ? '这类内容以后少提。' : ''}'
+      '点表情不代表同意办理。';
+
+  /// [notes] 是还没告诉模型的事：没来得及说的改掉，说过的补一句。
+  List<String> over(List<String> notes) {
+    final said = before == null ? -1 : notes.indexOf(_note(before!));
+    return [
+      for (final (i, n) in notes.indexed) if (i != said) n,
+      if (emoji case final emoji?) _note(emoji) else if (said < 0) '用户取消了给这条消息点的表情：「$about」。',
+    ];
+  }
+
+  static const dislike = '👎';
+}
+
+/// 用户给 [reply] 里第 [index] 条点 [emoji]；原来点的就是它时取消。
+MessageReacted reactionTo(DateTime at, ReplyTurn reply, int index, String emoji) {
+  final before = reply.reactions[index];
+  return MessageReacted(
+    at,
+    of: reply.started!,
+    index: index,
+    about: clip(stripCites(hideComponentTags(reply.messages[index].text)).replaceAll(RegExp(r'\s+'), ' ').trim(), _aboutChars),
+    source: reply.source,
+    emoji: before == emoji ? null : emoji,
+    before: before,
+  );
+}
+
+/// 点了表情的那一条记多长的开头。
+const _aboutChars = 60;
 
 /// 自动任务在后台醒了一次：没有用户的话，新的一问照样开始。
 class WokenUp extends ChatEvent {
@@ -186,6 +258,7 @@ class MessagePosted extends ChatEvent {
     this.children = const [],
     this.options = const [],
     this.received = '',
+    this.messages = const [],
   });
 
   factory MessagePosted.of(PostedEntry e) => MessagePosted(
@@ -196,6 +269,7 @@ class MessagePosted extends ChatEvent {
         children: e.children,
         options: e.options,
         received: e.received,
+        messages: e.messages,
       );
 
   final String source;
@@ -205,13 +279,17 @@ class MessagePosted extends ChatEvent {
   final List<String> options;
   final String received;
 
+  /// 分成几条说的，各是什么；[text] 是它们连起来的。只有一条、没有按钮时可以不给。
+  final List<SaidMessage> messages;
+
   String get modelNote => [
         if (received.isNotEmpty) received,
         if (text.isEmpty)
           '${ymd(at)} ${hm(at)} 你看了上面的消息，没有告诉用户。'
         else ...[
           '${ymd(at)} ${hm(at)} 你在这段对话里主动发给用户一条（不是用户问的）：\n$text',
-          if (options.isNotEmpty) '给出的选项：${options.join('、')}',
+          for (final options in [options, for (final m in messages) m.options])
+            if (options.isNotEmpty) '给出的选项：${options.join('、')}',
           for (final c in children)
             '说的是「${c.name}」${c.agent == null ? '' : '（${c.agent}）'}${switch (c.outcome) {
               ChildOutcome.done => '',
@@ -242,13 +320,16 @@ class PluginRecorded extends ChatEvent {
 
 /// 重开旧对话：以前答完的一问。
 class TurnRestored extends ChatEvent {
-  const TurnRestored(super.at, this.question, this.reply, {this.asked, this.sent, this.quoted});
+  const TurnRestored(super.at, this.question, this.reply, {this.asked, this.sent, this.quoted, this.edits = false});
 
   final String question;
   final Sent? sent;
   final QuotedMessage? quoted;
   final ReplyTurn reply;
   final String? asked;
+
+  /// 同 [QuestionSent.edits]。
+  final bool edits;
 }
 
 /// 打开任务对话：任务卡、后台那几次、以前接着问的。核对记录与原话由任务自己的记录重建，
@@ -270,9 +351,9 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
   var turn = 0;
   for (final e in log) {
     switch (e) {
-      case ChatTurnEntry(:final at, :final question, :final asked, :final quoted, files: final sent):
+      case ChatTurnEntry(:final at, :final question, :final asked, :final quoted, :final edits, files: final sent):
         events.add(TurnRestored(at, question, replies[turn++],
-            asked: asked, quoted: quoted, sent: files == null || sent.isEmpty ? null : Sent(files, sent)));
+            asked: asked, edits: edits, quoted: quoted, sent: files == null || sent.isEmpty ? null : Sent(files, sent)));
       case TaskMessagesEntry(:final at, :final messages):
         events.add(MessagesCommitted(at, messages));
       case TaskCompactedEntry(:final at, :final messages):
@@ -281,7 +362,9 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
         events.addAll(pluginEvents([e]));
       case final PostedEntry posted:
         events.add(MessagePosted.of(posted));
-      case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry():
+      case final ReactedEntry reacted:
+        events.add(MessageReacted.of(reacted));
+      case TaskDoneEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || ChatRewoundEntry():
         break;
       case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || BuildRoundEntry():
         throw StateError('主对话的记录里不该有自动任务或制作页的条目');
@@ -295,9 +378,9 @@ List<ChatEvent> eventsOf(List<TaskLogEntry> log, {required List<ReplyTurn> repli
   return events;
 }
 
-/// 最后一件事的时刻。插件自己记的不算：对话没有往前走。
+/// 最后一件事的时刻。插件自己记的、点的表情不算：对话没有往前走。
 DateTime? lastMoved(List<ChatEvent> events) =>
-    events.where((e) => e is! PluginRecorded && !(e is MessagePosted && e.text.isEmpty)).lastOrNull?.at;
+    events.where((e) => e is! PluginRecorded && e is! MessageReacted && !(e is MessagePosted && e.text.isEmpty)).lastOrNull?.at;
 
 /// 记录里插件记的那些事。
 List<PluginRecorded> pluginEvents(List<TaskLogEntry> log) => [
@@ -329,6 +412,29 @@ class ChatLog {
     if (!_states.containsKey(view)) _states[view] = _events.fold<S>(view.initial, view.fold);
     return _states[view] as S;
   }
+
+  /// 头 [count] 件事时的样子，现算。
+  S before<S>(ChatView<S> view, int count) => _events.take(count).fold<S>(view.initial, view.fold);
+
+  /// 撤回最后一问要的。那一问之后又有别的话、记录里找不到它发出的消息时为空：退不回去。
+  QuestionRewound? rewind(DateTime at) {
+    final asked = _events.lastIndexWhere((e) => e is QuestionSent || e is TurnRestored);
+    if (asked < 0 || _events.skip(asked + 1).any((e) => e is MessagePosted && e.text.isNotEmpty)) return null;
+    // 重开的一问，发给模型的消息排在它前面，上一问的后面。
+    final from = _events[asked] is QuestionSent
+        ? asked
+        : _events.indexWhere(
+            (e) => e is MessagesCommitted || e is HistoryReplaced,
+            _events.take(asked).toList().lastIndexWhere((e) => e is TurnRestored || e is QuestionSent) + 1,
+          );
+    if (from < 0 || from > asked) return null;
+    // 那一问带去的几件事，退回以后又是还没说的；之后才有的照留。
+    final notes = _events
+        .skip(asked + 1)
+        .where((e) => e is ModelNoteAdded || (e is MessageReacted && e.of.isBefore(_events[asked].at)))
+        .fold(before(pendingNotesView, from), pendingNotesView.fold);
+    return QuestionRewound(at, history: before(historyView, from), words: before(wordsView, from), notes: notes);
+  }
 }
 
 /// 发给模型的历史，不含系统提示。
@@ -344,7 +450,7 @@ class _HistoryView implements ChatView<List<ChatMessage>> {
   List<ChatMessage> fold(List<ChatMessage> state, ChatEvent event) => switch (event) {
         QuestionPosted(:final message, :final before, :final after) => [...state, ...before, message, ...after],
         MessagesCommitted(:final messages) => [...state, ...messages],
-        HistoryReplaced(:final messages) => messages,
+        HistoryReplaced(:final messages) || QuestionRewound(history: final messages) => messages,
         _ => state,
       };
 }
@@ -377,6 +483,7 @@ class _WordsView implements ChatView<List<UserWords>> {
         QuestionSent(:final at, :final question, :final asked) ||
         TurnRestored(:final at, :final question, :final asked) =>
           [...state, UserWords(text: question, at: at, question: asked)],
+        QuestionRewound(:final words) => words,
         MessageHeard(message: AgentMessage(:final words?)) => [...state, words],
         _ => state,
       };
@@ -395,9 +502,11 @@ class _PendingNotesView implements ChatView<List<String>> {
   List<String> fold(List<String> state, ChatEvent event) => switch (event) {
         ModelNoteAdded(:final note) => [...state, note],
         MessagePosted(:final modelNote) => [...state, modelNote],
+        MessageReacted() => event.over(state),
+        QuestionRewound(:final notes) => notes,
         // 重开时：在这一问之前放进来的，那时已经随它告诉模型了。
         TurnRestored(:final reply) when reply.status != ReplyStatus.failed => const [],
-        QuestionPosted(:final reported) when reported > 0 => state.sublist(reported),
+        QuestionPosted(:final reported) when reported > 0 => state.skip(reported).toList(),
         _ => state,
       };
 }
@@ -408,7 +517,16 @@ class _PendingNotesView implements ChatView<List<String>> {
 /// 给了 [into] 就接在它后面。
 CheckRecord checkRecordOf(ChatLog log, {CheckRecord? into}) {
   final record = into ?? CheckRecord();
+  // 改过、作废了的那几问不算。
+  final events = <ChatEvent>[];
   for (final e in log._events) {
+    if (e is QuestionRewound) {
+      events.removeAt(events.lastIndexWhere((e) => e is QuestionSent || e is TurnRestored));
+    } else {
+      events.add(e);
+    }
+  }
+  for (final e in events) {
     if (e case IntentDone(:final intent)) {
       record.done(intent);
     } else {
@@ -421,7 +539,9 @@ CheckRecord checkRecordOf(ChatLog log, {CheckRecord? into}) {
 /// [event] 里有用户的话就记进核对记录。
 void recordWords(CheckRecord record, ChatEvent event) {
   for (final w in wordsView.fold(const [], event)) {
-    if (w.question case final asked?) {
+    if (event case QuestionSent(edits: true) || TurnRestored(edits: true)) {
+      record.userSaid('（把前面最后一句改成了下面这句，以这句为准）\n${w.text}', at: w.at);
+    } else if (w.question case final asked?) {
       record.answered(question: asked, answer: w.text, at: w.at);
     } else {
       record.userSaid(w.text, at: w.at);
@@ -455,7 +575,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
 
     switch (event) {
       case QuestionSent(:final at, :final question, :final sent, :final quoted):
-        return [...state, UserTurn(question, sent: sent, quoted: quoted), ReplyTurn(started: at)];
+        return [..._ask(state, UserTurn(question, sent: sent, quoted: quoted), edits: event.edits), ReplyTurn(started: at)];
       case WokenUp(:final at):
         return [...state, ReplyTurn(started: at)];
       case QuestionPosted(:final answers?):
@@ -473,7 +593,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
       case NoteRecorded(:final text):
         return trace(NoteItem(text));
       case ToolCalled(:final call, :final topic, :final retryable):
-        return trace(StepView(call: call, topic: topic, retryable: retryable));
+        return trace(StepView(call: call, topic: topic, retryable: retryable, writes: !retryable && !isSpeech(call.name)));
       case ToolReturned(:final callId, :final run, :final turn):
         return step(turn, callId, (s) => s.finish(run));
       case ToolRetried(:final callId, :final turn):
@@ -494,8 +614,15 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         if (i < 0 || state[i] is! ReplyTurn) return state;
         return [...state]..[i] = _recard(state[i] as ReplyTurn, action);
       case TurnRestored(:final question, :final reply, :final sent, :final quoted):
-        return [...state, UserTurn(question, sent: sent, quoted: quoted), reply];
-      case MessagePosted(:final at, :final source, :final text, :final children, :final options):
+        return [..._ask(state, UserTurn(question, sent: sent, quoted: quoted), edits: event.edits), reply];
+      case QuestionRewound():
+        return state.sublist(0, state.lastIndexWhere((t) => t is UserTurn));
+      case MessageReacted(:final of, :final index, :final emoji):
+        final i = state.lastIndexWhere((t) => t is ReplyTurn && t.started == of);
+        if (i < 0) return state;
+        final reply = state[i] as ReplyTurn;
+        return [...state]..[i] = reply.reacted(index, emoji);
+      case MessagePosted(:final at, :final source, :final text, :final children, :final options, :final messages):
         if (text.isEmpty) return state;
         return [
           ...state,
@@ -506,6 +633,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
             source: source,
             children: children,
             options: options,
+            posted: messages,
           ),
         ];
       case TaskTurnsRestored(:final turns):
@@ -522,7 +650,22 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
     }
   }
 
+  /// 新的一句；[edits] 是改上一句的，原来那条换成它，办过的留在下面。
+  static List<ChatTurn> _ask(List<ChatTurn> state, UserTurn turn, {required bool edits}) {
+    final i = edits ? state.lastIndexWhere((t) => t is UserTurn) : -1;
+    if (i < 0) return [...state, turn];
+    return [...state]..[i] = UserTurn(turn.text, sent: turn.sent, quoted: turn.quoted, edited: true);
+  }
+
   static ReplyTurn _ended(ReplyTurn r, TurnEnded e) {
+    // 已经用工具说过了，最后直接写的字不再给用户看，收进过程。
+    final note = e.text.trim();
+    if (note.isNotEmpty && r.ask == null && _spoken(r)) {
+      return _ended(
+        r.copyWith(trace: [...r.trace, NoteItem(note)]),
+        TurnEnded(e.at, e.status, error: e.error, limit: e.limit),
+      );
+    }
     final elapsed = switch (r.started) {
       final from? => e.at.difference(from),
       null => null,
@@ -545,7 +688,7 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
         );
       case ReplyStatus.done:
         if (r.ask case final ask?) return r.copyWith(text: ask.question, status: e.status, elapsed: elapsed);
-        final (text, trace) = _recoverAnswer(e.text, r.trace);
+        final (text, trace) = r.said.isEmpty ? _recoverAnswer(e.text, r.trace) : (e.text, r.trace);
         final split = splitSuggestions(text);
         return r.copyWith(
           text: split.text,
@@ -556,6 +699,17 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
           elapsed: elapsed,
         );
     }
+  }
+
+  /// 查完最后一样东西以后，是不是用工具对用户说过话了。只加了表情、又在旁边写了像是回答的一段，不算。
+  static bool _spoken(ReplyTurn r) {
+    final last = r.trace.lastIndexWhere((i) => i is StepView && i.speech && i.run?.output != null);
+    if (last < 0) return false;
+    final read = r.trace.skip(last + 1).any(
+          (i) => i is StepView && !i.speech && i.run != null && (i.run!.output?.after ?? AfterStep.read) == AfterStep.read,
+        );
+    if (read) return false;
+    return r.said.isNotEmpty || !r.trace.any((i) => i is NoteItem && _answerLike(i.text));
   }
 
   /// 重开的一问：卡都是重建的，一张对一条快照；按下的那一张重记。
@@ -614,19 +768,31 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
 
 /// 正在输出、还没定下来的部分：这一轮说的话与正在想的那段。画的时候叠在最后一问上。
 class ReplyDraft {
-  const ReplyDraft({this.text = '', this.thought});
+  const ReplyDraft({this.text = '', this.thought, this.saying = const []});
 
   final String text;
 
   /// 还没结束的那段思考。
   final ThoughtItem? thought;
 
+  /// 正在写的几条给用户的消息。
+  final List<AgentSaying> saying;
+
   List<ChatTurn> over(List<ChatTurn> turns) {
-    if (text.isEmpty && thought == null) return turns;
+    if (text.isEmpty && thought == null && saying.isEmpty) return turns;
     final reply = turns.last as ReplyTurn;
     return [
       ...turns.take(turns.length - 1),
-      reply.copyWith(text: text.isEmpty ? null : text, trace: [...reply.trace, ?thought]),
+      reply.copyWith(text: text.isEmpty ? null : text, trace: [
+        ...reply.trace,
+        ?thought,
+        for (final s in saying)
+          StepView(
+            call: ToolCall(id: s.callId, name: s.tool, arguments: s.arguments),
+            topic: const SpeechTopic(),
+            retryable: false,
+          ),
+      ]),
     ];
   }
 }

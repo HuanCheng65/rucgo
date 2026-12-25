@@ -67,12 +67,36 @@ class ChatDockItem extends StatelessWidget {
       );
 }
 
+/// 输入条上沿那一行写什么：图标、一句话，与叉。[cancel] 是叉叫什么，读屏用。
+typedef OverInput = ({IconData icon, String label, String cancel, VoidCallback onCancel});
+
+/// 刚做的一件事有什么结果，浮在输入条上方，过一会儿自己收起。
+class ChatNotice extends StatelessWidget {
+  const ChatNotice(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        heightFactor: 1,
+        child: Semantics(
+          liveRegion: true,
+          child: DecoratedBox(
+            decoration: ShapeDecoration(color: context.colors.textPrimary, shape: const StadiumBorder()),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2, vertical: Gap.s + 2),
+              child: Text(text, style: context.type.label.copyWith(color: context.colors.background)),
+            ),
+          ),
+        ),
+      );
+}
+
 /// 输入条里的「正在回复哪一条」。
 class QuotedBar extends StatelessWidget {
-  const QuotedBar({super.key, required this.label, required this.onCancel});
+  const QuotedBar(this.over, {super.key});
 
-  final String label;
-  final VoidCallback onCancel;
+  final OverInput over;
 
   @override
   Widget build(BuildContext context) {
@@ -84,17 +108,17 @@ class QuotedBar extends StatelessWidget {
         padding: const EdgeInsetsDirectional.only(start: Gap.l + 2, end: Gap.xs + 2),
         child: Row(
           children: [
-            Icon(Icons.reply_rounded, size: 16, color: c.textSecondary),
+            Icon(over.icon, size: 16, color: c.textSecondary),
             const SizedBox(width: Gap.s),
             Expanded(
-              child: Text(label, style: context.type.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              child: Text(over.label, style: context.type.label, maxLines: 1, overflow: TextOverflow.ellipsis),
             ),
             IconButton(
-              tooltip: L10n.of(context).messageQuoteCancel,
+              tooltip: over.cancel,
               constraints: const BoxConstraints.tightFor(width: 44, height: 44),
               padding: EdgeInsets.zero,
               icon: Icon(Icons.close_rounded, size: 16, color: c.textSecondary),
-              onPressed: onCancel,
+              onPressed: over.onCancel,
             ),
           ],
         ),

@@ -45,7 +45,8 @@ class ChatFrame extends ConsumerStatefulWidget {
     this.hint,
     this.dock,
     this.latestAside = false,
-    this.quoted,
+    this.over,
+    this.notice,
   });
 
   final ChatScroll scroll;
@@ -90,8 +91,11 @@ class ChatFrame extends ConsumerStatefulWidget {
   /// 「回到最新」放在右边，不居中。
   final bool latestAside;
 
-  /// 正在回复的那一条：写什么，点叉调什么。
-  final ({String label, VoidCallback onCancel})? quoted;
+  /// 这一句是回复哪一条、是在改刚发的那句：输入条上沿的一行。
+  final OverInput? over;
+
+  /// 输入条上方居中的一句提示，说完就收起。
+  final String? notice;
   final ValueChanged<String> onSend;
   final VoidCallback onStop;
 
@@ -165,15 +169,15 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
         ),
       );
 
-  /// 输入条里、字上面的几样：正在回复的那一条，选好的照片和文件。
+  /// 输入条里、字上面的几样：[ChatFrame.over]，选好的照片和文件。
   Widget? _top(ChatInput input) {
-    final quoted = widget.quoted;
-    if (quoted == null && input.files.isEmpty) return null;
+    final over = widget.over;
+    if (over == null && input.files.isEmpty) return null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (quoted != null) QuotedBar(label: quoted.label, onCancel: quoted.onCancel),
+        if (over != null) QuotedBar(over),
         if (input.files.isNotEmpty) PendingFilesView(files: input.files),
       ],
     );
@@ -316,6 +320,19 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                   // 无需额外叠层。
                   if (ready && !empty)
                     Positioned(left: 0, right: 0, bottom: 0, height: reserved + Gap.xl, child: const RucBottomFade()),
+                  if (ready)
+                    Positioned(
+                      left: floatInset,
+                      right: floatInset,
+                      bottom: barBottom + composer + Gap.l + (widget.dock == null ? 0 : dockHeight + Gap.xs),
+                      child: RucSwitcher(
+                        alignment: Alignment.bottomCenter,
+                        child: switch (widget.notice) {
+                          final notice? => ChatNotice(notice, key: ValueKey(notice)),
+                          null => const SizedBox(key: ValueKey('none')),
+                        },
+                      ),
+                    ),
                   if (ready)
                     Positioned(
                       left: floatInset,

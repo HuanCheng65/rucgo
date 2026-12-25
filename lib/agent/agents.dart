@@ -353,7 +353,7 @@ const agentMessage = Method<AgentMessage, MessageReceipt?>(
 /// 发的一方工作区里的一个文件：它自己用的路径，与在磁盘上的位置。
 typedef HandedFile = ({String path, File file});
 
-/// 发消息的口子，send_message 用它。
+/// 发消息的口子，message_agent 用它。
 abstract interface class AgentOutbox {
   /// 返回告诉模型的一句话。[words] 是用户刚说的原话，用不用由收信的一方定。发不出去抛
   /// `ToolArgumentError`、`ToolUnavailable`。

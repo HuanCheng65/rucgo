@@ -11,6 +11,7 @@ import '../agent/agent_session.dart' show AgentSession;
 import '../agent/chat.dart' show ChatMessage;
 import '../agent/chat_store.dart';
 import '../agent/agents.dart';
+import '../agent/speech.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tools/ask_user.dart' show AskUserTool;
 import '../agent/tools/format.dart' show two;
@@ -127,13 +128,14 @@ class Conversations {
   /// 哪一段，不给就接在最近那段后面（该另起一段时另起）。那段正在回答时，等答完再接上。
   ///
   /// [children] 是这一条说的几件单独办的事，[options] 是其中要用户回答的选项，[received] 是 Remi 收到
-  /// 什么才说了这一条。[text] 为空的只让模型记得 [received]，界面上不显示，也不为它另起一段。
+  /// 什么才说了这一条。分成几条说的给 [messages]，不给 [text]。[text] 为空的只让模型记得 [received]，界面上不显示，也不为它另起一段。
   ///
   /// 返回放进了哪一段。用户关了「保存对话记录」、又没有开着的对话时没有地方放，为空。
   Future<String?> post({
     required String source,
     required String key,
-    required String text,
+    String? text,
+    List<SaidMessage> messages = const [],
     String? to,
     List<ChildPart> children = const [],
     List<String> options = const [],
@@ -145,7 +147,8 @@ class Conversations {
                 at,
                 source: source,
                 key: key,
-                text: text,
+                text: text ?? joinSaid(messages),
+                messages: messages,
                 children: children,
                 options: options,
                 received: received,
@@ -200,6 +203,7 @@ class Conversations {
       children: message.children,
       options: message.options,
       received: message.received,
+      messages: message.messages,
     ));
     if (silent) return target;
     _ref.invalidate(chatListProvider);

@@ -42,6 +42,11 @@ class ToldOpening {
   final _blocks = <String, Map<String, OpeningFact>>{};
   var _told = false;
 
+  /// 此刻的一份，之后各说各的。
+  ToldOpening copy() => ToldOpening()
+    .._told = _told
+    .._blocks.addAll({for (final MapEntry(:key, :value) in _blocks.entries) key: {...value}});
+
   /// 说过的有哪几段。
   Set<String> get tags => {..._blocks.keys};
 

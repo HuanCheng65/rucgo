@@ -8,7 +8,7 @@ import 'package:rucgo/agent/agent_line.dart';
 import 'package:rucgo/agent/agents.dart';
 import 'package:rucgo/agent/tasks/task.dart' show UserWords;
 import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/agent/tools/send_message.dart';
+import 'package:rucgo/agent/tools/message_agent.dart';
 import 'package:rucgo/state/json_records.dart';
 import 'package:rucgo/state/outgoing.dart';
 
@@ -29,7 +29,7 @@ void main() {
     test('途中发的在接着办时送出；最后一条是结论，留给停下时', () {
       run
         ..send('main', '310 约满了，改查 410')
-        ..onStep('send_message');
+        ..onStep('message_agent');
       expect(told, isEmpty);
       run.onStep('space_search');
       expect(told, [('310 约满了，改查 410', 1)]);
@@ -78,7 +78,7 @@ void main() {
       expect(sent.remind('办好了'), isFalse);
     });
 
-    test('send_message：只能发给 main，to 与 message 都要写；用户正看着时用不上', () async {
+    test('message_agent：只能发给 main，to 与 message 都要写；用户正看着时用不上', () async {
       expect(await sendWith(run, ToolArgs({'message': '已约下', 'to': 'main'})), '已发给 main。');
       expect(run.last()?.text, '已约下');
       expect(() => sendWith(run, ToolArgs({'message': '你好', 'to': 'b001'})), throwsA(isA<ToolArgumentError>()));

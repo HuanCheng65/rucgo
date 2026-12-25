@@ -72,6 +72,12 @@ class ChatLogWriter {
       case HistoryReplaced(:final at, :final messages):
         append(TaskCompactedEntry(at, messages));
         _unsaved = const [];
+      case QuestionRewound(:final at, :final history):
+        append(ChatRewoundEntry(at));
+        append(TaskCompactedEntry(at, history));
+        _unsaved = const [];
+      case MessageReacted(:final entry):
+        append(entry);
       case IntentDone(:final at, :final intent):
         if (kind == LoggedChat.assistant) append(TaskDoneEntry(at, intent));
       case TurnEnded(:final at, :final status):
@@ -85,7 +91,7 @@ class ChatLogWriter {
               at,
               question: _question!.question,
               files: _question!.sent?.files ?? const [],
-              answer: stripCites(reply().text).trim(),
+              answer: stripCites(reply().answer).trim(),
             ));
           case LoggedChat.task || LoggedChat.messagesOnly:
             break;
@@ -98,7 +104,7 @@ class ChatLogWriter {
         if (kind == LoggedChat.assistant && turn is ReplyTurn && turn.status != ReplyStatus.running) _cards(at, turn);
       case PluginRecorded(:final at, :final plugin, kind: final event, :final data):
         append(PluginEntry(at, plugin: plugin, event: event, data: data));
-      case MessagePosted(:final at, :final source, :final key, :final text, :final children, :final options, :final received):
+      case MessagePosted(:final at, :final source, :final key, :final text, :final children, :final options, :final received, :final messages):
         if (kind == LoggedChat.assistant) {
           append(PostedEntry(
             at,
@@ -108,6 +114,7 @@ class ChatLogWriter {
             children: children,
             options: options,
             received: received,
+            messages: messages,
           ));
         }
       case WokenUp() ||
@@ -149,7 +156,8 @@ class ChatLogWriter {
       asked: _question!.asked,
       files: _question!.sent?.files ?? const [],
       quoted: _question!.quoted,
-      answer: stripCites(reply.text).trim(),
+      edits: _question!.edits,
+      answer: stripCites(reply.answer).trim(),
       headline: traceHeadline(l10n, steps),
       steps: [for (final s in steps) stepDone(l10n, s.topic)],
       cards: cards,

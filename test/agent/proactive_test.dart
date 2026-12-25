@@ -27,6 +27,7 @@ import 'package:rucgo/state/academic.dart';
 import 'package:rucgo/state/activities.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/chat_log.dart' show MessageReacted;
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/hall_history.dart';
@@ -187,7 +188,9 @@ void main() {
 
   Future<void> make(List<String> answers, {bool save = true, List<MailTask>? mail}) async {
     model = ScriptedModel([
-      for (final a in answers) [TextDelta(a), done],
+      // 「无」是没用工具发消息、直接停下。
+      for (final a in answers)
+        if (a == '无') [TextDelta(a), done] else tells(a.split('\n\n')),
     ]);
     store = AllyChatStore();
     port = FakeNotifications();
@@ -277,6 +280,33 @@ void main() {
     for (final part in ['2026-12-24（周四）07:06', '不喜欢早起', '周五讨论找个地方', '没办完：周五讨论还没定地点']) {
       expect(request[1].content, contains(part));
     }
+  });
+
+  test('简报没用工具发、直接写了：照样放进对话，算一条', () async {
+    await make([]);
+    model.script.add([const TextDelta('今天只有上午一节课。\n\n下午空着。'), done]);
+    await pass();
+    now = DateTime(2026, 12, 24, 7, 6);
+    await pass();
+    expect([for (final m in (await posted()).single.messages) m.text], ['今天只有上午一节课。\n\n下午空着。']);
+  });
+
+  test('点过 👎 的简报写进资料，取消了的、别的表情不写', () async {
+    await make(['今天没有课。\n\n周五有一场讲座。\n\n下周考试。', '今天也没有课。']);
+    await pass();
+    now = DateTime(2026, 12, 24, 7, 6);
+    await pass();
+    final chat = (await store.all()).single.id;
+    final at = (await posted()).single.at;
+    Future<void> react(int index, String about, String? emoji) =>
+        store.append(chat, ReactedEntry(now, of: at, index: index, about: about, emoji: emoji, source: briefingSource));
+    await react(0, '今天没有课。', MessageReacted.dislike);
+    await react(0, '今天没有课。', null);
+    await react(1, '周五有一场讲座。', MessageReacted.dislike);
+    await react(2, '下周考试。', '👍');
+    now = DateTime(2026, 12, 25, 7, 6);
+    await pass();
+    expect(model.requests.last[1].content, contains('<disliked>\n- 周五有一场讲座。\n</disliked>'));
   });
 
   test('过了中午不补；关了保存对话记录、关了开关都不写', () async {

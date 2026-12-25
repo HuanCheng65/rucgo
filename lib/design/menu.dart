@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'floating.dart';
 import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 菜单。全应用只有这一种：附着在触发点上（栏上与行尾的「⋯」、长按的某一项），
@@ -42,6 +46,15 @@ class RucMenuItem {
   final bool destructive;
 
   final bool selected;
+}
+
+/// 长按菜单旁边的一排表情：[current] 是已经点了的那个，[labels] 是读屏念的名字，点了调 [onPick]。
+class RucMenuEmojis {
+  const RucMenuEmojis({required this.labels, required this.onPick, this.current});
+
+  final Map<String, String> labels;
+  final String? current;
+  final ValueChanged<String> onPick;
 }
 
 /// 菜单宽度。
@@ -208,9 +221,17 @@ class RucLongPressMenu extends StatefulWidget {
     required this.semanticLabel,
     required this.builder,
     this.header,
+    this.emojis,
+    this.alignEnd = false,
   });
 
   final List<List<RucMenuItem>> Function() groups;
+
+  /// 菜单与这一项之间另放一排表情。
+  final RucMenuEmojis? emojis;
+
+  /// 与这一项的右边对齐：靠右排的项用。
+  final bool alignEnd;
 
   /// 标题，见 [RucMenu.header]。
   final String? header;
@@ -227,15 +248,33 @@ const _lift = 1.06;
 /// 其余各项淡到多少。
 const _dimmed = 0.35;
 
-class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
+class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses, SingleTickerProviderStateMixin {
   @override
   final menu = GlassMenuController();
+  final _emojis = OverlayPortalController();
+  late final AnimationController _shown;
+  Offset _emojisAt = Offset.zero;
+
+  /// 菜单离这一项的边多远：有一排表情时让出它，整块放不下时往这一项里收。
+  double _gap = Gap.s;
   bool _above = false;
   List<List<RucMenuItem>> _groups = const [];
   ValueNotifier<Object?>? _focus;
 
   // 不在 dispose 里清 [_focus]：包在调完菜单项的操作后，同一个调用里就关菜单、调
   // onClose；操作若把这一项拿掉（移除），那要等到下一帧重建，此时早已清过。
+
+  @override
+  void initState() {
+    super.initState();
+    _shown = AnimationController(vsync: this, duration: Motion.enter, reverseDuration: Motion.exit);
+  }
+
+  @override
+  void dispose() {
+    _shown.dispose();
+    super.dispose();
+  }
 
   @override
   void didChangeDependencies() {
@@ -248,12 +287,20 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
     final rect = box.localToGlobal(Offset.zero) & box.size;
     final media = MediaQuery.of(context);
     final groups = widget.groups();
-    final height = _estimatedHeight(groups, header: widget.header != null) + Gap.s;
+    final row = widget.emojis == null ? 0.0 : _emojisHeight + Gap.s;
+    final height = _estimatedHeight(groups, header: widget.header != null) + Gap.s + row;
     final below = media.size.height - media.padding.bottom - rect.bottom;
     final above = rect.top - media.padding.top;
     setState(() {
       _groups = groups;
       _above = below < height && above > below;
+      final short = row == 0 ? 0.0 : math.max(0, height + Gap.s - (_above ? above : below));
+      _gap = Gap.s + row - short;
+      final width = widget.emojis == null ? 0.0 : _emojisWidth(widget.emojis!);
+      _emojisAt = Offset(
+        (widget.alignEnd ? rect.right - width : rect.left).clamp(pageInset, math.max(pageInset, media.size.width - pageInset - width)),
+        _above ? rect.top - Gap.s - _emojisHeight + short : rect.bottom + Gap.s - short,
+      );
     });
     _focus!.value = this;
     // 菜单项与锚点（上沿还是下沿）要等这一帧建好，菜单才量得到。
@@ -261,18 +308,54 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
       if (!mounted) return;
       menu.open();
       watchBack();
+      if (widget.emojis != null) {
+        // 后显示的在上面，点得到。
+        _emojis.show();
+        _shown.forward(from: Motion.reduced(context) ? 1 : 0);
+      }
     });
   }
 
   void _closed() {
     unwatchBack();
+    if (_emojis.isShowing) {
+      unawaited(_shown.reverse().whenComplete(() {
+        if (mounted && _shown.isDismissed) _emojis.hide();
+      }));
+    }
     if (_focus!.value == this) _focus!.value = null;
+  }
+
+  Widget _row(BuildContext context) {
+    final emojis = widget.emojis!;
+    return Positioned(
+      left: _emojisAt.dx,
+      top: _emojisAt.dy,
+      child: FadeTransition(
+        opacity: _shown,
+        child: ScaleTransition(
+          scale: _shown.drive(Tween(begin: 0.9, end: 1.0).chain(CurveTween(curve: Motion.enterCurve))),
+          alignment: _above ? Alignment.bottomLeft : Alignment.topLeft,
+          child: _EmojiRow(
+            emojis: emojis,
+            onPick: (emoji) {
+              HapticFeedback.selectionClick();
+              menu.close();
+              emojis.onPick(emoji);
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final duration = Motion.of(context, Motion.press);
-    return closesOnBack(ValueListenableBuilder<Object?>(
+    return closesOnBack(OverlayPortal(
+      controller: _emojis,
+      overlayChildBuilder: (_) => widget.emojis == null ? const SizedBox.shrink() : _row(context),
+      child: ValueListenableBuilder<Object?>(
       valueListenable: _focus!,
       builder: (context, focused, child) => Stack(
         // 这一项照旧占满父级给的宽度：默认的 loose 会把它缩到内容宽、靠左放。
@@ -293,16 +376,22 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
           // 菜单从一个看不见的点长出来：贴在这一项的左下角（或左上角），离它一个
           // Gap.s。整项当触发点的话，包会按整行的大小画起始的那团玻璃。
           Positioned(
-            left: 0,
-            top: _above ? -Gap.s : null,
-            bottom: _above ? null : -Gap.s,
+            left: widget.alignEnd ? null : 0,
+            right: widget.alignEnd ? 0 : null,
+            top: _above ? -_gap : null,
+            bottom: _above ? null : -_gap,
             child: GlassMenu(
               controller: menu,
               morphFromZero: true,
               onClose: _closed,
               settings: _glass(context),
               menuSemanticLabel: widget.semanticLabel,
-              menuAlignment: _above ? GlassMenuAlignment.bottomLeft : GlassMenuAlignment.topLeft,
+              menuAlignment: switch ((_above, widget.alignEnd)) {
+                (false, false) => GlassMenuAlignment.topLeft,
+                (false, true) => GlassMenuAlignment.topRight,
+                (true, false) => GlassMenuAlignment.bottomLeft,
+                (true, true) => GlassMenuAlignment.bottomRight,
+              },
               menuWidth: _width,
               menuBorderRadius: Radii.control,
               itemBorderRadius: Radii.concentric(Radii.control, _bodyInset),
@@ -315,8 +404,61 @@ class _RucLongPressMenuState extends State<RucLongPressMenu> with _BackCloses {
         ],
       ),
       child: widget.builder(context, _open),
+      ),
     ));
   }
+}
+
+const _emojiSize = 48.0;
+const _emojisHeight = _emojiSize + 2 * _bodyInset;
+double _emojisWidth(RucMenuEmojis emojis) => emojis.labels.length * _emojiSize + 2 * _bodyInset;
+
+class _EmojiRow extends StatelessWidget {
+  const _EmojiRow({required this.emojis, required this.onPick});
+
+  final RucMenuEmojis emojis;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context) => GlassContainer(
+        useOwnLayer: true,
+        settings: _glass(context),
+        quality: GlassQuality.standard,
+        width: _emojisWidth(emojis),
+        height: _emojisHeight,
+        shape: const LiquidRoundedSuperellipse(borderRadius: _emojisHeight / 2),
+        child: Padding(
+          padding: const EdgeInsets.all(_bodyInset),
+          child: Row(
+            children: [
+              for (final MapEntry(key: emoji, value: label) in emojis.labels.entries)
+                Semantics(
+                  button: true,
+                  label: label,
+                  selected: emoji == emojis.current,
+                  excludeSemantics: true,
+                  onTap: () => onPick(emoji),
+                  child: RucPressScale(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onPick(emoji),
+                      child: Container(
+                        width: _emojiSize,
+                        height: _emojiSize,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: emoji == emojis.current ? context.colors.surfaceMuted : null,
+                        ),
+                        child: Text(emoji, style: const TextStyle(fontSize: 25, height: 1), textScaler: TextScaler.noScaling),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
 }
 
 /// 同一页上长按不出菜单的项：别的项菜单开着时跟着变淡，与 [RucLongPressMenu]

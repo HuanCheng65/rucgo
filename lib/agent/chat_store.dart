@@ -85,8 +85,8 @@ ChatSummary? summarize(String id, List<TaskLogEntry> log) {
     id: id,
     title: title,
     started: log.firstWhere((e) => e is ChatTurnEntry || (e is PostedEntry && e.text.isNotEmpty)).at,
-    // 改名、由谁开的、插件自己记的事不算对话有了新进展。
-    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! ChatOpenedEntry && e is! PluginEntry && !(e is PostedEntry && e.text.isEmpty)).at,
+    // 改名、由谁开的、插件自己记的事、点的表情不算对话有了新进展。
+    updated: log.lastWhere((e) => e is! ChatTitleEntry && e is! ChatOpenedEntry && e is! PluginEntry && e is! ReactedEntry && !(e is PostedEntry && e.text.isEmpty)).at,
     result: last == null ? null : resultOf(last),
     text: [
       for (final e in log)
@@ -189,10 +189,10 @@ class MemoryChatStore implements ChatStore {
   String? filesDir(String id) => null;
 
   @override
-  Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, value)]);
+  Future<List<ChatSummary>> all() async => _sorted([for (final MapEntry(:key, :value) in _logs.entries) ?summarize(key, withoutRewound(value))]);
 
   @override
-  Future<List<TaskLogEntry>> log(String id) async => [...?_logs[id]];
+  Future<List<TaskLogEntry>> log(String id) async => withoutRewound([...?_logs[id]]);
 
   @override
   Future<void> append(String id, TaskLogEntry entry) async =>
@@ -264,7 +264,7 @@ class FileChatStore implements ChatStore {
         developer.log('跳过损坏的对话记录行（${f.path}）：$error', name: 'chat_store');
       }
     }
-    return entries;
+    return withoutRewound(entries);
   }
 
   Future<List<File>> _files() async {

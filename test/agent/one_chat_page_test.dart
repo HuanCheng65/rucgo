@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
+import 'package:rucgo/agent/speech.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
@@ -28,6 +29,7 @@ import 'package:rucgo/plugins/builtin/ally/back.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/chat_history.dart';
+import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/state/dependencies.dart' show preferencesProvider;
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/conversations.dart';
@@ -71,6 +73,15 @@ ChatTurnEntry _turn(DateTime at, String question, String answer) => ChatTurnEntr
   status: ChatTurnStatus.done,
 );
 
+Future<void> _lastNight(MemoryChatStore store) =>
+    store.append('b', _turn(DateTime(2026, 12, 22, 22, 2), '宿舍还剩多少电', '还剩 23.6 kWh，按最近的用量大约够 4 天。'));
+
+/// 出图时表情要有字体可用。
+ThemeData _theme(Brightness brightness) {
+  final theme = rucTheme(brightness);
+  return _shots == null ? theme : theme.copyWith(textTheme: theme.textTheme.apply(fontFamilyFallback: const ['Emoji']));
+}
+
 Future<void> _shot(WidgetTester tester, String name) async {
   if (_shots == null) return;
   final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const Key('shot')));
@@ -84,6 +95,7 @@ Future<void> _shot(WidgetTester tester, String name) async {
 void main() {
   late MemoryChatStore store;
   late DateTime now;
+  late ScriptedModel model;
   late ProviderContainer container;
   const said = (text: '14:00 有「网络与通信」，\n在明德楼 0301。', asks: ['怎么去明德楼 0301', '帮我记一件事']);
 
@@ -92,6 +104,9 @@ void main() {
     Future<ByteData> read(String path) => File(path).readAsBytes().then(ByteData.sublistView);
     for (final family in ['Roboto', 'Manrope']) {
       await (FontLoader(family)..addFont(read(Platform.environment['SHOTS_FONT']!))).load();
+    }
+    if (Platform.environment['SHOTS_EMOJI'] case final emoji?) {
+      await (FontLoader('Emoji')..addFont(read(emoji))).load();
     }
     await (FontLoader('MaterialIcons')..addFont(
           read('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf'),
@@ -115,11 +130,12 @@ void main() {
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
     addTearDown(tester.view.reset);
+    model = ScriptedModel(replies);
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
         assistantConfigProvider.overrideWith(_Ready.new),
-        chatModelFactoryProvider.overrideWithValue((_) => ScriptedModel(replies)),
+        chatModelFactoryProvider.overrideWithValue((_) => model),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
         assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
         chatStoreProvider.overrideWithValue(store),
@@ -146,7 +162,7 @@ void main() {
           key: const Key('shot'),
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: rucTheme(brightness),
+            theme: _theme(brightness),
             locale: const Locale('zh'),
             localizationsDelegates: L10n.localizationsDelegates,
             supportedLocales: L10n.supportedLocales,
@@ -192,7 +208,8 @@ void main() {
       await store.append('b', _turn(DateTime(2026, 12, 23, 9, 2), '立德楼现在有空教室吗', '有，立德0412 空到 12:00。'));
       now = DateTime(2026, 12, 23, 11);
       await show(tester, [
-        [const TextDelta('六个人的话，图书馆 309 周五下午空着，坐得下。'), done],
+        const [TextDelta('没有要接着办的事'), done], // 隔久了先写交接单
+        tells(['六个人的话，图书馆 309 周五下午空着，坐得下。']),
       ], brightness: brightness);
       expect(find.text('嗨，我是 Remi'), findsNothing);
       expect(find.byTooltip('新对话'), findsNothing);
@@ -354,6 +371,137 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  Finder bubble(String text) => find.ancestor(of: find.textContaining(text), matching: find.byType(Bubble)).first;
+
+  testWidgets('几条消息各是一只气泡；选项跟着自己那条，点了带上是回答哪一条；只加表情的回答画在用户那句话上', (tester) async {
+    await show(tester, [
+      tells(['周五的讨论室约在 A302。']),
+      [calls([('r1', 'react', {'emoji': '👍', 'last': true})])],
+      tells(['好。']),
+    ]);
+    await ask(tester, '周五的研讨室在几楼');
+    await ask(tester, '我下午去打成绩单');
+    expect(find.descendant(of: bubble('我下午去打成绩单'), matching: find.text('👍')), findsOneWidget);
+    await tester.runAsync(() => container.read(conversationsProvider).post(
+          source: briefingSource,
+          key: 'k',
+          messages: const [
+            SaidMessage('今天下午有一节「网络与通信」，14:00 在明德楼 0301。'),
+            SaidMessage('你借的《计算机网络》明天到期，还可以续借一次。', options: ['续借', '明天去还']),
+          ],
+        ));
+    await settle(tester);
+    expect(bubble('网络与通信').evaluate().single, isNot(bubble('计算机网络').evaluate().single));
+    expect(find.text('其他'), findsNothing);
+    await _shot(tester, '40-messages');
+    await tester.tap(find.text('续借'));
+    await settle(tester);
+    expect(find.text('明天去还'), findsNothing, reason: '回答了就收起');
+    final sent = container.read(assistantChatProvider).turns.whereType<UserTurn>().last;
+    expect((sent.text, sent.quoted?.text), ('续借', '你借的《计算机网络》明天到期，还可以续借一次。'));
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('长按点表情：贴在气泡上，再点取消；简报点 👎 说明以后会怎样（${brightness.name}）', (tester) async {
+      await show(tester, [
+        tells(['好，15:00 提醒你。']),
+        tells(['好。']),
+      ], brightness: brightness);
+      await ask(tester, '三点提醒我一下');
+      now = now.add(const Duration(minutes: 1));
+      await tester.runAsync(() => container.read(conversationsProvider).post(
+            source: briefingSource,
+            key: 'k',
+            messages: const [SaidMessage('今天没有课。'), SaidMessage('周五 19:00 有一场考研经验分享，在明德楼 0102，还有名额。')],
+          ));
+      await settle(tester);
+      Finder on(String text, String emoji) => find.descendant(of: bubble(text), matching: find.text(emoji));
+
+      await tester.longPress(find.textContaining('考研经验分享'));
+      await settle(tester);
+      await _shot(tester, '41-react-menu-${brightness.name}');
+      await tester.tap(find.text('👎'));
+      await settle(tester);
+      expect(on('考研经验分享', '👎'), findsOneWidget);
+      expect(find.text('将减少此类内容'), findsOneWidget);
+      await _shot(tester, '42-reacted-${brightness.name}');
+      await tester.pump(const Duration(seconds: 3));
+      await settle(tester);
+      expect(find.text('将减少此类内容'), findsNothing);
+
+      await tester.longPress(find.textContaining('15:00 提醒你'));
+      await settle(tester);
+      await tester.tap(find.text('❤️'));
+      await settle(tester);
+      expect(on('15:00 提醒你', '❤️'), findsOneWidget);
+      await tester.tap(on('15:00 提醒你', '❤️'));
+      await settle(tester);
+      expect(on('15:00 提醒你', '❤️'), findsNothing);
+      expect(tester.takeException(), isNull);
+      final kept = [for (final c in await store.all()) ...(await store.log(c.id)).whereType<ReactedEntry>()];
+      expect([for (final e in kept) e.emoji], ['👎', '❤️', null]);
+    });
+  }
+
+  testWidgets('以前那段里的一条也能点表情，记进那段', (tester) async {
+    await _lastNight(store);
+    now = DateTime(2026, 12, 22, 23);
+    await show(tester, [tells(['好。'])]);
+    now = DateTime(2026, 12, 23, 9);
+    await ask(tester, '早');
+    final old = find.textContaining('还剩 23.6 kWh');
+    await tester.ensureVisible(old);
+    await settle(tester);
+    await tester.longPress(old);
+    await settle(tester);
+    await tester.tap(find.text('👍'));
+    await settle(tester);
+    expect(find.descendant(of: bubble('还剩 23.6 kWh'), matching: find.text('👍')), findsOneWidget);
+    expect((await store.log('b')).whereType<ReactedEntry>().single.emoji, '👍');
+    expect(container.read(assistantChatProvider.notifier).events.whereType<ModelNoteAdded>().single.note, contains('点了 👍'));
+  });
+
+  testWidgets('改刚才那句：长按选「编辑」，发出后照改过的重新回答；叉掉还原输入框', (tester) async {
+    await show(tester, [
+      tells(['A302，在三楼，出电梯右手边。']),
+      tells(['10:00，「数据库系统」，在立德楼 0412。']),
+      tells(['14:00，「网络与通信」，在明德楼 0301。']),
+    ]);
+    await ask(tester, '周五的研讨室在几楼');
+    await ask(tester, '下周一第一节课几点');
+    await tester.longPress(find.text('周五的研讨室在几楼'));
+    await settle(tester);
+    expect(find.text('编辑'), findsNothing, reason: '只有最后一句能改');
+    await tester.tapAt(const Offset(200, 120));
+    await settle(tester);
+
+    await tester.longPress(find.text('下周一第一节课几点'));
+    await settle(tester);
+    await _shot(tester, '43-edit-menu');
+    await tester.tap(find.text('编辑'));
+    await settle(tester);
+    TextField field() => tester.widget(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(TextField)));
+    expect(field().controller!.text, '下周一第一节课几点');
+    await _shot(tester, '44-editing');
+    await tester.tap(find.byTooltip('取消编辑'));
+    await settle(tester);
+    expect(field().controller!.text, isEmpty);
+
+    await tester.longPress(find.text('下周一第一节课几点'));
+    await settle(tester);
+    await tester.tap(find.text('编辑'));
+    await settle(tester);
+    await ask(tester, '下周二第一节课几点');
+    expect(find.text('下周二第一节课几点'), findsOneWidget);
+    expect(find.text('下周一第一节课几点'), findsNothing);
+    expect(find.textContaining('立德楼 0412'), findsNothing);
+    expect(find.textContaining('明德楼 0301'), findsOneWidget);
+    expect(find.text('已编辑'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await _shot(tester, '45-edited');
+  });
+
   for (final brightness in Brightness.values) {
     testWidgets('页面开着时发来简报：原来的接在上面，新的一条写着是什么、几点（${brightness.name}）', (tester) async {
       now = DateTime(2026, 12, 23, 21, 10);
@@ -363,9 +511,11 @@ void main() {
       await tester.runAsync(() => container.read(conversationsProvider).post(
             source: briefingSource,
             key: '2026-12-25',
-            text: '今天没有课。外面是晴天，零下 11 度到零下 4 度，风有点大，出门穿厚一点。\n\n'
-                '这几天可以把数据库管理系统原理与实现的实验 05 做完，下周三 23:55 截止。周末两天都空着，时间够用。\n\n'
-                '下周一就是考试周了，还没有查到考试安排，有消息我再告诉你。',
+            messages: const [
+              SaidMessage('今天没有课。外面是晴天，零下 11 度到零下 4 度，风有点大，出门穿厚一点。'),
+              SaidMessage('这几天可以把数据库管理系统原理与实现的实验 05 做完，下周三 23:55 截止。周末两天都空着，时间够用。'),
+              SaidMessage('下周一就是考试周了，还没有查到考试安排，有消息我再告诉你。'),
+            ],
           ));
       await settle(tester);
       expect(find.text('每日简报'), findsOneWidget);
@@ -377,7 +527,7 @@ void main() {
           matching: find.textContaining('考试周'),
         ),
         findsNothing,
-        reason: '一段一只气泡',
+        reason: '一条一只气泡',
       );
       expect(find.text('周五下午六人讨论，帮我记着找地方'), findsOneWidget);
       await _shot(tester, '12-briefing-${brightness.name}');
@@ -393,7 +543,7 @@ void main() {
 
   Future<void> yesterday() async {
     await store.append('a', _turn(DateTime(2026, 12, 21, 20, 10), '这周有什么讲座', '周三 19:00 有一场「大模型与数据库」，在立德楼 1031，不用报名。你那天晚上没有课。'));
-    await store.append('b', _turn(DateTime(2026, 12, 22, 22, 2), '宿舍还剩多少电', '还剩 23.6 kWh，按最近的用量大约够 4 天。'));
+    await _lastNight(store);
   }
 
   for (final brightness in Brightness.values) {
@@ -401,7 +551,8 @@ void main() {
       await yesterday();
       now = DateTime(2026, 12, 23, 11, 40);
       await show(tester, [
-        [const TextDelta('从宿舍步行到明德楼大约 9 分钟，13:45 出门来得及。'), done],
+        const [TextDelta('没有要接着办的事'), done], // 隔久了先写交接单
+        tells(['从宿舍步行到明德楼大约 9 分钟，13:45 出门来得及。']),
       ], brightness: brightness);
       final line = find.text(said.text);
       expect(line.hitTestable(), findsOneWidget);
@@ -436,7 +587,7 @@ void main() {
 
   testWidgets('一直开着，过了一夜回到前台：也停在新的一屏；4 小时以内不变', (tester) async {
     await show(tester, [
-      [const TextDelta('还剩 23.6 kWh。'), done],
+      tells(['还剩 23.6 kWh。']),
     ]);
     await ask(tester, '宿舍还剩多少电');
     Future<void> away(Duration time) async {
@@ -482,8 +633,8 @@ void main() {
   });
 
   testWidgets('离开 App：写一份交接单存进这段的记录', (tester) async {
-    // 每次请求都从剧本的第一轮答起。
     await show(tester, [
+      tells(['好，几个人？']),
       [const TextDelta('- 2026-12-23 没办完：周五讨论还没定地点'), done],
     ]);
     await ask(tester, '周五讨论，帮我记着找地方');

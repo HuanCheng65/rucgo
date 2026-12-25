@@ -197,6 +197,20 @@ class PastChatsNotifier extends Notifier<PastChats> {
     ]);
   }
 
+  /// 给以前那段 [id] 里的一条点表情：记进那段，由开着的这段告诉模型。
+  Future<void> react(String id, ReplyTurn reply, int index, String emoji) async {
+    final reacted = reactionTo(ref.read(assistantClockProvider)(), reply, index, emoji);
+    state = state.copyWith(shown: [
+      for (final c in state.shown)
+        if (c.id != id)
+          c
+        else
+          PastChat(id, [for (final t in c.turns) t is ReplyTurn && t.started == reply.started ? t.reacted(index, reacted.emoji) : t]),
+    ]);
+    if (reacted.over(const []) case [final note]) _chat.note(note);
+    if ((await _store.all()).any((c) => c.id == id)) await _store.append(id, reacted.entry);
+  }
+
   /// 一段坏了的记录不挡住别的，但要报出来。
   Future<T?> _guard<T>(Future<T> Function() job) async {
     try {

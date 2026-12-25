@@ -128,7 +128,7 @@ LiveNote remiWorkingNote(ChatState state, L10n l10n) {
   final last = state.turns.lastOrNull;
   var text = '正在思考';
   if (last is ReplyTurn) {
-    final step = last.trace.whereType<StepView>().where((s) => s.run == null).lastOrNull;
+    final step = last.steps.where((s) => s.run == null).lastOrNull;
     if (step != null) text = stepDone(l10n, step.topic);
   }
   return LiveNote(
@@ -157,7 +157,7 @@ LiveNote? remiResultNote(ChatState state) {
     ReplyStatus.done => LiveNote(
         key: remiKey,
         title: 'Remi 已回答',
-        text: _plain(last.text),
+        text: _plain(last.answer.isEmpty ? last.reaction ?? '' : last.answer),
         target: const OpenRemi(),
         ongoing: false,
         alert: true,

@@ -13,6 +13,8 @@ import 'agent_session.dart' show Compaction, maxRapidCompactions;
 import 'chat.dart';
 import 'context_budget.dart';
 import 'llm_client.dart';
+import 'results.dart' show AfterStep, ToolOutput;
+import 'speech.dart';
 import 'sse.dart';
 import 'tool.dart';
 
@@ -501,6 +503,8 @@ class DriverPlugin extends _Builtin {
       final text = StringBuffer();
       // 推理过程交给界面显示，也留进历史，按服务的要求发回去。
       final reasoning = StringBuffer();
+      // 正在写的几条给用户的消息，按调用的编号。
+      final saying = <String, ({String tool, StringBuffer arguments})>{};
       var thinking = false;
       var received = false;
       TurnEnd? end;
@@ -519,6 +523,7 @@ class DriverPlugin extends _Builtin {
           if (delta case StreamRestarted(:final attempt, :final delay)) {
             text.clear();
             reasoning.clear();
+            saying.clear();
             thinking = false;
             received = false;
             end = null;
@@ -538,7 +543,11 @@ class DriverPlugin extends _Builtin {
               reasoning.write(piece);
               thinking = true;
               yield AgentReasoning(piece);
-            case ToolCallsBegun() || StreamRestarted():
+            case ToolCallWriting(:final id, :final name, :final piece) when isSpeech(name):
+              final said = saying[id] ??= (tool: name, arguments: StringBuffer());
+              said.arguments.write(piece);
+              yield AgentSaying(callId: id, tool: name, arguments: '${said.arguments}');
+            case ToolCallsBegun() || ToolCallWriting() || StreamRestarted():
               break;
             case TurnEnd():
               end = delta;
@@ -546,8 +555,22 @@ class DriverPlugin extends _Builtin {
         }
       } on ChatCancelled {
         // 停在半句话上：已经显示出来的那半句留在历史里，下一问时模型知道自己说到哪了。
-        if (text.isNotEmpty) {
-          yield AgentCommitted([ChatMessage.assistant(text.toString(), reasoning: reasoning.toString())]);
+        final cut = <ToolCall, ToolRun>{
+          for (final MapEntry(key: id, value: said) in saying.entries)
+            if (SaidMessage.read('${said.arguments}', open: true) case SaidMessage(text: final shown))
+              ToolCall(id: id, name: said.tool, arguments: jsonEncode({'message': shown})):
+                  const ToolRun(content: '用户按了停止，只发出了这一部分', output: ToolOutput(data: null)),
+        };
+        for (final MapEntry(key: call, value: done) in cut.entries) {
+          yield StepStarted(call, tools.topic(call));
+          yield StepFinished(call.id, done);
+        }
+        if (text.isNotEmpty || cut.isNotEmpty) {
+          yield AgentCommitted([
+            ChatMessage.assistant('$text', toolCalls: [...cut.keys], reasoning: '$reasoning'),
+            for (final MapEntry(key: call, value: done) in cut.entries)
+              ChatMessage.tool(callId: call.id, content: done.content),
+          ]);
         }
         yield const AgentFinished(stopped: true);
         return;
@@ -679,24 +702,31 @@ class DriverPlugin extends _Builtin {
 
       if (stopped) {
         // 带着工具调用、却没有对应结果的那条回复不能留：下一次请求会被服务端以 400
-        // 拒绝。说过的话照样留下。
-        if (text.isNotEmpty) yield AgentCommitted([said()]);
+        // 拒绝。说过的话、已经发给用户的消息照样留下。
+        final told = [for (final call in unique) if (isSpeech(call.name) && runs.containsKey(call.id)) call];
+        if (text.isNotEmpty || told.isNotEmpty) {
+          yield AgentCommitted([
+            said(told),
+            for (final call in told) ChatMessage.tool(callId: call.id, content: runs[call.id]!.content),
+          ]);
+        }
         yield const AgentFinished(stopped: true);
         return;
       }
       // 工具读到的图附在全部结果后面的一条消息里：结果之间不能插别的消息。
       final shots = [for (final call in unique) ...?runs[call.id]!.output?.images];
+      final over = AfterStep.over([for (final r in runs.values) r.after]);
       final committed = [
         said(calls),
         for (final call in calls) ChatMessage.tool(callId: call.id, content: runs[sameAs[call.id] ?? call.id]!.content),
         if (shots.isNotEmpty) ChatMessage.attached(imageParts(shots)),
         // 到此为止的不取：没看到的留给发消息的那一边再送。
-        if (!runs.values.any((r) => r.ends)) ?_incoming(run),
+        if (!over) ?_incoming(run),
       ];
       final before = working.length;
       working.addAll(committed);
       yield AgentCommitted(committed, usage: turn.usage);
-      if (runs.values.any((r) => r.ends)) {
+      if (over) {
         yield const AgentFinished();
         return;
       }

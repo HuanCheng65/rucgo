@@ -88,6 +88,7 @@ Map<String, Object?> archiveReply(
       't': 'step',
       'call': {'id': s.call.id, 'name': s.call.name, 'arguments': s.call.arguments},
       'topic': s.topic.toJson(),
+      'writes': s.writes,
       if (run != null)
         'run': {
           'failure': ?run.failure,
@@ -186,6 +187,8 @@ ReplyTurn? restoreReply(
       topic: StepTopic.fromJson(json['topic'] as Map<String, dynamic>),
       // 重开以后不再重试：那一次的参数、编号都已失效，要查就重新问。
       retryable: false,
+      // 以前的记录里没有写：当作办过事。
+      writes: json['writes'] as bool? ?? true,
       run: run == null
           ? null
           : ToolRun(

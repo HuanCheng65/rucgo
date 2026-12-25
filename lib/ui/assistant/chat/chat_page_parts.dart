@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -107,20 +109,20 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
   }
 
   /// 把 [text] 连同选好的照片和文件发给这一页的对话。[quoted] 是它回复的那一条。
-  void ask(String text, {QuotedMessage? quoted}) {
+  /// [edits] 是改刚才那一句。
+  void ask(String text, {QuotedMessage? quoted, bool edits = false}) {
     final l10n = L10n.of(context);
     final files = input.files.take();
     if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
-    ref.read(chat.notifier).send(
-          text,
-          files: files,
-          quoted: quoted,
-          features: {
-            for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
-          },
-          mainCampus: l10n.campusMain,
-          l10n: l10n,
-        );
+    final features = {
+      for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
+    };
+    final notifier = ref.read(chat.notifier);
+    if (edits) {
+      unawaited(notifier.edit(text, files: files, features: features, mainCampus: l10n.campusMain, l10n: l10n));
+    } else {
+      notifier.send(text, files: files, quoted: quoted, features: features, mainCampus: l10n.campusMain, l10n: l10n);
+    }
   }
 
   @override

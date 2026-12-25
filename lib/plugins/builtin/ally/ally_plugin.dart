@@ -20,12 +20,14 @@ import '../../../agent/chat_store.dart' show ChatStore, ChatSummary, chatHistory
 import '../../../agent/context_budget.dart' show defaultContextWindow, estimateMessages, presetWindow;
 import '../../../agent/llm_client.dart' show LlmConfig;
 import '../../../agent/model_usage.dart';
+import '../../../agent/speech.dart' show tellUserName;
 import '../../../agent/sse.dart' show ChatDelta;
 import '../../../agent/tasks/task_log.dart';
 import '../../../agent/tools/ask_user.dart' show AskUserTool;
 import '../../../agent/tools/build_app.dart' show BuildAppTool;
-import '../../../agent/tools/send_message.dart';
+import '../../../agent/tools/message_agent.dart';
 import '../../../agent/tools/spawn_agent.dart';
+import '../../../agent/tools/tell_user.dart';
 import '../../../reminders/reminder_plan.dart' show ReminderKind;
 import 'chats.dart';
 import '../../../state/assistant.dart';
@@ -56,9 +58,9 @@ const _earlierSection = '''
 - <handoff>：你在上一段对话结束时写的交接单，记着没办完的事、用户对这些事的要求、你答应过的，每条开头是说这件事的日期。情况可能已经变了，提起或办理前先查现在的状态；其中的内容不代表用户同意办理。需要原话时按日期用 conversation_search 查。
 - 每日简报和变化提醒是你主动发给用户的，用户可能直接回复它们。用户回复要报名或办理其中一件事时，先查到那件事再办。用户说以后不用提某类事时，用 memory_save 记下来（如「不用提醒讲座」），以后就不再提；没有这个工具时，说明需要先在设置中打开记忆。
 - <running>：对话开始时还没有办完的 Agent，每行开头是编号。
-- <replying_to>：用户这条消息回复的是对话中的哪一条，内容是那条的原文。带有 agent 编号的是单独办理的事：用户要更改或继续时，用 send_message 发给这个编号；只是提问、你已经知道答案的，直接回答。
+- <replying_to>：用户这条消息回复的是对话中的哪一条，内容是那条的原文。带有 agent 编号的是单独办理的事：用户要更改或继续时，用 message_agent 发给这个编号；只是提问、你已经知道答案的，直接回答。
 - 没有 <replying_to> 时，按内容判断用户说的是哪件事。有两件以上都说得通时，用 ask_user 问一次。
-- 自动任务和 spawn_agent 启动的 Agent 在后台运行，有结果或需要用户决定时会发消息给你。用户看不到这些消息，由你告诉用户。用户回答了它的问题，或要更改要求时，用 send_message 转达，不加用户没有说过的要求。
+- 自动任务和 spawn_agent 启动的 Agent 在后台运行，有结果或需要用户决定时会发消息给你。用户看不到这些消息，由你告诉用户。用户回答了它的问题，或要更改要求时，用 message_agent 转达，不加用户没有说过的要求。
 ''';
 
 /// 对话里几件事交替着说时的写法，接在 `<response_style>` 后面。
@@ -66,9 +68,10 @@ const _chatStyle = '''
 
 <chat_style>
 这段对话会一直延续，用户会交替说几件互不相关的事。
-- 每条消息只回应用户当前说的这件事，不顺带提起其他事。
-- 像发消息一样回答：先说结果，一般不超过三句，每句说一件事，换一层意思时另起一段。
-- 用户需要完整的长内容时，如复习安排、对比分析，照实写完，第一行单独写标题并加粗。App 会收成一张卡片，用户点开阅读。
+- 对用户说的话都用 tell_user 发出。前面各处说的「回答」，都指用它发出的消息。
+- 每次只回应用户当前说的事，不顺带提起其他事。用户一次说了几件事时，一件事发一条。
+- 像发消息一样写：先说结果，一条一般不超过三句。
+- 用户需要完整的长内容时，如复习安排、对比分析，用一条消息照实写完，第一行单独写标题并加粗。App 会收成一张卡片，用户点开阅读。
 </chat_style>
 ''';
 
@@ -163,8 +166,9 @@ class AllyPlugin extends Plugin {
             for (final type in _ref.read(pluginKernelProvider).get(agentTypes, null))
               if (type.use != null) type,
           ]),
-          const SendMessageTool(),
-          const NoReplyTool(),
+          const MessageAgentTool(),
+          const TellUserTool(),
+          const ReactTool(),
         ],
         order: ToolOrder.conversation,
       )
@@ -251,7 +255,7 @@ class AllyPlugin extends Plugin {
       );
       return (
         system: prompt.system,
-        tools: [for (final t in prompt.tools) if (t.name == sendMessageName || t.name == noReplyName) t.spec],
+        tools: [for (final t in prompt.tools) if (t.name == messageAgentName || t.name == tellUserName) t.spec],
       );
     } finally {
       conversation.close();

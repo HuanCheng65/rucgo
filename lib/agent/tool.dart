@@ -216,7 +216,7 @@ class ToolContext {
   /// 开始做应用（build_app）。只有前台的主对话有。
   final AppBuildStarter? builds;
 
-  /// 给别的 Agent 或主对话发消息的口子（send_message）。用户正看着 Agent 的对话时为空：直接说就行。
+  /// 给别的 Agent 或主对话发消息的口子（message_agent）。用户正看着 Agent 的对话时为空：直接说就行。
   final AgentOutbox? outbox;
 
   /// 启动 Agent 的口子（spawn_agent）。只有主对话有。
@@ -518,7 +518,7 @@ class ToolRun {
     this.error,
     this.auth,
     this.halt = false,
-    this.ends = false,
+    this.after = AfterStep.read,
   });
 
   final String content;
@@ -538,13 +538,11 @@ class ToolRun {
   /// 这一轮到此为止（核对没通过的次数到了上限），见 `AgentLimit.checks`。
   final bool halt;
 
-  /// 这次调用把事情办完了（写应用的 finish 通过）：结果记进历史就结束这一问，不再请求
-  /// 模型。
-  final bool ends;
+  final AfterStep after;
 
   /// 换掉发回模型的文本，别的不变。
   ToolRun replacing(String content) =>
-      ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, ends: ends);
+      ToolRun(content: content, output: output, failure: failure, error: error, auth: auth, halt: halt, after: after);
 }
 
 /// 一次结果超过多少字就存进工作区（见 `SpillPlugin`），存下时交回开头多少字。
@@ -796,7 +794,7 @@ class ToolBox implements ToolHost {
       } finally {
         over = true;
       }
-      return ToolRun(content: encodeToolResult(output.data), output: output, ends: output.ends);
+      return ToolRun(content: encodeToolResult(output.data), output: output, after: output.after);
     } on ToolArgumentError catch (error) {
       return _failed('参数有误：${error.message}');
     } on ToolUnavailable catch (error) {
