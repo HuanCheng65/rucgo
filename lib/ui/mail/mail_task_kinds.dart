@@ -46,7 +46,7 @@ IntakeKind? _kindOf(MailTask task) => intakeKinds.where((k) => k.spec.id == task
 
 /// 界面上的一件。
 class MailTaskView {
-  const MailTaskView(this.task, {this.when, this.before, this.start, required this.urgent});
+  const MailTaskView(this.task, {this.when, this.before, this.start, this.end, required this.urgent});
 
   final MailTask task;
 
@@ -58,6 +58,9 @@ class MailTaskView {
 
   /// 日程的开始与结束，看冲不冲突用。
   final ({DateTime start, DateTime end})? start;
+
+  /// 到什么时候就过了：截止，或日程结束。没写时间的为 null。
+  final DateTime? end;
 
   /// 今天明天就到了。
   final bool urgent;
@@ -82,8 +85,17 @@ class MailTaskView {
       };
 }
 
-/// 还没办的，急的在前。
+/// 还没办、也没过时间的，急的在前。
 final mailTaskViewsProvider = Provider<List<MailTaskView>>((ref) {
+  final now = ref.watch(assistantClockProvider)();
+  return [
+    for (final v in ref.watch(openMailTasksProvider))
+      if (!(v.end?.isBefore(now) ?? false)) v,
+  ];
+}, name: 'mailTaskViews');
+
+/// 还没办的，过了时间的也在里面，早的在前。
+final openMailTasksProvider = Provider<List<MailTaskView>>((ref) {
   if (ref.watch(mailPrefsProvider.select((p) => p.todo)) != true) return const [];
   final tasks = ref.watch(mailTasksProvider).value?.tasks ?? const <MailTask>[];
   if (tasks.isEmpty) return const [];
@@ -113,7 +125,7 @@ final mailTaskViewsProvider = Provider<List<MailTaskView>>((ref) {
       final Handin? handin = book.handins[id];
       if (handin == null || handin.done) continue;
     }
-    DateTime? at;
+    DateTime? at, until;
     String Function(L10n l10n)? when;
     ({DateTime start, DateTime end})? span;
     if (f.kind == 'event') {
@@ -124,16 +136,14 @@ final mailTaskViewsProvider = Provider<List<MailTaskView>>((ref) {
         start: start.at,
         end: end != null && end.at.isAfter(start.at) ? end.at : start.at.add(start.timed ? const Duration(hours: 1) : const Duration(days: 1)),
       );
-      if (span.end.isBefore(now)) continue;
+      until = span.end;
       at = start.at;
       when = (l10n) {
         final day = fullDayText(l10n, start.at, now);
         return start.timed ? l10n.agendaDayTime(day, clockText(start.at)) : day;
       };
     } else if (readDue(f.values, null, IntakeContext(now: task.mail.date)) case final due?) {
-      final end = due.at ?? DateTime(due.date.year, due.date.month, due.date.day + 1);
-      if (end.isBefore(now)) continue;
-      at = end;
+      at = until = due.at ?? DateTime(due.date.year, due.date.month, due.date.day + 1);
       when = (l10n) => l10n.mailTaskDue(dueText(l10n, due, now)!);
     }
     final urgent = at != null && at.isBefore(DateTime(now.year, now.month, now.day + 2, 0, 1));
@@ -147,13 +157,14 @@ final mailTaskViewsProvider = Provider<List<MailTaskView>>((ref) {
         when: when,
         before: before == null ? null : (l10n) => before(l10n, now),
         start: span,
+        end: until,
         urgent: urgent,
       ),
     ));
   }
   out.sort((a, b) => a.$1.compareTo(b.$1));
   return [for (final (_, v) in out) v];
-}, name: 'mailTaskViews');
+}, name: 'openMailTasks');
 
 /// [task] 加进去的那件现在记的是什么时候。已经办完、删掉、或用户自己改成新的时间了，为 null。
 ({String Function(L10n l10n, DateTime now)? when})? _recorded(MailTask task, AgendaBook? agenda, HandinBook? handins) {

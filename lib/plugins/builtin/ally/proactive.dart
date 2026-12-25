@@ -34,7 +34,7 @@ import '../../../state/portal.dart';
 import 'settings.dart';
 import '../../../state/sources.dart';
 import '../../../systems/portal/schedule.dart';
-import '../../../ui/mail/mail_task_kinds.dart' show MailTaskView, mailTaskViewsProvider;
+import '../../../ui/mail/mail_task_kinds.dart' show MailTaskView, openMailTasksProvider;
 import '../../agent_services.dart';
 import '../../triggers.dart';
 import 'campus_news.dart';
@@ -42,12 +42,12 @@ import 'snapshot.dart';
 
 const _voice = '''
 <writing>
-- 像一个熟悉学校、做事靠谱的同学发来的消息，用「你」称呼用户。先说结论，再说依据；几件事有关联的连起来说，给出你的判断和建议。
-- 信息按方便阅读来写：时间和金额用数字，课程和地点写全称；提到两项以上的安排时用列表，一项一行。
+- 像一个熟悉学校、做事靠谱的同学发来的消息，用「你」称呼用户。先说结论，再说依据，给出你的判断和建议。
+- 信息按方便阅读来写：时间和金额用数字，课程和地点写全称，一句话里不放两件不相干的事。
 - 语气自然，留在信息前后的一句短话里，如「这周的课不多，可以轻松一点」「有消息我再告诉你」。不评论用户的作息、情绪和努力程度，不数用户拖了几天，不催促。
 - 只写查到的和资料里有的，时间、地点写具体。没有查到的不猜，查询失败而用户需要知道时说明没有查到。
 - 没有查到考试，不等于没有考试：随堂考试由老师通知，学校系统里没有。这时不写「没有考试」，需要提到时写「还没有查到考试安排」。用户说过的考试以用户说的为准。
-- 今天和明天写「今天」「明天」，不写成周几。课程名末尾的班号不写，如「网络与通信01」写成「网络与通信」。
+- 今天和明天写「今天」「明天」，不写成周几。说一段日子时从今天往后算，已经过去的日子不算在内。课程名末尾的班号不写，如「网络与通信01」写成「网络与通信」。
 - 不问候，不用感叹号、表情和昵称，不写「温馨提示」，不逐条罗列全部安排，不写标题，不用组件标签和编号。
 - 用户说过不用提、不要做的事不再提。前几天已经说过、没有变化的事不重复。
 - 你现在只能查询，不能办理。不要说已经办好或将要去办；需要办理的，说明用户回复后可以办。
@@ -62,24 +62,50 @@ const briefingPrompt = '''
 2. 今天要出门、有户外安排或跨校区时，用 weather 查天气。
 3. 资料里有没办完的事、需要知道现在的状态时，再用对应的工具查。
 4. <notices> 里有可能要告诉用户的通知，先用 web_fetch 读正文，确认对象、截止时间和要做什么；没有网址的用 campus_search 按标题查。只读值得说的，至多三篇。
+1. 用 day_overview 查今天到七天后的安排，用 weather 查今天的天气。
+2. 资料里有没办完的事、需要知道现在的状态时，用对应的工具查。
+3. <notices> 里有可能要告诉用户的通知，先用 campus_read 读正文，确认对象、截止时间和要做什么；没有网址的用 campus_search 按标题查。只读值得说的，至多三篇。
 其余不必查。
 </steps>
 
 <content>
-- 先说今天是怎样的一天，最要紧的是什么。
-- 长短跟着当天的情况：没有特别的事时一两句话；事情多或有冲突时可以写三四段，不超过 300 字。
-- 用户自己打开日程就能看到完整安排，你要说的是看完以后的判断：哪里赶、哪里有空、什么要提前准备。
-- 一周内有考试或重要截止时，说明还剩几天、哪几段时间可以用。考试当天只说考试。
+先挑后写。只挑今天的安排，七天内要考的、要截止的、要提前准备的，和符合 <select> 的通知与活动。七天以后才到的不写。
+
+写成发给同学的几小段话，一段只说一件事，段与段之间空一行，不用列表。按这个顺序：
+1. 今天。有什么安排，几点、在哪里；没有安排就直接说。接着说一句今天的天气，需要时提醒带伞、添衣。
+2. 接下来最该做的一件事。先说是什么、什么时候截止或开始，再说你的判断：哪几天有空可以做，来不来得及，要先准备什么。
+3. 还有别的要紧事时接着写，急的在前，最多两段。
+
+- 一件事在一段里说完，后面不再提。
+- 不只报时间，要让用户看得出这件事为什么现在值得知道。
+- 七天内的日子写「周六」「下周三」，照查到的星期写。
+- 一般 100 字左右，事情多时不超过 200 字。没有要紧的事时，只写今天这一段，再加一句轻松的话。
+- 截止时间已经过了、资料里仍没有办完的事，只在截止后的第一份简报里提一次：说明什么时候截止的，如果还没办，可以问问谁、怎么补。提过的、截止超过三天的，不再写。
+- 考试当天只写考试和天气。
+- 用户可能过几个小时才看到，不写「现在出门」「马上」。
 </content>
 
+<example>
+事情多的一天：
+今天 14:00 在明德楼 0301 上网络与通信，上午空着。下午有小雨，5 到 9 度，出门带把伞。
+
+操作系统的实验报告周五 23:59 截止。明天和周四晚上都没有安排，分两次写就来得及。
+
+周日 9:00 有高等数学期中考试，周六整天没课，可以留着复习。
+
+平常的一天：
+今天只有上午 10:00 的网络与通信，在明德楼 0301。多云，2 到 9 度，不冷。
+
+这周没有要截止的作业，可以轻松一点。
+</example>
+
 <select>
-从 <notices> 和 <activities> 里只挑对这个用户真正有用的，多数日子一条都没有，没有就完全不提。
-- 要说的：面向用户的学院、年级或培养层次，并且需要用户做什么、有截止时间，或会影响上课、考试、出行和住宿。
-- 符合 <profile> 里感兴趣的内容的，可以说。主动程度是「适中」时至多一条，「多一些」时至多三条。
-- 不说的：面向教师、招生对象、社会人员或别的学院的，招聘教职工、答辩公示、获奖名单、会议报道、宣传稿。
-- 活动要和这几天的安排不冲突，说明时间、地点和值得去的理由。用户想去时回复「报名」就可以办，不要替用户决定。
+<notices> 和 <activities> 里的内容分两种，多数日子一条都没有，没有就完全不提。
+- 不办会有影响的：面向用户的学院、年级或培养层次，需要用户去办的事，如选课、注册、缴费、交材料；或者会影响上课、考试、出行和住宿的。这种要说，写清楚谁可以办、什么时候截止、在哪里办。
+- 参不参加由用户决定的：竞赛、讲座、活动、项目和奖学金申请。只说属于 <profile> 里「感兴趣的内容」的，或用户说过想了解的，其余的都不提，时间合适、有素拓积分也不提。主动程度是「适中」时至多一条，「多一些」时至多三条。
+- 活动不能和这几天的安排冲突。用户想去时回复「报名」就可以办，不要替用户决定。
 - 用户已经报名、明天开始的活动，提醒一句时间和地点，去不了可以取消。
-- 说通知时写清楚谁可以办、什么时候截止、在哪里办。
+- 不说的：面向教师、招生对象、社会人员或别的学院的，招聘教职工、答辩公示、获奖名单、会议报道、宣传稿。
 </select>
 
 $_voice''';
@@ -142,6 +168,9 @@ const _maxChanges = 3;
 /// 记忆至多带多长。
 const _memoryChars = 3000;
 const _noticeChars = 200;
+
+/// 邮件里的事截止以后，这么久以内还给模型：过了截止的只在第一份简报里提一次。
+const _lateFor = Duration(days: 3);
 
 /// 简报的通知几点发。
 DateTime briefingNoticeAt(DateTime today, List<ScheduleDay> days) {
@@ -361,7 +390,7 @@ class Proactive {
     if (activities.isNotEmpty) '<activities>\n学务中心的活动：\n${activities.map((a) => '- ${_flat(a)}').join('\n')}\n</activities>',
     '<profile>\n${(await _profile()).join('\n')}\n</profile>',
     ...await _remembered(now),
-    if (await _mail() case final mail when mail.isNotEmpty) '<mail_tasks>\n从邮件里认出、用户还没处理的事：\n$mail\n</mail_tasks>',
+    if (await _mail(now) case final mail when mail.isNotEmpty) '<mail_tasks>\n从邮件里认出、用户还没处理的事：\n$mail\n</mail_tasks>',
     if (await recent() case final recent when recent.isNotEmpty) recent,
   ].join('\n\n');
 
@@ -402,8 +431,8 @@ class Proactive {
     }
   }
 
-  /// 邮箱「待处理」里还列着的：办了的、回过的、过了时间的都不在里面。只给用户允许 Remi 查看的邮箱里的。
-  Future<String> _mail() async =>
+  /// 邮箱里认出、还没办的，刚过截止的也带上。只给用户允许 Remi 查看的邮箱里的。
+  Future<String> _mail(DateTime now) async =>
       await _maybe(() async {
         final readable = {for (final a in await _ref.read(mailAccountsProvider.future)) if (a.remi) a.id};
         if (readable.isEmpty) return '';
@@ -415,12 +444,12 @@ class Proactive {
         ).wait;
         String moment(IntakeMoment m) => m.timed ? '${ymd(m.at)} ${hm(m.at)}' : ymd(m.at);
         return [
-          for (final MailTaskView(:task) in _ref.read(mailTaskViewsProvider))
-            if (readable.contains(task.mail.account))
+          for (final MailTaskView(:task, :event, :end) in _ref.read(openMailTasksProvider))
+            if (readable.contains(task.mail.account) && !(end?.isBefore(event ? now : now.subtract(_lateFor)) ?? false))
               [
                 '- ${ymd(task.mail.date)} 来信「${_flat(task.mail.subject)}」：${_flat(task.found.title)}',
                 if (task.found.values.moment('start') case final start?) '，${moment(start)} 开始',
-                if (task.found.values.moment('due') case final due?) '，${moment(due)} 截止',
+                if (task.found.values.moment('due') case final due?) '，${moment(due)} 截止${end?.isBefore(now) ?? false ? '，已经过了' : ''}',
                 if (task.found.quote case final quote?) '（原文：${_flat(quote)}）',
               ].join(),
         ].take(10).join('\n');
