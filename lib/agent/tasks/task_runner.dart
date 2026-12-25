@@ -81,6 +81,7 @@ class TaskRunResult {
     this.files = const [],
     this.given = const [],
     this.stopped = false,
+    this.result,
   });
 
   /// 直接写的话；什么都没说为空串。
@@ -123,6 +124,9 @@ class TaskRunResult {
 
   /// 用户叫停的。
   final bool stopped;
+
+  /// 这一次改过的结果全文，来源标注还在；没有改为空。
+  final String? result;
 
   /// 要用户处理的几张（待确认、要补的申请表）。
   int get pending => cards.where((c) => c is ConfirmRecord || c is ApplicationRecord).length;
@@ -177,7 +181,8 @@ class TaskEnv {
   final List<Future<void>> telling;
 
   /// 这一次的结果发给上级，上级看过以后返回；没有上级、上级不收的为空，直接通知用户。
-  final Future<MessageReceipt?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome)? report;
+  /// [result] 是这一次改过的结果全文，没有改为空。
+  final Future<MessageReceipt?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome, {String? result})? report;
   final Future<void> Function(TaskNotice notice) notify;
   final TaskBudget budget;
   final DateTime Function() now;
@@ -382,7 +387,7 @@ class TaskRunner {
         final entry = _entry(result, now, run: run, late: _lateBy(task, due.at, now)?.inMinutes);
         await env.store.append(id, entry);
         if (_silent(result, linked: linked, waited: result.heard.isNotEmpty)) return;
-        _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty);
+        _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty, result: result.result);
       });
 
   TaskRunEntry _entry(TaskRunResult result, DateTime now, {required int run, UserWords? said, int? late}) => TaskRunEntry(
@@ -455,6 +460,7 @@ class TaskRunner {
         final linked = (await env.agentOf?.call(task))?.reports ?? false;
         final now = env.now();
         TaskRunEntry entry;
+        String? changed;
         var outcome = ChildOutcome.done;
         var silent = false;
         try {
@@ -469,6 +475,7 @@ class TaskRunner {
           outcome = _outcome(result);
           silent = _silent(result, linked: linked, waited: message.words != null || result.heard.isNotEmpty);
           entry = _entry(result, now, run: after.runs, said: message.words);
+          changed = result.result;
         } on Exception catch (error) {
           outcome = ChildOutcome.failed;
           entry = TaskRunEntry(
@@ -488,15 +495,15 @@ class TaskRunner {
         } finally {
           env.onSettled?.call(id, entry.end);
         }
-        if (!silent) _tellUser(task, now, entry, outcome, waited: true);
+        if (!silent) _tellUser(task, now, entry, outcome, waited: true, result: changed);
   }
 
   /// 主对话说一遍，再发通知。
   ///
   /// 主对话收了的，通知写它说的那句；它觉得不用告诉用户的，也不通知。
-  void _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false}) {
+  void _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false, String? result}) {
     final telling = () async {
-      final heard = await env.report?.call(task, entry, outcome);
+      final heard = await env.report?.call(task, entry, outcome, result: result);
       if (heard != null && heard.said == null) return;
       await _notice(
         task,
@@ -701,7 +708,7 @@ String _quote(UserWords w) =>
 /// 上级发来一条消息：接着办。
 String taskTellBlock(AgentMessage message, {List<String> cards = const []}) => [
       message.block(),
-      if (cards.isNotEmpty) ...['用户在卡片上的操作：', for (final c in cards) '- $c'],
+      if (cards.isNotEmpty) ...['用户在页面上的操作：', for (final c in cards) '- $c'],
     ].join('\n');
 
 /// 「结束：2027-01-08（学期末）」「结束：由你判断办完后用 task_done 结束」。

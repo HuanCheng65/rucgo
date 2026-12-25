@@ -32,6 +32,8 @@ class StreamingText extends StatefulWidget {
     this.citations,
     this.onCite,
     this.compact = false,
+    this.onPick,
+    this.picked,
   });
 
   final String text;
@@ -48,6 +50,12 @@ class StreamingText extends StatefulWidget {
 
   /// 放在气泡里：按内容缩窄，段间近一点，长按留给气泡，不能选字。
   final bool compact;
+
+  /// 点了一段、列表的一项、表格的一行：给的是它的文字。
+  final ValueChanged<String>? onPick;
+
+  /// 点中的那一处，衬一层底。
+  final String? picked;
 
   @override
   State<StreamingText> createState() => _StreamingTextState();
@@ -270,8 +278,14 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
       rows: [for (final row in cells) [for (final i in columns) row[i]]],
       style: widget.style,
       compact: widget.compact,
+      onRow: widget.onPick == null ? null : (r) => widget.onPick!(_rowText(table.rows[r])),
+      pickedRow: widget.picked == null ? null : table.rows.indexWhere((row) => _rowText(row) == widget.picked),
     );
   }
+
+  static String _rowText(List<List<AnswerRun>> row) => [
+        for (final cell in row) cell.where((r) => r.cite == null).map((r) => r.text).join().trim(),
+      ].where((t) => t.isNotEmpty).join('，');
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +364,13 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
           child: line,
         );
       }
+      if (widget.onPick case final onPick? when block.kind != AnswerBlockKind.rule && block.kind != AnswerBlockKind.table) {
+        final text = block.plain().trim();
+        line = PickFrame(
+          picked: text == widget.picked,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onPick(text), child: line),
+        );
+      }
       final built = Padding(
         padding: EdgeInsets.only(top: gap, left: block.indent * _markerWidth),
         child: line,
@@ -361,6 +382,41 @@ class _StreamingTextState extends State<StreamingText> with SingleTickerProvider
     final column = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
     return done ? SelectionArea(child: column) : column;
   }
+}
+
+/// 点中的那一段衬的底，比字往外多出一圈，不占地方。
+class PickFrame extends StatelessWidget {
+  const PickFrame({super.key, required this.picked, required this.child});
+
+  final bool picked;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: picked ? 1 : 0),
+        duration: Motion.press,
+        builder: (context, t, child) => CustomPaint(
+          painter: _PickPainter(context.colors.background.withValues(alpha: t)),
+          child: child,
+        ),
+        child: child,
+      );
+}
+
+class _PickPainter extends CustomPainter {
+  const _PickPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (color.a == 0) return;
+    final rect = const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.xs + 2).inflateRect(Offset.zero & size);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(Radii.inner)), Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_PickPainter old) => old.color != color;
 }
 
 /// 从第 [from] 个字起切组，返回每组的结束位置。中文一到三个字一组（按二、三、一轮

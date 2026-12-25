@@ -37,6 +37,7 @@ const generalLook = ChildLook(
   progress: true,
   resume: _resume,
   fileAt: _fileAt,
+  result: _resultOf,
 );
 
 String _header(L10n l10n, String name, String time) => l10n.childTask(name, time);
@@ -53,6 +54,8 @@ Widget _generalCard(ChildPart part) => part.run == null ? const SizedBox.shrink(
 ProviderListenable<ChildNow?> _generalNow(String id) => spawnedNowProvider(id);
 
 void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part.id));
+
+ProviderListenable<String?> _resultOf(String id) => taskResultsProvider(id).select((r) => r.value?.versions.lastOrNull?.text);
 
 File? _fileAt(WidgetRef ref, String id, String path) {
   final store = ref.read(taskStoreProvider);

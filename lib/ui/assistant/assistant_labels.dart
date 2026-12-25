@@ -7,6 +7,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/places/amap_route.dart' show TravelMode;
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
+import '../../agent/tasks/task_result.dart' show resultPath;
 import '../../l10n/l10n.dart';
 import '../../web/search.dart' show WebSearchUnavailable;
 import '../../net/http_client.dart';
@@ -83,6 +84,11 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       StepsTopic() => '更新步骤',
       FileTopic(action: FileAction.bash, what: final String w) => w,
       FileTopic(action: FileAction.bash) => '运行命令',
+      FileTopic(:final action, what: resultPath || 'result.md') when action != FileAction.bash => switch (action) {
+          FileAction.write => l10n.jobStepResultWrite,
+          FileAction.edit => l10n.jobStepResultEdit,
+          _ => l10n.jobStepResultRead,
+        },
       FileTopic(action: FileAction.read, what: final String w) => '读 $w',
       FileTopic(action: FileAction.read) => '读文件',
       FileTopic(:final action, what: final String w) => '${action == FileAction.write ? '写' : '改'} $w',

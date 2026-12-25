@@ -98,6 +98,17 @@ class ChatWorkspace {
   /// /work 在磁盘上的位置。
   late final String _workPath = workDir ?? _tmpDir('work');
 
+  /// 一份文本文件此刻的内容，没有为空。不用起工作区。
+  Future<String?> readText(String path) async => await fileAt(path)?.readAsString();
+
+  /// 开始办之前先放好一份文本文件。[path] 在 /work 下。
+  Future<void> putText(String path, String content) async {
+    if (!path.startsWith('/work/')) throw ArgumentError.value(path, 'path', '只能放在 /work 下');
+    final file = File('$_workPath/${path.substring('/work/'.length)}');
+    await file.parent.create(recursive: true);
+    await file.writeAsString(content, flush: true);
+  }
+
   /// 工作区里的一个文件，见 [fileInWorkspace]。
   File? fileAt(String path) => fileInWorkspace(path, work: _workPath, files: filesPath);
 

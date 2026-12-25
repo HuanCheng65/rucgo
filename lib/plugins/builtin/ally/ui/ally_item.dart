@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../agent/agents.dart';
 import '../../../../agent/citations.dart';
 import '../../../../agent/long_answer.dart';
+import '../../../../agent/tasks/task_result.dart' show resultReport;
 import '../../../../agent/quoted.dart';
 import '../../../../agent/results.dart';
 import '../../../../agent/speech.dart';
@@ -402,7 +403,7 @@ class AllyItem extends ConsumerWidget {
           card: true,
         ),
       for (final part in reply.children) ...[
-        if (longAnswer(part.report) case final long?)
+        if (_result(ref, part) case final long?)
           _long(
             'report ${part.subject}',
             BubbleActions(
@@ -430,6 +431,13 @@ class AllyItem extends ConsumerWidget {
       if (item.onAnswer != null && one != null && look?.resume != null && isLatest(one.subject))
         _Resume(part: one, look: look!),
     ]);
+  }
+
+  /// 结果现在的样子。后来又改过的只留在最后那一条。
+  LongAnswer? _result(WidgetRef ref, ChildPart part) {
+    if (part.report.isEmpty || !isLatest(resultSubject(part))) return null;
+    final now = switch (childLookOf(ref, part.kind)?.result) { final result? => ref.watch(result(part.id)), null => null };
+    return longAnswer(now == null ? part.report : resultReport(now, name: part.name));
   }
 
   /// 这一条交来的文件，后来又改过的只留在最后那一条。

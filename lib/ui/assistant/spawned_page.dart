@@ -11,6 +11,7 @@ import '../../agent/tasks/task.dart' show UserWords;
 import '../../agent/long_answer.dart';
 import '../../agent/speech.dart' show SaidMessage;
 import '../../agent/tasks/task_log.dart';
+import '../../agent/tasks/task_result.dart';
 import '../../agent/views.dart' show TextPart, ViewItem;
 import '../../agent/tools/message_agent.dart' show messageAgentName;
 import '../../agent/workspace.dart' show fileInWorkspace;
@@ -32,14 +33,18 @@ import 'chat/chat_motion.dart';
 import 'chat/chat_reply.dart';
 import 'chat/chat_scroll.dart';
 import 'chat/made_file.dart';
-import 'citation_views.dart' show SourcesRow;
+import 'citation_views.dart' show SourcesRow, showSources;
 import 'fold_row.dart';
 import 'step_lines.dart';
+import 'streaming_text.dart';
+import 'talk_sheet.dart';
 import 'task_child.dart' show TaskCards;
 import 'work_list.dart';
 
-/// 主对话交办的一件事自己的页面：用户说了什么、结果全文、交来的文件，过程收成一行。可以在这里接着
-/// 说，办的途中可以停止。
+/// 主对话交办的一件事自己的页面。可以在这里接着说，办的途中可以停止。
+///
+/// 有了结果以后，结果排在上面，对话收在底部，拉上来看整段（见 `talk_sheet.dart`）；点结果里的一段，
+/// 接着说的就是那一段。还没有结果时整页是对话。
 class SpawnedPage extends ConsumerStatefulWidget {
   const SpawnedPage({super.key, required this.id, required this.name, required this.nav});
 
@@ -66,7 +71,7 @@ Future<void> resumeSpawned(WidgetRef ref, String id) async {
   await _tell(ref, id, l10n.jobContinue);
 }
 
-Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = const [], String? question}) async {
+Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = const [], String? question, String? about}) async {
   final agents = ref.read(agentsProvider);
   final now = ref.read(assistantClockProvider)();
   final record = await agents.latest(generalKind, id);
@@ -77,7 +82,7 @@ Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = co
         from: AgentAddress.main,
         to: record.id,
         at: now,
-        words: UserWords(text: text, at: now, question: question),
+        words: UserWords(text: text, at: now, question: question, about: about),
         files: files.isEmpty ? const [] : await agents.accept(record, files),
       ),
     ),
@@ -91,8 +96,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   late final _scroll = ChatScroll(
     vsync: this,
     context: _here,
-    topLine: () => MediaQuery.paddingOf(context).top + barHeight + Gap.s,
+    topLine: () => TalkSheet.topOf(context) + (_split ? TalkSheet.handleHeight : 0),
     busy: () => _running != null,
+    onMeasured: (_) => _measureTalk(),
   );
   late final _input = ChatInput(vsync: this, voice: ref.read(voiceSessionProvider), context: _here);
 
@@ -106,7 +112,23 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   DateTime? _landed;
 
   /// 说了话、它还没开始办的几句。
-  final _said = <String>[];
+  final _said = <UserWords>[];
+
+  /// 结果的各版；还没读出来为空。
+  TaskResults? _results;
+
+  /// 点中的是结果里的哪一段。
+  String? _picked;
+
+  /// 结果与对话分成了上下两层。
+  bool _split = false;
+  TalkRest _rest = TalkRest.low;
+
+  /// 对话的最后一组从哪开始。
+  final _lastGroup = GlobalKey();
+  final _talk = GlobalKey();
+  double _low = 0;
+  double _min = 0;
   Object? _failed;
 
   NotifierProvider<AssistantChat, ChatState> get _chat => taskChatProvider(widget.id);
@@ -139,6 +161,11 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final notifier = ref.read(_chat.notifier)..mainCampus = l10n.campusMain;
     try {
       await notifier.loadTask(l10n);
+      if (!mounted) return;
+      ref.invalidate(taskResultsProvider(widget.id));
+      final results = await ref.read(taskResultsProvider(widget.id).future);
+      if (!mounted) return;
+      _results = results;
       _failed = null;
     } on Object catch (error) {
       _failed = error;
@@ -176,7 +203,13 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
     _input.text.clear();
     final last = _runs().lastOrNull;
-    setState(() => _said.add(text));
+    final now = ref.read(assistantClockProvider)();
+    final about = _picked;
+    setState(() {
+      _said.add(UserWords(text: text, at: now, about: about));
+      _picked = null;
+      if (_rest == TalkRest.min) _rest = TalkRest.low;
+    });
     _scroll.follow();
     await _tell(
       ref,
@@ -184,8 +217,41 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       text,
       files: [for (final f in files) f.source],
       question: last != null && last.entry.end == TaskRunEnd.asking ? last.entry.text : null,
+      about: about,
     );
   }
+
+  /// 撤销结果的最后一次修改。主对话手里也有一份全文，要告诉它。
+  Future<void> _undo() async {
+    await undoTaskResult(ref, widget.id);
+    if (!mounted) return;
+    ref.read(assistantChatProvider.notifier).note('用户撤销了「${widget.name}」结果的上一次修改，已恢复成修改前的内容。');
+    final results = await ref.read(taskResultsProvider(widget.id).future);
+    if (mounted) setState(() => _results = results);
+  }
+
+  void _pick(String text) => setState(() {
+        _picked = _picked == text ? null : text;
+        if (_picked != null && _rest == TalkRest.full) _rest = TalkRest.low;
+      });
+
+  /// 对话露出多少：最后一组露得全就露全，太长的露出末尾。
+  void _measureTalk() {
+    if (!_split) return;
+    final top = ChatScroll.topOf(_lastGroup), end = ChatScroll.topOf(_scroll.endKey);
+    if (top == null || end == null) return;
+    final reserved = _scroll.reserved - TalkSheet.liftOf(context);
+    final low = reserved + (end - top + TalkSheet.handleHeight).clamp(_leastTalk, _mostTalk);
+    final min = reserved + Gap.s;
+    if ((low - _low).abs() < 0.5 && (min - _min).abs() < 0.5) return;
+    setState(() {
+      _low = low;
+      _min = min;
+    });
+  }
+
+  static const _leastTalk = 104.0;
+  static const _mostTalk = 238.0;
 
   /// 停下来：主对话那边也要知道，免得以为还在办。
   void _stop() {
@@ -211,107 +277,157 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     // 接着办的那一次还会标注以前找到的来源。
     final sources = {for (final run in runs) ...run.entry.sources};
     final idle = running == null && _said.isEmpty;
-    return ChatFrame(
-      scroll: _scroll,
-      input: _input,
-      title: widget.name,
-      keepBar: true,
-      latestAside: true,
-      ready: true,
-      empty: false,
-      busy: false,
-      intro: false,
-      hint: l10n.messageReply,
-      onSend: _send,
-      onStop: _stop,
-      actions: [RucBarTextAction(label: l10n.assistantStop, shown: _stoppable, onPressed: _stop)],
-      slivers: [
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (_failed case final error?) RucFailure(error: error, onRetry: _load),
-              for (final (i, run) in runs.indexed)
-                _Run(
-                  key: ValueKey(run.entry.at),
-                  words: [for (final w in [?run.entry.said, ...run.entry.heard]) w.text],
-                  given: [for (final path in run.entry.given) ?_fileAt(path)],
-                  steps: _linesOf(run.entry),
-                  work: _workOf(run.entry),
-                  stopped: idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed),
-                  summary: _summary(l10n, run.entry),
-                  landed: run.entry.at == _landed,
-                  text: _resultOf(run.entry),
-                  sources: sources,
-                  // 改过的文件只留在最后交来的那一次。
-                  files: [
-                    for (final path in run.entry.files)
-                      if (!runs.skip(i + 1).any((r) => r.entry.files.contains(path))) ?_fileAt(path),
-                  ],
-                  fileAt: _fileAt,
-                  nav: widget.nav,
-                  cards: run.cards.isEmpty
-                      ? null
-                      : TaskCards(
-                          ChildPart(
-                            kind: generalKind,
-                            id: widget.id,
-                            name: widget.name,
-                            outcome: ChildOutcome.done,
-                            run: run.entry.at,
-                          ),
-                        ),
-                ),
-              if (running != null)
-                ListenableBuilder(
-                  listenable: running,
-                  builder: (context, _) {
-                    final reply = running.reply;
-                    final trace = reply?.trace ?? const [];
-                    final work = workParts(l10n, trace, from: running.unfinished);
-                    final steps = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
-                    final over = _tasks.find(widget.id) == null;
-                    final thinking = !over && stage == ChildStage.working && !steps.any((s) => s.live)
-                        ? (text: l10n.assistantThinking, denied: null, live: true, count: 0)
-                        : null;
-                    return _Run(
-                      words: [for (final w in running.words) w.text],
-                      given: [for (final path in running.files) ?_fileAt(path)],
-                      steps: [...steps, ?thinking],
-                      work: work,
-                      thinking: thinking,
-                      text: over ? _lastSaid(reply) : '',
-                      sources: {...sources, ...?reply?.items},
-                      files: const [],
-                      fileAt: _fileAt,
-                      nav: widget.nav,
-                    );
-                  },
-                ),
-              if (_said.isNotEmpty) _Run(words: _said, fileAt: _fileAt, nav: widget.nav),
-              if (idle && stage == ChildStage.asking && last != null && last.options.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(_inset, Gap.m, _inset, 0),
-                  child: AskOptions(
-                    ask: AskView(callId: '', question: last.text, options: last.options),
-                    onAnswer: _send,
-                    onOther: _input.focus.requestFocus,
-                    height: 44,
+    final versions = _results?.versions ?? const [];
+    // 正在改的跟着变。
+    final result = running?.result ?? versions.lastOrNull?.text;
+    final split = _split = result != null;
+    final resultSources = {...sources, ...?versions.lastOrNull?.sources, ...?running?.reply?.items};
+    final handed = [
+      for (final (i, run) in runs.indexed)
+        for (final path in run.entry.files)
+          // 改过的文件只留最后交来的那一次。
+          if (!runs.skip(i + 1).any((r) => r.entry.files.contains(path)))
+            if (_fileAt(path) case final file?) (at: run.entry.at, file: file),
+    ];
+    final lastGroup = _said.isNotEmpty ? _Last.said : running != null ? _Last.running : _Last.run;
+    Widget group(bool last) => SizedBox(key: last ? _lastGroup : null);
+    final talk = Column(
+      key: _talk,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (split) const SizedBox(height: TalkSheet.handleHeight),
+        if (_failed case final error?) RucFailure(error: error, onRetry: _load),
+        for (final (i, run) in runs.indexed) ...[
+          group(lastGroup == _Last.run && i == runs.length - 1),
+          _Run(
+            key: ValueKey(run.entry.at),
+            words: [?run.entry.said, ...run.entry.heard],
+            given: [for (final path in run.entry.given) ?_fileAt(path)],
+            steps: _linesOf(run.entry),
+            work: _workOf(run.entry),
+            stopped: idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed),
+            summary: _summary(l10n, run.entry),
+            // 过程展开以后一截放不下，对话拉上来看。
+            onOpen: () => setState(() => _rest = TalkRest.full),
+            landed: run.entry.at == _landed,
+            text: _textOf(run.entry),
+            sources: sources,
+            files: split ? const [] : [for (final h in handed) if (h.at == run.entry.at) h.file],
+            fileAt: _fileAt,
+            nav: widget.nav,
+            undo: _results?.undone.contains(run.entry.at) ?? false
+                ? const _Undo.done()
+                : idle && versions.length > 1 && versions.last.run == run.entry.at
+                ? _Undo(_undo)
+                : null,
+            cards: run.cards.isEmpty
+                ? null
+                : TaskCards(
+                    ChildPart(
+                      kind: generalKind,
+                      id: widget.id,
+                      name: widget.name,
+                      outcome: ChildOutcome.done,
+                      run: run.entry.at,
+                    ),
                   ),
-                ),
-              if (idle && (stage == ChildStage.stopped || stage == ChildStage.failed))
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
-                  child: Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _send(l10n.jobContinue)),
-                  ),
-                ),
-              SizedBox(key: _scroll.endKey, height: Gap.l),
-            ],
           ),
-        ),
+        ],
+        if (running != null) ...[
+          group(lastGroup == _Last.running),
+          ListenableBuilder(
+            listenable: running,
+            builder: (context, _) {
+              final reply = running.reply;
+              final trace = reply?.trace ?? const [];
+              final work = workParts(l10n, trace, from: running.unfinished);
+              final steps = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
+              final over = _tasks.find(widget.id) == null;
+              final thinking = !over && stage == ChildStage.working && !steps.any((s) => s.live)
+                  ? (text: l10n.assistantThinking, denied: null, live: true, count: 0)
+                  : null;
+              return _Run(
+                words: running.words,
+                given: [for (final path in running.files) ?_fileAt(path)],
+                steps: [...steps, ?thinking],
+                work: work,
+                thinking: thinking,
+                text: over ? _brief(_lastSaid(reply)) : '',
+                sources: {...sources, ...?reply?.items},
+                fileAt: _fileAt,
+                nav: widget.nav,
+              );
+            },
+          ),
+        ],
+        if (_said.isNotEmpty) ...[
+          group(lastGroup == _Last.said),
+          _Run(words: _said, fileAt: _fileAt, nav: widget.nav),
+        ],
+        if (idle && stage == ChildStage.asking && last != null && last.options.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.m, _inset, 0),
+            child: AskOptions(
+              ask: AskView(callId: '', question: last.text, options: last.options),
+              onAnswer: _send,
+              onOther: _input.focus.requestFocus,
+              height: 44,
+            ),
+          ),
+        if (idle && (stage == ChildStage.stopped || stage == ChildStage.failed))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _send(l10n.jobContinue)),
+            ),
+          ),
+        SizedBox(key: _scroll.endKey, height: split ? Gap.xl : Gap.l),
       ],
+    );
+    final actions = [RucBarTextAction(label: l10n.assistantStop, shown: _stoppable, onPressed: _stop)];
+    return TalkSheet(
+      rest: _rest,
+      onRest: (rest) => setState(() => _rest = rest),
+      low: _low,
+      min: _min,
+      result: result == null
+          ? null
+          : _Result(
+              text: result,
+              name: widget.name,
+              sources: resultSources,
+              files: [for (final h in handed) h.file],
+              actions: actions,
+              picked: _picked,
+              onPick: _pick,
+              bottom: _low + TalkSheet.liftOf(context),
+            ),
+      talk: ChatFrame(
+        scroll: _scroll,
+        input: _input,
+        title: widget.name,
+        keepBar: true,
+        latestAside: true,
+        ready: true,
+        empty: false,
+        busy: false,
+        intro: false,
+        hint: l10n.messageReply,
+        over: _picked == null
+            ? null
+            : (
+                icon: Icons.short_text_rounded,
+                label: _picked!,
+                cancel: l10n.messageQuoteCancel,
+                onCancel: () => setState(() => _picked = null),
+              ),
+        onSend: _send,
+        onStop: _stop,
+        actions: actions,
+        flat: split ? talk : null,
+        slivers: split ? const [] : [SliverToBoxAdapter(child: talk)],
+      ),
     );
   }
 
@@ -326,8 +442,14 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     ];
   }
 
-  /// 带来源标注的那份。
-  static String _resultOf(TaskRunEntry entry) => _titled(entry.answer.isNotEmpty ? entry.answer : entry.text);
+  /// 它说的话，带着来源标注。结果全文在上面，这里只留前面几句。
+  String _textOf(TaskRunEntry entry) {
+    final text = entry.answer.isNotEmpty ? entry.answer : entry.text;
+    return longResult(entry) == null ? _titled(text) : _brief(text);
+  }
+
+  /// 分成两层以后，全文在上面。
+  String _brief(String text) => _split && longAnswer(text) != null ? briefOf(text) : text;
 
   /// 第一行加粗的标题照标题排。
   static String _titled(String text) => switch (longAnswer(text)) {
@@ -359,6 +481,85 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
 /// 内容离屏幕两边的距离，同大标题。
 const _inset = pageInset + Gap.xs;
 
+/// 对话的最后一组是哪一种。
+enum _Last { run, running, said }
+
+/// 「撤销」，或撤销以后写的「已撤销」。
+class _Undo {
+  const _Undo(this.onTap);
+  const _Undo.done() : onTap = null;
+
+  final VoidCallback? onTap;
+}
+
+/// 结果：标题、正文、来源、文件。点一段就是要说它。
+class _Result extends StatelessWidget {
+  const _Result({
+    required this.text,
+    required this.name,
+    required this.sources,
+    required this.files,
+    required this.actions,
+    required this.picked,
+    required this.onPick,
+    required this.bottom,
+  });
+
+  final String text;
+  final String name;
+  final Map<String, ViewItem> sources;
+  final List<File> files;
+  final List<Widget> actions;
+  final String? picked;
+  final ValueChanged<String> onPick;
+
+  /// 底部被对话挡住多少。
+  final double bottom;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:title, :body) = resultParts(text, name: name);
+    final citations = Citations.of(body, (id) => sources[id]);
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(padding: MediaQuery.paddingOf(context).copyWith(bottom: bottom + Gap.l)),
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: RucPage(
+        title: title,
+        longTitle: true,
+        keepBar: true,
+        color: context.colors.surface,
+        actions: actions,
+        padding: const EdgeInsets.only(top: Gap.s),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: _inset),
+            child: StreamingText(
+              text: body,
+              streaming: false,
+              style: context.type.body.copyWith(color: context.colors.textPrimary),
+              citations: citations,
+              onCite: (n) => showSources(context, citations, focus: n),
+              onPick: onPick,
+              picked: picked,
+            ),
+          ),
+          if (!citations.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
+              child: SourcesRow(citations: citations),
+            ),
+          if (files.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+              child: MadeFiles(files),
+            ),
+        ],
+      )),
+    );
+  }
+}
+
 /// 办的一次：用户的话、过程、结果、文件、办出的卡片。
 class _Run extends StatelessWidget {
   const _Run({
@@ -376,10 +577,12 @@ class _Run extends StatelessWidget {
     this.text = '',
     this.sources = const {},
     this.files = const [],
+    this.undo,
     this.cards,
+    this.onOpen,
   });
 
-  final List<String> words;
+  final List<UserWords> words;
   final List<File> given;
   final List<StepLine> steps;
 
@@ -402,12 +605,17 @@ class _Run extends StatelessWidget {
   /// [text] 里标注得到的来源，按编号。
   final Map<String, ViewItem> sources;
   final List<File> files;
+
+  /// 这一次改了结果的。
+  final _Undo? undo;
   final Widget? cards;
+  final VoidCallback? onOpen;
   final File? Function(String path) fileAt;
   final TodayNav nav;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
     final citations = Citations.of(text, (id) => sources[id]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -418,11 +626,28 @@ class _Run extends StatelessWidget {
             child: MadeFile(file),
           ),
         for (final (i, said) in words.indexed)
-          if (said.isNotEmpty)
+          if (said.text.isNotEmpty)
             Padding(
               key: ValueKey('said$i'),
               padding: EdgeInsets.only(top: i == 0 && given.isEmpty ? Gap.l : Gap.xs),
-              child: UserBubble(said, color: context.colors.bubble, radius: Radii.card),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: Gap.xs,
+                children: [
+                  if (said.about case final about?)
+                    Padding(
+                      padding: const EdgeInsets.only(left: pageInset + 56, right: _inset),
+                      child: Text(
+                        about,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+                      ),
+                    ),
+                  UserBubble(said.text, color: context.colors.bubble, radius: Radii.card),
+                ],
+              ),
             ),
         if (steps.isNotEmpty || work.isNotEmpty)
           Padding(
@@ -432,8 +657,8 @@ class _Run extends StatelessWidget {
               builder: (context, settled) {
                 final summary = settled ? this.summary : null;
                 return work.isEmpty
-                    ? _Steps(steps, summary: summary)
-                    : WorkList(work, thinking: thinking, summary: summary, stopped: stopped);
+                    ? _Steps(steps, summary: summary, onOpen: onOpen)
+                    : WorkList(work, thinking: thinking, summary: summary, stopped: stopped, onOpen: onOpen);
               },
             ),
           ),
@@ -458,6 +683,16 @@ class _Run extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
               child: MadeFiles(files),
+            ),
+          ),
+        if (undo case final undo?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: undo.onTap == null
+                  ? Text(l10n.assistantUndone, style: context.type.rowMeta.copyWith(color: context.colors.textSecondary))
+                  : ChatOption(label: l10n.assistantUndo, height: 44, onTap: undo.onTap!),
             ),
           ),
         ?cards,
@@ -495,13 +730,16 @@ class _LandingState extends State<_Landing> {
 
 /// 过程：办完以后收成一行；正在办时留着最近几步，更早的收成一行。点那一行全部展开。
 class _Steps extends StatefulWidget {
-  const _Steps(this.steps, {this.summary});
+  const _Steps(this.steps, {this.summary, this.onOpen});
 
   /// 正在办时留着几步，正在做的算在内。
   static const _recent = 3;
 
   final List<StepLine> steps;
   final String? summary;
+
+  /// 点开了收着的过程。
+  final VoidCallback? onOpen;
 
   @override
   State<_Steps> createState() => _StepsState();
@@ -521,7 +759,10 @@ class _StepsState extends State<_Steps> {
       children: [
         RucExpand(
           open: hidden > 0,
-          builder: (context) => FoldRow(label: label, open: _open, onTap: () => setState(() => _open = !_open)),
+          builder: (context) => FoldRow(label: label, open: _open, onTap: () {
+            setState(() => _open = !_open);
+            if (_open) widget.onOpen?.call();
+          }),
         ),
         for (final (i, step) in steps.indexed)
           RucExpand(

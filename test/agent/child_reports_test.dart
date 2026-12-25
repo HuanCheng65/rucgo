@@ -495,6 +495,8 @@ void main() {
   }
 
   Future<void> show(WidgetTester tester, Brightness brightness) async {
+    // 读写文件要用外壳脚本，先在真实时间里读进来。
+    await tester.runAsync(() => rootBundle.loadString('assets/miniapp/shell.js'));
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
@@ -848,14 +850,15 @@ void main() {
           '| 功能 | 人数 |\n|---|---|\n| 联机对战 | 27 |\n| 排行榜 | 6 |\n\n另有 6 份选了「没有玩过」却给了评分，没有计入。';
       models.gate = null;
       models.task.script.addAll([
-          [calls([('s1', 'message_agent', {'message': result, 'to': 'main', 'files': files})])],
+          [calls([('s0', 'write', {'path': '/work/result.md', 'content': result})])],
+          [calls([('s1', 'message_agent', {'message': '统计好了，最想要的是联机对战。', 'to': 'main', 'files': files})])],
           [done],
         ]);
       models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。\n\n**问卷结果**\n- 联机对战 27 人\n- 排行榜 6 人']));
       now = now.add(const Duration(minutes: 3));
       await tester.tap(find.text('继续'));
-      await until(tester, () => find.textContaining('最想要的功能').evaluate().isNotEmpty, '结果全文');
-      expect(find.text('问卷分析报告.docx'), findsOneWidget);
+      await until(tester, () => find.text('问卷分析报告.docx').evaluate().isNotEmpty, '结果和文件');
+      expect(find.textContaining('最想要的功能'), findsOneWidget);
       await shot('6-page-done');
       await tester.tap(find.byTooltip('返回').last);
       await until(tester, () => find.textContaining('大家最想要联机对战').evaluate().isNotEmpty, 'Remi 说结果');
@@ -866,7 +869,7 @@ void main() {
       expect(find.textContaining('最想要的功能是联机对战'), findsOneWidget);
       expect(find.text('问卷结果'), findsNothing, reason: 'Remi 又写了一遍的全文不再放一张');
       await shot('7-told');
-      expect(models.reports.requests.last.last.content, allOf(contains('| 排行榜 | 6 |'), contains('全文会显示成卡片')));
+      expect(models.reports.requests.last.last.content, allOf(contains('<result>\n# 问卷统计结果'), contains('| 排行榜 | 6 |'), contains('那是结果全文，会显示成卡片')));
       await tester.tap(find.text('问卷统计结果'));
       await settle(tester);
       expect(find.byType(SpawnedPage), findsOneWidget);
@@ -1001,6 +1004,109 @@ void main() {
     });
   }
 
+  for (final brightness in Brightness.values) {
+    testWidgets('结果只有一份：点一段接着改，上面当场变，可以撤销（${brightness.name}）', (tester) async {
+      Future<void> shot(String name) => _shot(tester, 'r-$name-${brightness.name}');
+      const doc = '# 信息学院 2026 年新入职教师\n\n一共 3 位，其中 1 位是兼职。沈青老师的邮箱没有公布。\n\n'
+          '| 姓名 | 方向 | 邮箱 |\n|---|---|---|\n| 沈青 | 数据库 | 未公布 |\n| 陆明 | 机器学习 | luming@example.edu |\n| 周言 | 系统（兼职） | zhouyan@example.edu |\n\n'
+          '## 说明\n\n名单来自学院主页，截至 12 月 23 日。';
+      const id = '1766452200000';
+      final path = '${tasks.workDir(id)}/result.md';
+      await met();
+      await tasks.put(AgentTask(
+        id: id,
+        name: '整理新入职教师名单',
+        created: now,
+        wakes: const [],
+        instruction: [UserWords(text: '整理今年信息学院新入职的老师', at: now)],
+        acts: TaskActs.notify,
+        spawned: true,
+        state: TaskState.ended,
+      ));
+      await container.read(agentRecordsProvider).put('a7f3', AgentRecord(
+        id: 'a7f3', type: generalKind, name: '整理新入职教师名单', subject: id, parent: AgentAddress.main, at: now,
+      ).toJson());
+      // 以前的记录：全文直接写在消息里，没有另存。
+      await tasks.append(id, TaskRunEntry(
+        now, run: 1, headline: '已查看', steps: const [(text: '读了 6 个网页', denied: null)], calls: 23,
+        took: const Duration(minutes: 4), text: doc,
+        said: UserWords(text: '整理今年信息学院新入职的老师', at: now),
+      ));
+      await show(tester, brightness);
+      unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
+        builder: (_) => SpawnedPage(id: id, name: '整理新入职教师名单', nav: TodayNav(openCard: () {}, openTimetable: () {})),
+      )));
+      await until(tester, () => find.text('信息学院 2026 年新入职教师').evaluate().isNotEmpty, '结果');
+      expect(find.text('撤销'), findsNothing, reason: '只有一版');
+      await shot('1-page');
+
+      await tester.tap(find.text('陆明'));
+      await settle(tester);
+      expect(find.byType(QuotedBar), findsOneWidget);
+      expect(find.text('陆明，机器学习，luming@example.edu'), findsOneWidget);
+      await tester.tap(find.byTooltip('取消回复'));
+      await settle(tester);
+      expect(find.byType(QuotedBar), findsNothing);
+      await tester.tap(find.text('周言'));
+      await settle(tester);
+      await shot('2-picked');
+
+      models.task.script.addAll([
+        [calls([('e1', 'edit', {'path': 'result.md', 'edits': [
+          {'oldText': '| 周言 | 系统（兼职） | zhouyan@example.edu |\n', 'newText': ''},
+          {'oldText': '一共 3 位，其中 1 位是兼职。', 'newText': '一共 2 位。'},
+        ]})])],
+        [calls([('s1', 'message_agent', {'message': '已去掉兼职的 1 位。', 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['已去掉兼职的老师。']));
+      now = now.add(const Duration(minutes: 3));
+      await tester.enterText(find.byType(EditableText).last, '去掉兼职的');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await until(tester, () => find.text('撤销').evaluate().isNotEmpty && models.reports.requests.isNotEmpty, '改好了');
+      expect(find.text('周言'), findsNothing);
+      expect(find.textContaining('一共 2 位'), findsOneWidget);
+      expect(models.task.requests.first.map((m) => m.content).join(), contains('用户指着结果中的这一段说：「周言，系统（兼职），zhouyan@example.edu」'));
+      expect(File(path).readAsStringSync(), isNot(contains('周言')));
+      // 主对话的 Remi 拿到的是改过的全文。
+      expect(models.reports.requests.last.last.content, allOf(contains('<result>'), contains('一共 2 位'), isNot(contains('周言'))));
+      await shot('3-edited');
+
+      await tester.tap(find.text('撤销'));
+      await until(tester, () => find.text('周言').evaluate().isNotEmpty, '撤销了');
+      expect(find.text('已撤销'), findsOneWidget);
+      expect(find.text('撤销'), findsNothing);
+      await shot('4-undone');
+
+      // 接着说：它知道撤销过，文件也已经恢复。
+      models.task.script.addAll([
+        [calls([('s2', 'message_agent', {'message': '是主页上写的。', 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['是主页上写的。']));
+      now = now.add(const Duration(minutes: 3));
+      await tester.enterText(find.byType(EditableText).last, '兼职是哪里写的');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await until(tester, () => find.text('是主页上写的。').evaluate().isNotEmpty, '回答');
+      expect(models.task.requests.last.map((m) => m.content).join(), contains('用户撤销了上一次修改，/work/result.md 已恢复成修改前的内容'));
+      expect(File(path).readAsStringSync(), doc);
+      expect((await tasks.log(id)).whereType<TaskResultEntry>(), hasLength(1), reason: '没有改到的不记');
+
+      await tester.drag(find.bySemanticsLabel('展开对话'), const Offset(0, -500));
+      await settle(tester);
+      expect(find.bySemanticsLabel('收起对话'), findsOneWidget);
+      await shot('5-full');
+      await tester.tap(find.bySemanticsLabel('收起对话'));
+      await settle(tester);
+      await tester.drag(find.bySemanticsLabel('展开对话'), const Offset(0, 400));
+      await settle(tester);
+      await shot('6-min');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('清单逐帧看：新的一步进来时下面几项不动；办完时过程收起来，不跳', (tester) async {
     final film = Platform.environment['WORK_FILM'];
     var frame = 0;
@@ -1057,7 +1163,7 @@ void main() {
     }
     expect(find.textContaining('12月28日'), findsOneWidget);
 
-    // 办完：清单收成一行，结果跟着上来。
+    // 办完：结果一出来就在原位，对话从顶栏下面落到底部，露出结果。
     models.task.script.addAll([
       [calls([todo(3)])],
       [calls([('s1', 'message_agent', {'message': '**讨论时间**\n周四下午两人都没课。', 'to': 'main'})])],
@@ -1068,18 +1174,23 @@ void main() {
     models.gate = null;
     third.complete();
     final result = find.textContaining('两人都没课');
-    double? before;
-    var fastest = 0.0;
+    final handle = find.bySemanticsLabel('展开对话');
+    double? before, place;
+    final tops = <double>[];
     for (var i = 0; i < 200; i++) {
       await step('end');
       if (result.evaluate().isEmpty) continue;
       final y = tester.getTopLeft(result.first).dy;
-      if (before != null && (y - before).abs() > fastest) fastest = (y - before).abs();
-      before = y;
+      place ??= y;
+      expect(y, place, reason: '第 $i 帧，结果动了');
+      final top = tester.getTopLeft(handle).dy;
+      tops.add(top);
+      if (before != null) expect(top - before, inInclusiveRange(-1, 140), reason: '第 $i 帧，对话跳了');
+      before = top;
     }
     expect(find.textContaining('共 7 步'), findsOneWidget);
-    // 收起来有两三百像素，一帧里走不完。
-    expect(fastest, inExclusiveRange(0, 120));
+    expect(tops.first, lessThan(160));
+    expect(tops.last, greaterThan(400));
     expect(tester.takeException(), isNull);
     await _shot(tester, 'w-9-large-done');
   });

@@ -16,17 +16,21 @@ import '../../state/child_now.dart';
 import 'child_looks.dart';
 import 'remi.dart';
 
-/// 每件事、它交来的每个文件最后在第几条里出现，按 [ChildPart.subject] 与 [fileSubject]：只留一张的跟着那一条。
+/// 每件事、它的结果、它交来的每个文件最后在第几条里出现，按 [ChildPart.subject]、[resultSubject] 与 [fileSubject]：只留一张的跟着那一条。
 Map<String, int> lastTold(List<ChatTurn> turns) => {
       for (final (i, turn) in turns.indexed)
         if (turn is ReplyTurn) ...{
           for (final part in turn.children) ...{
             part.subject: i,
+            if (part.report.isNotEmpty) resultSubject(part): i,
             for (final path in part.files) fileSubject(part, path): i,
           },
           for (final part in startedIn(turn)) part.subject: i,
         },
     };
+
+/// 结果只有一份，改过以后卡片跟着最新的那一条。
+String resultSubject(ChildPart part) => '${part.subject}#result';
 
 /// 改过的文件路径不变，凭它认是不是同一份。
 String fileSubject(ChildPart part, String path) => '${part.subject}$path';

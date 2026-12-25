@@ -31,6 +31,7 @@ class ChildLook {
     this.progress = false,
     this.resume,
     this.fileAt,
+    this.result,
   });
 
   /// 同 [AgentKind.id]。
@@ -62,6 +63,9 @@ class ChildLook {
 
   /// 它交给用户的文件（[ChildPart.files]）在哪。
   final File? Function(WidgetRef ref, String id, String path)? fileAt;
+
+  /// 它的结果现在的全文。读出来以前是空值，先用消息里带的那份（[ChildPart.report]）。
+  final ProviderListenable<String?> Function(String id)? result;
 }
 
 String _kind(ChildLook look) => look.kind;

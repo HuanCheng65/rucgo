@@ -203,7 +203,8 @@ class AssistantChat extends Notifier<ChatState> {
           final folder = store.filesDir(task!);
           final sent = folder == null || files.isEmpty ? null : Sent(folder, files);
           turns.addAll([UserTurn(question, sent: sent), ReplyTurn(text: answer, status: ReplyStatus.done)]);
-        case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
+        case TaskResultEntry() || TaskResultUndoneEntry() || TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() ||
+              TaskDoneEntry() || PluginEntry():
           break;
         case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
               ReactedEntry() || ChatRewoundEntry():

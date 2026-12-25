@@ -58,6 +58,7 @@ class RucPage extends StatefulWidget {
     this.mode,
     this.barChild,
     this.keepBar = false,
+    this.color,
   })  : assert((children != null ? 1 : 0) + (slivers != null ? 1 : 0) + (scroller != null ? 1 : 0) == 1,
             'children、slivers、scroller 只能给一个'),
         assert(scroller == null || !large || scrollerTitleHeight != null, '自己滚的内容要说大标题有多高');
@@ -114,6 +115,9 @@ class RucPage extends StatefulWidget {
 
   /// 顶栏一直在，不跟着滚动让开：一进来就停在最底下的页面，让开了就看不到右侧的动作。
   final bool keepBar;
+
+  /// 整页的底色，默认是 [RucColors.background]。
+  final Color? color;
 
   @override
   State<RucPage> createState() => _RucPageState();
@@ -368,6 +372,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
               chrome: _chrome,
               shift: _bar,
               barBottom: barBottom,
+              color: widget.color,
             ),
           ),
         ),
@@ -406,7 +411,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     }
     return RucSystemBars(
       child: ColoredBox(
-        color: context.colors.background,
+        color: widget.color ?? context.colors.background,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: maxContentWidth),
@@ -973,15 +978,17 @@ class _ChromeBlur extends StatelessWidget {
     required this.chrome,
     required this.shift,
     required this.barBottom,
+    this.color,
   });
 
   final ValueListenable<({double t, bool stuck, double pinnedH})> chrome;
   final ValueListenable<double> shift;
   final double barBottom;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final bg = context.colors.background;
+    final bg = color ?? context.colors.background;
     return ListenableBuilder(
       listenable: Listenable.merge([chrome, shift]),
       builder: (context, _) {

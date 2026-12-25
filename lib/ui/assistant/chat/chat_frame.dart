@@ -49,6 +49,7 @@ class ChatFrame extends ConsumerStatefulWidget {
     this.latestAside = false,
     this.over,
     this.notice,
+    this.flat,
   });
 
   final ChatScroll scroll;
@@ -98,6 +99,9 @@ class ChatFrame extends ConsumerStatefulWidget {
 
   /// 输入条上方居中的一句提示，说完就收起。
   final String? notice;
+
+  /// 放在别的页面下半截时的内容，代替标题栏与 [slivers]：不够一屏的贴着输入条。
+  final Widget? flat;
   final ValueChanged<String> onSend;
   final VoidCallback onStop;
 
@@ -168,6 +172,21 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
               ),
             ),
           ],
+        ),
+      );
+
+  Widget _flat(BuildContext context, Widget child, double reserved) => ColoredBox(
+        color: context.colors.background,
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            controller: widget.scroll.controller,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: EdgeInsets.only(bottom: reserved),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: math.max(0, constraints.maxHeight - reserved)),
+              child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [child]),
+            ),
+          ),
         ),
       );
 
@@ -246,7 +265,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             behavior: HitTestBehavior.translucent,
                             excludeFromSemantics: true,
                             onTap: input.focus.unfocus,
-                            child: RucPage(
+                            child: switch (widget.flat) { final flat? => _flat(context, flat, reserved), null => RucPage(
                             title: widget.title,
                             barChild: widget.barChild,
                             titleLeading: remi == null ? null : _titleRemi(remi),
@@ -275,7 +294,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                             actions: widget.actions,
                             slivers: widget.slivers,
-                          )),
+                          )}),
                         ),
                       ),
                     ),

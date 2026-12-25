@@ -19,6 +19,7 @@ import '../speech.dart' show SaidMessage;
 import '../tools/format.dart';
 import '../tools/todo.dart' show WorkStep;
 import '../views.dart' show ViewItem;
+import 'task_result.dart' show resultPath;
 import 'task.dart' show UserWords;
 
 /// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
@@ -68,10 +69,7 @@ sealed class TaskLogEntry {
             final int seconds => Duration(seconds: seconds),
             _ => null,
           },
-          sources: {
-            for (final MapEntry(:key, :value) in (json['sources'] as Map<String, dynamic>? ?? const {}).entries)
-              key: ?ViewItem.fromJson(value as Map<String, dynamic>, image: (_) => null),
-          },
+          sources: _sources(json['sources']),
           files: (json['files'] as List? ?? const []).cast<String>(),
           given: (json['given'] as List? ?? const []).cast<String>(),
           end: switch (json['end']) {
@@ -88,6 +86,12 @@ sealed class TaskLogEntry {
           outcome: CardOutcome.values.byName(json['outcome'] as String),
         ),
       'done' => TaskDoneEntry(at, json['intent'] as String),
+      'result' => TaskResultEntry(
+          at,
+          text: json['text'] as String,
+          sources: _sources(json['sources']),
+        ),
+      'result_undone' => TaskResultUndoneEntry(at),
       'turn' => ChatTurnEntry(
           at,
           question: json['question'] as String,
@@ -193,6 +197,32 @@ class TaskDoneEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'done', 'intent': intent};
 }
 
+/// 结果改过以后的全文，记在改它的那一次 [TaskRunEntry] 前面。每改一次记一条，以前的都留着，撤销时退回上一条（见 `task_result.dart`）。
+@immutable
+class TaskResultEntry extends TaskLogEntry {
+  const TaskResultEntry(super.at, {required this.text, this.sources = const {}});
+
+  /// Markdown，来源标注还在；标注到的来源在 [sources]。
+  final String text;
+  final Map<String, ViewItem> sources;
+
+  @override
+  Map<String, Object?> body() => {
+        'kind': 'result',
+        'text': text,
+        if (sources.isNotEmpty) 'sources': _sourcesJson(sources),
+      };
+}
+
+/// 用户撤销了结果的最后一次修改。
+@immutable
+class TaskResultUndoneEntry extends TaskLogEntry {
+  const TaskResultUndoneEntry(super.at);
+
+  @override
+  Map<String, Object?> body() => {'kind': 'result_undone'};
+}
+
 /// 后台那一次怎么结束的：办完了、停下来等用户、用户叫停、没有办成。
 enum TaskRunEnd { done, asking, stopped, failed }
 
@@ -292,7 +322,7 @@ class TaskRunEntry extends TaskLogEntry {
           'work': [for (final w in work) {'text': w.step.text, 'status': w.step.status, 'steps': w.steps}],
         if (calls > 0) 'calls': calls,
         'took': ?took?.inSeconds,
-        if (sources.isNotEmpty) 'sources': {for (final MapEntry(:key, :value) in sources.entries) key: ?value.toJson()},
+        if (sources.isNotEmpty) 'sources': _sourcesJson(sources),
         if (files.isNotEmpty) 'files': files,
         if (given.isNotEmpty) 'given': given,
         if (end != TaskRunEnd.done) 'end': end.name,
@@ -765,7 +795,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
         history.addAll(messages);
       case TaskCompactedEntry(:final messages):
         history = [...messages];
-      case TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
+      case TaskResultEntry() || TaskResultUndoneEntry() || TaskRunEntry() || TaskAskEntry() || TaskCardEntry() || TaskDoneEntry() || ChatTurnEntry() || ChatCardsEntry() ||
             ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PluginEntry() || PostedEntry() || ReactedEntry() || ChatRewoundEntry():
         break;
     }
@@ -773,7 +803,7 @@ List<ChatMessage> taskHistory(List<TaskLogEntry> log) {
   return history;
 }
 
-/// 对话里还没说过的卡片操作：最后一批消息之后，用户在任务对话的卡片上撤销了的、暂不
+/// 对话里还没说过的、用户在页面上的操作：最后一批消息之后，用户在任务对话的卡片上撤销了的、暂不
 /// 办理的、交上的，各一句。下次唤醒（或打开任务对话后的第一问）随消息告诉 Remi，免得它
 /// 重约刚撤销的那一段。按「办理」的不在这里：那一下就是一句发给 Remi 的话。
 List<String> unreportedCardNotes(List<TaskLogEntry> log) {
@@ -786,7 +816,9 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
       case TaskCardEntry(:final of, :final index, :final outcome):
         final record = runs[of]?[index] ?? (throw StateError('卡片记录指向不存在的一张：$of 第 $index 张'));
         if (_cardNote(record, outcome) case final String note) notes.add(note);
-      case TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
+      case TaskResultUndoneEntry():
+        notes.add('用户撤销了上一次修改，$resultPath 已恢复成修改前的内容');
+      case TaskResultEntry() || TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
       case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
             ReactedEntry() || ChatRewoundEntry():
@@ -803,6 +835,14 @@ String? _cardNote(TaskCardRecord record, CardOutcome outcome) => switch ((record
       (ApplicationRecord(:final matter), CardOutcome.done) => '用户在卡片上交上了申请表「$matter」',
       _ => null,
     };
+
+Map<String, ViewItem> _sources(Object? json) => {
+      for (final MapEntry(:key, :value) in (json as Map<String, dynamic>? ?? const {}).entries)
+        key: ?ViewItem.fromJson(value as Map<String, dynamic>, image: (_) => null),
+    };
+
+Map<String, Object?> _sourcesJson(Map<String, ViewItem> sources) =>
+    {for (final MapEntry(:key, :value) in sources.entries) key: ?value.toJson()};
 
 List<SentFile> _files(Object? json) => [
       for (final f in json as List? ?? const []) SentFile.fromJson(f as Map<String, dynamic>),

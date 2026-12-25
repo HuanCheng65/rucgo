@@ -241,7 +241,7 @@ class EventWake extends TaskWake {
 /// 用户的一句原话：说的时刻，回答 Remi 的提问时还有那个问题（核对时用来读懂回答）。
 @immutable
 class UserWords {
-  const UserWords({required this.text, required this.at, this.question});
+  const UserWords({required this.text, required this.at, this.question, this.about});
 
   final String text;
   final DateTime at;
@@ -249,12 +249,16 @@ class UserWords {
   /// 这句是对 Remi 一个提问的回答时，那个问题。
   final String? question;
 
-  Map<String, Object?> toJson() => {'text': text, 'at': at.toIso8601String(), 'question': ?question};
+  /// 用户说这句时指着结果里的哪一段。不是用户的话，核对授权不认它。
+  final String? about;
+
+  Map<String, Object?> toJson() => {'text': text, 'at': at.toIso8601String(), 'question': ?question, 'about': ?about};
 
   factory UserWords.fromJson(Map<String, dynamic> json) => UserWords(
         text: json['text'] as String,
         at: DateTime.parse(json['at'] as String),
         question: json['question'] as String?,
+        about: json['about'] as String?,
       );
 }
 

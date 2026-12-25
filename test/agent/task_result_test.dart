@@ -1,0 +1,60 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/long_answer.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
+import 'package:rucgo/agent/tasks/task_result.dart';
+
+final _start = DateTime(2026, 12, 23, 9);
+DateTime _at(int minute) => _start.add(Duration(minutes: minute));
+
+TaskRunEntry _run(int minute, {String text = '改好了。', TaskRunEnd end = TaskRunEnd.done}) =>
+    TaskRunEntry(_at(minute), run: 1, headline: '已查看', steps: const [], text: text, end: end);
+
+TaskResultEntry _wrote(int minute, String text) => TaskResultEntry(_at(minute), text: text);
+
+void main() {
+  const first = '# 名单\n\n一共 3 位。\n\n| 姓名 |\n|---|\n| 沈青 |';
+
+  List<String> texts(List<TaskLogEntry> log) => [for (final v in taskResults(log).versions) v.text];
+
+  test('每次修改记一版，是哪一次办的跟着记；没有改到的不算', () {
+    final log = [_wrote(1, 'A'), _run(1), _run(2), _wrote(3, 'B'), _run(3)];
+    final results = taskResults(log);
+    expect([for (final v in results.versions) (v.text, v.run)], [('A', _at(1)), ('B', _at(3))]);
+    expect(results.undone, isEmpty);
+  });
+
+  test('撤销回到上一版；只剩一版时撤不掉；撤销后还能接着改', () {
+    final log = <TaskLogEntry>[_wrote(1, 'A'), _run(1), _wrote(2, 'B'), _run(2), TaskResultUndoneEntry(_at(3))];
+    expect(texts(log), ['A']);
+    expect(taskResults(log).undone, {_at(2)});
+    expect(texts([...log, TaskResultUndoneEntry(_at(4))]), ['A']);
+    expect(texts([...log, _wrote(5, 'C'), _run(5)]), ['A', 'C']);
+  });
+
+  test('写完结果还没办完就停下：已经写的留着', () {
+    final results = taskResults([_wrote(1, 'A')]);
+    expect((results.versions.single.text, results.versions.single.run), ('A', null));
+  });
+
+  test('以前直接发出来的长结果也算一版，短的回答不算', () {
+    expect(texts([_run(1, text: first), _run(2, text: '是主页上写的。')]), [first]);
+    expect(texts([_run(1, text: first, end: TaskRunEnd.asking)]), isEmpty);
+  });
+
+  test('存下来再读回来一样', () {
+    TaskLogEntry back(TaskLogEntry e) => TaskLogEntry.fromJson(jsonDecode(jsonEncode(e.toJson())) as Map<String, dynamic>);
+    expect((back(_wrote(1, first)) as TaskResultEntry).text, first);
+    expect(back(TaskResultUndoneEntry(_at(2))), isA<TaskResultUndoneEntry>());
+  });
+
+  test('标题：第一行的一级标题或单独加粗的，没有就用这件事的名字', () {
+    expect(resultParts(first, name: '整理名单').title, '名单');
+    expect(resultParts('**名单**\n正文', name: '整理名单'), (title: '名单', body: '正文'));
+    expect(resultParts('一共 **3** 位', name: '整理名单'), (title: '整理名单', body: '一共 **3** 位'));
+    expect(resultParts('## 本科\n正文', name: '整理名单').title, '整理名单');
+    // 交给主对话的那份一定收得成卡片。
+    expect(longAnswer(resultReport('一共 3 位。', name: '整理名单')), isNotNull);
+  });
+}
