@@ -15,6 +15,7 @@ import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
 import '../agents.dart' show AgentMessage, AgentRecord, ChildOutcome, MessageReceipt;
 import '../tools/format.dart';
+import '../views.dart' show ViewItem;
 import 'task.dart';
 import 'task_chat.dart' show laterWords;
 import 'task_log.dart';
@@ -71,6 +72,8 @@ class TaskRunResult {
     this.message,
     this.updates = 0,
     this.heard = const [],
+    this.written = '',
+    this.sources = const {},
     this.files = const [],
     this.given = const [],
     this.stopped = false,
@@ -78,6 +81,10 @@ class TaskRunResult {
 
   /// 写给用户的话；什么都没说为空串。
   final String text;
+
+  /// 同 [text]，来源标注还在；标注到的来源在 [sources]。
+  final String written;
+  final Map<String, ViewItem> sources;
 
   /// 过程行的几步；没通过核对的那步带着原因。
   final List<({String text, String? denied})> steps;
@@ -391,7 +398,8 @@ class TaskRunner {
         said: said,
         heard: result.heard,
         options: result.options ?? const [],
-        answer: result.message == null || result.options != null ? '' : result.text,
+        answer: result.message == null || result.options != null ? '' : result.written,
+        sources: result.sources,
         files: result.files,
         given: result.given,
         end: result.stopped

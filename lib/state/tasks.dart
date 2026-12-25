@@ -724,6 +724,8 @@ Future<TaskRunResult> _run(
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
     text: stripCites(reply.text).trim(),
+    written: reply.text.trim(),
+    sources: citedItems(reply.text, reply.items),
     steps: [
       for (final s in reply.steps)
         if (s.run case final run?)

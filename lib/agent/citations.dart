@@ -22,8 +22,28 @@ bool isCitable(String ref) => citablePrefixes.contains(ref.split('_').first);
 /// 一处标注里的几个编号。
 List<String> refsOf(RegExpMatch m) => m[1]!.split(RegExp(r'\s*[,，、;；]\s*'));
 
+const _bare = r'([nlf]_\d+(?:\s*[,，、;；/]\s*[nlf]_\d+)*)';
+
+/// 没加方括号的编号：表格里单独占一格的「n_3 / l_5」，圆括号里的「（n_3）」。
+final _bareCell = RegExp('(?<=\\|)[ \\t]*$_bare[ \\t]*(?=\\||\$)', multiLine: true);
+final _bareParens = RegExp('(?<!\\])[（(]\\s*$_bare\\s*[）)]');
+
+/// 把没加方括号的编号换成 [citeMark] 的写法。没读过标注说明的 Agent（单独办事的）常这样写。
+String normalizeCites(String text) {
+  String marks(Match m) => [for (final ref in m[1]!.split(RegExp(r'\s*[,，、;；/]\s*'))) '[$ref]'].join();
+  return text.replaceAllMapped(_bareCell, (m) => ' ${marks(m)} ').replaceAllMapped(_bareParens, marks);
+}
+
 /// 去掉全部标注：复制、记进对话原文时用。
-String stripCites(String text) => text.replaceAll(citeMark, '');
+String stripCites(String text) => normalizeCites(text).replaceAll(citeMark, '');
+
+/// [text] 里标注到的来源，按编号。记下来，以后还能打开。
+Map<String, ViewItem> citedItems(String text, Map<String, ViewItem> items) => {
+      for (final m in citeMark.allMatches(normalizeCites(text)))
+        for (final ref in refsOf(m))
+          if (isCitable(ref))
+            if (items[ref] case final item? when CitedSource.of(item) != null) ref: item,
+    };
 
 /// 一次回答引用到的来源，按第一次出现的先后编号 1、2、3。同一个网址（同一条通知）
 /// 不论用哪个编号写都算同一个来源、同一个号。
@@ -48,6 +68,7 @@ class Citations {
       numbers[ref] = n;
     }
 
+    text = normalizeCites(text);
     for (final m in citeMark.allMatches(text)) {
       final refs = refsOf(m)..forEach(add);
       final before = stripCites(text.substring(0, m.start));

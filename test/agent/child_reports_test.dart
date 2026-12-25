@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart';
 import 'package:rucgo/agent/agents.dart';
+import 'package:rucgo/agent/campus/session.dart' show CampusPage;
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/live_status.dart';
 import 'package:rucgo/agent/llm_client.dart';
@@ -23,6 +24,7 @@ import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/agent/views.dart' show PageItem;
 import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
@@ -56,6 +58,7 @@ import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
+import 'package:rucgo/ui/assistant/citation_views.dart' show CiteMark;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/state/chat_log.dart';
@@ -707,6 +710,47 @@ void main() {
       expect(find.text('查看过程'), findsOneWidget);
       await shot('10-menu');
       expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('单独办的事的页面：长结果的标题、表格、来源都排出来（${brightness.name}）', (tester) async {
+      await met();
+      await show(tester, brightness);
+      const answer = '## 一、已核实\n\n以下两位的主页能打开，**2026 年入职**写得很清楚。\n\n'
+          '| 姓名 | 职称 | 来源编号 |\n|---|---|---|\n| 李明 | 讲师 | n_1 |\n| 王芳 | 副教授 | n_2 / n_1 |\n\n'
+          '## 二、只看到摘要\n\n页面打不开，请以官网为准。\n\n'
+          '| 姓名 | 摘要里的信息 | 来源编号 |\n|---|---|---|\n'
+          '| 赵一 | 「工作经历 2026 年至今，信息学院，讲…」；教育：2015 到 2020 年中国科学院博士 | n_124 |\n'
+          '| 钱二三 | 只见教育经历。**未见 2026 年任职字样** | n_329 / n_153 |\n\n> 名单截至 12月25日。';
+      final entry = TaskRunEntry(
+        now,
+        run: 1,
+        headline: '已查看',
+        steps: const [],
+        text: '找到 4 位。',
+        answer: answer,
+        sources: {
+          for (final (i, title) in ['李明 - 信息学院', '王芳 - 信息学院'].indexed)
+            'n_${i + 1}': PageItem(CampusPage(url: Uri.parse('http://info.ruc.edu.cn/$i.htm'), title: title)),
+        },
+      );
+      await tasks.put(task());
+      await tasks.append('1766452200000', TaskLogEntry.fromJson(jsonDecode(jsonEncode(entry.toJson())) as Map<String, dynamic>));
+      unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
+        builder: (_) => SpawnedPage(id: '1766452200000', name: '整理新入职教师名单', nav: TodayNav(openCard: () {}, openTimetable: () {})),
+      )));
+      await until(tester, () => find.text('2 个来源').evaluate().isNotEmpty, '结果');
+      final shown = tester.widgetList<RichText>(find.byType(RichText)).map((r) => r.text.toPlainText()).join('\n');
+      expect(shown, contains('一、已核实'));
+      for (final raw in ['##', '|', 'n_', '**', '---']) {
+        expect(shown, isNot(contains(raw)));
+      }
+      // 查得到来源的那张表留着来源列，查不到的那张不留空列。
+      expect(tester.widgetList<Table>(find.byType(Table)).map((t) => t.children.first.children.length), [3, 2]);
+      expect(find.byType(CiteMark), findsNWidgets(3 + 2));
+      expect(tester.takeException(), isNull);
+      await _shot(tester, 'm1-markdown-${brightness.name}');
     });
   }
 

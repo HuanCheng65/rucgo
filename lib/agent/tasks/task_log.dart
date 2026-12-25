@@ -17,6 +17,7 @@ import '../mail_draft.dart';
 import '../quoted.dart';
 import '../speech.dart' show SaidMessage;
 import '../tools/format.dart';
+import '../views.dart' show ViewItem;
 import 'task.dart' show UserWords;
 
 /// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
@@ -57,6 +58,10 @@ sealed class TaskLogEntry {
           heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
           answer: json['answer'] as String? ?? '',
+          sources: {
+            for (final MapEntry(:key, :value) in (json['sources'] as Map<String, dynamic>? ?? const {}).entries)
+              key: ?ViewItem.fromJson(value as Map<String, dynamic>, image: (_) => null),
+          },
           files: (json['files'] as List? ?? const []).cast<String>(),
           given: (json['given'] as List? ?? const []).cast<String>(),
           end: switch (json['end']) {
@@ -196,6 +201,7 @@ class TaskRunEntry extends TaskLogEntry {
     this.heard = const [],
     this.options = const [],
     this.answer = '',
+    this.sources = const {},
     this.files = const [],
     this.given = const [],
     this.end = TaskRunEnd.done,
@@ -227,8 +233,11 @@ class TaskRunEntry extends TaskLogEntry {
   /// 停在提问上时的选项。
   final List<String> options;
 
-  /// 发给主对话的 [text] 以外，另写的完整结果。没有的为空串。
+  /// 发给主对话的 [text] 以外，另写的完整结果，带来源标注。没有的为空串。
   final String answer;
+
+  /// [answer] 标注到的来源，按编号。
+  final Map<String, ViewItem> sources;
 
   /// 随 [text] 交给用户的文件，工作区里的路径。
   final List<String> files;
@@ -251,6 +260,7 @@ class TaskRunEntry extends TaskLogEntry {
         if (heard.isNotEmpty) 'heard': [for (final w in heard) w.toJson()],
         if (options.isNotEmpty) 'options': options,
         if (answer.isNotEmpty) 'answer': answer,
+        if (sources.isNotEmpty) 'sources': {for (final MapEntry(:key, :value) in sources.entries) key: ?value.toJson()},
         if (files.isNotEmpty) 'files': files,
         if (given.isNotEmpty) 'given': given,
         if (end != TaskRunEnd.done) 'end': end.name,
