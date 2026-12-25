@@ -406,12 +406,13 @@ void main() {
     expect(may(27, const {ProactiveInterest.culture}), isTrue);
   });
 
-  test('邮件里的事：还没到时间的带上截止，过了时间的、办了的不带', () async {
+  test('邮件里的事：还没到时间的带上截止，刚过的注明已经过了，过了三天的、办了的不带', () async {
     await make(['今天没有课。'], mail: [
       _letter(1, '交工件说明', due: '2026-12-18'),
       _letter(2, '回执', due: '2026-12-26 18:00'),
       _letter(3, '报销单', due: '2026-12-27', done: true),
       _letter(4, '选题意向'),
+      _letter(5, '读书报告', due: '2026-12-23 23:59'),
     ]);
     await pass();
     now = DateTime(2026, 12, 24, 7, 5);
@@ -419,6 +420,7 @@ void main() {
     final opening = model.requests.single[1].content;
     expect(opening, contains('来信「信2」：回执，2026-12-26 18:00 截止'));
     expect(opening, contains('来信「信4」：选题意向'));
+    expect(opening, contains('来信「信5」：读书报告，2026-12-23 23:59 截止，已经过了'));
     expect(opening, isNot(contains('交工件说明')));
     expect(opening, isNot(contains('报销单')));
   });
