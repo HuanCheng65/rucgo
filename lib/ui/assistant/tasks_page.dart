@@ -10,6 +10,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/tasks.dart';
 import '../async_view.dart';
+import '../background_notice.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../settings/settings_widgets.dart';
 import '../today/tiles/tile_specs.dart';
@@ -46,6 +47,7 @@ class TasksPage extends ConsumerWidget {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (active.any((t) => t.exact)) const BackgroundBanner(),
                   if (active.isEmpty && ended.isEmpty)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: Gap.xxl),
@@ -110,7 +112,10 @@ class TasksPage extends ConsumerWidget {
         TaskActs.notify => l10n.taskActsNotify,
         TaskActs.reversible || TaskActs.irreversible => l10n.taskActionAutoShort,
       },
-      if (next != null) l10n.taskNextCheck(next.day == now.day ? clock(next) : '${l10n.taskDay(next)} ${clock(next)}'),
+      if (next != null)
+        (t.exact ? l10n.taskNextOnTime : l10n.taskNextCheck)(
+          next.day == now.day ? clock(next) : '${l10n.taskDay(next)} ${clock(next)}',
+        ),
       if (t.until case final u?) l10n.taskEndsAt('${l10n.taskDay(u)} ${clock(u)}'),
     ].join(' · ');
   }
@@ -151,7 +156,7 @@ class _Pill extends StatelessWidget {
     final c = context.colors;
     final (text, tone) = task.pending > 0
         ? (l10n.taskPending(task.pending), c.warning)
-        : task.failures >= AgentTask.failureLimit
+        : task.failures > 0
             ? (l10n.taskFailing, c.warning)
             : (l10n.taskRunning, c.positive);
     return RucStatusTag(label: text, tone: tone);

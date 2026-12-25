@@ -78,6 +78,7 @@ sealed class TaskLogEntry {
             final String name => TaskRunEnd.values.byName(name),
             _ => TaskRunEnd.done,
           },
+          late: json['late'] as int?,
         ),
       'ask' => TaskAskEntry(at, question: json['question'] as String, answer: json['answer'] as String, files: _files(json['files'])),
       'card' => TaskCardEntry(
@@ -221,6 +222,7 @@ class TaskRunEntry extends TaskLogEntry {
     this.files = const [],
     this.given = const [],
     this.end = TaskRunEnd.done,
+    this.late,
   });
 
   /// 第几次唤醒。
@@ -270,6 +272,9 @@ class TaskRunEntry extends TaskLogEntry {
 
   final TaskRunEnd end;
 
+  /// 要准时的任务晚了多久才开始，按分钟；准时的、不要求准时的为空。
+  final int? late;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'run',
@@ -291,6 +296,7 @@ class TaskRunEntry extends TaskLogEntry {
         if (files.isNotEmpty) 'files': files,
         if (given.isNotEmpty) 'given': given,
         if (end != TaskRunEnd.done) 'end': end.name,
+        'late': ?late,
       };
 }
 

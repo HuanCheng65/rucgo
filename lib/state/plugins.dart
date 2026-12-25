@@ -38,6 +38,7 @@ import '../plugins/reminder_services.dart';
 import '../plugins/switches.dart';
 import 'agenda.dart' show agendaSourcePlugins;
 import 'capabilities.dart';
+import '../background/due_jobs.dart' show duePlugins;
 import '../background/refresh.dart' show refreshPlugins;
 import '../ui/entries.dart';
 import '../ui/today/now_sources.dart' show nowPlugins;
@@ -63,7 +64,7 @@ final pluginKernelProvider = Provider<Kernel>((ref) {
   unawaited(kernel.install(AgentsPlugin(ref)));
   unawaited(kernel.install(ConversationsPlugin(() => ref.read(chatStoreProvider))));
   unawaited(kernel.install(ref.read(memoryPluginProvider)));
-  for (final p in [...entryPlugins(), ...reminderPlugins(), ...calendarPlugins(), ...agendaSourcePlugins(), ...refreshPlugins(), ...wipePlugins(), ...settingsPlugins(), ...nowPlugins(), AppColorsPlugin()]) {
+  for (final p in [...entryPlugins(), ...reminderPlugins(), ...calendarPlugins(), ...agendaSourcePlugins(), ...refreshPlugins(), ...duePlugins(), ...wipePlugins(), ...settingsPlugins(), ...nowPlugins(), AppColorsPlugin()]) {
     unawaited(kernel.install(p));
   }
   unawaited(kernel.install(SchoolDataPlugin(asked: ref.read(askedDataProvider))));

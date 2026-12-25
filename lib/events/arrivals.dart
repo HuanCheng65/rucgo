@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/tasks/task.dart' show EventWake;
-import '../background/refresh.dart' show runEventTaskBatch;
+import '../background/due_jobs.dart' show checkDue;
 import '../capabilities/registry.dart';
 import '../miniapp/apps.dart';
 import '../miniapp/background.dart';
@@ -35,7 +35,8 @@ Future<void> eventsArrivedForeground(ProviderContainer c, Set<String> kinds) asy
   for (final app in appsWaitingFor(kinds)) {
     unawaited(MiniAppForeground.deliver(app, null, () => c.read(capabilityRegistryProvider)));
   }
-  await runEventTaskBatch(c, kinds);
+  final tasks = await c.read(taskStoreProvider).all();
+  if (tasks.any((t) => t.active && t.wakes.any((w) => w is EventWake && kinds.contains(w.event)))) await checkDue(c);
 }
 
 /// 后台取数那一侧：取完以后，用这一遍的容器把等着的应用各跑一遍。

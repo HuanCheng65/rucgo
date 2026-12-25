@@ -321,6 +321,10 @@ class LiveActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getIntExtra(LiveNotes.EXTRA_KEY, -1)
         val action = intent.getStringExtra(LiveNotes.EXTRA_ACTION) ?: return
+        if (key == DueService.KEY) {
+            DueService.stopHandler?.invoke()
+            return
+        }
         val handler = LiveNotes.onAction
         if (handler != null) {
             handler(key, action)

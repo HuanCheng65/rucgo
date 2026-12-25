@@ -29,6 +29,7 @@ import 'package:rucgo/capabilities/general/notify.dart';
 import 'package:rucgo/capabilities/general/store.dart';
 import 'package:rucgo/capabilities/general/tile.dart';
 import 'package:rucgo/capabilities/registry.dart';
+import 'package:rucgo/background/exact_alarm.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
@@ -66,6 +67,7 @@ import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
+import '../support/exact_alarm.dart';
 import '../support/reminders.dart';
 import '../support/ally_chats.dart';
 import '../voice/fake_voice.dart';
@@ -254,6 +256,7 @@ void main() {
   late _Live live;
   late DateTime now;
   late BuildJobs jobs;
+  late FakeAlarm alarm;
   late ProviderContainer container;
 
   setUpAll(() async {
@@ -272,6 +275,7 @@ void main() {
     store = AllyChatStore();
     tasks = _Tasks();
     notices = FakeNotifications();
+    alarm = FakeAlarm();
     models = _Models();
     live = _Live(() => models.reports.requests.length);
     addTearDown(live.close);
@@ -301,6 +305,7 @@ void main() {
         allyBackProvider.overrideWith((ref, _) => (text: '周四下午有课', asks: const <String>[])),
         scheduleOutlookProvider.overrideWith((ref) => Completer<ScheduleOutlook>().future),
         buildJobsProvider.overrideWith((ref) => jobs),
+        exactAlarmProvider.overrideWithValue(alarm),
       ],
     );
     addTearDown(container.dispose);
@@ -587,6 +592,28 @@ void main() {
       await settle(tester, 60);
       expect(find.text('换到 16:00'), findsWidgets);
       await _shot(tester, 'c3-task-page-${brightness.name}');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('要准时的晚了：说清楚晚了，下面提示允许后台运行（${brightness.name}）', (tester) async {
+      await met();
+      await tasks.put(task());
+      await taskAgent();
+      alarm.now = const BackgroundAccess(unrestricted: false, alarms: true, maker: 'google');
+      const text = '立德 310 周四下午已经约满了。任务 8:17 才开始，晚了 17 分钟。';
+      await tasks.append(
+        '1766452200000',
+        TaskRunEntry(now, run: 1, headline: '已查看', steps: const [], text: text, late: 17),
+      );
+      await show(tester, brightness);
+      models.reports.script.add(tells([text]));
+      unawaited(report(taskReport(text)));
+      await until(tester, () => find.textContaining('晚了 17 分钟').evaluate().isNotEmpty, 'Remi 说晚了');
+      await until(tester, () => find.text('未允许后台运行，锁屏后可能延迟').evaluate().isNotEmpty, '提示');
+      await settle(tester);
+      await _shot(tester, 'due-late-${brightness.name}');
       expect(tester.takeException(), isNull);
     });
   }

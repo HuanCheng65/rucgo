@@ -1,13 +1,12 @@
-/// 到点跑插件登记的事（[agentTriggers]），和给它们用的单独一段 Remi 会话。
+/// 插件登记的到点要做的事（[agentTriggers]），和给它们用的单独一段 Remi 会话。
 ///
-/// 前台打开 App 时与后台每一遍各看一次（见 `background/refresh.dart`），另排一次叫醒，赶在最早的
-/// 那件到点时。
+/// 到点了由 `state/due.dart` 统一叫起，这里是它的一个来源（[lookTriggers]）。
 library;
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:developer' show log;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,7 +21,6 @@ import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/tell_user.dart';
 import '../agent/workspace.dart';
-import '../background/isolate_lock.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart' show SessionExpired;
 import '../plugins/agent_services.dart';
@@ -30,116 +28,72 @@ import '../plugins/triggers.dart';
 import 'agent_thread.dart';
 import 'assistant.dart';
 import 'chat_log.dart';
-import 'conversations.dart';
 import 'dependencies.dart';
+import 'due.dart';
 import 'hall_history.dart';
 import 'places.dart';
 import 'plugins.dart';
 import 'tasks.dart' show PrefsTaskBudget;
 
-/// 每件事跑到哪一次：编号 → 上次做完的时刻、这一次试过几回。
+/// 每件事做到哪一次：编号 → 时刻。
 const triggersKey = 'triggers.handled';
 
-/// 后台那遍正写着简报时用户打开了 App，前台的这遍要等它写完，否则同一份会写两遍。
-const _lock = 'rucgo.lock.triggers';
-
-/// 一个接一个地跑：打开 App 时的那遍与后台的那遍可能挨在一起。
-Future<void> _tail = Future.value();
-
-/// 跑到哪一次在后台的 isolate 里改过时，把设置重新读一遍，返回改没改过。各 isolate 的设置是各自打开时
-/// 读进内存的一份。没改过就不重读：重读会盖掉正在写的设置。
-final triggersReloadProvider = Provider<Future<bool> Function()>(
-  (ref) => () async {
-    final prefs = ref.read(preferencesProvider);
-    if (await SharedPreferencesAsync().getString(triggersKey) == prefs.getString(triggersKey)) return false;
-    await prefs.reloadCache();
-    return true;
-  },
-  name: 'triggersReload',
-);
-
-/// 看一遍有没有到点的，到了就跑。[wakeAt] 排下一次叫醒。
+/// 插件登记的事里到点了的，与以后的各次。
 ///
-/// 头一回见到的只记下从现在算起，不补以前的；停用过再打开也一样。登录过期（[SessionExpired]）时停下
-/// 往外抛，这一次不算试过。
-Future<void> runTriggers(
-  ProviderContainer c, {
-  required Future<void> Function(DateTime at) wakeAt,
-  required L10n Function() l10n,
-}) {
-  // 没有登记过这样的事：不用等，也不碰设置。
-  bool idle() => c.read(pluginKernelProvider).get(agentTriggers, null).isEmpty &&
-      c.read(preferencesProvider).getString(triggersKey) == null;
-  final result = _tail.then((_) async => idle() ? null : withIsolateLock(_lock, () async {
-    final waited = await c.read(triggersReloadProvider)();
-    await _runTriggers(c, wakeAt, l10n);
-    // 后台放进对话的那条，开着的页面还不知道。
-    if (waited) await c.read(conversationsProvider).sync();
-  }));
-  _tail = result.then((_) {}, onError: (Object _) {});
-  return result;
-}
-
-Future<void> _runTriggers(ProviderContainer c, Future<void> Function(DateTime at) wakeAt, L10n Function() l10n) async {
-  final kernel = c.read(pluginKernelProvider);
+/// 头一回见到的只记下从现在算起，不补以前的；停用过再打开也一样。
+Future<DueLook> lookTriggers(ProviderContainer c, {required L10n Function() l10n}) async {
   final prefs = c.read(preferencesProvider);
   final clock = c.read(assistantClockProvider);
-  final triggers = kernel.get(agentTriggers, null);
-  final stored = prefs.getString(triggersKey);
-  if (triggers.isEmpty && stored == null) return;
-  final before = stored == null ? const <String, dynamic>{} : jsonDecode(stored) as Map<String, dynamic>;
-  final handled = {
-    for (final t in triggers)
-      t.id: switch (before[t.id]) {
-        {'at': final String at, 'tries': final int tries} => (at: DateTime.parse(at), tries: tries),
-        _ => (at: clock(), tries: 0),
-      },
-  };
-  Future<void> save() => handled.isEmpty
-      ? prefs.remove(triggersKey)
-      : prefs.setString(
-          triggersKey,
-          jsonEncode({
-            for (final MapEntry(:key, :value) in handled.entries)
-              key: {'at': value.at.toIso8601String(), 'tries': value.tries},
-          }),
-        );
-  await save();
+  final triggers = c.read(pluginKernelProvider).get(agentTriggers, null);
+  final before = _handled(prefs);
+  final handled = {for (final t in triggers) t.id: before[t.id] ?? clock()};
+  if (!setEquals(handled.keys.toSet(), before.keys.toSet())) await _save(prefs, handled);
 
-  try {
-    for (final t in triggers) {
-      final now = clock();
-      final state = handled[t.id]!;
-      final due = t.time.due(state.at, now);
-      if (due == null) continue;
-      // 等前一件的时候插件停用了。
-      if (!kernel.get(agentTriggers, null).any((x) => x.id == t.id)) continue;
-      // 每天几点的记那一次的时刻，隔一阵的从做完这一次算起。
-      final done = (at: t.time is DailyAt ? due : now, tries: 0);
-      try {
-        await t.run(TriggerFire(due: due, now: now, ask: (ask) => askInBackground(c, ask, l10n(), from: t.id)));
-        handled[t.id] = done;
-      } on SessionExpired {
-        rethrow;
-      } on BackgroundBudgetSpent {
-        handled[t.id] = done;
-      } on Object catch (error, stack) {
-        log('${t.id} 没做成', name: 'triggers', error: error, stackTrace: stack);
-        final tries = state.tries + 1;
-        handled[t.id] = tries >= AgentTrigger.maxTries ? done : (at: state.at, tries: tries);
-      }
-      await save();
+  final now = clock();
+  final due = <DueWork>[];
+  final later = <DueWake>[];
+  for (final t in triggers) {
+    final at = t.time.due(handled[t.id]!, now);
+    if (at == null) {
+      later.add((at: t.time.next(t.time is DailyAt ? now : handled[t.id]!), exact: false, key: t.id, name: t.id));
+      continue;
     }
-  } finally {
-    final now = clock();
-    // 没做成的那次已经过点，等下一遍再试，不为它排叫醒。
-    final next = [for (final t in triggers) t.time.next(t.time is DailyAt ? now : handled[t.id]!.at)]
-        .where((at) => at.isAfter(now))
-        .toList()
-      ..sort();
-    if (next.firstOrNull case final at?) await wakeAt(at);
+    // 每天几点的记那一次的时刻，隔一阵的从做完这一次算起。
+    Future<void> done() => _save(prefs, {..._handled(prefs), t.id: t.time is DailyAt ? at : now});
+    due.add(DueWork(
+      key: t.id,
+      name: t.id,
+      due: at,
+      run: () async {
+        try {
+          await t.run(TriggerFire(due: at, now: now, ask: (ask) => askInBackground(c, ask, l10n(), from: t.id)));
+        } on BackgroundBudgetSpent {
+          // 今天的次数用完了，这一次不再试。
+        }
+        await done();
+      },
+      giveUp: (_) => done(),
+    ));
   }
+  return (due: due, later: later);
 }
+
+Map<String, DateTime> _handled(SharedPreferencesWithCache prefs) => switch (prefs.getString(triggersKey)) {
+  null => const {},
+  final saved => {
+    for (final MapEntry(:key, :value) in (jsonDecode(saved) as Map<String, dynamic>).entries)
+      key: DateTime.parse((value as Map)['at'] as String),
+  },
+};
+
+Future<void> _save(SharedPreferencesWithCache prefs, Map<String, DateTime> handled) => handled.isEmpty
+    ? prefs.remove(triggersKey)
+    : prefs.setString(
+        triggersKey,
+        jsonEncode({
+          for (final MapEntry(:key, :value) in handled.entries) key: {'at': value.toIso8601String()},
+        }),
+      );
 
 /// 后台能用的工具：只查不改，也不停下来问用户。
 bool _readOnly(AgentTool t) =>

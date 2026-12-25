@@ -1,5 +1,7 @@
 /// 一次「把提醒与小组件要的数据都取一遍」。
 ///
+/// 只取数、发提醒、写小组件，不调模型：到点要 Remi 做的事另有一处管，见 `due_jobs.dart`。
+///
 /// 后台每两小时跑一次（见 `worker.dart`）；那时 App 开着的话，交给前台的容器跑同一
 /// 段。取数只是重取那几个 provider：排提醒、写小组件仍由容器上的两个观察者在取到
 /// 数据时做，与在页面上取到时一模一样。前台冷启动时另有轻量的一遍，见 [warmUp]。
@@ -17,7 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/library.dart';
 import '../agent/agents.dart' show AgentMessage;
-import '../agent/tasks/task.dart' show ClassWake, EventWake;
+import '../agent/tasks/task.dart' show ClassWake;
 import '../agent/tasks/task_runner.dart' show PressedStep;
 import '../auth/topology.dart';
 import '../events/arrivals.dart';
@@ -47,14 +49,13 @@ import '../state/repair.dart';
 import '../state/smartcard.dart';
 import '../state/tasks.dart';
 import '../state/plugins.dart' show serviceRevisionProvider;
-import '../state/triggers.dart';
 import '../plugins/triggers.dart' show agentTriggers;
 import '../state/sources.dart';
 import '../systems/portal/identity.dart';
 import '../systems/smartcard/smartcard.dart' show TradeKind;
 import '../widgets/widget_snapshot.dart';
+import 'due_jobs.dart' show checkDue;
 import 'refresh_log.dart';
-import 'worker.dart' show scheduleTaskWake, scheduleTriggerWake;
 
 /// 冷启动首帧之后的轻量一遍：只取「今天」页的「此刻」替没放的磁贴说话要用的源（日程、
 /// 余额、电量、预约、办事大厅申请）。新鲜的、正在取的不另发请求。考试、成绩、报修
@@ -75,13 +76,9 @@ void warmUp(ProviderContainer c) {
   keepStoredAgenda(c).ignore();
   // 迷你应用列的变了，也跟着变。
   keepAppAgenda(c);
-  // 打开 App 时查一遍自动任务（说明：打开 App 时也会检查）。登录态没了是预料之中的：
-  // 前台别处会提示重新登录，任务下一遍再查。别的错交给 Zone 的错误处理。
-  unawaited(runTaskBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
-  // 插件登记的到点要做的事：错过的现在补；插件开了、关了再看一遍，排好下一次叫醒。
-  void triggers() => unawaited(runTriggerBatch(c).catchError((Object _) {}, test: (e) => e is SessionExpired));
-  triggers();
-  c.listen(serviceRevisionProvider(agentTriggers), (_, _) => triggers());
+  // 到点了还没做的现在补，上次没做成的再试；插件开了、关了再看一遍，约好下一次叫醒。
+  unawaited(checkDue(c, again: DateTime.now()));
+  c.listen(serviceRevisionProvider(agentTriggers), (_, _) => unawaited(checkDue(c)));
   // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
   // 打开过那一页的人，第一次取到时就把现在的样子当起点。
   freshOf(c, hallApplicationsProvider)
@@ -169,10 +166,6 @@ final builtinRefreshSteps = [
   ),
   // 报修：办结、退回时告诉一声。没有在办的就不取，除非有应用或自动任务等着报修的变化。
   const RefreshStep('repairs', batch: 4, run: _repairs),
-  // 自动任务：各自的检查、办理与通知。
-  const RefreshStep('tasks', batch: 5, run: runTaskBatch),
-  // 插件登记的到点要做的事（简报、后台检查）。
-  const RefreshStep('triggers', batch: 6, run: runTriggerBatch),
 ];
 
 /// 取一遍。会话失效、要二次验证、连不上这三种是预料之中的，各自收在这里、返回结果；
@@ -351,50 +344,18 @@ Future<void> _repairs(ProviderContainer c) async {
   }
 }
 
-/// 跑一遍自动任务，通知经提醒的通知口子发（自动任务的渠道）。
-Future<void> runTaskBatch(ProviderContainer c) async {
-  // 没有进行中的任务就什么也不碰：不取通知口子、站点目录与取数接口。
-  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active)) return;
-  final scheduler = c.read(reminderSchedulerProvider);
-  return runTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
-}
-
-/// 看一遍插件登记的到点要做的事，见 [runTriggers]。
-Future<void> runTriggerBatch(ProviderContainer c) =>
-    runTriggers(c, wakeAt: c.read(triggerWakeProvider), l10n: () => c.read(reminderSchedulerProvider).l10n);
-
-/// 有新事件了：等这几类事件的自动任务各跑一次。没有这样的任务就什么也不碰。
-Future<void> runEventTaskBatch(ProviderContainer c, Set<String> kinds) async {
-  final tasks = await c.read(taskStoreProvider).all();
-  if (!tasks.any((t) => t.active && t.wakes.any((w) => w is EventWake && kinds.contains(w.event)))) return;
-  final scheduler = c.read(reminderSchedulerProvider);
-  return runEventTasks(c, kinds, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
-      .catchError((Object _) {}, test: (e) => e is SessionExpired);
-}
-
-/// 日程取到了：相对课表的任务按新课表重排，到点了的补跑。没有这样的任务就什么也不碰。
+/// 日程取到了：只提醒的、相对课表的任务按新课表重排。没有这样的任务就什么也不碰。
 Future<void> planClassTaskBatch(ProviderContainer c) async {
-  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active && t.wakes.any((w) => w is ClassWake))) return;
+  if (!(await c.read(taskStoreProvider).all()).any((t) => t.active && t.isReminder && t.wakes.any((w) => w is ClassWake))) return;
   final scheduler = c.read(reminderSchedulerProvider);
-  // 到点的会去查、去办，登录态可能没了：与打开 App 时那一遍一样，前台别处会提示重新
-  // 登录，后台那一遍随后的 runTaskBatch 会照常报出来。
-  return planClassTasks(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
-      .catchError((Object _) {}, test: (e) => e is SessionExpired);
+  return planClassTasks(c, outlet: taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
 
 /// 设置 › 通知里开了自动任务、改了「上课期间不通知」：任务通知按现在的设置重排。
 Future<void> planTaskNoticeBatch(ProviderContainer c) async {
   final scheduler = c.read(reminderSchedulerProvider);
-  // 相对课表的到点要查、要办的会在这里补跑，登录态可能没了，同 [planClassTaskBatch]。
-  return planTaskNotices(c, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n)
-      .catchError((Object _) {}, test: (e) => e is SessionExpired);
+  return planTaskNotices(c, outlet: taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
-
-/// 到点叫醒一遍后台。前台直接登记；后台那一遍换成记下、跑完再登记（见 `worker.dart`）。
-final taskWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTaskWake, name: 'taskWake');
-
-/// 同 [taskWakeProvider]，给插件登记的事。两边各排各的，谁也不盖掉谁。
-final triggerWakeProvider = Provider<Future<void> Function(DateTime at)>((ref) => scheduleTriggerWake, name: 'triggerWake');
 
 /// App 此刻在屏幕上：用户看得到，不用再通知。
 bool appVisible() => WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -402,10 +363,10 @@ bool appVisible() => WidgetsBinding.instance.lifecycleState == AppLifecycleState
 /// 主对话给任务 [id] 发了一条消息：接着它自己的对话办。[onSeen] 在它看到以后调。
 Future<void> tellTaskFromChat(ProviderContainer c, String id, AgentMessage message, {PressedStep? pressed, void Function()? onSeen}) {
   final scheduler = c.read(reminderSchedulerProvider);
-  return tellTask(c, id, message, pressed: pressed, onSeen: onSeen, outlet: _taskOutlet(c, scheduler), l10n: scheduler.l10n);
+  return tellTask(c, id, message, pressed: pressed, onSeen: onSeen, outlet: taskOutlet(c, scheduler), l10n: scheduler.l10n);
 }
 
-TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
+TaskOutlet taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => TaskOutlet(
       // 设置 › 通知里关了自动任务：任务照跑、照记进任务对话，只是不发通知。
       notify: (n) async {
         if (!scheduler.settings.tasksOn) return;
@@ -423,5 +384,4 @@ TaskOutlet _taskOutlet(ProviderContainer c, ReminderScheduler scheduler) => Task
       },
       pendingNotices: scheduler.port.pendingIds,
       cancelNotice: scheduler.port.cancel,
-      wakeAt: c.read(taskWakeProvider),
     );

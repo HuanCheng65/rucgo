@@ -28,6 +28,7 @@ import '../../systems/booking/booking.dart' show UseType;
 import '../../systems/hall/hall.dart';
 import '../../systems/repair/repair.dart' show RepairField;
 import '../async_view.dart';
+import '../background_notice.dart';
 import '../booking/room_timeline.dart' show clockText;
 import '../browser/browser.dart' show openInApp;
 import '../failure.dart';
@@ -997,6 +998,7 @@ class TaskCardView extends ConsumerWidget {
                     ],
                   ),
                 ),
+              if (task.exact && !deleted) const BackgroundNotice(padding: EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, 0)),
               if (!deleted)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
@@ -1044,7 +1046,7 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
       (label: l10n.taskReminderLabel, value: r, note: null)
     else
       (label: l10n.taskInstructionLabel, value: [for (final w in task.instruction) '「${w.text}」'].join('\n'), note: null),
-    (label: l10n.taskWakeLabel, value: wakesText(l10n, task.wakes), note: classes ? l10n.taskClassNote : null),
+    (label: l10n.taskWakeLabel, value: task.exact ? l10n.taskOnTime(wakesText(l10n, task.wakes)) : wakesText(l10n, task.wakes), note: classes ? l10n.taskClassNote : null),
     if (!task.isReminder) (label: l10n.taskActsLabel, value: acts.value, note: acts.note),
     (label: l10n.taskEndLabel, value: endText(l10n, task), note: task.untilSemesterEnd ? l10n.taskSemesterEnd : null),
   ];

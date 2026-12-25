@@ -1,14 +1,14 @@
-/// 跑自动任务：后台每两小时、到点的叫醒、打开 App 时各跑一遍（见 `background/refresh.dart`）。
+/// 自动任务这一侧：哪些到点了（[TaskRunner.look]）、怎么办一次（[TaskRunner.execute]）、一直没办成
+/// 怎么收场（[TaskRunner.giveUp]）。什么时候叫、失败了再试由 `state/due.dart` 统一管。
 ///
-/// 每个任务：到唤醒时刻了没有 → 照原话的，看今日额度，在这个任务自己的对话里起后台
-/// Remi（[TaskEnv.runAgent]），它自己查、判断、办理，每一步照常过授权关；只发提醒的，
-/// 提前把通知排给系统，不调模型。
+/// 照原话的，看今日额度，在这个任务自己的对话里起后台 Remi（[TaskEnv.runAgent]），它自己查、判断、
+/// 办理，每一步照常过授权关；只发提醒的，提前把通知排给系统，不调模型。
 library;
 
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 
 import '../long_answer.dart';
 import '../../events/event_log.dart';
@@ -142,7 +142,6 @@ class TaskEnv {
     required this.classes,
     required this.pendingNotices,
     required this.cancelNotice,
-    required this.wakeAt,
     this.events,
     this.tellAgent,
     this.report,
@@ -196,9 +195,15 @@ class TaskEnv {
   /// 排着的通知编号，相对课表的各次挑编号时避开。
   final Future<List<int>> Function() pendingNotices;
   final Future<void> Function(int id) cancelNotice;
+}
 
-  /// 到 [at] 叫醒一遍：照原话办的任务到点要跑。
-  final Future<void> Function(DateTime at) wakeAt;
+/// 到点了的一次：本该什么时候，叫醒它的新记录（等事件的才有）。
+class TaskDue {
+  const TaskDue(this.task, this.at, {this.events = const []});
+
+  final AgentTask task;
+  final DateTime at;
+  final List<AppEvent> events;
 }
 
 class TaskRunner {
@@ -213,30 +218,46 @@ class TaskRunner {
   @visibleForTesting
   static void resetQueue() => _tail = Future.value();
 
-  Future<void> _serial(Future<void> Function() job) async {
+  Future<T> _serial<T>(Future<T> Function() job) async {
     final result = _tail.then((_) => job());
     _tail = result.then((_) {}, onError: (Object _) {});
     try {
-      await result;
+      return await result;
     } finally {
       await Future.wait(env.telling);
     }
   }
 
-  Future<void> runAll() => _serial(() async {
-        for (final task in await env.store.all()) {
-          await run(task.id);
+  /// 看一遍全部任务：过了结束时刻的结束，只提醒的排好通知，照原话办的挑出到点了的和以后的各次。
+  /// 不调模型。
+  Future<({List<TaskDue> due, List<TaskDue> later})> look() => _serial(() async {
+        final due = <TaskDue>[];
+        final later = <TaskDue>[];
+        final sessions = await env.classes();
+        for (final listed in await env.store.all()) {
+          final task = await _tidy(listed.id, sessions);
+          if (task == null) continue;
+          final now = env.now();
+          final at = _due(task, sessions);
+          if (at != null && !at.isAfter(now)) {
+            due.add(TaskDue(task, at));
+            continue;
+          }
+          if (await _arrived(task) case final found when found.isNotEmpty) {
+            due.add(TaskDue(task, found.first.foundAt, events: found));
+            continue;
+          }
+          if (at != null && !(task.until?.isBefore(at) ?? false)) later.add(TaskDue(task, at));
         }
-        await _wake();
+        return (due: due, later: later);
       });
 
-  /// 课表更新了：相对课表的任务按新课表再过一遍。只提醒的重排各次通知；照原话办的
-  /// 若已到点（打开 App 时课表还没回来那一遍跳过了）就跑。下一次叫醒重算。
+  /// 课表更新了：只提醒的、相对课表的重排各次通知。
   Future<void> planClasses() => _serial(() async {
+        final sessions = await env.classes();
         for (final task in await env.store.all()) {
-          if (task.active && task.wakes.any((w) => w is ClassWake)) await run(task.id);
+          if (task.active && task.isReminder && task.wakes.any((w) => w is ClassWake)) await _tidy(task.id, sessions, replan: true);
         }
-        await _wake();
       });
 
   /// 通知开关或「上课期间不通知」变了：已交给系统的提醒按现在的设置重排。相对课表的
@@ -246,32 +267,15 @@ class TaskRunner {
         final now = env.now();
         for (final task in await env.store.all()) {
           if (!task.active || !task.isReminder) continue;
-          if (task.wakes.any((w) => w is ClassWake)) await run(task.id);
+          if (task.wakes.any((w) => w is ClassWake)) await _tidy(task.id, null, replan: true);
           if (task.scheduled case final at? when at.isAfter(now)) await _notifyTimed(task, at);
         }
-        await _wake();
       });
 
   /// 相对课表的通知编号段：300 万起的 100 万个，与提醒各段、任务各自那一个（200 万段）
   /// 分开。
   static const classNoticeBase = 3000000;
   static const classNoticeRange = 1000000;
-
-  /// 照原话办的任务里最早的下一次唤醒：排一次叫醒。后台每两小时一遍赶不上「课前 10
-  /// 分钟」。
-  Future<void> _wake() async {
-    final now = env.now();
-    final sessions = await env.classes();
-    DateTime? earliest;
-    for (final task in await env.store.all()) {
-      if (!task.active || task.isReminder) continue;
-      final due = _due(task, sessions);
-      if (due == null || !due.isAfter(now)) continue;
-      if (task.until case final DateTime u when due.isAfter(u)) continue;
-      if (earliest == null || due.isBefore(earliest)) earliest = due;
-    }
-    if (earliest != null) await env.wakeAt(earliest);
-  }
 
   /// [after] 之后最早的一次唤醒；相对课表的要课表，[sessions] 为空时跳过它们。
   static DateTime? nextWake(List<TaskWake> wakes, DateTime after, List<ClassSession>? sessions) {
@@ -281,7 +285,7 @@ class TaskRunner {
         AtWake() => w.next(after),
         EveryWake() => w.next(after),
         ClassWake(:final trigger) => sessions == null ? null : trigger.next(sessions, after),
-        // 不按钟点：有新事件时由 [TaskRunner.runEvents] 叫醒。
+        // 不按钟点：有新事件时由 [TaskRunner.look] 看。
         EventWake() => null,
       };
       if (t != null && (earliest == null || t.isBefore(earliest))) earliest = t;
@@ -292,107 +296,96 @@ class TaskRunner {
   static DateTime? _due(AgentTask task, List<ClassSession>? sessions) =>
       nextWake(task.wakes, task.lastWake ?? task.created, sessions);
 
-  /// 跑一个任务。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
-  Future<void> run(String id) async {
+  /// 整理一个任务，返回照原话办、还在进行的。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
+  Future<AgentTask?> _tidy(String id, List<ClassSession>? sessions, {bool replan = false}) async {
     final task = await env.store.get(id);
-    if (task == null) return;
-    if (task.state == TaskState.invalid) return _invalid(task);
-    if (!task.active) return;
-    if (task.isReminder) return _remind(task);
+    if (task == null) return null;
+    if (task.state == TaskState.invalid) {
+      await _invalid(task);
+      return null;
+    }
+    if (!task.active) return null;
+    if (task.isReminder) {
+      await _remind(task, replan: replan);
+      return null;
+    }
     final now = env.now();
-    final sessions = await env.classes();
     final due = _due(task, sessions);
-    final until = task.until;
-    if (until != null && !now.isBefore(until) && (due == null || due.isAfter(until))) {
+    final over = task.until != null && !now.isBefore(task.until!) && (due == null || due.isAfter(task.until!));
+    // 只一次的都过了：这个任务不会再醒。相对课表的课表没取到时也是空，那时不动。
+    if (over || (due == null && task.wakes.every((w) => w is AtWake && w.date != null))) {
       await env.store.put(task.copyWith(state: TaskState.ended));
-      return;
+      return null;
     }
-    if (due == null) {
-      // 只一次的都过了：这个任务不会再醒。相对课表的课表没取到时也是空，那时不动。
-      if (task.wakes.every((w) => w is AtWake && w.date != null)) await env.store.put(task.copyWith(state: TaskState.ended));
-      return;
-    }
-    if (due.isAfter(now)) return;
-    return _execute(task, now);
+    return task;
   }
 
-  /// 有新事件了：等这几类事件的任务，读各自游标以后的新记录（满足筛选的），有就跑一次，
-  /// 新记录附在 `<task_run>` 里。游标先存再跑：这一遍跑失败了不再拿同一批重跑。
-  Future<void> runEvents(Set<String> kinds) => _serial(() async {
-        final log = env.events;
-        if (log == null) return;
-        for (final listed in await env.store.all()) {
-          final task = await env.store.get(listed.id);
-          if (task == null || !task.active || task.isReminder) continue;
-          if (!task.wakes.any((w) => w is EventWake && kinds.contains(w.event))) continue;
-          final now = env.now();
-          if (task.until case final u? when !now.isBefore(u)) {
-            await env.store.put(task.copyWith(state: TaskState.ended));
-            continue;
-          }
-          final found = <AppEvent>[];
-          final wakes = <TaskWake>[];
-          for (final w in task.wakes) {
-            if (w is! EventWake) {
-              wakes.add(w);
-              continue;
-            }
-            const limit = 50;
-            final r = await log.after(w.event, w.after ?? 0, filter: w.filter, limit: limit);
-            // 头一回读：从建任务那一刻起算。
-            final fresh = [for (final e in r.events) if (w.after != null || e.foundAt.isAfter(task.created)) e];
-            found.addAll(fresh);
-            wakes.add(w.read(r.events.length < limit ? r.latest : r.events.last.id));
-          }
-          final moved = task.copyWith(wakes: wakes);
-          await env.store.put(moved);
-          if (found.isNotEmpty) await _execute(moved, now, events: found);
-        }
-      });
+  /// 等事件的任务，各自游标以后的新记录（满足筛选的）。
+  Future<List<AppEvent>> _arrived(AgentTask task) async => [
+        for (final (_, r) in await _read(task)) ...r,
+      ];
 
-  Future<void> _execute(AgentTask task, DateTime now, {List<AppEvent> events = const []}) async {
-    final id = task.id;
-    if (!await env.budget.available(now)) return _overBudget(task, now);
-    await env.budget.spend(now);
-    final run = task.runs + 1;
-    final agent = await env.start?.call(task);
-    final linked = agent?.reports ?? false;
-    final TaskRunResult result;
-    try {
-      final log = await env.store.log(id);
-      result = await env.runAgent(
-          task, taskRunBlock(
+  static const _eventLimit = 50;
+
+  /// 各条唤醒时机读过以后的样子，与读到的新记录。
+  Future<List<(TaskWake, List<AppEvent>)>> _read(AgentTask task) async => [
+        for (final w in task.wakes)
+          if (w is! EventWake || env.events == null)
+            (w, const [])
+          else
+            await () async {
+              final r = await env.events!.after(w.event, w.after ?? 0, filter: w.filter, limit: _eventLimit);
+              // 头一回读：从建任务那一刻起算。
+              final fresh = [for (final e in r.events) if (w.after != null || e.foundAt.isAfter(task.created)) e];
+              return (w.read(r.events.length < _eventLimit ? r.latest : r.events.last.id), fresh);
+            }(),
+      ];
+
+  /// 办一次。没办成抛出原因，任务照旧；办完了记下，不会再给出这一次。
+  Future<void> execute(TaskDue due) => _serial(() async {
+        final id = due.task.id;
+        final task = await env.store.get(id);
+        if (task == null || !task.active) return;
+        final now = env.now();
+        final read = await _read(task);
+        final wakes = [for (final (w, _) in read) w];
+        if (!await env.budget.available(now)) return _overBudget(task.copyWith(wakes: wakes), now);
+        await env.budget.spend(now);
+        final run = task.runs + 1;
+        final agent = await env.start?.call(task);
+        final linked = agent?.reports ?? false;
+        final log = await env.store.log(id);
+        final result = await env.runAgent(
+          task,
+          taskRunBlock(
             task,
             now,
             run,
+            due: due.at,
             later: laterWords(log),
             cards: unreportedCardNotes(log),
-            events: events,
+            events: [for (final (_, events) in read) ...events],
             linked: linked,
-          ));
-    } on SessionExpired {
-      // 登录态没了：交给这一遍的调用方（后台那遍会提示重新登录），不算这个任务的失败。
-      rethrow;
-    } on Exception catch (error) {
-      return _failed(task.copyWith(runs: run, lastWake: now), now, '$error');
-    }
-    // 后台 Remi 可能记了笔记、结束了任务：在它写过的那份上改。
-    final after = await env.store.get(id) ?? task;
-    await env.store.put(after.copyWith(
-      runs: run,
-      lastWake: now,
-      failures: 0,
-      failureNoticed: false,
-      pending: after.pending + result.pending,
-    ));
-    if (result.text.isEmpty && result.message == null && result.cards.isEmpty && result.heard.isEmpty) return;
-    final entry = _entry(result, now, run: run);
-    await env.store.append(id, entry);
-    if (_silent(result, linked: linked, waited: result.heard.isNotEmpty)) return;
-    _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty);
-  }
+          ),
+        );
+        // 后台 Remi 可能记了笔记、结束了任务：在它写过的那份上改。
+        final after = await env.store.get(id) ?? task;
+        await env.store.put(after.copyWith(
+          runs: run,
+          lastWake: now,
+          wakes: wakes,
+          failures: 0,
+          failureNoticed: false,
+          pending: after.pending + result.pending,
+        ));
+        if (result.text.isEmpty && result.message == null && result.cards.isEmpty && result.heard.isEmpty) return;
+        final entry = _entry(result, now, run: run, late: _lateBy(task, due.at, now)?.inMinutes);
+        await env.store.append(id, entry);
+        if (_silent(result, linked: linked, waited: result.heard.isNotEmpty)) return;
+        _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty);
+      });
 
-  TaskRunEntry _entry(TaskRunResult result, DateTime now, {required int run, UserWords? said}) => TaskRunEntry(
+  TaskRunEntry _entry(TaskRunResult result, DateTime now, {required int run, UserWords? said, int? late}) => TaskRunEntry(
         now,
         run: run,
         headline: result.pending > 0
@@ -421,6 +414,7 @@ class TaskRunner {
             : _outcome(result) == ChildOutcome.asking
             ? TaskRunEnd.asking
             : TaskRunEnd.done,
+        late: late,
       );
 
   static ChildOutcome _outcome(TaskRunResult result) =>
@@ -534,23 +528,38 @@ class TaskRunner {
     await env.notify(TaskNotice(task: task, title: env.l10n.taskBudgetTitle, body: env.l10n.taskBudgetBody));
   }
 
-  Future<void> _failed(AgentTask task, DateTime now, String reason) async {
-    final failures = task.failures + 1;
-    final notice = failures >= AgentTask.failureLimit && !task.failureNoticed;
-    await env.store.put(task.copyWith(failures: failures, failureNoticed: task.failureNoticed || notice));
-    if (!notice) return;
-    final text = env.l10n.taskFailedText(failures, reason);
-    final entry = TaskRunEntry(now, run: task.runs, headline: env.l10n.taskRunFailed, steps: const [], text: text, ok: false, end: TaskRunEnd.failed);
-    await env.store.append(task.id, entry);
-    _tellUser(task, now, entry, ChildOutcome.failed);
-  }
+  /// 试了 [tries] 次都没办成：这一次不再办，告诉用户。会再醒的任务接连没办成时只说一回。
+  Future<void> giveUp(TaskDue due, Object error, {required int tries}) => _serial(() async {
+        final task = await env.store.get(due.task.id);
+        if (task == null || !task.active) return;
+        final now = env.now();
+        final wakes = [for (final (w, _) in await _read(task)) w];
+        final done = task.copyWith(runs: task.runs + 1, lastWake: now, wakes: wakes, failures: tries, failureNoticed: true);
+        await env.store.put(done);
+        final again = nextWake(wakes, now, await env.classes()) != null || wakes.any((w) => w is! AtWake);
+        if (again && task.failureNoticed) return;
+        final entry = TaskRunEntry(
+          now,
+          run: done.runs,
+          headline: env.l10n.taskRunFailed,
+          steps: const [],
+          text: again ? env.l10n.taskFailedText(tries, '$error') : env.l10n.taskFailedOnce(tries, '$error'),
+          ok: false,
+          options: again ? const [] : [env.l10n.taskTryAgain, env.l10n.taskLeaveIt],
+          end: TaskRunEnd.failed,
+        );
+        await env.store.append(task.id, entry);
+        _tellUser(task, now, entry, ChildOutcome.failed);
+      });
 
   // -------------------------------------------------------------------------
   // 只发提醒的
   // -------------------------------------------------------------------------
 
   /// 只发提醒的：固定钟点的提前排好下一次；相对课表的按课表排好各次。都排不出了结束。
-  Future<void> _remind(AgentTask task) async {
+  ///
+  /// 每看一遍都会过来，各次的时刻没变时什么也不写，除非 [replan]：通知的设置变了。
+  Future<void> _remind(AgentTask task, {required bool replan}) async {
     final now = env.now();
     if (task.until case final u? when !now.isBefore(u)) {
       await env.store.put(task.copyWith(state: TaskState.ended));
@@ -563,7 +572,7 @@ class TaskRunner {
     if (classTriggers.isNotEmpty) {
       final sessions = await env.classes();
       // 课表还没取到（打开 App 时日程还没回来）：这一遍不动，取到时再排（见 [planClasses]）。
-      if (sessions != null) current = await _planClassNotices(current, classTriggers, sessions, now);
+      if (sessions != null) current = await _planClassNotices(current, classTriggers, sessions, now, replan: replan);
     }
     if (classTriggers.isEmpty && current.scheduled == null) {
       await env.store.put(current.copyWith(state: TaskState.ended));
@@ -596,8 +605,14 @@ class TaskRunner {
 
   /// 相对课表的提醒：已经响过的记进任务对话（按响的那一刻），还没响的撤掉，按最新的
   /// 课表把往后各次重新排上。课表只到下周日，更远的等下次取到课表时再排。
-  Future<AgentTask> _planClassNotices(AgentTask task, List<ClassTrigger> triggers, List<ClassSession> sessions, DateTime now) async {
+  Future<AgentTask> _planClassNotices(AgentTask task, List<ClassTrigger> triggers, List<ClassSession> sessions, DateTime now, {required bool replan}) async {
     final message = task.reminder!;
+    final until = task.until;
+    final times = [
+      for (final at in {for (final t in triggers) ...t.times(sessions)})
+        if (at.isAfter(now) && (until == null || !at.isAfter(until))) at,
+    ]..sort();
+    if (!replan && listEquals([for (final p in task.planned) p.at], times)) return task;
     for (final p in task.planned) {
       if (!p.at.isAfter(now)) {
         await env.store.append(task.id, TaskRunEntry(p.at, run: 0, headline: env.l10n.taskRunTimed, steps: const [], text: message));
@@ -605,12 +620,9 @@ class TaskRunner {
         await env.cancelNotice(p.id);
       }
     }
-    final until = task.until;
     final taken = {...await env.pendingNotices()};
     final planned = <PlannedNotice>[];
-    final times = {for (final t in triggers) ...t.times(sessions)}.toList()..sort();
     for (final at in times) {
-      if (!at.isAfter(now) || (until != null && at.isAfter(until))) continue;
       var id = classNoticeBase + (Object.hash(task.id, at) & 0x7fffffff) % classNoticeRange;
       while (!taken.add(id)) {
         id = classNoticeBase + (id - classNoticeBase + 1) % classNoticeRange;
@@ -649,12 +661,24 @@ $telling
 - 原话要办的事已经完成，或继续办理没有意义时，用 task_done 结束任务。
 - 用户在待确认卡片上按下「办理」后，会发来「办理：某一步」。重新查询一次，按同样的参数办理；情况有变化时照实际可行的办理，并说明哪里变了。''';
 
+/// 准时的任务晚了这么久才算晚。
+const _late = Duration(minutes: 3);
+
+/// 要准时的任务晚了多久；没晚的、不要求准时的为空。
+Duration? _lateBy(AgentTask task, DateTime? due, DateTime now) {
+  if (!task.exact || due == null) return null;
+  final by = now.difference(due);
+  return by < _late ? null : by;
+}
+
 /// 唤醒后台 Remi 的那条消息：此刻、第几次、任务的原话、上次的笔记。由代码写，格式固定。
 String taskRunBlock(AgentTask task, DateTime now, int run,
-        {List<UserWords> later = const [], List<String> cards = const [], List<AppEvent> events = const [], bool linked = false}) =>
+        {DateTime? due, List<UserWords> later = const [], List<String> cards = const [], List<AppEvent> events = const [], bool linked = false}) =>
     [
       '<task_run time="${ymd(now)}（${weekdayName(now)}）${hm(now)}" run="$run">',
       '任务：${task.name}',
+      if (_lateBy(task, due, now) case final late?)
+        '这个任务要准时开始，本该 ${ymd(due!)} ${hm(due)} 开始，晚了 ${late.inMinutes} 分钟。结论里说明晚了多久、对结果有没有影响。',
       '原话：',
       for (final w in task.instruction) _quote(w),
       if (later.isNotEmpty) ...['用户后来又说过：', for (final w in later) _quote(w)],

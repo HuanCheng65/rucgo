@@ -8,18 +8,20 @@ import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/chat_store.dart' show MemoryChatStore;
-import 'package:rucgo/agent/tasks/task_log.dart' show PostedEntry;
+import 'package:rucgo/agent/tasks/task_store.dart' show MemoryTaskStore;
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/auth/topology.dart' show portalSystem;
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/plugins/triggers.dart';
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
-import 'package:rucgo/state/conversations.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/state/due.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/triggers.dart';
@@ -76,13 +78,21 @@ void main() {
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         chatStoreProvider.overrideWithValue(MemoryChatStore()),
-        triggersReloadProvider.overrideWithValue(() => reload()),
+        dueReloadProvider.overrideWithValue(() => reload()),
+        taskStoreProvider.overrideWithValue(MemoryTaskStore()),
+        reminderSchedulerProvider.overrideWithValue(
+          ReminderScheduler(port: FakeNotifications(), settings: ReminderSettings(MemoryPrefs()), locale: () => const Locale('zh'), clock: () => now),
+        ),
       ],
     );
     addTearDown(container.dispose);
   }
 
-  Future<void> pass() => runTriggers(container, wakeAt: (at) async => wakes.add(at), l10n: () => _zh);
+  Future<DueRun> pass() async {
+    final run = await runDue(container);
+    if ((await nextDue(container)).at case final at?) wakes.add(at);
+    return run;
+  }
   Kernel kernel() => container.read(pluginKernelProvider);
 
   test('每天一次：装上那天从现在算起，到点跑一次，错过几天只补最近的一次', () async {
@@ -107,27 +117,19 @@ void main() {
     expect(wakes.last, DateTime(2026, 12, 7, 7, 30));
   });
 
-  test('后台的那遍刚做完这一次：重读以后不再做，放进对话的那条报给开着的页面', () async {
+  test('后台的那遍刚做完这一次：重读以后不再做，报给调用方重读对话', () async {
     await make();
     final fired = <TriggerFire>[];
     await kernel().install(_Plugin(const DailyAt(7, 30), (f) async => fired.add(f)));
     await pass();
     now = DateTime(2026, 12, 3, 7, 31);
     reload = () async {
-      await container.read(preferencesProvider).setString(
-        triggersKey,
-        '{"test.briefing":{"at":"2026-12-03T07:30:00.000","tries":0}}',
-      );
-      await container.read(chatStoreProvider).append('c', PostedEntry(now, source: 's', key: 'k', text: '简报'));
+      await container.read(preferencesProvider).setString(triggersKey, '{"test.briefing":{"at":"2026-12-03T07:30:00.000"}}');
       return true;
     };
-    final arrived = <String>[];
-    final sub = container.read(conversationsProvider).arrivals.listen(arrived.add);
-    addTearDown(sub.cancel);
-    await pass();
-    await pumpEventQueue();
+    final run = await pass();
     expect(fired, isEmpty);
-    expect(arrived, ['c']);
+    expect((run.end, run.reloaded), (DueEnd.idle, true));
   });
 
   test('隔一阵一次：从上次做完算起，不攒着', () async {
@@ -145,7 +147,7 @@ void main() {
     expect(wakes.last, DateTime(2026, 12, 2, 17));
   });
 
-  test('没做成的再试，三次为止；登录过期往外抛，不算试过；停用以后不跑，再打开从头算', () async {
+  test('没做成的再试，三次为止；登录过期不算试过；停用以后不跑，再打开从头算', () async {
     await make();
     Object? error = StateError('连不上');
     var runs = 0;
@@ -156,15 +158,20 @@ void main() {
     await kernel().install(plugin);
     await pass();
     now = DateTime(2026, 12, 2, 8);
-    for (var i = 0; i < 5; i++) {
-      await pass();
+    final ends = <DueEnd>[];
+    for (var i = 0; i < 40; i++) {
+      final run = await pass();
+      if (run.end != DueEnd.idle) ends.add(run.end);
+      now = now.add(const Duration(minutes: 1));
     }
     expect(runs, 3);
+    expect(ends, [DueEnd.failed, DueEnd.failed, DueEnd.gaveUp]);
 
     now = DateTime(2026, 12, 3, 8);
     error = SessionExpired(portalSystem, Uri.parse('https://my.ruc.edu.cn/'), Uri.parse('https://cas.ruc.edu.cn/'));
     for (var i = 0; i < 4; i++) {
-      await expectLater(pass(), throwsA(isA<SessionExpired>()));
+      expect((await pass()).end, DueEnd.signInNeeded);
+      now = now.add(const Duration(hours: 2));
     }
     error = null;
     await pass();

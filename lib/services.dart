@@ -114,7 +114,9 @@ class AppServices {
         await notifications.cancel(p.id);
       }
     },
+    changed: taskChanges.ping,
   );
+  final TaskChanges taskChanges = TaskChanges();
   final PluginFolders plugins;
   final SessionStore store;
   final SessionManager sessions;
@@ -317,6 +319,7 @@ class AppServices {
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
         hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
         taskStoreProvider.overrideWithValue(tasks),
+        taskChangesProvider.overrideWithValue(taskChanges),
         sessionStoreProvider.overrideWithValue(store),
         sessionManagerProvider.overrideWithValue(sessions),
         downloadsProvider.overrideWithValue(downloads),

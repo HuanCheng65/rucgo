@@ -29,6 +29,7 @@ import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/chat_log.dart' show MessageReacted;
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/due.dart';
 import 'package:rucgo/state/hall.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/identity.dart';
@@ -46,7 +47,6 @@ import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/plugins/builtin/ally/settings.dart';
 import 'package:rucgo/state/tasks.dart' show PrefsTaskBudget, taskStoreProvider;
-import 'package:rucgo/state/triggers.dart';
 import 'package:rucgo/systems/activities/activities_repository.dart';
 import 'package:rucgo/systems/activities/activity.dart';
 import 'package:rucgo/systems/news/news.dart';
@@ -211,7 +211,7 @@ void main() {
         chatStoreProvider.overrideWithValue(store),
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         preferencesProvider.overrideWithValue(prefs),
-        triggersReloadProvider.overrideWithValue(() async => false),
+        dueReloadProvider.overrideWithValue(() async => false),
         hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
         assistantClockProvider.overrideWithValue(() => now),
         reminderSchedulerProvider.overrideWithValue(
@@ -241,7 +241,7 @@ void main() {
   }
 
   Future<void> pass() async {
-    await runTriggers(container, wakeAt: (_) async {}, l10n: () => _zh);
+    while ((await runDue(container)).end != DueEnd.idle) {}
     await Future<void>.delayed(const Duration(milliseconds: 20));
   }
 
@@ -255,7 +255,7 @@ void main() {
     expect(known, containsAll(['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan']));
   });
 
-  test('简报：7 点写好放进对话，第一节课前 1 小时通知；带上记忆、交接单和最近说过的话', () async {
+  test('简报：6 点 10 分写好放进对话，第一节课前 1 小时通知；带上记忆、交接单和最近说过的话', () async {
     await make(['今天只有上午一节课，**下午空着**。']);
     await memory.save(text: '不喜欢早起', now: now);
     await store.append('old', ChatTurnEntry(DateTime(2026, 12, 23, 14),
@@ -263,7 +263,7 @@ void main() {
     await pass();
     expect(asked(), 0);
 
-    now = DateTime(2026, 12, 24, 6, 50);
+    now = DateTime(2026, 12, 24, 6, 5);
     days = week(hour: 10);
     await pass();
     now = DateTime(2026, 12, 24, 7, 6);

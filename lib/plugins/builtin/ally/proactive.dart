@@ -156,8 +156,9 @@ $_voice''';
 
 const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan', 'campus_search', 'web_fetch', 'read'];
 
-/// 简报几点写。通知在第一节课前 1 小时、最晚 [_latest] 发，见 [briefingNoticeAt]。
-const _briefingTime = DailyAt(7);
+/// 简报几点开始写。系统不保证准点，早一点开始，赶在通知以前写好。通知在第一节课前 1 小时、最晚
+/// [_latest] 发，见 [briefingNoticeAt]。
+const _briefingTime = DailyAt(6, 10);
 const _latest = 9;
 
 /// 过了中午，早上的简报就不补了。

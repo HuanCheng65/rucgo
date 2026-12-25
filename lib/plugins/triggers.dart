@@ -1,4 +1,4 @@
-/// 到点要做的事：App 自带的插件往 [agentTriggers] 里各加几项（每日简报、后台检查），由 state/triggers.dart 到点跑。
+/// 到点要做的事：App 自带的插件往 [agentTriggers] 里各加几项（每日简报、后台检查），由 state/due.dart 到点叫起。
 /// 插件停用时它的几项一起撤。
 library;
 
@@ -66,11 +66,9 @@ class AgentTrigger {
   final String id;
   final TriggerTime time;
 
-  /// 做完才返回。抛错的这一次没做成，后面几遍再试，一共试 [maxTries] 次。
+  /// 做完才返回。抛错的这一次没做成，过几分钟再试，试过几次还不行就不做这一次了。
   /// 先自己比对有没有变化，没有就直接返回，不要起模型。
   final Future<void> Function(TriggerFire fire) run;
-
-  static const maxTries = 3;
 }
 
 /// 到点的这一次。

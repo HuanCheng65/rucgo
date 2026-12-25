@@ -142,16 +142,18 @@ Future<void> _settle(WidgetTester tester, [int n = 10]) async {
 /// 后台跑一遍：通知记下来。
 Future<List<TaskNotice>> _runInBackground(ProviderContainer c) async {
   final notices = <TaskNotice>[];
-  await runTasks(
+  final look = await lookTasks(
     c,
     outlet: TaskOutlet(
       notify: (n) async => notices.add(n),
       pendingNotices: () async => const [],
       cancelNotice: (_) async {},
-      wakeAt: (_) async {},
     ),
     l10n: lookupL10n(const Locale('zh')),
   );
+  for (final work in look.due) {
+    await work.run();
+  }
   return notices;
 }
 
@@ -280,8 +282,7 @@ void main() {
     final c = ProviderContainer(overrides: _overrides(store: store, clock: () => clock, model: model));
     addTearDown(c.dispose);
 
-    expect(await _runInBackground(c), isEmpty);
-    expect((await store.get(_task().id))!.failures, 1);
+    await expectLater(_runInBackground(c), throwsA(isA<LlmError>()));
     expect(taskHistory(await store.log(_task().id)), isEmpty);
     clock = DateTime(2026, 12, 3, 20);
     expect((await _runInBackground(c)).single.body, '立德 310 周五晚上还约不了。');

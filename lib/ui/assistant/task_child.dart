@@ -19,6 +19,7 @@ import '../../state/assistant.dart';
 import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import 'action_cards.dart' show ConfirmScope;
+import '../background_notice.dart';
 import 'child_looks.dart';
 import 'child_open.dart';
 import 'result_cards.dart';
@@ -114,6 +115,8 @@ class _TaskCardsState extends ConsumerState<TaskCards> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (runs[at].entry.late != null)
+            const BackgroundNotice(padding: EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0), framed: true),
           for (final card in runs[at].cards)
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),

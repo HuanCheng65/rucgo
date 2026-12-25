@@ -4,11 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart'
     show GlassBackdropGroup;
 
-import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../background/refresh_log.dart';
 import '../../debug/frame_bench.dart';
 import '../../debug/frame_recorder.dart';
 import '../../debug/render_switches.dart';
@@ -28,6 +26,7 @@ import '../../state/settings.dart' show appVersionProvider;
 import '../card/exchange_log_page.dart';
 import '../session_page.dart';
 import '../welcome/welcome_page.dart';
+import 'background_runs_page.dart';
 import 'plugins_page.dart';
 import 'settings_widgets.dart';
 
@@ -38,8 +37,6 @@ class DebugPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    // 后台没有界面，最近一次的结果只在这里看得到。进页时读一次即可。
-    final lastRun = RefreshRecord.read(ref.read(preferencesProvider));
     void push(Widget page) =>
         Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => page));
@@ -115,16 +112,7 @@ class DebugPage extends ConsumerWidget {
               ),
               SettingsTile(
                 title: l10n.debugBackgroundTitle,
-                subtitle: switch (lastRun) {
-                  null => l10n.debugBackgroundNever,
-                  final r => [
-                    l10n.debugBackgroundOutcome(
-                      DateFormat('MM-dd HH:mm').format(r.at),
-                      r.outcome.name,
-                    ),
-                    ?r.error,
-                  ].join('\n'),
-                },
+                onTap: () => push(const BackgroundRunsPage()),
               ),
             ],
           ),

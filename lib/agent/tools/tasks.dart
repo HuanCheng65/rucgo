@@ -33,6 +33,7 @@ class TaskCreateTool extends WriteTool {
   相对课表 {"edge": "before" 或 "after", "minutes": 数, "course": 课程名关键字, "weekday": 1-7, "first": true}。first 是每天第一节课。「每节课前」「某门课下课后」用它，不要换算成固定时间，这样调课后仍然准确。
   出现新记录 {"event": 类别}。类别：card.trade 校园卡流水、notice 门户通知、grade 成绩、booking 预约、application 办事申请、repair 报修。「出了告诉我」「批下来告诉我」用它，不要改成定时查询。只关心其中一部分时，先读 /skills/task-events/SKILL.md，再加 filter。
   定时查询的次数按事情的规律确定。例如成长空间的研讨室提前 3 天开放，预约周五就在周二至周五各唤醒一两次。
+- exact：是否准时开始。晚几分钟开始就会办不成的，设为 true；晚一些也不影响结果的，不设。按事情本身判断，用户说了几点不代表一定要准时。只能用于固定时间和相对课表的唤醒；固定提醒不用设。
 - until：用户说明了结束时间才传。「到学期末」传 semester_end。
 - acts：后台可以办理的范围，取原话所需的最高一类。notify 只查询和通知；undoable 可以办理能撤销的事，如预约、报名；final 可以办理无法撤销的事，如提交申请。只发送提醒时不传。
 - replaces：修改已有任务时传入原任务的 tk_ 编号，没有编号时先用 task_cancel 列出。用户的消息以「修改任务「…」：」开头时属于这种情况。创建成功后原任务自动删除。''';
@@ -52,6 +53,7 @@ class TaskCreateTool extends WriteTool {
             'type': 'array',
             'items': {'type': 'object'},
           },
+          'exact': {'type': 'boolean'},
           'until': {'type': 'string', 'description': 'YYYY-MM-DD、YYYY-MM-DD HH:MM 或 semester_end'},
           'acts': {'type': 'string', 'enum': ['notify', 'undoable', 'final']},
           'replaces': {'type': 'string', 'description': '要改的那个任务的 tk_ 编号'},
@@ -85,13 +87,18 @@ class TaskCreateTool extends WriteTool {
       'final' => TaskActs.irreversible,
       final other => throw ToolArgumentError('acts 只能是 notify、undoable、final，收到的是「$other」'),
     };
+    final exact = args.flag('exact');
+    if (exact && reminder != null) throw const ToolArgumentError('固定提醒本来就准时发出，不给 exact');
+    if (exact && wakes.any((w) => w is! AtWake && w is! ClassWake)) {
+      throw const ToolArgumentError('exact 只能用于固定时间和相对课表的唤醒；固定间隔与出现新记录的不给 exact，或另建一个任务');
+    }
     final untilText = args.string('until');
     final DateTime? until;
     if (untilText == 'semester_end') {
       until = await context.data.semesterEnd(context.now) ??
           (throw const ToolUnavailable('读不到校历里本学期的结束日期，问用户到哪天结束，按日期给 until'));
     } else {
-      until = untilText == null ? null : _when(untilText);
+      until = untilText == null ? null : _until(untilText);
     }
     if (until != null && !until.isAfter(context.now)) throw ToolArgumentError('until（${ymd(until)} ${hm(until)}）已经过了');
     // 改任务：新的建好时删掉旧的，两个不会同时在跑（自动办理的会各约一次）。
@@ -109,6 +116,7 @@ class TaskCreateTool extends WriteTool {
       instruction: instruction,
       reminder: reminder,
       acts: acts,
+      exact: exact,
       until: until,
       untilSemesterEnd: untilText == 'semester_end',
     );
@@ -127,7 +135,7 @@ class TaskCreateTool extends WriteTool {
           'status': 'done',
           'id': id,
           'name': name,
-          'wake': describeWakes(wakes),
+          'wake': _when(task),
           'until': describeUntil(task),
           if (replaces != null) 'replaced': '原任务「${replaces.name}」已删除',
           'view': viewLine(ViewLayout.group, [id]),
@@ -145,7 +153,7 @@ class TaskCreateTool extends WriteTool {
           title: name,
           lines: [
             if (reminder != null) '提醒：$reminder' else '原话：${task.instructionText}',
-            '时间：${describeWakes(wakes)}',
+            '时间：${_when(task)}',
             describeUntil(task),
             if (replaces != null) '替换：创建后删除原任务「${replaces.name}」',
           ],
@@ -265,7 +273,7 @@ class TaskCreateTool extends WriteTool {
   }
 
   /// 「2027-01-08」到那天结束；「2027-01-08 21:00」到那一刻。
-  static DateTime _when(String text) {
+  static DateTime _until(String text) {
     final m = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})(?: (\d{1,2}):(\d{2}))?$').firstMatch(text.trim()) ??
         (throw ToolArgumentError('until 写成 YYYY-MM-DD、YYYY-MM-DD HH:MM 或 semester_end，收到的是「$text」'));
     final day = DateTime(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
@@ -273,6 +281,8 @@ class TaskCreateTool extends WriteTool {
     return day.add(Duration(hours: int.parse(m[4]!), minutes: int.parse(m[5]!)));
   }
 }
+
+String _when(AgentTask t) => t.exact ? '${describeWakes(t.wakes)}，准时开始' : describeWakes(t.wakes);
 
 /// 写给核对模型的「建自动任务」一句：原话逐字、唤醒、结束、后台会办到哪一类，分开
 /// 写清，不给原始 JSON。
@@ -285,7 +295,7 @@ String describeTaskCreate(AgentTask t) {
     TaskActs.reversible => '办理原话要办的事，只做能撤销的（预约、报名这类）',
     TaskActs.irreversible => '办理原话要办的事，含撤不回的提交',
   };
-  return '建自动任务：$quotes，唤醒：${describeWakes(t.wakes)}，$until，后台会：$acts。后台每一步办理另行核对';
+  return '建自动任务：$quotes，唤醒：${_when(t)}，$until，后台会：$acts。后台每一步办理另行核对';
 }
 
 /// 「至 2027年1月8日（学期末）」「至 2026年12月4日 19:00」「结束：由 Remi 判断办完后结束」。
