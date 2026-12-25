@@ -25,6 +25,7 @@ import 'chat/chat_page_parts.dart';
 import 'chat_history_sheet.dart';
 import 'child_open.dart';
 import 'intro_examples.dart';
+import 'spawned_page.dart';
 
 void Function()? openRemiTab;
 
@@ -47,14 +48,22 @@ class AssistantPage extends ConsumerStatefulWidget {
   final String? task;
 
   /// 打开一个自动任务的对话（点通知、自动任务页点一行）。
-  static Future<void> openTask(BuildContext context, TodayNav nav, String task) => Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => AppPages.remi.of(
-        AssistantPage(nav: nav, task: task),
-        data: RemiPageProps(active: true, task: task, openCard: nav.openCard, openTimetable: nav.openTimetable),
+  ///
+  /// 主对话交办的一件事后来定了时间的，打开它自己的页面。
+  static Future<void> openTask(BuildContext context, TodayNav nav, String task) async {
+    final found = await ProviderScope.containerOf(context, listen: false).read(taskStoreProvider).get(task);
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => found != null && found.spawned
+            ? SpawnedPage(id: task, name: found.name, nav: nav)
+            : AppPages.remi.of(
+                AssistantPage(nav: nav, task: task),
+                data: RemiPageProps(active: true, task: task, openCard: nav.openCard, openTimetable: nav.openTimetable),
+              ),
       ),
-    ),
-  );
+    );
+  }
 
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;

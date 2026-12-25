@@ -119,6 +119,9 @@ class EvalAgents implements AppBuildStarter, AgentSpawner, AgentOutbox {
   }
 
   @override
+  Future<AgentRecord?> find(String id) async => null;
+
+  @override
   Future<String> send(String to, String message, {UserWords? words, List<HandedFile> files = const []}) async {
     world.done.add('转达 $to $message');
     return '已发给 $to。';

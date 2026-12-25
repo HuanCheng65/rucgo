@@ -29,6 +29,7 @@ class AgentRun {
     this.system,
     this.newQuestion = false,
     this.window,
+    this.restAt,
     this.withReasoning = true,
     this.images,
     this.output,
@@ -56,6 +57,10 @@ class AgentRun {
 
   /// 模型的上下文窗口，取一次可能要请求模型清单。不给就不主动压缩，只在被拒时压。
   final Future<int> Function()? window;
+
+  /// 办完以后要隔很久才接着办的，历史超过这么长就换短，开始时、结束时各看一次：不必带着全部过程，
+  /// 隔久了缓存也已经没有了。为空的只在快装不下时换。
+  final int? restAt;
 
   /// 估长度时推理过程算不算（与 `LlmConfig.echoesReasoning` 一致）。
   final bool withReasoning;
@@ -226,6 +231,9 @@ enum HistoryMoment {
 
   /// 一轮工具的结果记下以后，发下一轮之前。
   round,
+
+  /// 这一问答完了，只有给了 [AgentRun.restAt] 的才看。
+  rest,
 
   /// 服务端以超长拒绝了：必须换短，换不了就报错。
   overflow,

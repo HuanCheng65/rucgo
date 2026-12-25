@@ -27,7 +27,15 @@ import 'result_cards.dart';
 import 'result_page.dart';
 import 'spawned_page.dart';
 
-const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: TaskCards.new);
+const taskLook = ChildLook(
+  kind: taskKind,
+  header: _header,
+  open: _open,
+  card: TaskCards.new,
+  fileAt: _fileAt,
+  results: _resultsOf,
+  openResult: _openResult,
+);
 
 /// 主对话启动、单独办一件事的：办到哪了由对话页放（[ChildLook.progress]），有了结果的那一条接着放办出的卡片。
 const generalLook = ChildLook(

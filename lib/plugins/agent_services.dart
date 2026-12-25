@@ -237,11 +237,10 @@ class ProfilesPlugin extends Plugin {
   Trust get trust => Trust.builtin;
 
   static const chat = 'chat';
+
+  /// 任务自己的对话：用户建的自动任务，与主对话启动、单独办的一件事。
   static const task = 'task';
   static const build = 'build';
-
-  /// 主对话启动、单独办一件事的 Remi。
-  static const general = 'general';
 
   /// 插件到点时单独问的一次（见 triggers.dart）：工具、提示由插件给，不接着谁的对话。
   static const background = 'background';
@@ -252,7 +251,6 @@ class ProfilesPlugin extends Plugin {
     (_) => [
       AgentProfile(id: chat, plugins: () => const []),
       AgentProfile(id: task, plugins: () => const []),
-      AgentProfile(id: general, plugins: () => const []),
       AgentProfile(id: background, plugins: () => const []),
       // 工具、提示与压缩后补回的现状跟着项目走，由制作会话自己带（见 `BuildSession`）。
       AgentProfile(

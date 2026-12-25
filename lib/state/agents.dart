@@ -65,6 +65,7 @@ class Agents implements AgentSpawner {
         for (final r in await _records.all()) AgentRecord.fromJson(r.record),
       ]..sort((a, b) => a.at.compareTo(b.at));
 
+  @override
   Future<AgentRecord?> find(String id) async => (await all()).where((a) => a.id == id).firstOrNull;
 
   /// 最近办 [subject] 的那个。

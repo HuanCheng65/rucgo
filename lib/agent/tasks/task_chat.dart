@@ -159,8 +159,7 @@ CheckRecord taskCheckRecord(AgentTask task, List<TaskLogEntry> log) {
   return record;
 }
 
-/// 建任务以后，用户又对它说过的话，按先后。每次唤醒是一个新的 Agent，看不到以前的对话，由
-/// `<task_run>` 带上。
+/// 建任务以后，用户又对它说过的话，按先后。
 List<UserWords> laterWords(List<TaskLogEntry> log) => [
       for (final e in log)
         ...switch (e) {

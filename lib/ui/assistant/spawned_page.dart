@@ -28,6 +28,7 @@ import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../failure.dart';
+import '../booking/room_timeline.dart' show clockText;
 import '../today/tiles/tile_specs.dart' show TodayNav;
 import 'answer_markdown.dart' show plainText;
 import 'chat/chat_frame.dart';
@@ -91,7 +92,8 @@ void stopSpawned(WidgetRef ref, String id, {required String name}) {
 Future<void> tellSpawned(WidgetRef ref, String id, String text, {List<File> files = const [], String? question, String? about, String? viewing}) async {
   final agents = ref.read(agentsProvider);
   final now = ref.read(assistantClockProvider)();
-  final record = await agents.latest(generalKind, id);
+  final task = await ref.read(taskStoreProvider).get(id);
+  final record = task == null ? null : await agents.latest(agentTypeOf(task), id);
   if (record == null) return;
   unawaited(
     agents.send(
@@ -246,6 +248,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final running = _running;
     final stage = now?.stage;
     final last = runs.lastOrNull?.entry;
+    final next = ref.watch(taskUpcomingProvider(widget.id)).value;
     // 接着办的那一次还会标注以前找到的来源。
     final sources = {for (final run in runs) ...run.entry.sources};
     final idle = running == null && _said.isEmpty;
@@ -270,6 +273,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         for (final (i, run) in runs.indexed) ...[
           _Run(
             key: ValueKey(run.entry.at),
+            woke: run.entry.said == null ? run.entry.at : null,
             words: [?run.entry.said, ...run.entry.heard],
             given: [for (final path in run.entry.given) ?_fileAt(path)],
             steps: _linesOf(run.entry),
@@ -312,6 +316,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   ? (text: l10n.assistantThinking, denied: null, live: true, count: 0)
                   : null;
               return _Run(
+                woke: running.woken ? running.since : null,
                 words: running.words,
                 given: [for (final path in running.files) ?_fileAt(path)],
                 steps: [...steps, ?thinking],
@@ -380,7 +385,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
           alignment: Alignment.centerRight,
           child: _tasks.find(widget.id) != null
               ? _BarPill(key: const ValueKey('stop'), l10n.assistantStop, onTap: _stop)
-              : at == ChildStage.done && _results != null && !reviewed
+              : at == ChildStage.done && _results != null && !reviewed && (next == null || docs.length + handed.length > 0)
               ? _BarPill(key: const ValueKey('finish'), l10n.jobFinish, primary: true, onTap: _finish)
               : const SizedBox(key: ValueKey('none')),
         ),
@@ -390,7 +395,23 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Stage(at, reviewed: reviewed),
+              _Stage(at, reviewed: reviewed, waiting: next != null && docs.isEmpty && handed.isEmpty),
+              RucExpand(
+                open: next != null && idle,
+                builder: (context) => next == null
+                    ? const SizedBox.shrink()
+                    : Container(
+                        alignment: AlignmentDirectional.centerStart,
+                        padding: const EdgeInsets.fromLTRB(_inset, Gap.xs, _inset, 0),
+                        child: Text(
+                          switch (next.reason) {
+                            final reason? => l10n.jobNextFor(_moment(l10n, next.at), reason),
+                            null => l10n.jobNext(_moment(l10n, next.at)),
+                          },
+                          style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+                        ),
+                      ),
+              ),
               if (docs.length + handed.length > 0)
                 ChatAppear(
                   child: Padding(
@@ -468,16 +489,26 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       };
 }
 
+/// 「12月28日 08:00」，今天的只写时刻。
+String _moment(L10n l10n, DateTime at) {
+  final now = DateTime.now();
+  final clock = clockText(Duration(hours: at.hour, minutes: at.minute));
+  return DateUtils.isSameDay(at, now) ? clock : '${l10n.taskDay(at)} $clock';
+}
+
 /// 内容离屏幕两边的距离，同大标题。
 const _inset = pageInset + Gap.xs;
 
 /// 名字下面的一行：现在怎么样了。
 class _Stage extends StatelessWidget {
-  const _Stage(this.stage, {required this.reviewed});
+  const _Stage(this.stage, {required this.reviewed, this.waiting = false});
 
   /// 还没读出来为空。
   final ChildStage? stage;
   final bool reviewed;
+
+  /// 还没有结果可看，定了以后再办。
+  final bool waiting;
 
   @override
   Widget build(BuildContext context) {
@@ -487,6 +518,7 @@ class _Stage extends StatelessWidget {
       null => ('', c.textSecondary),
       ChildStage.working => (l10n.jobWorking, c.textPrimary),
       ChildStage.asking => (l10n.jobAsking, c.warning),
+      ChildStage.done when waiting => (l10n.jobWaiting, c.textSecondary),
       ChildStage.done when reviewed => (l10n.jobDone, c.textSecondary),
       ChildStage.done => (l10n.jobToReview, c.positive),
       ChildStage.stopped => (l10n.jobStopped, c.textSecondary),
@@ -579,6 +611,7 @@ class _Run extends StatelessWidget {
     required this.words,
     required this.fileAt,
     required this.nav,
+    this.woke,
     this.given = const [],
     this.steps = const [],
     this.work = const [],
@@ -592,6 +625,8 @@ class _Run extends StatelessWidget {
     this.cards,
   });
 
+  /// 到了时间、有了新记录自己醒来的，那一刻。用户叫它办的为空。
+  final DateTime? woke;
   final List<UserWords> words;
 
   final List<File> given;
@@ -629,6 +664,15 @@ class _Run extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (woke case final woke?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(_inset, Gap.xl, _inset, 0),
+            child: Text(
+              _moment(l10n, woke),
+              textAlign: TextAlign.center,
+              style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+            ),
+          ),
         for (final (i, file) in given.indexed)
           Padding(
             padding: EdgeInsets.fromLTRB(pageInset + 56, i == 0 ? Gap.l : Gap.xs, pageInset, 0),

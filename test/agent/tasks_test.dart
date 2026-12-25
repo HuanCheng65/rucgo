@@ -292,17 +292,16 @@ void main() {
       expect(env.wakes, [_firstWake]);
     });
 
-    test('到点：在任务对话里起后台 Remi，消息里有原话与上次笔记；什么都没说就不记、不通知', () async {
+    test('到点：在任务对话里起后台 Remi，消息里写为什么醒、原话；什么都没说就不记、不通知', () async {
       final env = _Env()..now = _firstWake;
-      await env.store.put(_task(note: '11月30日 已看过，没有空位'));
+      await env.store.put(_task());
       await env.pass();
       expect(env.blocks.single, '<task_run time="2026-12-01（周二）08:00" run="1">\n'
           '任务：立德研讨室\n'
-          '原话：\n'
+          '用户原话：\n'
           '- 「${_said.text}」（2026-11-30 09:50）\n'
+          '原因：到了用户定的时间（每周二至周五 08:00、20:00）\n'
           '结束：用户没有说明，办完后用 task_done 结束\n'
-          '上次笔记：11月30日 已看过，没有空位\n'
-          '规则：\n$taskRules\n'
           '</task_run>');
       expect(env.budget.left, 19);
       final task = (await env.store.get('1'))!;
@@ -367,14 +366,13 @@ void main() {
     test('后台 Remi 用 task_done 结束了任务：照样记次数，不把它改回进行中', () async {
       final env = _Env()..now = _firstWake;
       env.agent = (task, _) async {
-        await env.store.put(task.copyWith(state: TaskState.ended, note: '已约成'));
+        await env.store.put(task.copyWith(state: TaskState.ended));
         return const TaskRunResult(text: '已约成，任务结束。', steps: [], cards: [], acted: 0);
       };
       await env.store.put(_task());
       await env.pass();
       final task = (await env.store.get('1'))!;
       expect(task.state, TaskState.ended);
-      expect(task.note, '已约成');
       expect(task.runs, 1);
       expect(env.cancelledFor, contains('1'));
     });
@@ -471,11 +469,9 @@ void main() {
       await env.store.append('1', TaskCardEntry(of.add(const Duration(minutes: 5)), of: of, index: 0, outcome: CardOutcome.undone));
       await env.store.append('1', TaskCardEntry(of.add(const Duration(minutes: 6)), of: of, index: 1, outcome: CardOutcome.declined));
       await env.pass();
-      expect(env.blocks.single, endsWith('上次笔记：无\n'
-          '上次唤醒以后，用户在卡片上的操作：\n'
+      expect(env.blocks.single, endsWith('上次办理以后，用户在卡片上的操作：\n'
           '- 用户撤销了约下的 立德 310 2026-12-04（周五）18:00-20:00\n'
           '- 用户对这一步选了暂不办理：预约立德 312\n'
-          '规则：\n$taskRules\n'
           '</task_run>'));
       await env.store.append('1', TaskMessagesEntry(_firstWake, [ChatMessage.user('…'), ChatMessage.assistant('好的')]));
       expect(unreportedCardNotes(await env.store.log('1')), isEmpty);
@@ -706,17 +702,183 @@ void main() {
     });
   });
 
-  test('task_note、task_done：只在任务对话里能用；笔记替换旧的，结束改状态', () async {
-    final store = MemoryTaskStore();
-    await store.put(_task(note: '旧的'));
-    final c = ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: store, taskId: '1');
-    await const TaskNoteTool().run(args({'text': '12月4日 已预约 310'}), c);
-    expect((await store.get('1'))!.note, '12月4日 已预约 310');
-    await const TaskDoneTool().run(args({'reason': '约成了'}), c);
-    expect((await store.get('1'))!.state, TaskState.ended);
-    await expectLater(const TaskNoteTool().run(args({'text': 'x'}), c), throwsA(isA<ToolUnavailable>()));
-    final main = ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: store);
-    await expectLater(const TaskDoneTool().run(args(const {}), main), throwsA(isA<ToolUnavailable>()));
+  group('task_next、task_done', () {
+    late MemoryTaskStore store;
+    late ToolContext c;
+    setUp(() async {
+      store = MemoryTaskStore();
+      await store.put(_task());
+      c = ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: store, taskId: '1');
+    });
+
+    Future<ToolOutput> next(String at, {String reason = '放号后再查周五的研讨室'}) =>
+        const TaskNextTool().run(args({'at': at, 'reason': reason}), c);
+
+    test('再定一次替换上一次的，用户定的时间不变', () async {
+      await next('2026-11-30 12:00');
+      await next('2026-11-30 18:00');
+      final task = (await store.get('1'))!;
+      expect((task.next!.at, task.next!.reason), (DateTime(2026, 11, 30, 18), '放号后再查周五的研讨室'));
+      expect(task.wakes, _task().wakes);
+      final read = AgentTask.fromJson(task.toJson());
+      expect((read.next!.at, read.next!.reason), (task.next!.at, task.next!.reason));
+      expect(TaskRunner.upcoming(task), DateTime(2026, 11, 30, 18));
+    });
+
+    test('太近的、晚于结束时间的、写法不对的不收；用户取消了的不能自己定', () async {
+      await expectLater(next('2026-11-30 10:10'), throwsA(isA<ToolArgumentError>()));
+      await expectLater(next('明天早上'), throwsA(isA<ToolArgumentError>()));
+      await expectLater(next('2026-11-30 12:00', reason: ''), throwsA(isA<ToolArgumentError>()));
+      await store.put(_task(until: DateTime(2026, 12, 2)));
+      await expectLater(next('2026-12-03 08:00'), throwsA(isA<ToolArgumentError>()));
+      await store.put(_task().copyWith(state: TaskState.cancelled));
+      await expectLater(next('2026-11-30 12:00'), throwsA(isA<ToolUnavailable>()));
+    });
+
+    test('已经结束的只多办这一次，原来的时间不恢复', () async {
+      await store.put(_task().copyWith(state: TaskState.ended));
+      await next('2026-12-05 08:00');
+      final task = (await store.get('1'))!;
+      expect(task.wakes, isEmpty);
+      expect((task.active, task.next!.at), (true, DateTime(2026, 12, 5, 8)));
+    });
+
+    test('task_done 连同定好的下一次一起结束；都只在任务对话里能用', () async {
+      await next('2026-11-30 12:00');
+      await const TaskDoneTool().run(args({'reason': '约成了'}), c);
+      final task = (await store.get('1'))!;
+      expect((task.state, task.next), (TaskState.ended, null));
+      c = ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: store);
+      await expectLater(next('2026-11-30 12:00'), throwsA(isA<ToolUnavailable>()));
+      await expectLater(const TaskDoneTool().run(args(const {}), c), throwsA(isA<ToolUnavailable>()));
+    });
+  });
+
+  group('task_update', () {
+    late MemoryTaskStore store;
+    final later = UserWords(text: '改成每天晚上九点，只要德馨楼的', at: DateTime(2026, 11, 30, 9, 58));
+    ToolContext context({String? taskId}) =>
+        ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: store, taskId: taskId, words: [_said, later]);
+
+    setUp(() async {
+      store = MemoryTaskStore();
+      await store.put(_task(until: DateTime(2027, 1, 8, 23, 59)));
+    });
+
+    test('在原来的任务上改：新要求接在原话后面，新时间从现在算起，没传的不动', () async {
+      final c = context();
+      final id = c.refs.put('tk', '1', (await store.get('1'))!);
+      final step = await const TaskUpdateTool().prepare(
+          args({
+            'task': id,
+            'instruction': [later.text],
+            'wake': [
+              {'at': '21:00'},
+            ],
+          }),
+          c) as WriteStep;
+      expect(step.intent, contains('修改任务「立德研讨室」'));
+      expect(step.intent, contains(later.text));
+      expect(step.intent, contains('21:00'));
+      expect(step.consequence, isNull);
+      await step.execute();
+      final task = (await store.all()).single;
+      expect(task.id, '1');
+      expect([for (final w in task.instruction) w.text], [_said.text, later.text]);
+      expect((task.name, task.until, task.acts), ('立德研讨室', DateTime(2027, 1, 8, 23, 59), TaskActs.reversible));
+      expect(TaskRunner.upcoming(task), DateTime(2026, 11, 30, 21));
+    });
+
+    test('在任务自己的对话中不用给编号；已经结束的，定了新时间重新开始', () async {
+      await store.put(_task().copyWith(state: TaskState.ended));
+      final step = await const TaskUpdateTool().prepare(
+          args({
+            'wake': [
+              {'at': '21:00'},
+            ],
+          }),
+          context(taskId: '1')) as WriteStep;
+      await step.execute();
+      expect((await store.get('1'))!.active, true);
+    });
+
+    test('改写过的原话、什么都没改、没给编号的不收；会做撤不回的事的按撤不回核对', () async {
+      final c = context(taskId: '1');
+      Future<Prepared> prepare(Map<String, Object?> a, [ToolContext? at]) => const TaskUpdateTool().prepare(args(a), at ?? c);
+      await expectLater(prepare({'instruction': ['只看德馨']}), throwsA(isA<ToolArgumentError>()));
+      await expectLater(prepare(const {}), throwsA(isA<ToolArgumentError>()));
+      await expectLater(prepare({'name': 'x'}, context()), throwsA(isA<ToolArgumentError>()));
+      await expectLater(prepare({'reminder': '今晚交'}), throwsA(isA<ToolArgumentError>()));
+      await store.put(_task(acts: TaskActs.irreversible));
+      expect((await prepare({'instruction': [later.text]}) as WriteStep).consequence, Consequence.irreversible);
+      expect((await prepare({'name': 'x'}) as WriteStep).consequence, isNull);
+    });
+
+    test('只发提醒的改时间：排给系统的旧通知撤掉，按新时间重新排', () async {
+      final env = _Env()..quiet = false;
+      await env.store.put(AgentTask(
+          id: '1', name: '交作业', created: testNow, wakes: const [AtWake(at: Duration(hours: 20))], reminder: '今晚交作业'));
+      await env.pass();
+      final c = ToolContext(data: FakeData(), refs: RefTable(), now: testNow, tasks: env.store, taskId: '1');
+      final step = await const TaskUpdateTool().prepare(
+          args({
+            'reminder': '今晚交两份作业',
+            'wake': [
+              {'at': '18:00'},
+            ],
+          }),
+          c) as WriteStep;
+      await step.execute();
+      expect(env.cancelledFor, ['1']);
+      env.notices.clear();
+      await env.pass();
+      expect((env.notices.single.at, env.notices.single.body), (DateTime(2026, 11, 30, 18), '今晚交两份作业'));
+    });
+  });
+
+  group('自己定的下一次', () {
+    test('到点办一次，消息里写当时的原因；用过就清掉，用户定的时间照旧', () async {
+      final env = _Env();
+      await env.store.put(_task().copyWith(next: TaskNext(DateTime(2026, 11, 30, 18), '放号后再查周五的研讨室')));
+      await env.pass();
+      expect(env.blocks, isEmpty);
+      expect(env.wakes.last, DateTime(2026, 11, 30, 18));
+      env.now = DateTime(2026, 11, 30, 18);
+      await env.pass();
+      expect(env.blocks.single, contains('你上次定的，放号后再查周五的研讨室'));
+      final task = (await env.store.get('1'))!;
+      expect((task.next, task.active), (null, true));
+      expect(env.wakes.last, _firstWake);
+    });
+
+    test('没有别的时间的，办完就结束；途中又定了一次的接着等', () async {
+      final env = _Env()..now = DateTime(2026, 12, 5, 8);
+      final task = AgentTask(id: '1', name: '讲座', created: testNow, wakes: const [], instruction: [_said])
+          .copyWith(state: TaskState.active, next: TaskNext(DateTime(2026, 12, 5, 8), '看看有没有新的'));
+      await env.store.put(task);
+      final again = TaskNext(DateTime(2026, 12, 6, 8), '再看一次');
+      env.agent = (task, _) async {
+        final now = (await env.store.get('1'))!;
+        if (env.blocks.length == 1) await env.store.put(now.copyWith(next: again));
+        return const TaskRunResult(text: '', steps: [], cards: [], acted: 0);
+      };
+      await env.pass();
+      expect((await env.store.get('1'))!.next?.at, again.at);
+      env.now = again.at;
+      await env.pass();
+      await env.pass();
+      expect(env.blocks, hasLength(2));
+      final ended = (await env.store.get('1'))!;
+      expect((ended.active, ended.next), (false, null));
+    });
+
+    test('当天额度用完：挪到第二天，不丢', () async {
+      final env = _Env(budget: 0)..now = DateTime(2026, 11, 30, 18);
+      await env.store.put(_task().copyWith(next: TaskNext(DateTime(2026, 11, 30, 18), '再查一次')));
+      await env.pass();
+      expect(env.blocks, isEmpty);
+      expect((await env.store.get('1'))!.next!.at, DateTime(2026, 12));
+    });
   });
 
   group('任务对话的授权', () {

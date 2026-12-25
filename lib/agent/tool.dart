@@ -152,6 +152,7 @@ class ToolContext {
     this.spawner,
     this.workspace,
     this.mail,
+    this.mailClosed,
     this.drafts,
     AmapClient Function(String key)? amapClient,
   })  : _amapClient = amapClient ?? AmapClient.new,
@@ -193,7 +194,7 @@ class ToolContext {
   /// 这里逐字摘。
   final List<UserWords> words;
 
-  /// 在自动任务的对话里时，那个任务的编号（task_note、task_done 用）；别的对话为空。
+  /// 在自动任务的对话里时，那个任务的编号（task_next、task_done 用）；别的对话为空。
   final String? taskId;
 
   /// 当前模型能不能看图。为空时当作看不了：工具不去取图。
@@ -209,8 +210,11 @@ class ToolContext {
   /// 这里。为空时文件工具用不了，长结果照旧截断。
   final ChatWorkspace? workspace;
 
-  /// 用户接进来的邮箱，按设置里允许的范围取。没接邮箱、在自动任务里时为空。
+  /// 用户接进来的邮箱，按设置里允许的范围取。没接邮箱、现在不能读时为空。
   final MailDesk? mail;
+
+  /// 接了邮箱、现在不能读时，为什么。
+  final String? mailClosed;
 
   /// 本次对话里起草的邮件。
   final MailDrafts? drafts;

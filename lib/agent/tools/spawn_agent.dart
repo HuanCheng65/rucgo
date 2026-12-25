@@ -26,6 +26,9 @@ abstract interface class AgentSpawner {
 
   /// 停下编号为 [id] 的那个，返回告诉模型的一句话。没有这个编号抛 `ToolArgumentError`。
   Future<String> stop(String id);
+
+  /// 编号为 [id] 的那个，没有为空。
+  Future<AgentRecord?> find(String id);
 }
 
 class SpawnAgentTool extends AgentTool {
@@ -52,6 +55,7 @@ class SpawnAgentTool extends AgentTool {
 - 一件事由几个相似的部分组成，每部分都要查很多时，如整理五个学院的资料，才按部分拆开。每个 prompt 写同样的标准，结果才能放在一起。
 - 后一件要用到前一件结果的，等结果发来再启动，把结果写进 prompt。
 - 同一件事要补充、修改或追问细节的，用 message_agent 发给原来的 Agent，它还记得查过的内容。换了一件事才启动新的。
+- 现在就要办、以后还要继续的，如「整理这周的讲座，下周再更新」，启动一个 Agent，把以后的要求写进 prompt，它会自己定下次的时间。以后才开始办的，用 task_create。
 
 可用的类型：
 ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}

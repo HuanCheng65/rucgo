@@ -55,7 +55,7 @@ import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/reminders.dart' show shownReminderKindsProvider;
-import 'package:rucgo/state/tasks.dart' show generalKind, taskKind, taskStoreProvider, tasksProvider;
+import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
@@ -745,14 +745,15 @@ void main() {
     final first = models.task.requests.first;
     expect(first.first.content, contains('<agent>'));
     expect(first.first.content, isNot(contains('<style>')));
-    expect(first.first.content, allOf(contains('</agent>\n\n<work>'), contains('</work>\n\n<report>')));
+    expect(first.first.content, allOf(contains('</agent>\n\n<work>'), contains('</work>\n\n<report>'), contains('</report>\n\n<wake>')));
+    expect(first.first.content, contains('直接结束，不发消息'));
     // 聊天时的几条会让它查两下就停，回答里问的话也没有人看到。
     expect(first.first.content, isNot(contains('先判断用户要什么')));
     expect(first.first.content, isNot(contains('在回答中直接问')));
     expect(models.task.toolNames.first, contains('todo'));
     expect(first.last.content, contains('用户原话：帮我找找这学期报销的通知'));
     expect(models.task.toolNames.first, isNot(contains('spawn_agent')));
-    expect(models.task.toolNames.first, isNot(contains('task_done')));
+    expect(models.task.toolNames.first, containsAll(['task_next', 'task_done', 'task_update']));
 
     models.chat.script.addAll([
       [
@@ -1228,6 +1229,64 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await until(tester, () => find.text('不客气。').evaluate().isNotEmpty && find.text('待查看').evaluate().isNotEmpty, '重新打开');
       await settle(tester);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('自己定了下次：页面写什么时候、做什么，到时间接着同一段对话办（${brightness.name}）', (tester) async {
+      Future<void> shot(String name) => _shot(tester, 'n-$name-${brightness.name}');
+      const reason = '放号后再查周五的研讨室';
+      await met();
+      await show(tester, brightness);
+      models.chat.script.addAll([
+        [calls([('g1', 'spawn_agent', {'type': 'general', 'description': '周五的研讨室', 'prompt': '找周五下午能坐 6 人的研讨室'})])],
+        tells(['我去查。']),
+      ]);
+      models.task.script.addAll([
+        [calls([('n1', 'task_next', {'at': '2026-12-24 08:05', 'reason': reason})])],
+        [calls([('s1', 'message_agent', {'message': '周五的明早 8 点放号，到时我再查一次。', 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['周五的明早 8 点放号，到时我再查。']));
+      await ask(tester, '找周五下午能坐 6 人的研讨室');
+      await until(tester, () => find.textContaining('到时我再查').evaluate().isNotEmpty, '告诉用户');
+      final task = (await tasks.all()).single;
+      expect((task.active, task.next!.at, task.spawned), (true, DateTime(2026, 12, 24, 8, 5), true));
+
+      unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
+        builder: (_) => SpawnedPage(id: task.id, name: task.name, nav: TodayNav(openCard: () {}, openTimetable: () {})),
+      )));
+      await until(tester, () => find.text('12月24日 08:05 继续：$reason').evaluate().isNotEmpty, '下次时间');
+      expect(find.text('等待办理'), findsOneWidget);
+      expect(find.text('完成'), findsNothing);
+      await shot('1-waiting');
+
+      now = DateTime(2026, 12, 24, 8, 5);
+      models.task.script.addAll([
+        [calls([('m1', 'space_search', const {})])],
+        [calls([('s2', 'message_agent', {'message': '立德 310 周五 14:00–16:00 有空，能坐 8 人。', 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['立德 310 周五 14:00–16:00 有空，要约吗？']));
+      final asked = models.task.requests.length;
+      unawaited(() async {
+        final look = await lookTasks(
+          container,
+          outlet: TaskOutlet(notify: (_) async {}, pendingNotices: () async => const [], cancelNotice: (_) async {}),
+          l10n: lookupL10n(const Locale('zh')),
+        );
+        await look.due.single.run();
+      }());
+      await until(tester, () => find.textContaining('立德 310 周五').evaluate().isNotEmpty, '接着办完');
+      final woken = models.task.requests[asked];
+      expect([for (final m in woken) for (final c in m.toolCalls) c.name], ['task_next', 'message_agent'], reason: '以前的过程都在');
+      expect(woken.last.content, contains('原因：你上次定的，$reason'));
+      expect((await tasks.get(task.id))!.next, isNull, reason: '用过就清掉');
+      await until(tester, () => find.text('待查看').evaluate().isNotEmpty, '状态');
+      expect(find.textContaining('继续：'), findsNothing);
+      expect(find.text('12月24日 08:05'), findsOneWidget, reason: '没有人说话的那次写时间');
+      await shot('2-woken');
       expect(tester.takeException(), isNull);
     });
   }

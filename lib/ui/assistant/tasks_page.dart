@@ -105,7 +105,7 @@ class TasksPage extends ConsumerWidget {
     final next = t.isReminder
         ? [t.scheduled, ...t.planned.map((p) => p.at)].whereType<DateTime>().where((d) => d.isAfter(now)).fold<DateTime?>(
               null, (a, b) => a == null || b.isBefore(a) ? b : a)
-        : TaskRunner.nextWake(t.wakes, t.lastWake ?? t.created, null);
+        : TaskRunner.upcoming(t);
     String clock(DateTime d) => clockText(Duration(hours: d.hour, minutes: d.minute));
     return [
       if (t.isReminder) l10n.taskReminderShort else switch (t.acts) {

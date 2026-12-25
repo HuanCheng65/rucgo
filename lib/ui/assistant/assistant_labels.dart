@@ -114,6 +114,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       TaskCreateTopic() => l10n.assistantStepTaskCreate,
       TaskCancelTopic(listing: true) => l10n.assistantStepTasks,
       TaskCancelTopic() => l10n.assistantStepTaskCancel,
+      TaskUpdateTopic() => l10n.assistantStepTaskUpdate,
+      TaskNextTopic() => l10n.assistantStepTaskNext,
       TaskNoteTopic() => l10n.assistantStepTaskNote,
       TaskDoneTopic() => l10n.assistantStepTaskDone,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
@@ -150,6 +152,7 @@ bool writesTo(StepTopic topic) => switch (topic) {
       EvaluationSubmitTopic() ||
       MailDraftTopic() ||
       TaskCreateTopic() ||
+      TaskUpdateTopic() ||
       TaskDoneTopic() =>
         true,
       TaskCancelTopic(:final listing) => !listing,

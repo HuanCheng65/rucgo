@@ -17,7 +17,7 @@ class StopAgentTool extends AgentTool {
 停止一个正在办理的 Agent，它不再发来结果。
 - 用户说不用办了时使用。要更改要求的，用 message_agent 转达，不用停止。
 - 已经查到的内容会保留。用户又要继续时，用 message_agent 发给它。
-- 自动任务只停止正在办理的这一次。取消整个任务用 task_cancel。''';
+- 只停止正在办理的这一次。以后还会定时办理的，取消用 task_cancel。''';
 
   @override
   Map<String, Object?> get parameters => const {

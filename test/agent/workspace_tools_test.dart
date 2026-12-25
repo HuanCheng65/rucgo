@@ -198,7 +198,7 @@ void main() {
     ]);
     final events = await AgentSession()
         .run(
-          conversation: AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.general),
+          conversation: AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task),
           model: model,
           system: const ChatMessage.system('s'),
           tools: b,
