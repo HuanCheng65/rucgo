@@ -11,16 +11,21 @@ import 'message_agent.dart' show handedFiles;
 
 const spawnAgentName = 'spawn_agent';
 
-/// 启动 Agent 的口子。
+/// 启动、停止 Agent 的口子。
 abstract interface class AgentSpawner {
-  /// 开始办，不等办完。启动不了抛 `ToolArgumentError`、`ToolUnavailable`。
+  /// 开始办，不等办完。[words] 是用户的原话，[asked] 是其中叫它办这件事的那一句，不给就是最后一句。
+  /// 启动不了抛 `ToolArgumentError`、`ToolUnavailable`。
   Future<AgentRecord> spawn({
     required String type,
     required String description,
     required String prompt,
     List<UserWords> words = const [],
+    UserWords? asked,
     List<File> files = const [],
   });
+
+  /// 停下编号为 [id] 的那个，返回告诉模型的一句话。没有这个编号抛 `ToolArgumentError`。
+  Future<String> stop(String id);
 }
 
 class SpawnAgentTool extends AgentTool {
@@ -41,14 +46,18 @@ class SpawnAgentTool extends AgentTool {
 - 交给 Agent：要查很多次、读很多内容才能得出结果，或者事先看不出要查多少的。用户只需要最后的结果。
 - 按要做的工作量判断，不按用户怎么说。一句简短的要求，可能要查几十个网页；一个很长的问题，可能查一次就能回答。
 - 自己办到一半，发现比预想的多时，停下来交办，把已经查到的写进 prompt。
-- 几件互不相关的事都要花时间时，每件启动一个，同时办理。
+
+安排几件事：
+- 用户交代的一件事，启动一个 Agent，由它从头办到尾，不按步骤拆开。互不相关的几件事，每件一个，同时办理。
+- 一件事由几个相似的部分组成，每部分都要查很多时，如整理五个学院的资料，才按部分拆开。每个 prompt 写同样的标准，结果才能放在一起。
+- 后一件要用到前一件结果的，等结果发来再启动，把结果写进 prompt。
+- 同一件事要补充、修改或追问细节的，用 message_agent 发给原来的 Agent，它还记得查过的内容。换了一件事才启动新的。
 
 可用的类型：
 ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
 
 用法：
 - 每次调用都启动一个新的 Agent。它看不到这段对话，也不记得以前办过的事，prompt 要写全。
-- 要继续已经启动的 Agent，用 message_agent 发给它的编号，它保留着完整的上下文。
 - 启动后用一句话告诉用户，不用说明步骤和用时，App 会在下面显示进度。结果会作为消息发来，收到之前不要猜测结果，也不要自己再办一遍。
 - 用户看不到它发给你的结果，由你告诉用户。''';
 
@@ -90,22 +99,38 @@ ${[for (final t in types) '- ${t.id}：${t.use}'].join('\n')}
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
-    final spawner = context.spawner ?? (throw const ToolUnavailable('这里不能启动 Agent'));
-    String need(String key) => switch (args.string(key)?.trim()) {
-          final String v when v.isNotEmpty => v,
-          _ => throw ToolArgumentError('$key 必填'),
-        };
-    final record = await spawner.spawn(
-      type: need('type'),
-      description: need('description'),
-      prompt: need('prompt'),
-      words: context.words,
-      files: [for (final f in handedFiles(args, context.workspace?.fileAt)) f.file],
-    );
+    final record = await spawnWith(context.spawner, args, words: context.words, fileAt: context.workspace?.fileAt);
     return ToolOutput(
       after: AfterStep.settled,
-      data: {'status': 'started', 'agent_id': record.id, 'description': record.name},
+      data: spawnedResult(record),
       cards: [ChildCard(kind: record.type, id: record.subject, name: record.name, agent: record.id)],
     );
   }
 }
+
+/// 照 [args] 启动一个。[spawner] 为空是这里不能启动。
+Future<AgentRecord> spawnWith(
+  AgentSpawner? spawner,
+  ToolArgs args, {
+  required List<UserWords> words,
+  UserWords? asked,
+  File? Function(String path)? fileAt,
+}) async {
+  if (spawner == null) throw const ToolUnavailable('这里不能启动 Agent');
+  String need(String key) => switch (args.string(key)?.trim()) {
+        final String v when v.isNotEmpty => v,
+        _ => throw ToolArgumentError('$key 必填'),
+      };
+  return spawner.spawn(
+    type: need('type'),
+    description: need('description'),
+    prompt: need('prompt'),
+    words: words,
+    asked: asked,
+    files: [for (final f in handedFiles(args, fileAt)) f.file],
+  );
+}
+
+/// 启动以后告诉模型的。
+Map<String, Object?> spawnedResult(AgentRecord record) =>
+    {'status': 'started', 'agent_id': record.id, 'description': record.name};

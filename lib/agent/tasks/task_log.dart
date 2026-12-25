@@ -496,7 +496,7 @@ class PostedEntry extends TaskLogEntry {
   /// 空的是没有告诉用户：界面上不显示，只让模型记得 [received]。
   final String text;
 
-  /// 说的是哪几件单独办的事，见 [ChildPart]。
+  /// 说的是哪几件单独办的事，见 [ChildPart]；[text] 为空的是看过、还没有告诉用户的几件。
   final List<ChildPart> children;
 
   /// 其中要用户回答的，给出的选项。

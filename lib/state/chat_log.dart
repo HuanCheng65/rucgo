@@ -275,6 +275,7 @@ class MessagePosted extends ChatEvent {
   final String source;
   final String key;
   final String text;
+  /// 说的是哪几件单独办的事；[text] 为空的是看过、还没有告诉用户的几件。
   final List<ChildPart> children;
   final List<String> options;
   final String received;
@@ -293,6 +294,7 @@ class MessagePosted extends ChatEvent {
           for (final c in children)
             '说的是「${c.name}」${c.agent == null ? '' : '（${c.agent}）'}${switch (c.outcome) {
               ChildOutcome.done => '',
+              ChildOutcome.started => '，刚启动，还在办',
               ChildOutcome.update => '，还在办',
               ChildOutcome.asking => '，在等用户回答或确认',
               ChildOutcome.failed => '，没有办成',

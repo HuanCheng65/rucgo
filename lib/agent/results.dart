@@ -113,6 +113,7 @@ sealed class StepTopic {
       'placeSave' => PlaceSaveTopic(s('label')),
       'spawn' => SpawnTopic(s('what')!),
       'passOn' => const PassOnTopic(),
+      'stopAgent' => const StopTopic(),
       'tellMain' => const TellMainTopic(),
       'steps' => const StepsTopic(),
       'speech' => const SpeechTopic(),
@@ -394,6 +395,14 @@ class PassOnTopic extends StepTopic {
 
   @override
   Map<String, Object?> toJson() => {'k': 'passOn'};
+}
+
+/// 停止单独在办的一件事。
+class StopTopic extends StepTopic {
+  const StopTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'stopAgent'};
 }
 
 /// 单独在办的事给主对话发一条消息。

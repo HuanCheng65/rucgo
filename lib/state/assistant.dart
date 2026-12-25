@@ -476,6 +476,9 @@ class AssistantChat extends Notifier<ChatState> {
   /// 开着的这段里发生过的事。
   List<ChatEvent> get events => _log.events;
 
+  /// 用户在这段里说过的话。
+  List<UserWords> get words => _log.of(wordsView);
+
   /// 这段对话记不记进对话记录：第一问（或重新打开）时按设置定下，中途改了设置从下一
   /// 段起算。只记一半的记录接不上（缺了前面的消息）。
   bool _saving = false;
@@ -1108,7 +1111,7 @@ class AssistantChat extends Notifier<ChatState> {
     if (task case final id?) {
       final main = ref.read(assistantChatProvider.notifier);
       final shown = main.events.whereType<MessagePosted>().any(
-        (m) => m.children.any((c) => c.kind == taskKind && c.id == id),
+        (m) => m.text.isNotEmpty && m.children.any((c) => c.kind == taskKind && c.id == id),
       );
       if (shown) main.note(acted.modelNote);
     }

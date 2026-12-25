@@ -35,6 +35,7 @@ class AgentRequest {
     required this.subject,
     this.prompt = '',
     this.words = const [],
+    this.asked,
     this.files = const [],
     this.parent,
   });
@@ -54,6 +55,9 @@ class AgentRequest {
   /// 用户的原话，核对授权只认它。
   final List<UserWords> words;
 
+  /// [words] 里叫它办这件事的那一句。
+  final UserWords? asked;
+
   /// 交给它的文件，见 [AgentType.accept]。
   final List<File> files;
 
@@ -66,6 +70,7 @@ class AgentRequest {
         subject: subject ?? this.subject,
         prompt: prompt,
         words: words,
+        asked: asked,
         files: files,
         parent: parent ?? this.parent,
       );
@@ -81,6 +86,7 @@ class AgentRecord {
     required this.subject,
     required this.parent,
     required this.at,
+    this.asked,
   });
 
   /// 编号，如 `a7f3`。
@@ -95,11 +101,21 @@ class AgentRecord {
   final String parent;
   final DateTime at;
 
+  /// 用户哪一句话叫它办的，是说那句话的时刻：从同一个要求里分出来的几件相同。
+  final DateTime? asked;
+
   /// 有上级：结果发给上级，由上级告诉用户。
   bool get reports => parent != AgentAddress.user;
 
-  Map<String, Object?> toJson() =>
-      {'id': id, 'type': type, 'name': name, 'subject': subject, 'parent': parent, 'at': at.toIso8601String()};
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'type': type,
+        'name': name,
+        'subject': subject,
+        'parent': parent,
+        'at': at.toIso8601String(),
+        'asked': ?asked?.toIso8601String(),
+      };
 
   factory AgentRecord.fromJson(Map<String, dynamic> json) => AgentRecord(
         id: json['id'] as String,
@@ -108,6 +124,10 @@ class AgentRecord {
         subject: json['subject'] as String,
         parent: json['parent'] as String,
         at: DateTime.parse(json['at'] as String),
+        asked: switch (json['asked']) {
+          final String at => DateTime.parse(at),
+          _ => null,
+        },
       );
 }
 
@@ -165,12 +185,21 @@ abstract interface class RunningAgent {
   /// 停下来等用户回答的问题；没在等为空。
   String? get question;
 
+  /// 正在做的一步，写给主对话的 Remi 看的；停着、还没动手为空。
+  String? get step;
+
+  /// 停下来，结果不再发给上级。返回当时是不是正在办。
+  bool stop();
+
   /// 上级发来一条：正在办的当场看到，停着的接着办。办完返回，[onSeen] 在它看到、并且存进自己的记录
   /// 以后调。
   Future<void> deliver(AgentMessage message, {required void Function() onSeen});
 }
 
 enum ChildOutcome {
+  /// 用这一条里的结果接着启动的下一件，还在办。
+  started,
+
   /// 还在办，途中说一声。
   update,
 

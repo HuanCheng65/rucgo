@@ -106,10 +106,16 @@ class EvalAgents implements AppBuildStarter, AgentSpawner, AgentOutbox {
   var _count = 0;
 
   @override
-  Future<AgentRecord> spawn({required String type, required String description, required String prompt, List<UserWords> words = const [], List<File> files = const []}) async {
+  Future<AgentRecord> spawn({required String type, required String description, required String prompt, List<UserWords> words = const [], UserWords? asked, List<File> files = const []}) async {
     world.done.add('启动 $type $description $prompt');
     final id = 'a${++_count}';
     return AgentRecord(id: id, type: type, name: description, subject: id, parent: AgentAddress.main, at: DateTime(2026, 11, 30, 9));
+  }
+
+  @override
+  Future<String> stop(String id) async {
+    world.done.add('停止 $id');
+    return '已停止。';
   }
 
   @override
