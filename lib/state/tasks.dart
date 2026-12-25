@@ -35,7 +35,7 @@ import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../agent/prompt.dart' show serviceContext;
 import '../agent/tool.dart';
-import '../agent/tools/todo.dart' show todoName;
+import '../agent/tools/todo.dart' show WorkStep, WorkSteps, todoName;
 import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart' show Plugin;
 import '../agent/tools/ask_user.dart' show AskUserTool;
@@ -237,6 +237,9 @@ class RunningTask extends ChangeNotifier {
   /// 引起这一次的、途中又说的用户原话，与随它们来的文件。
   final List<UserWords> words;
   final List<String> files;
+
+  /// 接着上次停下的办，上次没做完的清单；没有为空。
+  List<WorkStep> unfinished = const [];
 
   /// 这一次的过程与正在写的回答；还没开始为空。
   ReplyTurn? get reply => _reply;
@@ -594,6 +597,7 @@ Future<TaskRunResult> _run(
   thread = AgentThread(now: clock, onAdded: (event) => writer.write(thread.log, event));
   final app = c.read(pluginKernelProvider);
   final history = fresh ? const <ChatMessage>[] : taskHistory(log);
+  running.unfinished = WorkSteps.unfinished(history);
   final conversation = taskConversation(task, agent, line: line, history: history);
   final kernel = thread.open(app, conversation.profile, plugins: () => conversation.plugins);
   final mail = await remiMail(
@@ -735,13 +739,16 @@ Future<TaskRunResult> _run(
   final conclusion = line.last();
   // 最后发的那一条就是完整的结果。
   final result = (conclusion?.text ?? reply.text).trim();
-  final did = stepLines(l10n, reply.trace.where((t) => t is! StepView || t.run != null));
+  final trace = reply.trace.where((t) => t is! StepView || t.run != null).toList();
+  final work = workParts(l10n, trace, from: running.unfinished);
+  final did = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
     text: stripCites(reply.text).trim(),
     written: result,
     sources: citedItems(result, reply.items),
     steps: [for (final s in did) (text: s.text, denied: s.denied)],
+    work: [for (final w in work) (step: w.step, steps: w.lines.length)],
     calls: did.fold(0, (n, s) => n + s.count),
     took: clock().difference(now),
     cards: records,

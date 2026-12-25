@@ -75,6 +75,7 @@ class TaskRunResult {
     this.heard = const [],
     this.written = '',
     this.sources = const {},
+    this.work = const [],
     this.calls = 0,
     this.took,
     this.files = const [],
@@ -91,6 +92,9 @@ class TaskRunResult {
 
   /// 过程行的几步，同类的并成一行；没通过核对的那步带着原因。
   final List<({String text, String? denied})> steps;
+
+  /// 见 [TaskRunEntry.work]。
+  final List<WorkRecord> work;
 
   /// 一共做了几步，用了多久。
   final int calls;
@@ -406,6 +410,7 @@ class TaskRunner {
         heard: result.heard,
         options: result.options ?? const [],
         answer: result.options != null || result.sources.isEmpty ? '' : result.written,
+        work: result.work,
         calls: result.calls,
         took: result.took,
         sources: result.options != null ? const {} : result.sources,

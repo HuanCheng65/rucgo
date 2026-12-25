@@ -174,9 +174,9 @@ class ChildProgressCard extends StatelessWidget {
   }
 }
 
-/// 办到哪了的一行字：在办时是正在做的那一步，停下以后是怎么停的。
+/// 办到哪了的一行字：在办时是清单上正在做的一项，没列清单的是正在做的那一步，停下以后是怎么停的。
 String childStatus(L10n l10n, ChildNow now) => switch (now.stage) {
-  ChildStage.working => switch (now.step) {
+  ChildStage.working => now.progress?.text ?? switch (now.step) {
     final step? => stepDone(l10n, step),
     null => l10n.jobWorking,
   },
@@ -216,7 +216,22 @@ class ChildProgress extends ConsumerWidget {
                       status: childStatus(L10n.of(context), now!),
                       working: true,
                       onTap: open,
-                      trailing: Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textTertiary),
+                      trailing: Row(
+                        spacing: Gap.s,
+                        children: [
+                          if (now.progress case (:final at, :final of, text: _))
+                            Text(
+                              '$at/$of',
+                              style: context.type.label.copyWith(
+                                fontWeight: FontWeight.w600,
+                                height: 20 / 14,
+                                color: context.colors.textSecondary,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textTertiary),
+                        ],
+                      ),
                     ),
                   )
                 : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), onTap: open);

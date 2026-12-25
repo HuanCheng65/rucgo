@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/results.dart' show StepTopic, StepsTopic;
 import '../agent/tasks/task_log.dart';
+import '../agent/tools/todo.dart' show WorkProgress, WorkSteps, workProgress;
 import 'tasks.dart';
 
 enum ChildStage {
@@ -22,18 +23,21 @@ enum ChildStage {
 
 @immutable
 class ChildNow {
-  const ChildNow(this.stage, {this.step});
+  const ChildNow(this.stage, {this.step, this.progress});
 
   final ChildStage stage;
 
   /// 正在做的那一步，还没动手为空。
   final StepTopic? step;
 
-  @override
-  bool operator ==(Object other) => other is ChildNow && other.stage == stage && identical(other.step, step);
+  /// 列了清单的，办到第几步。
+  final WorkProgress? progress;
 
   @override
-  int get hashCode => Object.hash(stage, identityHashCode(step));
+  bool operator ==(Object other) => other is ChildNow && other.stage == stage && identical(other.step, step) && other.progress == progress;
+
+  @override
+  int get hashCode => Object.hash(stage, identityHashCode(step), progress);
 }
 
 /// 主对话启动、单独办的那件（任务编号）。还没读出来为空。
@@ -47,7 +51,17 @@ final spawnedNowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, 
     all.removeListener(changed);
     running?.removeListener(changed);
   });
-  if (all.busy(id)) return ChildNow(ChildStage.working, step: running?.reply?.steps.where((s) => s.topic is! StepsTopic).lastOrNull?.topic);
+  if (all.busy(id)) {
+    final steps = running?.reply?.steps ?? const [];
+    return ChildNow(
+      ChildStage.working,
+      step: steps.where((s) => s.topic is! StepsTopic).lastOrNull?.topic,
+      progress: workProgress(switch (WorkSteps.stepsIn([for (final s in steps.toList().reversed) s.call])) {
+        [] => running?.unfinished ?? const [],
+        final list => list,
+      }),
+    );
+  }
   final end = all.ended(id) ?? switch (ref.watch(_savedEndProvider(id))) {
     AsyncData(:final value) => value,
     _ => null,

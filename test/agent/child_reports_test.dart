@@ -60,6 +60,7 @@ import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
 import 'package:rucgo/ui/assistant/citation_views.dart' show CiteMark;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
+import 'package:rucgo/ui/assistant/work_list.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/state/chat_log.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
@@ -876,6 +877,91 @@ void main() {
       await settle(tester);
       expect(find.text('查看过程'), findsOneWidget);
       await shot('10-menu');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('列了清单的：卡片写第几项，页面是整张清单，停下再继续还是这一张（${brightness.name}）', (tester) async {
+      Future<void> shot(String name) => _shot(tester, 'w-$name-${brightness.name}');
+      const items = ['找出这周哪几天有课', '核对每天的空闲时间', '挑出适合讨论的时段', '写成安排'];
+      (String, String, Map<String, Object?>) todo(int at) => (
+        't$at',
+        'todo',
+        {'items': [for (final (i, text) in items.indexed) {'text': text, 'status': i < at ? 'done' : i == at ? 'in_progress' : 'pending'}]},
+      );
+      (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2026-12-$n'});
+      await met();
+      await show(tester, brightness);
+      final first = models.gate = Completer<void>();
+      models.chat.script.addAll([
+        [
+          calls([('g1', 'spawn_agent', {'type': 'general', 'description': '安排小组讨论', 'prompt': '挑出这周适合讨论的时段'})]),
+        ],
+        tells(['好，我来看，做完告诉你。']),
+      ]);
+      models.task.script.addAll([
+        [calls([todo(0), day(23), todo(1), for (var n = 24; n < 29; n++) day(n)])],
+      ]);
+      await ask(tester, '帮我挑一下这周小组讨论的时间');
+      await until(tester, () => find.text('进行中').evaluate().isNotEmpty, '进行中的卡片');
+      models.gate = Completer<void>();
+      first.complete();
+      await until(tester, () => find.text('2/4').evaluate().isNotEmpty, '卡片写到第几项');
+      expect(find.text(items[1]), findsOneWidget);
+      await settle(tester);
+      await shot('1-card');
+
+      await tester.tap(find.text('2/4'));
+      await settle(tester);
+      expect(find.byType(SpawnedPage), findsOneWidget);
+      for (final text in items) {
+        expect(find.descendant(of: find.byType(WorkList), matching: find.text(text)), findsOneWidget);
+      }
+      expect(find.textContaining('12月23日'), findsNothing, reason: '做完的那一项收着');
+      expect(find.textContaining('12月24日'), findsNothing, reason: '正在做的只留最近几步');
+      expect(find.textContaining('12月28日'), findsOneWidget);
+      expect(find.text('正在思考'), findsOneWidget);
+      await shot('2-page');
+      await tester.tap(find.text(items[0]));
+      await settle(tester);
+      expect(find.textContaining('12月23日'), findsOneWidget);
+      await shot('3-open');
+
+      await tester.tap(find.text('停止'));
+      await until(tester, () => find.text('继续').evaluate().isNotEmpty, '停下了');
+      await settle(tester);
+      expect(find.text(items[1]), findsOneWidget, reason: '看得到停在哪一项');
+      await shot('4-stopped');
+
+      // 接着办：这次还没更新过，用的是上次那张。
+      models.gate = Completer<void>();
+      now = now.add(const Duration(minutes: 3));
+      await tester.tap(find.text('继续'));
+      await until(tester, () => find.text('停止').evaluate().isNotEmpty && find.text('正在思考').evaluate().isNotEmpty, '接着办');
+      await settle(tester);
+      expect(find.text(items[1]), findsOneWidget, reason: '上一次的收起来');
+      await shot('5-resumed');
+
+      const result = '**这周的讨论时间**\n周四 14:00 到 16:00 最合适，两人都没课。\n\n| 日期 | 空闲 |\n|---|---|\n| 周四 | 14:00–16:00 |\n| 周五 | 10:00–12:00 |';
+      models.task.script.addAll([
+        [calls([day(29), todo(2), day(30), todo(4)])],
+        [calls([('s1', 'message_agent', {'message': result, 'to': 'main'})])],
+        [done],
+      ]);
+      models.reports.script.add(tells(['周四下午最合适。']));
+      final gate = models.gate!;
+      models.gate = null;
+      gate.complete();
+      await until(tester, () => find.textContaining('两人都没课').evaluate().isNotEmpty, '结果');
+      await settle(tester);
+      expect(find.text(items[3]), findsNothing, reason: '办完收成一行');
+      await tester.tap(find.textContaining('共 2 步'));
+      await settle(tester);
+      expect(find.text(items[3]), findsOneWidget);
+      expect(find.textContaining('12月29日'), findsOneWidget);
+      expect(find.textContaining('12月30日'), findsOneWidget);
+      await shot('6-done');
       expect(tester.takeException(), isNull);
     });
   }
