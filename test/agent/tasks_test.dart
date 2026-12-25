@@ -434,6 +434,7 @@ void main() {
       await env.runner().giveUp(due, const FormatException('连不上'), tries: 3);
       final entry = (await env.store.log('1')).single as TaskRunEntry;
       expect((entry.headline, entry.end, entry.ok), ('没有办成', TaskRunEnd.failed, false));
+      expect((entry.text, entry.error), ('试了 3 次没有办成：App 出错了。', 'FormatException: 连不上'));
       expect(entry.options, ['再试一次', '不用了']);
       expect(env.notices, hasLength(1));
       expect((await env.runner().look()).due, isEmpty);

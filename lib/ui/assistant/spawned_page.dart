@@ -126,6 +126,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
 
   /// 对话的最后一组从哪开始。
   final _lastGroup = GlobalKey();
+
+  /// 最后一次里，用户的话以下从哪开始。
+  final _lastReply = GlobalKey();
   final _talk = GlobalKey();
   double _low = 0;
   double _min = 0;
@@ -241,7 +244,11 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final top = ChatScroll.topOf(_lastGroup), end = ChatScroll.topOf(_scroll.endKey);
     if (top == null || end == null) return;
     final reserved = _scroll.reserved - TalkSheet.liftOf(context);
-    final low = reserved + (end - top + TalkSheet.handleHeight).clamp(_leastTalk, _mostTalk);
+    final reply = ChatScroll.topOf(_lastReply);
+    var shown = end - top + TalkSheet.handleHeight;
+    // 整组放不下时从用户的话下面露起，气泡不会切掉一半：它的下沿正好藏在把手不透明的那段后面。
+    if (shown > _mostTalk && reply != null) shown = end - reply + Gap.xl + Gap.m;
+    final low = reserved + shown.clamp(_leastTalk, _mostTalk);
     final min = reserved + Gap.s;
     if ((low - _low).abs() < 0.5 && (min - _min).abs() < 0.5) return;
     setState(() {
@@ -250,7 +257,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     });
   }
 
-  static const _leastTalk = 104.0;
+  static const _leastTalk = 72.0;
   static const _mostTalk = 238.0;
 
   /// 停下来：主对话那边也要知道，免得以为还在办。
@@ -301,6 +308,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
           group(lastGroup == _Last.run && i == runs.length - 1),
           _Run(
             key: ValueKey(run.entry.at),
+            replyKey: lastGroup == _Last.run && i == runs.length - 1 ? _lastReply : null,
             words: [?run.entry.said, ...run.entry.heard],
             given: [for (final path in run.entry.given) ?_fileAt(path)],
             steps: _linesOf(run.entry),
@@ -347,6 +355,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   ? (text: l10n.assistantThinking, denied: null, live: true, count: 0)
                   : null;
               return _Run(
+                replyKey: lastGroup == _Last.running ? _lastReply : null,
                 words: running.words,
                 given: [for (final path in running.files) ?_fileAt(path)],
                 steps: [...steps, ?thinking],
@@ -379,7 +388,15 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
             padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _send(l10n.jobContinue)),
+              child: Wrap(
+                spacing: Gap.s,
+                runSpacing: Gap.s,
+                children: [
+                  ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _send(l10n.jobContinue)),
+                  if (last?.error case final error?)
+                    ChatOption(label: l10n.actionCopyError, height: 44, onTap: () => copyError(context, error)),
+                ],
+              ),
             ),
           ),
         SizedBox(key: _scroll.endKey, height: split ? Gap.xl : Gap.l),
@@ -567,6 +584,7 @@ class _Run extends StatelessWidget {
     required this.words,
     required this.fileAt,
     required this.nav,
+    this.replyKey,
     this.given = const [],
     this.steps = const [],
     this.work = const [],
@@ -583,6 +601,9 @@ class _Run extends StatelessWidget {
   });
 
   final List<UserWords> words;
+
+  /// 挂在 [words] 与下面的过程、回答之间。
+  final Key? replyKey;
   final List<File> given;
   final List<StepLine> steps;
 
@@ -649,6 +670,7 @@ class _Run extends StatelessWidget {
                 ],
               ),
             ),
+        SizedBox(key: replyKey),
         if (steps.isNotEmpty || work.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),

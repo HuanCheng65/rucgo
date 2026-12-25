@@ -72,6 +72,7 @@ sealed class TaskLogEntry {
           sources: _sources(json['sources']),
           files: (json['files'] as List? ?? const []).cast<String>(),
           given: (json['given'] as List? ?? const []).cast<String>(),
+          error: json['error'] as String?,
           end: switch (json['end']) {
             final String name => TaskRunEnd.values.byName(name),
             _ => TaskRunEnd.done,
@@ -253,6 +254,7 @@ class TaskRunEntry extends TaskLogEntry {
     this.given = const [],
     this.end = TaskRunEnd.done,
     this.late,
+    this.error,
   });
 
   /// 第几次唤醒。
@@ -305,6 +307,9 @@ class TaskRunEntry extends TaskLogEntry {
   /// 要准时的任务晚了多久才开始，按分钟；准时的、不要求准时的为空。
   final int? late;
 
+  /// 没有办成时错误的原文，只在「复制错误信息」时给出；[text] 里写的是给用户看的原因。
+  final String? error;
+
   @override
   Map<String, Object?> body() => {
         'kind': 'run',
@@ -327,6 +332,7 @@ class TaskRunEntry extends TaskLogEntry {
         if (given.isNotEmpty) 'given': given,
         if (end != TaskRunEnd.done) 'end': end.name,
         'late': ?late,
+        'error': ?error,
       };
 }
 

@@ -11,9 +11,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 
 import '../long_answer.dart';
+import '../sse.dart' show LlmError;
 import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
-import '../../net/http_client.dart' show SessionExpired;
+import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../agents.dart' show AgentMessage, AgentRecord, ChildOutcome, MessageReceipt;
 import '../tools/format.dart';
 import '../views.dart' show ViewItem;
@@ -483,7 +484,8 @@ class TaskRunner {
             run: task.runs,
             headline: env.l10n.taskRunFailed,
             steps: const [],
-            text: env.l10n.taskTellFailed(error is SessionExpired ? env.l10n.taskTellSignIn : '$error'),
+            text: env.l10n.taskTellFailed(_reason(error)),
+            error: '$error',
             ok: false,
             said: message.words,
             given: message.files,
@@ -535,6 +537,14 @@ class TaskRunner {
     await env.notify(TaskNotice(task: task, title: env.l10n.taskBudgetTitle, body: env.l10n.taskBudgetBody));
   }
 
+  /// 没有办成的原因，写给用户的：App 自己出的错不写原文。
+  String _reason(Object error) => switch (error) {
+        SessionExpired() => env.l10n.taskTellSignIn,
+        LlmError(:final message) when message.isNotEmpty => env.l10n.taskModelFailed(message),
+        _ when isOffline(error) => env.l10n.stateOffline,
+        _ => env.l10n.taskAppFailed,
+      };
+
   /// 试了 [tries] 次都没办成：这一次不再办，告诉用户。会再醒的任务接连没办成时只说一回。
   Future<void> giveUp(TaskDue due, Object error, {required int tries}) => _serial(() async {
         final task = await env.store.get(due.task.id);
@@ -550,7 +560,8 @@ class TaskRunner {
           run: done.runs,
           headline: env.l10n.taskRunFailed,
           steps: const [],
-          text: again ? env.l10n.taskFailedText(tries, '$error') : env.l10n.taskFailedOnce(tries, '$error'),
+          text: again ? env.l10n.taskFailedText(tries, _reason(error)) : env.l10n.taskFailedOnce(tries, _reason(error)),
+          error: '$error',
           ok: false,
           options: again ? const [] : [env.l10n.taskTryAgain, env.l10n.taskLeaveIt],
           end: TaskRunEnd.failed,

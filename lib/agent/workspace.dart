@@ -98,15 +98,24 @@ class ChatWorkspace {
   /// /work 在磁盘上的位置。
   late final String _workPath = workDir ?? _tmpDir('work');
 
-  /// 一份文本文件此刻的内容，没有为空。不用起工作区。
-  Future<String?> readText(String path) async => await fileAt(path)?.readAsString();
+  /// 一份文本文件此刻的内容，没有、读不到为空。不用起工作区。
+  ///
+  /// 命令和 Python 直接写磁盘，可能正写到一半，也可能写进了不成字的字节：照样读，不报错。
+  Future<String?> readText(String path) async {
+    try {
+      final bytes = await fileAt(path)?.readAsBytes();
+      return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
+    } on FileSystemException {
+      return null;
+    }
+  }
 
   /// 开始办之前先放好一份文本文件。[path] 在 /work 下。
   Future<void> putText(String path, String content) async {
     if (!path.startsWith('/work/')) throw ArgumentError.value(path, 'path', '只能放在 /work 下');
     final file = File('$_workPath/${path.substring('/work/'.length)}');
     await file.parent.create(recursive: true);
-    await file.writeAsString(content, flush: true);
+    replaceFile(file.path, utf8.encode(content));
   }
 
   /// 工作区里的一个文件，见 [fileInWorkspace]。

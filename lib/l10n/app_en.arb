@@ -2296,6 +2296,8 @@
   "xiaomiPowerBody": "Choose “No restrictions” under Battery saver on the next screen.",
   "taskTellFailed": "Couldn't finish: {reason}",
   "taskTellSignIn": "your sign-in has expired. Sign in again",
+  "taskModelFailed": "the model service returned an error: {message}",
+  "taskAppFailed": "something went wrong in the app",
   "jobWorking": "In progress",
   "jobAsking": "Waiting for you",
   "jobDone": "Done",

@@ -54,7 +54,7 @@ class RucFailure extends StatelessWidget {
         actionLabel: onRetry == null ? null : l10n.actionRetry,
         onAction: onRetry,
         secondaryLabel: l10n.actionCopyError,
-        onSecondary: () => _copy(context, l10n),
+        onSecondary: () => copyError(context, error),
       );
     }
     return RucMessage(
@@ -71,15 +71,17 @@ class RucFailure extends StatelessWidget {
       actionLabel: onRetry == null ? null : l10n.actionRetry,
       onAction: onRetry,
       secondaryLabel: l10n.actionCopyError,
-      onSecondary: () => _copy(context, l10n),
+      onSecondary: () => copyError(context, error),
     );
   }
+}
 
-  Future<void> _copy(BuildContext context, L10n l10n) async {
-    final messenger = ScaffoldMessenger.of(context);
-    await Clipboard.setData(ClipboardData(text: '$error'));
-    messenger.showRucSnackBar(l10n.errorCopied);
-  }
+/// 「复制错误信息」。
+Future<void> copyError(BuildContext context, Object error) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final copied = L10n.of(context).errorCopied;
+  await Clipboard.setData(ClipboardData(text: '$error'));
+  messenger.showRucSnackBar(copied);
 }
 
 /// 放进「…失败：{reason}」的那句原因。

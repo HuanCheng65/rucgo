@@ -1107,6 +1107,55 @@ void main() {
     });
   }
 
+  testWidgets('没有办成：写原因，原文能复制；露出的那截不切气泡', (tester) async {
+    const id = '1766452200000';
+    const raw = "FileSystemException: Failed to decode data using encoding 'utf-8', path = '/data/result.md'";
+    await met();
+    await tasks.put(AgentTask(
+      id: id,
+      name: '整理新入职教师资料',
+      created: now,
+      wakes: const [],
+      instruction: [UserWords(text: '整理新入职老师的资料', at: now)],
+      acts: TaskActs.notify,
+      spawned: true,
+      state: TaskState.ended,
+    ));
+    await container.read(agentRecordsProvider).put('a7f3', AgentRecord(
+      id: 'a7f3', type: generalKind, name: '整理新入职教师资料', subject: id, parent: AgentAddress.main, at: now,
+    ).toJson());
+    await tasks.append(id, TaskResultEntry(now, text: '# 新入职教师\n\n一共 3 位。'));
+    await tasks.append(id, TaskRunEntry(
+      now, run: 1, headline: '没有办成', steps: const [], text: '没有办成：App 出错了', error: raw, ok: false,
+      said: UserWords(text: '整理今年信息学院新入职的老师，要有职称、所属系、研究方向和邮箱，每一位都打开个人主页核对，不确定的单独列出来' * 2, at: now),
+      end: TaskRunEnd.failed,
+    ));
+    await show(tester, Brightness.dark);
+    unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
+      builder: (_) => SpawnedPage(id: id, name: '整理新入职教师资料', nav: TodayNav(openCard: () {}, openTimetable: () {})),
+    )));
+    await until(tester, () => find.text('一共 3 位。').evaluate().isNotEmpty, '结果');
+    await _shot(tester, 'r-7-failed-dark');
+    expect(find.textContaining('FileSystemException'), findsNothing);
+    final sheet = tester.getTopLeft(find.bySemanticsLabel('展开对话')).dy;
+    // 气泡在字下面还有 10；把手那条上面 19 不透明。
+    expect(tester.getBottomLeft(find.textContaining('不确定的单独列出来')).dy + 10, lessThan(sheet + 19), reason: '气泡不露半截');
+    expect(tester.getTopLeft(find.text('没有办成：App 出错了')).dy, greaterThan(sheet + 26));
+
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.tap(find.text('复制错误信息'));
+    await settle(tester);
+    expect(copied, raw);
+    await tester.pump(const Duration(seconds: 5));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('清单逐帧看：新的一步进来时下面几项不动；办完时过程收起来，不跳', (tester) async {
     final film = Platform.environment['WORK_FILM'];
     var frame = 0;

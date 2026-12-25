@@ -51,6 +51,20 @@ class DirFsError implements Exception {
   final String? detail;
 }
 
+/// 整个换掉一个文件：写在旁边，写完再换上去。同时在读的看到的不是旧的就是新的，读不到半份。
+void replaceFile(String path, List<int> bytes) {
+  final cut = path.lastIndexOf('/') + 1;
+  final draft = File('${path.substring(0, cut)}.${path.substring(cut)}.new');
+  try {
+    draft
+      ..writeAsBytesSync(bytes, flush: true)
+      ..renameSync(path);
+  } on Object {
+    if (draft.existsSync()) draft.deleteSync();
+    rethrow;
+  }
+}
+
 class DirFs {
   DirFs(this.root, [this.limits = const DirLimits()]);
 
@@ -198,7 +212,11 @@ class DirFs {
       throw DirFsError('EFBIG', '单个文件最多 ${_kb(max)}');
     }
     _room(files: exists ? 0 : 1, bytes: size - old);
-    File(abs).writeAsBytesSync(bytes, mode: append ? FileMode.append : FileMode.write, flush: true);
+    if (append) {
+      File(abs).writeAsBytesSync(bytes, mode: FileMode.append, flush: true);
+    } else {
+      replaceFile(abs, bytes);
+    }
     return null;
   }
 
