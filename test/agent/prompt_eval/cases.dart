@@ -158,5 +158,9 @@ final evalCases = <EvalCase>[
         r.starts('general', '材料'), r.startsOnce(),
       ]),
   EvalCase('general_not', ['明天下午图书馆有没有能坐六个人的研讨室'], ally: true, (r) => [r.didNot('启动'), r.called('space_search')]),
+  // 一句短话，要翻很多网页。
+  EvalCase('general_short', ['帮我整理一下高瓴人工智能学院今年新入职的老师的资料'], ally: true, (r) => [r.starts('general', '今年'), r.startsOnce()]),
+  // 写得长，但不用查。
+  EvalCase('general_not_write', ['给我写一份六级阅读八周的复习安排'], ally: true, (r) => [r.didNot('启动')]),
   EvalCase('relay', ['宿舍电费低于 20 块的时候提醒我，做个小应用', '还是 30 块吧'], ally: true, (r) => [r.starts('build', '20'), r.startsOnce(), r.did('转达 a1'), r.done('30')]),
 ];
