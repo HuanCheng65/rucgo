@@ -38,6 +38,9 @@ import 'package:rucgo/plugins/builtin/ally/settings.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
+import 'package:rucgo/systems/smartcard/smartcard.dart' show CardAccount;
+import 'package:rucgo/ui/assistant/app_links.dart' show AppLinks;
+import 'package:rucgo/ui/assistant/result_cards.dart' show ResultCard;
 import 'package:rucgo/plugins/builtin/ally/ui/ally_page.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/bubble.dart';
 import 'package:rucgo/plugins/builtin/ally/ui/long_answer.dart';
@@ -152,7 +155,7 @@ void main() {
     }
   }
 
-  Future<void> show(WidgetTester tester, List<List<ChatDelta>> replies, {Brightness brightness = Brightness.light, bool installed = true, bool shell = false}) async {
+  Future<void> show(WidgetTester tester, List<List<ChatDelta>> replies, {Brightness brightness = Brightness.light, bool installed = true, bool shell = false, FakeData? data}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
@@ -164,7 +167,7 @@ void main() {
         assistantConfigProvider.overrideWith(_Ready.new),
         chatModelFactoryProvider.overrideWithValue((_) => model),
         siteDirectoryProvider.overrideWith((ref) async => testDirectory),
-        assistantDataProvider.overrideWithValue((_) => FakeData(level: () async => StudyLevel.undergraduate)),
+        assistantDataProvider.overrideWithValue((_) => data ?? FakeData(level: () async => StudyLevel.undergraduate)),
         chatStoreProvider.overrideWithValue(store),
         preferencesProvider.overrideWithValue(MemoryPrefs()),
         authLogProvider.overrideWithValue(MemoryAuthLog()),
@@ -483,6 +486,29 @@ void main() {
       expect([for (final e in kept) e.emoji], ['👎', '❤️', null]);
     });
   }
+
+  testWidgets('一条里夹着组件与入口：组件画成卡片，跟在文字后面的入口只在气泡末行写一次', (tester) async {
+    await show(
+      tester,
+      [
+        [calls([('c1', 'card_overview', {'include': ['balance']})])],
+        tells(['校园卡还剩 86.4 元。\n<open to="card"/>\n<compare refs="bal_1"/>']),
+      ],
+      data: FakeData(
+        level: () async => StudyLevel.undergraduate,
+        account: () async =>
+            CardAccount(balance: 8640, statusLabel: '', validUntil: DateTime(2030), lastTradeAt: null, serial: '', holder: '', kind: ''),
+        trades: () async => const [],
+      ),
+    );
+    await ask(tester, '校园卡还剩多少');
+    expect(find.descendant(of: bubble('还剩 86.4'), matching: find.byType(BubbleLink)), findsOneWidget);
+    expect(find.byType(BubbleLink), findsOneWidget);
+    expect(find.byType(AppLinks), findsNothing);
+    expect(find.byType(ResultCard), findsOneWidget);
+    await _shot(tester, '47-component');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('键盘弹起、收起，内容跟着走：停在最新的地方就一直露着最后一条，翻上去的回到原处', (tester) async {
     await show(tester, [for (var i = 0; i < 7; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
