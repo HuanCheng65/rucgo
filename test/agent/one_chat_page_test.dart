@@ -549,6 +549,55 @@ void main() {
     atEnd('滑到底以后再弹起键盘');
   });
 
+  // 每一帧画出来时，内容与输入条都得是一起动的：晚一帧就看得出先后两跳。
+  for (final (name, heights) in [
+    ('逐帧升起', [for (var i = 1; i <= 15; i++) 336 * Curves.easeOut.transform(i / 15)]),
+    ('一步到位', [336.0]),
+  ]) {
+    testWidgets('键盘$name：内容与输入条同一帧到位', (tester) async {
+      await show(tester, [for (var i = 0; i < 6; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
+      for (var i = 0; i < 6; i++) {
+        await ask(tester, '问题 $i');
+      }
+      double gap() =>
+          tester.getTopLeft(find.byType(AssistantComposer)).dy - tester.getBottomLeft(find.byType(Bubble).last).dy;
+      final before = gap();
+      for (final around in [heights, [...heights.reversed.skip(1), 0.0]]) {
+        for (final h in around) {
+          tester.view.viewInsets = FakeViewPadding(bottom: h * 3);
+          await tester.pump(const Duration(milliseconds: 16));
+          expect(gap(), moreOrLessEquals(before, epsilon: 1), reason: '键盘高 $h');
+        }
+        await settle(tester);
+        expect(gap(), moreOrLessEquals(before, epsilon: 1));
+      }
+    });
+  }
+
+  testWidgets('正跟着新的一句往下滚时弹起键盘：滚动不断，末尾一直不落到键盘后面', (tester) async {
+    await show(tester, [for (var i = 0; i < 7; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
+    for (var i = 0; i < 6; i++) {
+      await ask(tester, '问题 $i');
+    }
+    await tester.enterText(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(TextField)), '再问一句');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    double gap() =>
+        tester.getTopLeft(find.byType(AssistantComposer)).dy - tester.getBottomLeft(find.byType(Bubble).last).dy;
+    var before = gap();
+    for (var i = 1; i <= 15; i++) {
+      tester.view.viewInsets = FakeViewPadding(bottom: 3 * 336 * Curves.easeOut.transform(i / 15));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(gap(), greaterThan(before - 1), reason: '第 $i 帧');
+      before = gap();
+    }
+    await settle(tester);
+    expect(gap(), inInclusiveRange(20, 40));
+  });
+
   testWidgets('回复翻上去的一条：键盘弹起后仍看得见它；点空白处收起键盘', (tester) async {
     await show(tester, [for (var i = 0; i < 6; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
     for (var i = 0; i < 6; i++) {
@@ -774,11 +823,20 @@ void main() {
       PostedEntry(DateTime(2026, 12, 23, 7), source: briefingSource, key: 'k', text: '今天下午有一节课，上午空着。14:00 网络与通信，在明德楼 0301。'),
     );
     now = DateTime(2026, 12, 23, 11, 40);
-    await show(tester, const []);
+    await show(tester, const [], shell: true);
     expect(find.text(said.text), findsNothing);
     expect(tester.getTopLeft(find.textContaining('今天 ')).dy, inInclusiveRange(47 + 52, 47 + 52 + 50));
     expect(above(tester, '宿舍还剩多少电'), isTrue);
     await _shot(tester, '24-brief');
+    // 下面还有空，键盘升降时简报一直停在原处。
+    final top = tester.getTopLeft(find.textContaining('今天 ')).dy;
+    for (final h in [60.0, 160.0, 280.0, 336.0, 200.0, 90.0, 0.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: h * 3);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.getTopLeft(find.textContaining('今天 ')).dy, moreOrLessEquals(top, epsilon: 1), reason: '键盘高 $h');
+    }
+    await settle(tester);
+    expect(tester.getTopLeft(find.textContaining('今天 ')).dy, moreOrLessEquals(top, epsilon: 1));
     for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
       tester.binding.handleAppLifecycleStateChanged(s);
     }

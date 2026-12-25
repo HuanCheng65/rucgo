@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show precisionErrorTolerance;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -34,7 +35,7 @@ class ChatScroll {
   /// 量过一遍、没有要跳的地方。
   final void Function(ScrollPosition position)? onMeasured;
 
-  final controller = ScrollController();
+  late final ScrollController controller = _ChatScrollController(this);
 
   /// 最后一问那块，发出后要把它停在顶栏下面。
   final anchorKey = GlobalKey();
@@ -59,10 +60,16 @@ class ChatScroll {
   /// 这一页多高、底部让出多少，页面每次排的时候给。变了就跟着挪。
   void place({required double height, required double reserved}) {
     if (height == _height && reserved == _reserved) return;
+    final before = bottom;
     _height = height;
     _reserved = reserved;
+    // 留白与可见区同一帧变，这一问才一直停在顶上。
+    if (_need case final need? when padded) spacer.value = math.max(0, _need = need + bottom - before);
     wake();
   }
+
+  /// 要补多少留白，内容够长时是负的。没有要停在顶上的一问时为空。
+  double? _need;
 
   /// 末尾有没有补那段留白（[spacer]）。页面每次排的时候给。
   bool padded = true;
@@ -88,8 +95,17 @@ class ChatScroll {
   /// 正在回复的那一条：键盘弹起时它也要看得见，见 [keep]。
   RenderBox? _kept;
 
-  /// 上次量的时候可见区的下沿在哪。
+  /// 上次排版的时候可见区的下沿在哪。
   double? _bottomAt;
+
+  /// 键盘、输入条长高时一共往上让了多少：收起时退回去这么多。
+  double _lifted = 0;
+
+  /// 列表内容里，[endKey] 往下还有多高（补的留白在内）：排版途中据此算出内容下沿在哪。
+  double _belowEnd = 0;
+
+  /// [_kept] 在内容里的上沿与它的高，排版途中用。
+  ({double top, double height})? _keptAt;
 
   /// 底下一下子多占了一块，滚上去要有过程，见 [aimAgain]。
   bool _glide = false;
@@ -126,6 +142,7 @@ class ChatScroll {
   /// 键盘、输入条长高时，[item] 留在它们上方、顶栏下面。为空是不用再留。
   void keep(BuildContext? item) {
     _kept = item?.findRenderObject() as RenderBox?;
+    _keptAt = _placeOf(_kept);
     wake();
   }
 
@@ -151,6 +168,7 @@ class ChatScroll {
   /// 换了一段对话：从头来。
   void restart() {
     _follow = false;
+    _need = null;
     spacer.value = 0;
   }
 
@@ -189,7 +207,7 @@ class ChatScroll {
     }
     _following = true;
     final run = ++_run;
-    p.animateTo(target, duration: duration, curve: Motion.pageCurve).whenComplete(() {
+    (p as _ChatScrollPosition).glideTo(target, duration, () {
       if (run == _run) _following = false;
     });
   }
@@ -203,8 +221,10 @@ class ChatScroll {
     final top = topLine();
     final bottom = this.bottom;
     final anchor = topOf(anchorKey);
-    if (anchor != null && padded) {
-      final need = math.max(0.0, bottom - top - (end - anchor));
+    if (anchor == null || !padded) {
+      _need = null;
+    } else {
+      final need = math.max(0.0, _need = bottom - top - (end - anchor));
       if ((need - spacer.value).abs() > 0.5) {
         spacer.value = need;
         // 留白变了，等这一帧排好再滚。
@@ -225,44 +245,148 @@ class ChatScroll {
     }
     onMeasured?.call(p);
     final overflow = end - bottom;
-    final grown = (_bottomAt ?? bottom) - bottom;
-    _bottomAt = bottom;
+    _belowEnd = p.maxScrollExtent - p.pixels - overflow;
+    _keptAt = _placeOf(_kept);
     if (_follow) {
-      final down = switch (_keptIn(top: top, bottom: bottom)) {
+      final down = switch (_keptIn(p.pixels, top: top)) {
         (:final least, :final most) => math.min(overflow, math.max(least, most)),
         null => overflow,
       };
-      if (down > 0 && !_following && !_glide && grown > 0 && down <= grown + 1) {
-        // 输入条、键盘在长高：它们自己就是逐帧的，贴着走。
-        p.jumpTo(math.min(p.pixels + down, p.maxScrollExtent));
-      } else if (down > 1 && !_following) {
-        _glide = false;
-        _animate(context, p.pixels + down, Motion.enter);
-      }
-    } else if (grown != 0 && !p.isScrollingNotifier.value) {
-      // 翻在上面看：最下面看得见的那一行一直在输入条上方，键盘收起时回到原处。
-      final by = switch (_keptIn(top: top, bottom: bottom)) {
-        (:final least, :final most) when grown > 0 => math.min(grown, math.max(least, most)).clamp(0.0, grown),
-        _ => grown,
-      };
-      p.jumpTo((p.pixels + by).clamp(p.minScrollExtent, p.maxScrollExtent));
+      if (down > 1 && !_following) _animate(context, p.pixels + down, Motion.enter);
     }
+    _glide = false;
     behind.value = !_follow && overflow > Gap.xl;
     if (!busy() && !_following && !_anchorPending && ++_quietFrames > 30) _ticker.stop();
   }
 
-  /// [_kept] 那一条要看得全，至少往上让多少、最多能让多少。
-  ({double least, double most})? _keptIn({required double top, required double bottom}) {
-    final box = _kept;
-    if (box == null || !box.attached || !box.hasSize) return null;
-    final at = box.localToGlobal(Offset.zero).dy;
-    return (least: at + box.size.height + Gap.m - bottom, most: at - top);
+  /// 键盘、输入条变高变矮时，内容在排版的这一帧里就挪到该在的地方：等排完再量，就晚一帧，看得出输入条
+  /// 先上去、内容再跳一下。[at] 是停着的位置，正滚着的是要去的地方；返回挪多少。
+  double _shift(double at, {required double min, required double max, required bool still}) {
+    final grown = (_bottomAt ?? bottom) - bottom;
+    _bottomAt = bottom;
+    // 用户正拖着的不插手；要有过程的由 [_measure] 滚过去。
+    if (grown == 0 || _glide || !still) return 0;
+    if (grown < 0) {
+      final back = math.min(-grown, _lifted);
+      _lifted -= back;
+      // 跟着最新的走时，内容够长就一直贴着最下面，不够长的不动。
+      return _follow ? math.min(0, max - at) : math.max(at - back, min) - at;
+    }
+    final by = switch (_keptIn(at, top: topLine())) {
+      (:final least, :final most) => math.min(grown, math.max(least, most)).clamp(0.0, grown),
+      null => grown,
+    };
+    // 跟着最新的走时，到内容的下沿为止。
+    final up = math.max(0.0, math.min(at + by, _follow ? max - _belowEnd : max) - at);
+    _lifted += up;
+    return up;
   }
+
+  ({double top, double height})? _placeOf(RenderBox? box) {
+    if (box == null || !box.attached || !box.hasSize || !controller.hasClients) return null;
+    return (top: box.localToGlobal(Offset.zero).dy + controller.position.pixels, height: box.size.height);
+  }
+
+  /// [_kept] 那一条要看得全，滚到 [pixels] 时至少再往上让多少、最多能让多少。
+  ({double least, double most})? _keptIn(double pixels, {required double top}) => switch (_keptAt) {
+        (top: final at, :final height) => (least: at - pixels + height + Gap.m - bottom, most: at - pixels - top),
+        null => null,
+      };
 
   void dispose() {
     _ticker.dispose();
     controller.dispose();
     spacer.dispose();
     behind.dispose();
+  }
+}
+
+class _ChatScrollController extends ScrollController {
+  _ChatScrollController(this.chat);
+
+  final ChatScroll chat;
+
+  @override
+  ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) =>
+      _ChatScrollPosition(chat, physics: physics, context: context, oldPosition: oldPosition);
+}
+
+/// 排版途中就按 [ChatScroll._shift] 挪好，这一帧画出来已经在新的位置。
+class _ChatScrollPosition extends ScrollPositionWithSingleContext {
+  _ChatScrollPosition(this.chat, {required super.physics, required super.context, super.oldPosition});
+
+  final ChatScroll chat;
+
+  /// 滚到 [to]。半路上可以整段挪，见 [_Glide.shift]。
+  void glideTo(double to, Duration duration, VoidCallback onEnd) =>
+      beginActivity(_Glide(this, from: pixels, to: to, duration: duration, vsync: context.vsync, onEnd: onEnd));
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    if (!hasPixels) return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    final glide = switch (activity) { final _Glide glide => glide, _ => null };
+    final by = chat._shift(
+      glide?.to ?? pixels,
+      min: minScrollExtent,
+      max: maxScrollExtent,
+      still: glide != null || !isScrollingNotifier.value,
+    );
+    final double to = (pixels + by).clamp(minScrollExtent, math.max(minScrollExtent, maxScrollExtent));
+    final done = super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    if (by.abs() < precisionErrorTolerance) return done;
+    glide?.shift(by);
+    correctPixels(to);
+    // 照新的位置再排一遍；听着滚动的（顶栏）等这一帧排完再告诉。
+    SchedulerBinding.instance.addPostFrameCallback((_) => chat.context() == null ? null : notifyListeners());
+    return false;
+  }
+}
+
+/// 滚到一处。与 [DrivenScrollActivity] 一样，只是键盘在这时升降，起点和终点能跟着一起挪。
+class _Glide extends ScrollActivity {
+  _Glide(super.delegate, {
+    required this.from,
+    required this.to,
+    required Duration duration,
+    required TickerProvider vsync,
+    required this.onEnd,
+  }) {
+    _progress = AnimationController(vsync: vsync, duration: duration)
+      ..addListener(_tick)
+      ..forward().whenComplete(() => delegate.goBallistic(0));
+  }
+
+  double from;
+  double to;
+  final VoidCallback onEnd;
+  late final AnimationController _progress;
+
+  void shift(double by) {
+    from += by;
+    to += by;
+  }
+
+  void _tick() {
+    if (delegate.setPixels(from + (to - from) * Motion.pageCurve.transform(_progress.value)) != 0) delegate.goIdle();
+  }
+
+  @override
+  bool get shouldIgnorePointer => true;
+
+  @override
+  bool get isScrolling => true;
+
+  @override
+  double get velocity => 0;
+
+  @override
+  void dispatchOverscrollNotification(ScrollMetrics metrics, BuildContext context, double overscroll) =>
+      OverscrollNotification(metrics: metrics, context: context, overscroll: overscroll).dispatch(context);
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    onEnd();
+    super.dispose();
   }
 }
