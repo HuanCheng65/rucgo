@@ -334,10 +334,11 @@ class AllyItem extends ConsumerWidget {
               nav: item.nav,
             ),
           )
-        else if (part case LinksPart(:final links))
+        else if (part case LinksPart(:final links)) ...[
+          // 前面有文字的已经写在那只气泡里。
           if (i == 0 || parts[i - 1] is! TextPart)
-            Bubble(key: ValueKey('links$index.$i'), child: _Links(links, nav: item.nav))
-        else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
+            Bubble(key: ValueKey('links$index.$i'), child: _Links(links, nav: item.nav)),
+        ] else if (answerPart(part, fileAt: item.fileAt, nav: item.nav) case final widget?)
           _card('part$index.$i', widget),
       if (long != null)
         _aside(
