@@ -5,8 +5,10 @@ library;
 import 'package:flutter/foundation.dart' show immutable;
 
 import '../chat.dart';
+import '../handoff.dart';
 import '../results.dart';
 import '../tool.dart';
+import '../system_reminder.dart';
 
 const todoName = 'todo';
 
@@ -64,11 +66,16 @@ WorkProgress? workProgress(List<WorkStep> steps) {
   return (text: active < 0 ? null : steps[active].text, at: at.clamp(1, steps.length), of: steps.length);
 }
 
-/// 压缩以后接在摘要后面的清单。
-List<String> stepsState(List<WorkStep> steps) => [
-      '步骤：',
-      for (final s in steps) '- [${s.done ? 'x' : s.active ? '>' : ' '}] ${s.text}',
-    ];
+/// 交接时带上的清单。
+HandoffState stepsHandoff(List<WorkStep> Function() steps) => HandoffState('steps', () async {
+      final all = steps();
+      if (all.isEmpty) return null;
+      return [
+        '<steps>',
+        for (final s in all) '- [${s.done ? 'x' : s.active ? '>' : ' '}] ${s.text}',
+        '</steps>',
+      ].join('\n');
+    });
 
 /// 现在的清单，与它多久没有更新：还有没做完的、连着做了 [nudgeAfter] 次别的都没更新时，在结果后面提醒
 /// 一句（不改提示词与工具，前缀缓存不变）。
@@ -114,8 +121,8 @@ class WorkSteps {
     if (_since < nudgeAfter || _all.every((s) => s.done)) return null;
     _since = 0;
     final current = _all.where((s) => s.active).firstOrNull ?? _all.firstWhere((s) => !s.done);
-    return '\n\n<reminder>步骤清单已经 $nudgeAfter 次操作没有更新，清单上正在做的是「${current.text}」。'
-        '用户看着这张清单了解进展：做完的项标 done，把正在做的标 in_progress，再接着做。</reminder>';
+    return '\n\n${systemReminder('步骤清单已经 $nudgeAfter 次操作没有更新，清单上正在做的是「${current.text}」。'
+        '用户看着这张清单了解进展：做完的项标 done，把正在做的标 in_progress，再接着做。')}';
   }
 }
 

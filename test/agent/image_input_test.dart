@@ -8,6 +8,7 @@ import 'package:image/image.dart' as img;
 import 'package:rucgo/agent/agent_loop.dart';
 import 'package:rucgo/agent/campus/images.dart';
 import 'package:rucgo/agent/chat.dart';
+import 'package:rucgo/agent/compaction.dart';
 import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -110,8 +111,9 @@ void main() {
         const ChatMessage.user('二'),
         const ChatMessage.assistant('答二'),
       ];
-      // 附图那条不算一问。
-      expect(currentQuestion(history.sublist(0, 5))!.content, '一');
+      // 附图那条不算用户说的话。
+      final parts = splitHistory(history, room: 8000, pending: false, withReasoning: false)!;
+      expect([...parts.said, ...parts.recent.where((m) => m.role == ChatRole.user)].map((m) => m.content), ['一', '二']);
       expect(renderTranscript(history), contains('[App 附上的图片，图片略]'));
     });
   });

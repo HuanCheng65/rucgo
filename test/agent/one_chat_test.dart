@@ -186,7 +186,8 @@ void main() {
     expect(split(const Duration(minutes: 10), words: 150000), isFalse, reason: '正说着的事不打断');
     expect(split(const Duration(minutes: 30), words: 60000), isFalse, reason: '还不长，缓存热着，接着用更省');
     expect(split(const Duration(minutes: 30), words: 150000), isTrue);
-    expect(split(Duration.zero, words: 210000), isTrue);
+    expect(split(Duration.zero, words: 350000), isFalse);
+    expect(split(Duration.zero, words: 370000), isTrue);
     expect(split(const Duration(hours: 23), open: true), isFalse);
     expect(split(const Duration(hours: 24), open: true), isTrue);
   });
@@ -248,9 +249,9 @@ void main() {
   });
 
   test('线按价格与窗口定', () {
-    expect(splitLines(cheapHits: true, window: 1000000), (rest: 100000, force: 200000));
-    expect(splitLines(cheapHits: false, window: 1000000), (rest: 60000, force: 200000));
-    expect(splitLines(cheapHits: false, window: 64000), (rest: 22400, force: 32000));
+    expect(splitLines(cheapHits: true, window: 1000000), (rest: 100000, force: 360000));
+    expect(splitLines(cheapHits: false, window: 1000000), (rest: 60000, force: 360000));
+    expect(splitLines(cheapHits: false, window: 64000), (rest: 22400, force: 44928));
   });
 
   test('交接单：只留合格式的行；写了无是空的；一行都认不出就不用', () {

@@ -153,11 +153,16 @@ class ChatWorkspace {
 
   /// 把一段太长的工具结果存进 /work/results/，交回存下的路径。名字按工具名编号，不覆盖
   /// 已有的（重新打开的对话里，以前存的还在）。
-  Future<String> save(String tool, String content) async {
+  Future<String> save(String tool, String content) =>
+      _save('results/${tool.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}', 'json', content);
+
+  /// 把交接时换掉的一段原文存进 /work/history/，交回存下的路径。
+  Future<String> saveHistory(String content) => _save('history/part', 'txt', content);
+
+  Future<String> _save(String base, String extension, String content) async {
     final ws = (await files()).ws;
-    final base = tool.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
     for (var n = _saved + 1;; n++) {
-      final path = '/work/results/$base-$n.json';
+      final path = '/work/$base-$n.$extension';
       if (await ws.read(path) != null) continue;
       await ws.write(path, content);
       _saved = n;

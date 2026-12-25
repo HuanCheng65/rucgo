@@ -95,10 +95,14 @@ class AgentMemory {
   int? compactedLength;
   var rapid = 0;
 
+  /// 交接摘要没写成的，长到这么多再试。
+  var retryAt = 0;
+
   void forget() {
     measured = null;
     compactedLength = null;
     rapid = 0;
+    retryAt = 0;
   }
 }
 

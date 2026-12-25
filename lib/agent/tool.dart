@@ -43,6 +43,7 @@ import 'tools/spawn_agent.dart' show AgentSpawner;
 import 'tools/mini_app_tools.dart' show MiniAppSource;
 import 'tools/workspace_tools.dart' show WorkspaceBashTool;
 import 'workspace.dart';
+import 'system_reminder.dart';
 
 /// 一个工具。按「要办的事」设计，不照着接口一个个包。
 abstract class AgentTool {
@@ -742,7 +743,8 @@ class ToolBox implements ToolHost {
   /// 用户已经看不到这一步了。
   @override
   Future<ToolRun> run(ToolCall call, {Future<void>? cancelled, StepSink? steps}) async {
-    final run = await _run(call, cancelled, steps);
+    final raw = await _run(call, cancelled, steps);
+    final run = raw.replacing(withoutReminders(raw.content));
     final output = run.output;
     final next = output == null ? const <String>[] : _find(call.name)?.leadsTo(output) ?? const <String>[];
     // 代码里调的：结果归代码处理，说明附在整段代码的结果后面。

@@ -17,61 +17,6 @@ import 'context_budget.dart';
 import 'llm_client.dart';
 import 'tool.dart';
 
-/// 怎么压缩（见 [compactHistory]）。做法各处相同，可换的只有摘要说法与压完补回的现状。
-class Compaction {
-  const Compaction({this.prompt = summaryPrompt, this.appendix});
-
-  /// 接在对话末尾的摘要说法。
-  final String prompt;
-
-  /// 压完接在摘要后面的现状（写应用：步骤清单、文件列表、最近改过的文件），压缩时现取。
-  final Future<String?> Function()? appendix;
-
-  /// [force] 为真时（服务端已经以超长拒绝）一定压；否则压完腾不出足够空间（见 [roomAfter]）
-  /// 就不压，返回空。[pending] 为真是一问中途压，这一问原样留下；[next] 是压完要接在后面
-  /// 发的（新的一问），只用来估压完多长。
-  Future<List<ChatMessage>?> run(
-    ChatModel model, {
-    required ChatMessage system,
-    required List<ToolSpec> tools,
-    required List<ChatMessage> history,
-    required Future<void> cancelled,
-    required int window,
-    required bool force,
-    required bool pending,
-    required bool withReasoning,
-    List<ChatMessage> next = const [],
-    bool sendImages = true,
-  }) async {
-    final extra = await appendix?.call();
-    if (!force) {
-      final question = pending ? currentQuestion(history) : null;
-      final kept = estimateMessages([
-        ?question,
-        ...next,
-        if (extra != null) ChatMessage.user(extra),
-      ], withReasoning: withReasoning);
-      final fixed = estimateRequest([system], tools, withReasoning: withReasoning);
-      if (!roomAfter(window: window, fixed: fixed, kept: kept)) return null;
-    }
-    return compactHistory(
-      model,
-      system: system,
-      tools: tools,
-      history: history,
-      cancelled: cancelled,
-      pending: pending,
-      sendImages: sendImages,
-      prompt: prompt,
-      appendix: extra,
-    );
-  }
-}
-
-/// 压完紧接着又要压，连着这么多次就停下报错（同 Claude Code 的防反复压缩）：每压一次前缀
-/// 缓存失效一次，反复压既费钱也说明压不下来。
-const maxRapidCompactions = 3;
-
 class AgentSession {
   final _memory = AgentMemory();
 

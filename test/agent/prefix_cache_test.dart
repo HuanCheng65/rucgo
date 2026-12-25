@@ -16,7 +16,7 @@ import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
-import 'package:rucgo/agent/context_budget.dart';
+import 'package:rucgo/agent/chat_handoff.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/chat_store.dart';
@@ -175,7 +175,7 @@ void main() {
     }
 
     // 前三问要在第四问时才超阈值；留下的两问加上工具定义（站点目录简版占了一大块）不能再超阈值，否则 q5 之前又压一次。
-    for (final q in ['长' * 9000, '长' * 9000, '长' * 9000, '四' * 6000, 'q5']) {
+    for (final q in ['长' * 11000, '长' * 11000, '长' * 11000, '四' * 6000, 'q5']) {
       await ask(q);
     }
     expect(server.bodies, hasLength(6));
@@ -185,14 +185,14 @@ void main() {
     final previous = [for (final m in server.bodies[2]['messages'] as List) jsonEncode(m)];
     final shared = [for (final m in summary['messages'] as List) jsonEncode(m)];
     expect(shared.sublist(0, previous.length), previous);
-    expect((summary['messages'] as List).last['content'], summaryPrompt.trim());
+    expect((summary['messages'] as List).last['content'], chatHandoffPrompt);
 
     final asks = [server.bodies[4], server.bodies[5]];
     expect(jsonEncode(asks[0]['tools']), jsonEncode(server.bodies[0]['tools']));
     final before = [for (final m in asks[0]['messages'] as List) jsonEncode(m)];
     final after = [for (final m in asks[1]['messages'] as List) jsonEncode(m)];
     expect(before.first, jsonEncode({'role': 'system', 'content': systemPrompt(memory: true, features: const {'booking': '空间预约'})}));
-    expect((asks[0]['messages'] as List)[1]['content'], startsWith('<conversation_summary>\n摘要\n</conversation_summary>\n'));
+    expect((asks[0]['messages'] as List)[1]['content'], contains('<handoff>\n摘要\n</handoff>\n<context>'));
     expect(after.sublist(0, before.length), before);
   });
 
