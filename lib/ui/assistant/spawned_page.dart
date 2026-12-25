@@ -71,7 +71,7 @@ Future<void> resumeSpawned(WidgetRef ref, String id) async {
   await _tell(ref, id, l10n.jobContinue);
 }
 
-Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = const [], String? question, String? about}) async {
+Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = const [], String? question, String? about, String? viewing}) async {
   final agents = ref.read(agentsProvider);
   final now = ref.read(assistantClockProvider)();
   final record = await agents.latest(generalKind, id);
@@ -82,7 +82,7 @@ Future<bool> _tell(WidgetRef ref, String id, String text, {List<File> files = co
         from: AgentAddress.main,
         to: record.id,
         at: now,
-        words: UserWords(text: text, at: now, question: question, about: about),
+        words: UserWords(text: text, at: now, question: question, about: about, viewing: viewing),
         files: files.isEmpty ? const [] : await agents.accept(record, files),
       ),
     ),
@@ -116,6 +116,15 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
 
   /// 结果的各版；还没读出来为空。
   TaskResults? _results;
+
+  /// 有几份结果时，用户挑了哪一份来看；没有挑为空。
+  String? _chosen;
+
+  /// 页面上显示的是哪一份；没有结果为空。
+  String? _showing;
+
+  /// 这一次先改到的是哪一份：换了就切过去给用户看。
+  String? _touched;
 
   /// 点中的是结果里的哪一段。
   String? _picked;
@@ -178,6 +187,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       if (_tasks.busy(widget.id)) return;
       _landed = _running != null ? _runs().lastOrNull?.entry.at : null;
       _running = null;
+      _touched = null;
     });
   }
 
@@ -209,7 +219,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final now = ref.read(assistantClockProvider)();
     final about = _picked;
     setState(() {
-      _said.add(UserWords(text: text, at: now, about: about));
+      _said.add(UserWords(text: text, at: now, about: about, viewing: _showing));
       _picked = null;
       if (_rest == TalkRest.min) _rest = TalkRest.low;
     });
@@ -221,6 +231,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       files: [for (final f in files) f.source],
       question: last != null && last.entry.end == TaskRunEnd.asking ? last.entry.text : null,
       about: about,
+      viewing: _showing,
     );
   }
 
@@ -228,10 +239,17 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   Future<void> _undo() async {
     await undoTaskResult(ref, widget.id);
     if (!mounted) return;
+    _chosen = _showing;
     ref.read(assistantChatProvider.notifier).note('用户撤销了「${widget.name}」结果的上一次修改，已恢复成修改前的内容。');
     final results = await ref.read(taskResultsProvider(widget.id).future);
     if (mounted) setState(() => _results = results);
   }
+
+  /// 换一份看。
+  void _view(String path) => setState(() {
+        _chosen = path;
+        _picked = null;
+      });
 
   void _pick(String text) => setState(() {
         _picked = _picked == text ? null : text;
@@ -284,11 +302,21 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     // 接着办的那一次还会标注以前找到的来源。
     final sources = {for (final run in runs) ...run.entry.sources};
     final idle = running == null && _said.isEmpty;
-    final versions = _results?.versions ?? const [];
     // 正在改的跟着变。
-    final result = running?.result ?? versions.lastOrNull?.text;
-    final split = _split = result != null;
-    final resultSources = {...sources, ...?versions.lastOrNull?.sources, ...?running?.reply?.items};
+    final live = running?.results ?? const <String, String>{};
+    final docs = {for (final d in _results?.docs ?? const <TaskResult>[]) d.path: d.text, ...live};
+    if (live.keys.firstOrNull case final path? when path != _touched) {
+      _touched = path;
+      _chosen = null;
+    }
+    final showing = _showing = docs.containsKey(_chosen) ? _chosen : live.keys.firstOrNull ?? _results?.current?.path;
+    final split = _split = showing != null;
+    final resultSources = {
+      ...sources,
+      for (final d in _results?.docs ?? const <TaskResult>[])
+        if (d.path == showing) ...d.sources,
+      ...?running?.reply?.items,
+    };
     final handed = [
       for (final (i, run) in runs.indexed)
         for (final path in run.entry.files)
@@ -298,6 +326,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     ];
     final lastGroup = _said.isNotEmpty ? _Last.said : running != null ? _Last.running : _Last.run;
     Widget group(bool last) => SizedBox(key: last ? _lastGroup : null);
+    // 停在半路的那一次。
+    bool stoppedHere(int i) =>
+        idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed);
     final talk = Column(
       key: _talk,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -312,8 +343,8 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
             words: [?run.entry.said, ...run.entry.heard],
             given: [for (final path in run.entry.given) ?_fileAt(path)],
             steps: _linesOf(run.entry),
-            work: _workOf(run.entry),
-            stopped: idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed),
+            work: _summary(l10n, run.entry) == null && !stoppedHere(i) ? const [] : _workOf(run.entry),
+            stopped: stoppedHere(i),
             summary: _summary(l10n, run.entry),
             // 过程展开以后一截放不下，对话拉上来看。
             onOpen: () => setState(() => _rest = TalkRest.full),
@@ -325,7 +356,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
             nav: widget.nav,
             undo: _results?.undone.contains(run.entry.at) ?? false
                 ? const _Undo.done()
-                : idle && versions.length > 1 && versions.last.run == run.entry.at
+                : idle && _results?.undoable == run.entry.at
                 ? _Undo(_undo)
                 : null,
             cards: run.cards.isEmpty
@@ -408,10 +439,15 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       onRest: (rest) => setState(() => _rest = rest),
       low: _low,
       min: _min,
-      result: result == null
+      result: showing == null
           ? null
           : _Result(
-              text: result,
+              key: ValueKey(showing),
+              text: docs[showing]!,
+              others: [
+                for (final MapEntry(key: path, value: text) in docs.entries)
+                  if (path != showing) (title: resultParts(text, name: widget.name).title, open: () => _view(path)),
+              ],
               name: widget.name,
               sources: resultSources,
               files: [for (final h in handed) h.file],
@@ -480,8 +516,10 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     return _titled((sent == null ? null : SaidMessage.read(sent.call.arguments)?.text) ?? visibleAnswer(reply?.text ?? ''));
   }
 
-  static String _summary(L10n l10n, TaskRunEntry entry) {
+  /// 过程收起来以后的那一行；一步都没做的为空，过程也不用画。
+  static String? _summary(L10n l10n, TaskRunEntry entry) {
     final n = entry.calls > 0 ? entry.calls : entry.steps.length;
+    if (n == 0) return null;
     return switch (entry.took) {
       final took? when took.inSeconds > 0 => l10n.jobStepsTook(n, _length(l10n, took)),
       _ => l10n.jobSteps(n),
@@ -512,7 +550,9 @@ class _Undo {
 /// 结果：标题、正文、来源、文件。点一段就是要说它。
 class _Result extends StatelessWidget {
   const _Result({
+    super.key,
     required this.text,
+    required this.others,
     required this.name,
     required this.sources,
     required this.files,
@@ -523,6 +563,9 @@ class _Result extends StatelessWidget {
   });
 
   final String text;
+
+  /// 一起交来的另外几份，点了换过去。
+  final List<({String title, VoidCallback open})> others;
   final String name;
   final Map<String, ViewItem> sources;
   final List<File> files;
@@ -566,15 +609,50 @@ class _Result extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
               child: SourcesRow(citations: citations),
             ),
+          if (others.isNotEmpty) const SizedBox(height: Gap.l),
+          for (final other in others) _OtherResult(other.title, onTap: other.open),
           if (files.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+              padding: EdgeInsets.fromLTRB(pageInset, others.isEmpty ? Gap.l : 0, pageInset, 0),
               child: MadeFiles(files),
             ),
         ],
       )),
     );
   }
+}
+
+/// 另外几份里的一份：标题一行。与文件的那一行左右对齐。
+class _OtherResult extends StatelessWidget {
+  const _OtherResult(this.title, {required this.onTap});
+
+  final String title;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        child: RucPressScale(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset + Gap.m, Gap.s, pageInset + Gap.l, Gap.s),
+                child: Row(
+                  spacing: Gap.m,
+                  children: [
+                    SizedBox(width: 40, child: Icon(Icons.article_outlined, size: 22, color: context.colors.textSecondary)),
+                    Expanded(child: Text(title, style: context.type.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                    Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 /// 办的一次：用户的话、过程、结果、文件、办出的卡片。

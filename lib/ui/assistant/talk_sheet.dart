@@ -152,7 +152,11 @@ class _TalkSheetState extends State<TalkSheet> with SingleTickerProviderStateMix
       color: c.background,
       child: Stack(
         children: [
-          if (widget.result case final result?) Positioned.fill(key: const ValueKey('result'), child: result),
+          if (widget.result case final result?) Positioned.fill(
+              key: const ValueKey('result'),
+              // 换一份看时淡过去。
+              child: AnimatedSwitcher(duration: Motion.of(context, Motion.enter), child: result),
+            ),
           AnimatedBuilder(
             key: const ValueKey('talk'),
             animation: _height,

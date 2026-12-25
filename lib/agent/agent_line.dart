@@ -10,7 +10,6 @@ import 'agent_run.dart';
 import 'agents.dart';
 import 'prompt.dart' show askInAnswer, askWithTool;
 import 'tasks/task.dart' show UserWords;
-import 'tasks/task_result.dart' show resultPath;
 import 'tool.dart';
 import 'tools/message_agent.dart';
 import 'system_reminder.dart';
@@ -32,6 +31,9 @@ class AgentLine implements AgentOutbox {
   /// 途中已经送出的几条。
   int get updates => _updates;
   var _updates = 0;
+
+  /// 交给过上级的文件，按交的先后，路径是模型写的那样。
+  final handed = <String>{};
 
   final _inbox = <_Incoming>[];
   final _taken = <_Incoming>[];
@@ -66,6 +68,7 @@ class AgentLine implements AgentOutbox {
   @override
   Future<String> send(String to, String message, {UserWords? words, List<HandedFile> files = const []}) async {
     if (to != AgentAddress.main) throw const ToolArgumentError('目前只能发给 main');
+    handed.addAll([for (final f in files) f.path]);
     _held.add((text: message, files: [for (final f in files) f.path]));
     return '已发给 main。';
   }
@@ -137,7 +140,7 @@ final _unsent = systemReminder('你刚才写的内容没有发给主对话。需
 /// 所有有上级的 Agent 共用的一段系统提示，结果写在消息里。
 const agentSection = PromptSection('agent', '$_agentOpening$_inMessage$_agentRest');
 
-/// 结果留着、以后还要改的用这一段：写进 [resultPath]，消息里只说结论。
+/// 结果留着、以后还要改的用这一段：写成文件交出去，消息里只说结论。
 const keptAgentSection = PromptSection('agent', '$_agentOpening$_inFile$_agentRest');
 
 const _agentOpening = '''
@@ -154,9 +157,9 @@ const _inMessage = '''
 
 const _inFile = '''
 - 几句话能说完的结果，直接发给 main，然后停下。
-- 说不完的，写进 $resultPath，第一行用 # 写标题。用户在这件事的页面上阅读它，主对话中也有卡片。写好后给 main 发消息，用一两句话说结论，不重复全文，然后停下。
-- 需要修改时，用 edit 只改 $resultPath 中对应的地方，其余保持原样，不另写一份。改好后发消息说明改了什么。
-- 没有办成的，说明原因。做好的文件填在 files 中。用户没有要文件时，不另外做文件。
+- 说不完的，写成一份 Markdown 文件，第一行用 # 写标题，填在 files 中发给 main，然后停下。用户会在这件事的页面上直接阅读它，主对话中也有卡片。消息里用一两句话说结论，不重复全文，也不写文件路径。
+- 需要修改时，用 edit 改原来那份，其余保持原样，不另写一份。交过的文件，用户看到的会跟着变，不用再填在 files 中。改好后发消息说明改了什么。
+- 没有办成的，说明原因。用户没有要 Word、表格等其他格式时，不另外做。
 ''';
 
 const _agentRest = '''
@@ -177,7 +180,7 @@ class AgentReportsPlugin extends Plugin {
 
   final AgentLine? line;
 
-  /// 结果写在 [resultPath]，留着以后改。
+  /// 结果写成文件，留着以后改（见 `tasks/task_result.dart`）。
   final bool keeps;
 
   @override

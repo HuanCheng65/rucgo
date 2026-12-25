@@ -7,7 +7,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/places/amap_route.dart' show TravelMode;
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
-import '../../agent/tasks/task_result.dart' show resultPath;
+import '../../agent/tasks/task_result.dart' show isReadable;
 import '../../l10n/l10n.dart';
 import '../../web/search.dart' show WebSearchUnavailable;
 import '../../net/http_client.dart';
@@ -84,10 +84,10 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       StepsTopic() => '更新步骤',
       FileTopic(action: FileAction.bash, what: final String w) => w,
       FileTopic(action: FileAction.bash) => '运行命令',
-      FileTopic(:final action, what: resultPath || 'result.md') when action != FileAction.bash => switch (action) {
-          FileAction.write => l10n.jobStepResultWrite,
-          FileAction.edit => l10n.jobStepResultEdit,
-          _ => l10n.jobStepResultRead,
+      FileTopic(:final action, what: final String w) when isReadable(w) => switch (action) {
+          FileAction.write => l10n.stepDocWrite(_docName(w)),
+          FileAction.edit => l10n.stepDocEdit(_docName(w)),
+          _ => l10n.stepDocRead(_docName(w)),
         },
       FileTopic(action: FileAction.read, what: final String w) => '读 $w',
       FileTopic(action: FileAction.read) => '读文件',
@@ -356,3 +356,6 @@ String travelModeName(L10n l10n, TravelMode mode) => switch (mode) {
       TravelMode.transit => l10n.travelTransit,
       TravelMode.drive => l10n.travelDrive,
     };
+
+/// 文档的名字：不带文件夹和后缀。
+String _docName(String path) => path.split('/').last.replaceFirst(RegExp(r'\.\w+$'), '');

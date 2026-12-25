@@ -846,12 +846,13 @@ void main() {
           ..writeAsBytesSync(List.filled(48000, 1));
       }
       const files = ['/files/问卷分析报告.docx', '/files/问卷统计表.xlsx'];
+      const handed = ['问卷统计结果.md', ...files];
       const result = '**问卷统计结果**\n38 份有效问卷，最想要的功能是联机对战，27 人选择，占 71%。\n\n'
           '| 功能 | 人数 |\n|---|---|\n| 联机对战 | 27 |\n| 排行榜 | 6 |\n\n另有 6 份选了「没有玩过」却给了评分，没有计入。';
       models.gate = null;
       models.task.script.addAll([
-          [calls([('s0', 'write', {'path': '/work/result.md', 'content': result})])],
-          [calls([('s1', 'message_agent', {'message': '统计好了，最想要的是联机对战。', 'to': 'main', 'files': files})])],
+          [calls([('s0', 'write', {'path': '/work/问卷统计结果.md', 'content': result})])],
+          [calls([('s1', 'message_agent', {'message': '统计好了，最想要的是联机对战。', 'to': 'main', 'files': handed})])],
           [done],
         ]);
       models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。\n\n**问卷结果**\n- 联机对战 27 人\n- 排行榜 6 人']));
@@ -1067,7 +1068,7 @@ void main() {
       await until(tester, () => find.text('撤销').evaluate().isNotEmpty && models.reports.requests.isNotEmpty, '改好了');
       expect(find.text('周言'), findsNothing);
       expect(find.textContaining('一共 2 位'), findsOneWidget);
-      expect(models.task.requests.first.map((m) => m.content).join(), contains('用户指着结果中的这一段说：「周言，系统（兼职），zhouyan@example.edu」'));
+      expect(models.task.requests.first.map((m) => m.content).join(), contains('用户指着 /work/result.md 中的这一段说：「周言，系统（兼职），zhouyan@example.edu」'));
       expect(File(path).readAsStringSync(), isNot(contains('周言')));
       // 主对话的 Remi 拿到的是改过的全文。
       expect(models.reports.requests.last.last.content, allOf(contains('<result>'), contains('一共 2 位'), isNot(contains('周言'))));
@@ -1090,7 +1091,7 @@ void main() {
       await tester.pump();
       await tester.testTextInput.receiveAction(TextInputAction.send);
       await until(tester, () => find.text('是主页上写的。').evaluate().isNotEmpty, '回答');
-      expect(models.task.requests.last.map((m) => m.content).join(), contains('用户撤销了上一次修改，/work/result.md 已恢复成修改前的内容'));
+      expect(models.task.requests.last.map((m) => m.content).join(), contains('用户撤销了上一次修改，文件已恢复成修改前的内容'));
       expect(File(path).readAsStringSync(), doc);
       expect((await tasks.log(id)).whereType<TaskResultEntry>(), hasLength(1), reason: '没有改到的不记');
 
@@ -1124,7 +1125,7 @@ void main() {
     await container.read(agentRecordsProvider).put('a7f3', AgentRecord(
       id: 'a7f3', type: generalKind, name: '整理新入职教师资料', subject: id, parent: AgentAddress.main, at: now,
     ).toJson());
-    await tasks.append(id, TaskResultEntry(now, text: '# 新入职教师\n\n一共 3 位。'));
+    await tasks.append(id, TaskResultEntry(now, path: '/work/a.md', text: '# 新入职教师\n\n一共 3 位。'));
     await tasks.append(id, TaskRunEntry(
       now, run: 1, headline: '没有办成', steps: const [], text: '没有办成：App 出错了', error: raw, ok: false,
       said: UserWords(text: '整理今年信息学院新入职的老师，要有职称、所属系、研究方向和邮箱，每一位都打开个人主页核对，不确定的单独列出来' * 2, at: now),
@@ -1153,6 +1154,75 @@ void main() {
     expect(copied, raw);
     await tester.pump(const Duration(seconds: 5));
     await settle(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('一次交来几份文档和附件：先看第一份，点标题换过去，改了哪份看哪份', (tester) async {
+    const id = '1766452200000';
+    await met();
+    await tasks.put(AgentTask(
+      id: id,
+      name: '调研选修方向',
+      created: now,
+      wakes: const [],
+      instruction: [UserWords(text: '三个方向各写一份介绍', at: now)],
+      acts: TaskActs.notify,
+      spawned: true,
+      state: TaskState.ended,
+    ));
+    await container.read(agentRecordsProvider).put('a7f3', AgentRecord(
+      id: 'a7f3', type: generalKind, name: '调研选修方向', subject: id, parent: AgentAddress.main, at: now,
+    ).toJson());
+    File('${tasks.workDir(id)}/课程表.xlsx')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(List.filled(9000, 1));
+    await show(tester, Brightness.light);
+    unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
+      builder: (_) => SpawnedPage(id: id, name: '调研选修方向', nav: TodayNav(openCard: () {}, openTimetable: () {})),
+    )));
+    await settle(tester);
+    models.task.script.addAll([
+      [calls([
+        ('w1', 'write', {'path': '数据库.md', 'content': '# 数据库方向\n\n先修数据结构，偏系统实现。'}),
+        ('w2', 'write', {'path': '机器学习.md', 'content': '# 机器学习方向\n\n先修概率论，偏数学。'}),
+        ('w3', 'write', {'path': '草稿.md', 'content': '# 草稿\n\n还没核对。'}),
+      ])],
+      [calls([('s1', 'message_agent', {'message': '两个方向都写好了。', 'to': 'main', 'files': ['/work/数据库.md', '机器学习.md', '课程表.xlsx']})])],
+      [done],
+      [calls([('e1', 'edit', {'path': '/work/机器学习.md', 'edits': [{'oldText': '偏数学', 'newText': '每周两次作业'}]})])],
+      [calls([('s2', 'message_agent', {'message': '补上了作业量。', 'to': 'main'})])],
+      [done],
+    ]);
+    models.reports.script.addAll([tells(['两个方向都写好了。']), tells(['机器学习补上了作业量。'])]);
+    await tester.enterText(find.byType(EditableText).last, '各写一份');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await until(tester, () => models.reports.requests.isNotEmpty && find.text('课程表.xlsx').evaluate().isNotEmpty, '交来了');
+    expect(find.textContaining('偏系统实现'), findsOneWidget);
+    expect(find.text('机器学习方向'), findsOneWidget);
+    expect(find.text('草稿'), findsNothing, reason: '没有交的不显示');
+    expect(find.textContaining('.md'), findsNothing);
+    expect(find.text('撤销'), findsNothing);
+    await _shot(tester, 'r-8-many-light');
+
+    await tester.tap(find.text('机器学习方向'));
+    await settle(tester);
+    expect(find.textContaining('偏数学'), findsOneWidget);
+    expect(find.textContaining('偏系统实现'), findsNothing);
+    expect(find.text('数据库方向'), findsOneWidget);
+    await _shot(tester, 'r-9-other-light');
+
+    now = now.add(const Duration(minutes: 3));
+    await tester.enterText(find.byType(EditableText).last, '作业多不多');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await until(tester, () => models.reports.requests.length > 1 && find.text('撤销').evaluate().isNotEmpty, '改好了');
+    expect(models.task.requests.last.map((m) => m.content).join(), contains('用户说这句时在看 /work/机器学习.md'));
+    expect(find.textContaining('每周两次作业'), findsOneWidget);
+    expect(models.reports.requests.last.last.content, contains('每周两次作业'));
+
+    await tester.tap(find.text('撤销'));
+    await until(tester, () => find.textContaining('偏数学').evaluate().isNotEmpty, '撤销了');
     expect(tester.takeException(), isNull);
   });
 

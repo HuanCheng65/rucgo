@@ -55,7 +55,7 @@ ProviderListenable<ChildNow?> _generalNow(String id) => spawnedNowProvider(id);
 
 void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part.id));
 
-ProviderListenable<String?> _resultOf(String id) => taskResultsProvider(id).select((r) => r.value?.versions.lastOrNull?.text);
+ProviderListenable<String?> _resultOf(String id) => taskResultsProvider(id).select((r) => r.value?.current?.text);
 
 File? _fileAt(WidgetRef ref, String id, String path) {
   final store = ref.read(taskStoreProvider);

@@ -265,9 +265,9 @@ class RunningTask extends ChangeNotifier {
   ReplyTurn? get reply => _reply;
   ReplyTurn? _reply;
 
-  /// 这一次正在改的结果，改到哪了；还没动过为空。
-  String? get result => _result;
-  String? _result;
+  /// 这一次交出去的、改过的结果，按路径：正改到哪了。
+  Map<String, String> get results => _results;
+  Map<String, String> _results = const {};
 
   final _stopping = Completer<void>();
 
@@ -415,7 +415,7 @@ Future<MessageReceipt?> _report(ProviderContainer c, AgentTask task, TaskRunEntr
 /// 途中发来的一条：上级告诉用户的，也发通知。
 Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, ToldMessage message, {required String key, required bool waited}) async {
   final text = message.text;
-  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: message.files);
+  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: [for (final f in message.files) if (!task.spawned || !isReadable(f)) f]);
   if (heard != null && heard.said == null) return;
   await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? briefOf(text), inChat: heard != null, waited: waited));
 }
@@ -694,22 +694,28 @@ Future<TaskRunResult> _run(
     apps: UserApps.sourceMounts,
     skills: prompt.skills,
   );
-  // 结果以记录为准：用户撤销过、以前直接发出来的，先照记录写回文件。
-  final before = task.spawned ? taskResults(log).versions.lastOrNull : null;
-  if (before != null) await workspace.putText(resultPath, before.text);
-  /// 这一次改过的结果全文；没有改为空。
-  Future<String?> changed() async {
-    if (!task.spawned) return null;
-    final text = await workspace.readText(resultPath);
-    return text == null || text.trim().isEmpty || text == before?.text ? null : text;
+  // 结果以记录为准：用户撤销过的、直接发出来没有存成文件的，先照记录写回去。
+  final before = {if (task.spawned) for (final d in taskResults(log).docs) d.path: d};
+  final undone = log.lastIndexWhere((e) => e is TaskResultUndoneEntry) > log.lastIndexWhere((e) => e is TaskMessagesEntry);
+  for (final d in before.values) {
+    if (undone || workspace.fileAt(d.path) == null) await workspace.putText(d.path, d.text);
   }
+
+  /// 这一次交出去的、改过的结果，按路径。
+  Future<Map<String, String>> changed() async => {
+    if (task.spawned)
+      for (final path in {...before.keys, for (final p in line.handed) if (isReadable(p)) fullPath(p)})
+        if (await workspace.readText(path) case final text? when text.trim().isNotEmpty && text != before[path]?.text) path: text,
+  };
 
   // 记录里、结果里用过的编号不再发：标注才指得回原来的来源。
   final refs = RefTable();
   for (final m in history) {
     refs.skipPast(m.content);
   }
-  refs.skipPast(before?.text ?? '');
+  for (final d in before.values) {
+    refs.skipPast(d.text);
+  }
   final box = ToolBox(
     prompt.tools,
     deferred: [...prompt.deferred, ...services.tools],
@@ -755,7 +761,7 @@ Future<TaskRunResult> _run(
     return messages;
   }
 
-  String? result;
+  var results = const <String, String>{};
   try {
     await for (final event in thread.run(
       model: c.read(chatModelFactoryProvider)(llm),
@@ -776,7 +782,7 @@ Future<TaskRunResult> _run(
         line.onStep(call.name);
       }
       thread.apply(event, retryable: box.retryable);
-      if (event is StepFinished) running._result = await changed() ?? running._result;
+      if (event is StepFinished) running._results = await changed();
       running._show(() => thread.turns.last as ReplyTurn, soon: event is! AgentText && event is! AgentReasoning);
       if (event case AgentAsked(:final callId) when !linked) {
         // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
@@ -796,10 +802,11 @@ Future<TaskRunResult> _run(
     }
   } finally {
     // 停下的、出错的也记：接着办时还是同一份。
-    result = await changed();
-    if (result != null) {
-      final items = {...?before?.sources, ...?thread.turns.whereType<ReplyTurn>().lastOrNull?.items};
-      await store.append(task.id, TaskResultEntry(clock(), text: result, sources: citedItems(result, items)));
+    results = await changed();
+    final found = thread.turns.whereType<ReplyTurn>().lastOrNull?.items;
+    for (final MapEntry(key: path, value: text) in results.entries) {
+      final items = {...?before[path]?.sources, ...?found};
+      await store.append(task.id, TaskResultEntry(clock(), path: path, text: text, sources: citedItems(text, items)));
     }
     workspace.dispose();
     thread.close();
@@ -812,7 +819,7 @@ Future<TaskRunResult> _run(
   final conclusion = line.last();
   // 结果另有一份的，消息里又写的全文不要。
   final spoken = conclusion?.text ?? reply.text;
-  final told = (result == null ? spoken : briefOf(spoken)).trim();
+  final told = (results.isEmpty ? spoken : briefOf(spoken)).trim();
   final trace = reply.trace.where((t) => t is! StepView || t.run != null).toList();
   final work = workParts(l10n, trace, from: running.unfinished);
   final did = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
@@ -829,10 +836,11 @@ Future<TaskRunResult> _run(
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
     options: ask?.options,
     message: linked && ask != null ? ask.question : conclusion == null ? null : stripCites(told),
-    files: conclusion?.files ?? const [],
+    // 能直接阅读的在页面上，不再当文件列出来。
+    files: [for (final f in conclusion?.files ?? const <String>[]) if (!task.spawned || !isReadable(f)) f],
     given: running.files,
     stopped: reply.status == ReplyStatus.stopped,
-    result: result,
+    result: results.values.firstOrNull,
     updates: line.updates,
     heard: heard,
   );

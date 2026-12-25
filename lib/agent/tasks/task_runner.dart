@@ -21,6 +21,7 @@ import '../views.dart' show ViewItem;
 import 'task.dart';
 import 'task_chat.dart' show laterWords;
 import 'task_log.dart';
+import 'task_result.dart' show spokenNote;
 import 'task_store.dart';
 
 /// 一条要发的通知。[at] 不为空时排到那一刻（上课期间推迟到下课）。
@@ -182,7 +183,7 @@ class TaskEnv {
   final List<Future<void>> telling;
 
   /// 这一次的结果发给上级，上级看过以后返回；没有上级、上级不收的为空，直接通知用户。
-  /// [result] 是这一次改过的结果全文，没有改为空。
+  /// [result] 是这一次交来或改过的结果全文，有几份时是排在最前的，没有为空。
   final Future<MessageReceipt?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome, {String? result})? report;
   final Future<void> Function(TaskNotice notice) notify;
   final TaskBudget budget;
@@ -465,9 +466,10 @@ class TaskRunner {
         var outcome = ChildOutcome.done;
         var silent = false;
         try {
+          final log = await env.store.log(id);
           final result = await ask(
             task,
-            taskTellBlock(message, cards: unreportedCardNotes(await env.store.log(id))),
+            taskTellBlock(message, cards: unreportedCardNotes(log), saved: task.spawned ? spokenNote(log) : null),
             message,
             pressed,
           );
@@ -717,8 +719,9 @@ String _quote(UserWords w) =>
     '- 「${w.text}」（${ymd(w.at)} ${hm(w.at)}${w.question == null ? '' : '，回答你问的「${w.question}」'}）';
 
 /// 上级发来一条消息：接着办。
-String taskTellBlock(AgentMessage message, {List<String> cards = const []}) => [
+String taskTellBlock(AgentMessage message, {List<String> cards = const [], String? saved}) => [
       message.block(),
+      ?saved,
       if (cards.isNotEmpty) ...['用户在页面上的操作：', for (final c in cards) '- $c'],
     ].join('\n');
 

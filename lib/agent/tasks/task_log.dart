@@ -19,7 +19,7 @@ import '../speech.dart' show SaidMessage;
 import '../tools/format.dart';
 import '../tools/todo.dart' show WorkStep;
 import '../views.dart' show ViewItem;
-import 'task_result.dart' show resultPath;
+import 'task_result.dart' show spokenPath;
 import 'task.dart' show UserWords;
 
 /// 记录的格式版本。改成 agentic 以前的记录不读（那些任务已失效，不打开记录）。
@@ -89,6 +89,7 @@ sealed class TaskLogEntry {
       'done' => TaskDoneEntry(at, json['intent'] as String),
       'result' => TaskResultEntry(
           at,
+          path: json['path'] as String? ?? spokenPath,
           text: json['text'] as String,
           sources: _sources(json['sources']),
         ),
@@ -198,10 +199,13 @@ class TaskDoneEntry extends TaskLogEntry {
   Map<String, Object?> body() => {'kind': 'done', 'intent': intent};
 }
 
-/// 结果改过以后的全文，记在改它的那一次 [TaskRunEntry] 前面。每改一次记一条，以前的都留着，撤销时退回上一条（见 `task_result.dart`）。
+/// 一份结果改过以后的全文，记在改它的那一次 [TaskRunEntry] 前面。每改一次记一条，以前的都留着，撤销时退回上一条（见 `task_result.dart`）。
 @immutable
 class TaskResultEntry extends TaskLogEntry {
-  const TaskResultEntry(super.at, {required this.text, this.sources = const {}});
+  const TaskResultEntry(super.at, {required this.path, required this.text, this.sources = const {}});
+
+  /// 工作区里的完整路径，认得出是哪一份。
+  final String path;
 
   /// Markdown，来源标注还在；标注到的来源在 [sources]。
   final String text;
@@ -210,6 +214,7 @@ class TaskResultEntry extends TaskLogEntry {
   @override
   Map<String, Object?> body() => {
         'kind': 'result',
+        'path': path,
         'text': text,
         if (sources.isNotEmpty) 'sources': _sourcesJson(sources),
       };
@@ -823,7 +828,7 @@ List<String> unreportedCardNotes(List<TaskLogEntry> log) {
         final record = runs[of]?[index] ?? (throw StateError('卡片记录指向不存在的一张：$of 第 $index 张'));
         if (_cardNote(record, outcome) case final String note) notes.add(note);
       case TaskResultUndoneEntry():
-        notes.add('用户撤销了上一次修改，$resultPath 已恢复成修改前的内容');
+        notes.add('用户撤销了上一次修改，文件已恢复成修改前的内容');
       case TaskResultEntry() || TaskRunEntry() || TaskAskEntry() || TaskDoneEntry() || PluginEntry():
         break;
       case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||

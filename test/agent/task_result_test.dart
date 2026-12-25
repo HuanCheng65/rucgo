@@ -11,7 +11,7 @@ DateTime _at(int minute) => _start.add(Duration(minutes: minute));
 TaskRunEntry _run(int minute, {String text = '改好了。', TaskRunEnd end = TaskRunEnd.done}) =>
     TaskRunEntry(_at(minute), run: 1, headline: '已查看', steps: const [], text: text, end: end);
 
-TaskResultEntry _wrote(int minute, String text) => TaskResultEntry(_at(minute), text: text);
+TaskResultEntry _wrote(int minute, String text, [String path = '/work/a.md']) => TaskResultEntry(_at(minute), path: path, text: text);
 
 void main() {
   const first = '# 名单\n\n一共 3 位。\n\n| 姓名 |\n|---|\n| 沈青 |';
@@ -41,6 +41,25 @@ void main() {
   test('以前直接发出来的长结果也算一版，短的回答不算', () {
     expect(texts([_run(1, text: first), _run(2, text: '是主页上写的。')]), [first]);
     expect(texts([_run(1, text: first, end: TaskRunEnd.asking)]), isEmpty);
+  });
+
+  test('一次交来几份：先看排在最前的；改了哪份就看哪份，撤销只退那一份', () {
+    final log = <TaskLogEntry>[_wrote(1, 'A'), _wrote(1, 'B', '/work/b.md'), _wrote(1, 'C', '/work/c.md'), _run(1)];
+    expect(taskResults(log).current?.text, 'A');
+    expect(taskResults(log).undoable, isNull, reason: '都是新写的');
+    log.addAll([_wrote(2, 'B2', '/work/b.md'), _wrote(2, 'D', '/work/d.md'), _run(2)]);
+    expect((taskResults(log).current?.text, taskResults(log).undoable), ('B2', _at(2)));
+    log.add(TaskResultUndoneEntry(_at(3)));
+    final results = taskResults(log);
+    expect([for (final d in results.docs) d.text], ['A', 'B', 'C', 'D'], reason: '新写的那份留着');
+    expect(results.undone, {_at(2)});
+  });
+
+  test('全文直接发了出来：存成文件，告诉它在哪；写成文件的不用', () {
+    expect(spokenNote([_run(1, text: first)]), contains(spokenPath));
+    expect(spokenNote([_wrote(1, first), _run(1)]), isNull);
+    expect(spokenNote([_run(1, text: first), _run(2)]), isNull);
+    expect((isReadable('/work/名单.md'), isReadable('报告.docx'), isReadable('/files/我的.md')), (true, false, false));
   });
 
   test('存下来再读回来一样', () {

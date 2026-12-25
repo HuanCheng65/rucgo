@@ -337,7 +337,10 @@ class AgentMessage {
         ].join(' ')}>',
         if (words case final words?) ...[
           if (words.question case final question?) '回答你问的「${_plain(question)}」',
-          if (words.about case final about?) '用户指着结果中的这一段说：「${_plain(about)}」',
+          if (words.about case final about?)
+            '用户指着 ${_plain(words.viewing ?? '结果')} 中的这一段说：「${_plain(about)}」'
+          else if (words.viewing case final viewing?)
+            '用户说这句时在看 ${_plain(viewing)}',
           '用户原话：${_plain(words.text)}',
         ],
         if (text.trim() case final text when text.isNotEmpty) ...[
