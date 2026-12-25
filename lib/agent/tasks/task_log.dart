@@ -58,6 +58,11 @@ sealed class TaskLogEntry {
           heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
           answer: json['answer'] as String? ?? '',
+          calls: json['calls'] as int? ?? 0,
+          took: switch (json['took']) {
+            final int seconds => Duration(seconds: seconds),
+            _ => null,
+          },
           sources: {
             for (final MapEntry(:key, :value) in (json['sources'] as Map<String, dynamic>? ?? const {}).entries)
               key: ?ViewItem.fromJson(value as Map<String, dynamic>, image: (_) => null),
@@ -201,6 +206,8 @@ class TaskRunEntry extends TaskLogEntry {
     this.heard = const [],
     this.options = const [],
     this.answer = '',
+    this.calls = 0,
+    this.took,
     this.sources = const {},
     this.files = const [],
     this.given = const [],
@@ -233,8 +240,12 @@ class TaskRunEntry extends TaskLogEntry {
   /// 停在提问上时的选项。
   final List<String> options;
 
-  /// 发给主对话的 [text] 以外，另写的完整结果，带来源标注。没有的为空串。
+  /// 同 [text]，来源标注还在；没有标注的为空串。以前的记录里是另写的完整结果。
   final String answer;
+
+  /// 一共做了几步（[steps] 里同类的并成了一行），用了多久。以前的记录没有，步数为 0。
+  final int calls;
+  final Duration? took;
 
   /// [answer] 标注到的来源，按编号。
   final Map<String, ViewItem> sources;
@@ -260,6 +271,8 @@ class TaskRunEntry extends TaskLogEntry {
         if (heard.isNotEmpty) 'heard': [for (final w in heard) w.toJson()],
         if (options.isNotEmpty) 'options': options,
         if (answer.isNotEmpty) 'answer': answer,
+        if (calls > 0) 'calls': calls,
+        'took': ?took?.inSeconds,
         if (sources.isNotEmpty) 'sources': {for (final MapEntry(:key, :value) in sources.entries) key: ?value.toJson()},
         if (files.isNotEmpty) 'files': files,
         if (given.isNotEmpty) 'given': given,

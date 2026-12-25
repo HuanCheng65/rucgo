@@ -604,7 +604,9 @@ void main() {
         ],
         tells(['好，我来统计，做完告诉你。']),
       ]);
-      models.task.script.add([calls([('d1', 'day_overview', {'from': '2026-12-23'})])]);
+      models.task.script.add([
+        calls([for (var i = 0; i < 6; i++) ('d$i', 'day_overview', {'from': '2026-12-2${3 + i}'})]),
+      ]);
       await ask(tester, '帮我统计和整理一下问卷的结果');
       await until(tester, () => find.text('进行中').evaluate().isNotEmpty, '进行中的卡片');
       await shot('1-card');
@@ -640,6 +642,13 @@ void main() {
       await settle(tester);
       expect(find.byType(SpawnedPage), findsOneWidget);
       await shot('4-page');
+      // 正在办的只留最近几步，更早的点开才有。
+      expect(find.textContaining('12月24日'), findsNothing);
+      await tester.tap(find.text('前面 4 步'));
+      await settle(tester);
+      expect(find.textContaining('12月24日'), findsOneWidget);
+      await tester.tap(find.text('前面 4 步'));
+      await settle(tester);
       await tester.tap(find.text('停止'));
       await until(tester, () => find.text('继续').evaluate().isNotEmpty, '停下了');
       await shot('5-stopped');
@@ -653,10 +662,12 @@ void main() {
           ..writeAsBytesSync(List.filled(48000, 1));
       }
       const files = ['/files/问卷分析报告.docx', '/files/问卷统计表.xlsx'];
+      const result = '**问卷统计结果**\n38 份有效问卷，最想要的功能是联机对战，27 人选择，占 71%。\n\n'
+          '| 功能 | 人数 |\n|---|---|\n| 联机对战 | 27 |\n| 排行榜 | 6 |\n\n另有 6 份选了「没有玩过」却给了评分，没有计入。';
       models.gate = null;
       models.task.script.addAll([
-          [calls([('s1', 'message_agent', {'message': '统计完了，44 份里 6 份矛盾，没有计入。', 'to': 'main', 'files': files})])],
-          [const TextDelta('38 份有效问卷，另有 6 份选了「没有玩过」却给了评分，没有计入。\n\n最想要的功能是联机对战，27 人选择，占 71%。'), done],
+          [calls([('s1', 'message_agent', {'message': result, 'to': 'main', 'files': files})])],
+          [done],
         ]);
       models.reports.script.add(tells(['统计好了，44 份里有 6 份前后矛盾，没有计入。\n\n大家最想要联机对战，38 人里有 27 人选了。']));
       now = now.add(const Duration(minutes: 3));
@@ -668,7 +679,16 @@ void main() {
       await until(tester, () => find.textContaining('大家最想要联机对战').evaluate().isNotEmpty, 'Remi 说结果');
       expect(find.byType(WorkingDock), findsNothing);
       expect(find.text('问卷分析报告.docx'), findsOneWidget);
+      // 全文收成一张卡片，点开到它的页面。
+      expect(find.text('问卷统计结果'), findsOneWidget);
+      expect(find.textContaining('最想要的功能是联机对战'), findsOneWidget);
       await shot('7-told');
+      expect(models.reports.requests.last.last.content, allOf(contains('| 排行榜 | 6 |'), contains('全文会显示成卡片')));
+      await tester.tap(find.text('问卷统计结果'));
+      await settle(tester);
+      expect(find.byType(SpawnedPage), findsOneWidget);
+      await tester.tap(find.byTooltip('返回').last);
+      await settle(tester);
 
       now = now.add(const Duration(minutes: 3));
       // 回复它：带着是哪件事，转回去接着改。
@@ -727,7 +747,13 @@ void main() {
         now,
         run: 1,
         headline: '已查看',
-        steps: const [],
+        steps: const [
+          (text: '在信息学院搜索「师资队伍」', denied: null),
+          (text: '读了 6 个网页', denied: null),
+          (text: '搜索「新入职 教师」，3 次', denied: null),
+        ],
+        calls: 23,
+        took: const Duration(minutes: 4, seconds: 12),
         text: '找到 4 位。',
         answer: answer,
         sources: {
@@ -751,6 +777,13 @@ void main() {
       expect(find.byType(CiteMark), findsNWidgets(3 + 2));
       expect(tester.takeException(), isNull);
       await _shot(tester, 'm1-markdown-${brightness.name}');
+      // 过程收成一行，点了才展开。
+      expect(find.text('读了 6 个网页'), findsNothing);
+      await tester.tap(find.text('共 23 步，用时 4 分钟'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('读了 6 个网页'), findsOneWidget);
+      await _shot(tester, 'm2-steps-${brightness.name}');
     });
   }
 

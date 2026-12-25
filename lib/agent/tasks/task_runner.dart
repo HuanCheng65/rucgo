@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
+import '../long_answer.dart';
 import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
@@ -74,20 +75,26 @@ class TaskRunResult {
     this.heard = const [],
     this.written = '',
     this.sources = const {},
+    this.calls = 0,
+    this.took,
     this.files = const [],
     this.given = const [],
     this.stopped = false,
   });
 
-  /// 写给用户的话；什么都没说为空串。
+  /// 直接写的话；什么都没说为空串。
   final String text;
 
-  /// 同 [text]，来源标注还在；标注到的来源在 [sources]。
+  /// 交给用户的结果（[message]，没有的是 [text]）原文，来源标注还在；标注到的来源在 [sources]。
   final String written;
   final Map<String, ViewItem> sources;
 
-  /// 过程行的几步；没通过核对的那步带着原因。
+  /// 过程行的几步，同类的并成一行；没通过核对的那步带着原因。
   final List<({String text, String? denied})> steps;
+
+  /// 一共做了几步，用了多久。
+  final int calls;
+  final Duration? took;
 
   final List<TaskCardRecord> cards;
 
@@ -398,8 +405,10 @@ class TaskRunner {
         said: said,
         heard: result.heard,
         options: result.options ?? const [],
-        answer: result.message == null || result.options != null ? '' : result.written,
-        sources: result.sources,
+        answer: result.options != null || result.sources.isEmpty ? '' : result.written,
+        calls: result.calls,
+        took: result.took,
+        sources: result.options != null ? const {} : result.sources,
         files: result.files,
         given: result.given,
         end: result.stopped
@@ -493,7 +502,7 @@ class TaskRunner {
       await _notice(
         task,
         now,
-        heard?.said ?? (entry.text.isEmpty ? entry.headline : entry.text),
+        heard?.said ?? (entry.text.isEmpty ? entry.headline : briefOf(entry.text)),
         undoable: entry.cards.any((c) => c is BookedRecord && c.reservationId != null),
         inChat: heard != null,
         waited: waited,

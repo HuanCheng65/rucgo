@@ -12,11 +12,11 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../plugins/replaceable.dart' show remiToolName;
 import '../../python/python.dart';
 import '../../state/assistant.dart';
 import 'assistant_labels.dart';
 import 'citation_views.dart';
+import 'step_lines.dart';
 import 'trace_groups.dart';
 
 /// 时间线左边一列图标的宽，与右边内容的间隔。
@@ -82,20 +82,13 @@ class StepTimeline extends StatelessWidget {
       case PlainEntry(item: StepView()):
         return const SizedBox.shrink();
       case LoadEntry():
-        final label = _loaded(l10n, entry);
+        final label = loadedTitle(l10n, entry);
         return running && entry.steps.any((s) => s.run == null)
             ? RucShimmerText(label, style: quiet, base: c.textTertiary, highlight: c.textPrimary)
             : Text(label, style: quiet);
       case WorkEntry():
         return _Work(entry: entry, running: running, citations: citations, onRetry: running ? null : onRetry);
     }
-  }
-
-  static String _loaded(L10n l10n, LoadEntry entry) {
-    final names = [for (final t in entry.tools) ?remiToolName(t)];
-    if (names.isEmpty) return l10n.assistantStepLoadTools;
-    final shown = names.take(3).join('、');
-    return names.length > 3 ? l10n.assistantStepLoadedMany(shown, names.length) : l10n.assistantStepLoaded(shown);
   }
 
   static (IconData, Color) _iconOf(BuildContext context, TraceEntry entry) {
@@ -177,7 +170,7 @@ class _Work extends StatelessWidget {
     final groups = entry.groups;
     final code = entry.code;
     final live = running && entry.steps.any((s) => s.run == null);
-    final title = groups.length == 1 ? _groupTitle(l10n, groups.single) : stepDone(l10n, code!.topic);
+    final title = groups.length == 1 ? groupTitle(l10n, groups.single) : stepDone(l10n, code!.topic);
     final failed = [for (final s in entry.steps) if (s.failed && s.retryable) s];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,7 +188,7 @@ class _Work extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(_groupTitle(l10n, g), style: _text(context, c.textPrimary)),
+                  Text(groupTitle(l10n, g), style: _text(context, c.textPrimary)),
                   _Results(group: g, running: running, citations: citations),
                 ],
               ),
@@ -223,12 +216,6 @@ class _Work extends StatelessWidget {
           ),
       ],
     );
-  }
-
-  static String _groupTitle(L10n l10n, StepGroup group) {
-    if (group.topic is! CampusReadTopic) return stepDone(l10n, group.topic);
-    final read = {for (final s in group.steps) if (s.run?.output != null) readId(s) ?? s.id}.length;
-    return read == 0 ? l10n.assistantStepCampusRead : l10n.assistantStepPagesRead(read);
   }
 }
 

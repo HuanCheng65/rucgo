@@ -8,6 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../format.dart';
 import 'result_cards.dart';
+import 'streaming_text.dart';
 
 /// 任务对话里后台检查的一次（原型第 3、4 屏）：居中一行「时刻 · 自动任务」，过程行
 /// （办成的打勾、拦下的警示色圆点，点开看几步；超出授权的那步以警示色写原因），一段话，
@@ -94,7 +95,7 @@ class _TaskRunViewState extends State<TaskRunView> {
           ),
         ),
         const SizedBox(height: Gap.s),
-        if (e.text.isNotEmpty) Text(e.text, style: t.body.copyWith(color: c.textPrimary)),
+        if (e.text.isNotEmpty) StreamingText(text: e.text, streaming: false, style: t.body.copyWith(color: c.textPrimary)),
         for (final card in widget.cards) ...[
           const SizedBox(height: Gap.m),
           ResultCard(card: card),

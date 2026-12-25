@@ -195,6 +195,7 @@ class ChildPart {
     this.agent,
     this.run,
     this.files = const [],
+    this.report = '',
   });
 
   /// 哪一种，见 [AgentType.id]。
@@ -214,8 +215,22 @@ class ChildPart {
   /// 随这一条交给用户的文件，是它自己工作区里的路径。改过以后还是同一个文件，看到的总是最新的。
   final List<String> files;
 
+  /// 它交来的长结果全文，带标题（见 `long_answer.dart`），对话里收成一张卡片。短的不带。
+  final String report;
+
   /// 同一件事在界面上的编号，不随办它的 Agent 变。
   String get subject => '$kind:$id';
+
+  ChildPart withReport(String report) => ChildPart(
+        kind: kind,
+        id: id,
+        name: name,
+        outcome: outcome,
+        agent: agent,
+        run: run,
+        files: files,
+        report: report,
+      );
 
   bool sameChild(ChildPart other) => subject == other.subject;
 
@@ -227,6 +242,7 @@ class ChildPart {
         'agent': ?agent,
         'run': ?run?.toIso8601String(),
         if (files.isNotEmpty) 'files': files,
+        if (report.isNotEmpty) 'report': report,
       };
 
   factory ChildPart.fromJson(Map<String, dynamic> json) => ChildPart(
@@ -240,6 +256,7 @@ class ChildPart {
           _ => null,
         },
         files: (json['files'] as List? ?? const []).cast<String>(),
+        report: json['report'] as String? ?? '',
       );
 }
 
