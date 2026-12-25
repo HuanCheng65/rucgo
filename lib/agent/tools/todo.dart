@@ -53,6 +53,17 @@ String? activeStep(List<WorkStep> steps) => switch (steps.indexWhere((s) => s.ac
       final i => '${steps[i].text}（第 ${i + 1} 步，共 ${steps.length} 步）',
     };
 
+/// 清单办到第几步：给用户看的「3/4」与那一步写的话。没有正在做的时，[text] 为空，[at] 是做完了几步。
+typedef WorkProgress = ({String? text, int at, int of});
+
+/// 没有列清单为空。
+WorkProgress? workProgress(List<WorkStep> steps) {
+  if (steps.isEmpty) return null;
+  final active = steps.indexWhere((s) => s.active);
+  final at = active >= 0 ? active + 1 : steps.where((s) => s.done).length;
+  return (text: active < 0 ? null : steps[active].text, at: at.clamp(1, steps.length), of: steps.length);
+}
+
 /// 压缩以后接在摘要后面的清单。
 List<String> stepsState(List<WorkStep> steps) => [
       '步骤：',
@@ -66,6 +77,12 @@ class WorkSteps {
 
   /// 停下以后接着办的，从历史里最后一次更新接上。
   static List<WorkStep> _last(List<ChatMessage> history) => stepsIn(history.reversed.expand((m) => m.toolCalls.reversed));
+
+  /// [history] 停下时没做完的清单，接着办时先用它；都做完了、没列过为空。
+  static List<WorkStep> unfinished(List<ChatMessage> history) => switch (_last(history)) {
+        final steps when steps.any((s) => !s.done) => steps,
+        _ => const [],
+      };
 
   /// 几次调用里最后更新成的清单，[calls] 后做的在前。没有列过为空。
   static List<WorkStep> stepsIn(Iterable<ToolCall> calls) {

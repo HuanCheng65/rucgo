@@ -2,6 +2,7 @@
 library;
 
 import '../../agent/results.dart';
+import '../../agent/tools/todo.dart' show WorkStep, WorkSteps;
 import '../../l10n/l10n.dart';
 import '../../plugins/replaceable.dart' show remiToolName;
 import '../../state/assistant.dart';
@@ -13,9 +14,51 @@ typedef StepLine = ({String text, String? denied, bool live, int count});
 
 /// [trace] 里做过的几步。最后交结果的那条消息不算：下面就是它。
 List<StepLine> stepLines(L10n l10n, Iterable<TraceItem> trace) {
-  final steps = [for (final t in trace) if (t is StepView && !t.speech && t.topic is! StepsTopic) t];
-  if (steps.lastOrNull?.topic is TellMainTopic) steps.removeLast();
-  return [
+  final steps = _did(trace);
+  return _lines(l10n, [for (final s in steps) if (s.topic is! StepsTopic) s]);
+}
+
+/// 清单上的一项，与为它做的几步。
+typedef WorkPart = ({WorkStep step, List<StepLine> lines});
+
+/// [trace] 里最后列出的清单，每一步归在当时正在做的那一项下面。没有列过清单为空。
+///
+/// [from] 是接着办时上次没做完的清单，这次还没更新过就用它。还没列清单时做的归第一项；那一项后来改了写法的，按排在第几归。
+List<WorkPart> workParts(L10n l10n, Iterable<TraceItem> trace, {List<WorkStep> from = const []}) {
+  var list = from;
+  var current = switch (from.indexWhere((s) => s.active)) {
+    -1 => (text: '', at: 0),
+    final at => (text: from[at].text, at: at),
+  };
+  final done = <({String text, int at}), List<StepView>>{};
+  for (final step in _did(trace)) {
+    if (step.topic is! StepsTopic) {
+      (done[current] ??= []).add(step);
+      continue;
+    }
+    final next = WorkSteps.stepsIn([step.call]);
+    if (next.isEmpty) continue;
+    list = next;
+    final active = next.indexWhere((s) => s.active);
+    if (active >= 0) current = (text: next[active].text, at: active);
+  }
+  if (list.isEmpty) return const [];
+  final parts = [for (final _ in list) <StepView>[]];
+  for (final MapEntry(:key, :value) in done.entries) {
+    final same = list.indexWhere((s) => s.text == key.text);
+    parts[same >= 0 ? same : key.at.clamp(0, list.length - 1)].addAll(value);
+  }
+  return [for (final (i, step) in list.indexed) (step: step, lines: _lines(l10n, parts[i]))];
+}
+
+List<StepView> _did(Iterable<TraceItem> trace) {
+  final steps = [for (final t in trace) if (t is StepView && !t.speech) t];
+  final last = steps.lastIndexWhere((s) => s.topic is! StepsTopic);
+  if (last >= 0 && steps[last].topic is TellMainTopic) steps.removeAt(last);
+  return steps;
+}
+
+List<StepLine> _lines(L10n l10n, List<StepView> steps) => [
     for (final entry in traceEntries(steps))
       ...switch (entry) {
         LoadEntry(:final steps) => [_line(l10n, loadedTitle(l10n, entry), steps)],
@@ -25,7 +68,6 @@ List<StepLine> stepLines(L10n l10n, Iterable<TraceItem> trace) {
         PlainEntry() => const <StepLine>[],
       },
   ];
-}
 
 StepLine _line(L10n l10n, String text, List<StepView> steps) => (
       text: text,

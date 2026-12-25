@@ -17,6 +17,7 @@ import '../mail_draft.dart';
 import '../quoted.dart';
 import '../speech.dart' show SaidMessage;
 import '../tools/format.dart';
+import '../tools/todo.dart' show WorkStep;
 import '../views.dart' show ViewItem;
 import 'task.dart' show UserWords;
 
@@ -58,6 +59,10 @@ sealed class TaskLogEntry {
           heard: [for (final w in json['heard'] as List? ?? const []) UserWords.fromJson(w as Map<String, dynamic>)],
           options: (json['options'] as List? ?? const []).cast<String>(),
           answer: json['answer'] as String? ?? '',
+          work: [
+            for (final w in json['work'] as List? ?? const [])
+              (step: WorkStep((w as Map)['text'] as String, w['status'] as String), steps: w['steps'] as int),
+          ],
           calls: json['calls'] as int? ?? 0,
           took: switch (json['took']) {
             final int seconds => Duration(seconds: seconds),
@@ -190,6 +195,9 @@ class TaskDoneEntry extends TaskLogEntry {
 /// 后台那一次怎么结束的：办完了、停下来等用户、用户叫停、没有办成。
 enum TaskRunEnd { done, asking, stopped, failed }
 
+/// 清单上的一项，与归在它下面的有几行。
+typedef WorkRecord = ({WorkStep step, int steps});
+
 /// 后台唤醒的一次在界面上的样子：过程行的标题与几步、写给用户的一段话、几张卡。
 /// 什么都没说、也没有卡的一次不记。
 @immutable
@@ -206,6 +214,7 @@ class TaskRunEntry extends TaskLogEntry {
     this.heard = const [],
     this.options = const [],
     this.answer = '',
+    this.work = const [],
     this.calls = 0,
     this.took,
     this.sources = const {},
@@ -222,6 +231,9 @@ class TaskRunEntry extends TaskLogEntry {
 
   /// 过程行展开后的几步；[denied] 不为空的那步以警示色写没通过核对的原因。
   final List<({String text, String? denied})> steps;
+
+  /// 列了清单的：清单停在什么样，[steps] 依次有几行归在每一项下面。没列的为空。
+  final List<WorkRecord> work;
 
   /// 写给用户的话，也是通知的正文。
   final String text;
@@ -271,6 +283,8 @@ class TaskRunEntry extends TaskLogEntry {
         if (heard.isNotEmpty) 'heard': [for (final w in heard) w.toJson()],
         if (options.isNotEmpty) 'options': options,
         if (answer.isNotEmpty) 'answer': answer,
+        if (work.isNotEmpty)
+          'work': [for (final w in work) {'text': w.step.text, 'status': w.step.status, 'steps': w.steps}],
         if (calls > 0) 'calls': calls,
         'took': ?took?.inSeconds,
         if (sources.isNotEmpty) 'sources': {for (final MapEntry(:key, :value) in sources.entries) key: ?value.toJson()},

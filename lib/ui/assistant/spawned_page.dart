@@ -14,7 +14,6 @@ import '../../agent/tasks/task_log.dart';
 import '../../agent/views.dart' show TextPart, ViewItem;
 import '../../agent/tools/message_agent.dart' show messageAgentName;
 import '../../agent/workspace.dart' show fileInWorkspace;
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/page_transitions.dart';
@@ -34,8 +33,10 @@ import 'chat/chat_reply.dart';
 import 'chat/chat_scroll.dart';
 import 'chat/made_file.dart';
 import 'citation_views.dart' show SourcesRow;
+import 'fold_row.dart';
 import 'step_lines.dart';
 import 'task_child.dart' show TaskCards;
+import 'work_list.dart';
 
 /// 主对话交办的一件事自己的页面：用户说了什么、结果全文、交来的文件，过程收成一行。可以在这里接着
 /// 说，办的途中可以停止。
@@ -230,7 +231,9 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   key: ValueKey(run.entry.at),
                   words: [for (final w in [?run.entry.said, ...run.entry.heard]) w.text],
                   given: [for (final path in run.entry.given) ?_fileAt(path)],
-                  steps: [for (final s in run.entry.steps) (text: s.text, denied: s.denied, live: false, count: 1)],
+                  steps: _linesOf(run.entry),
+                  work: _workOf(run.entry),
+                  stopped: idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed),
                   summary: _summary(l10n, run.entry),
                   text: _resultOf(run.entry),
                   sources: sources,
@@ -258,16 +261,19 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                   listenable: running,
                   builder: (context, _) {
                     final reply = running.reply;
-                    final steps = stepLines(l10n, reply?.trace ?? const []);
+                    final trace = reply?.trace ?? const [];
+                    final work = workParts(l10n, trace, from: running.unfinished);
+                    final steps = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
                     final over = _tasks.find(widget.id) == null;
-                    final thinking = !over && stage == ChildStage.working && !steps.any((s) => s.live);
+                    final thinking = !over && stage == ChildStage.working && !steps.any((s) => s.live)
+                        ? (text: l10n.assistantThinking, denied: null, live: true, count: 0)
+                        : null;
                     return _Run(
                       words: [for (final w in running.words) w.text],
                       given: [for (final path in running.files) ?_fileAt(path)],
-                      steps: [
-                        ...steps,
-                        if (thinking) (text: l10n.assistantThinking, denied: null, live: true, count: 0),
-                      ],
+                      steps: [...steps, ?thinking],
+                      work: work,
+                      thinking: thinking,
                       text: over ? _lastSaid(reply) : '',
                       sources: {...sources, ...?reply?.items},
                       files: const [],
@@ -301,6 +307,17 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         ),
       ],
     );
+  }
+
+  static List<StepLine> _linesOf(TaskRunEntry entry) =>
+      [for (final s in entry.steps) (text: s.text, denied: s.denied, live: false, count: 1)];
+
+  static List<WorkPart> _workOf(TaskRunEntry entry) {
+    final lines = _linesOf(entry).iterator;
+    return [
+      for (final w in entry.work)
+        (step: w.step, lines: [for (var i = 0; i < w.steps && lines.moveNext(); i++) lines.current]),
+    ];
   }
 
   /// 带来源标注的那份。
@@ -345,6 +362,9 @@ class _Run extends StatelessWidget {
     required this.nav,
     this.given = const [],
     this.steps = const [],
+    this.work = const [],
+    this.thinking,
+    this.stopped = false,
     this.summary,
     this.text = '',
     this.sources = const {},
@@ -355,6 +375,15 @@ class _Run extends StatelessWidget {
   final List<String> words;
   final List<File> given;
   final List<StepLine> steps;
+
+  /// 列了清单的，[steps] 归在各项下面。
+  final List<WorkPart> work;
+
+  /// 两步之间，正在想。
+  final StepLine? thinking;
+
+  /// 停在半路，还没接着办。
+  final bool stopped;
 
   /// 办完了：过程只留这一行。正在办的为空。
   final String? summary;
@@ -385,10 +414,10 @@ class _Run extends StatelessWidget {
               padding: EdgeInsets.only(top: i == 0 && given.isEmpty ? Gap.l : Gap.xs),
               child: UserBubble(said, color: context.colors.bubble, radius: Radii.card),
             ),
-        if (steps.isNotEmpty)
+        if (steps.isNotEmpty || work.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
-            child: _Steps(steps, summary: summary),
+            child: work.isEmpty ? _Steps(steps, summary: summary) : WorkList(work, thinking: thinking, summary: summary, stopped: stopped),
           ),
         if (text.trim().isNotEmpty)
           Padding(
@@ -447,7 +476,7 @@ class _StepsState extends State<_Steps> {
       children: [
         RucExpand(
           open: hidden > 0,
-          builder: (context) => _FoldRow(label: label, open: _open, onTap: () => setState(() => _open = !_open)),
+          builder: (context) => FoldRow(label: label, open: _open, onTap: () => setState(() => _open = !_open)),
         ),
         for (final (i, step) in steps.indexed)
           RucExpand(
@@ -458,46 +487,6 @@ class _StepsState extends State<_Steps> {
         // 与下面的结果隔开。
         RucExpand(open: _open && widget.summary != null, builder: (_) => const SizedBox(height: Gap.l)),
       ],
-    );
-  }
-}
-
-/// 收着的过程那一行。
-class _FoldRow extends StatelessWidget {
-  const _FoldRow({required this.label, required this.open, required this.onTap});
-
-  final String label;
-  final bool open;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Semantics(
-      button: true,
-      expanded: open,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          // 能点的东西点击区不小于 44 高。
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(label, style: context.type.body.copyWith(height: 22 / 15, color: c.textSecondary)),
-              ),
-              const SizedBox(width: Gap.s),
-              AnimatedRotation(
-                turns: open ? 0.25 : 0,
-                duration: Motion.of(context, Motion.enter),
-                curve: Motion.enterCurve,
-                child: Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
