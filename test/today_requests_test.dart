@@ -6,6 +6,9 @@ import 'package:rucgo/state/tasks.dart' show taskStoreProvider;
 import 'package:rucgo/background/refresh.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/background/due_jobs.dart' show dueScheduleProvider;
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/activities.dart';
 import 'package:rucgo/state/booking.dart';
@@ -30,6 +33,7 @@ import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 import 'package:rucgo/ui/today/today_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'agenda/school_todos_test.dart' show Finance, record;
+import 'support/reminders.dart' show FakeNotifications;
 
 /// 只记在内存里的设置存储。
 class _Prefs implements SharedPreferencesWithCache {
@@ -130,6 +134,10 @@ void main() {
       overrides: [
         taskStoreProvider.overrideWithValue(MemoryTaskStore()),
         preferencesProvider.overrideWithValue(prefs),
+        reminderSchedulerProvider.overrideWithValue(
+          ReminderScheduler(port: FakeNotifications(), settings: ReminderSettings(prefs), locale: () => const Locale('zh')),
+        ),
+        dueScheduleProvider.overrideWithValue((_, _) async {}),
         sourceClockProvider.overrideWithValue(() => now),
         scheduleOutlookProvider.overrideWith(
             (ref) => fake(ref, Sources.schedule, const ScheduleOutlook(allDay: [], remaining: []))),
