@@ -508,6 +508,8 @@ void main() {
       final r = (json(out)['results'] as List).single as Map<String, dynamic>;
       expect(r['rooms'], ['1101（多媒体教室）', '1102']);
       expect(out.counts[DataKind.classrooms], 2);
+      final row = out.found.single;
+      expect((row.label, row.note, row.count, row.details.join(' ')), ('第一大节', '08:00–09:30', 2, '1101 1102'));
     });
 
     test('不在教学周、大节越界、没有这栋楼时说清楚', () async {

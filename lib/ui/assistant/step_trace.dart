@@ -2,21 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../agent/authorization.dart' show AuthNote;
-import '../../agent/campus/session.dart';
 import '../../agent/citations.dart';
 import '../../agent/results.dart';
-import '../../agent/views.dart';
-import '../../design/components.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
-import '../../python/python.dart';
 import 'assistant_labels.dart';
-import 'citation_views.dart';
 import 'remi.dart';
+import 'step_timeline.dart';
+import 'trace_groups.dart';
 
 /// 一次回答的过程：收起时是一行小字，展开是一条带图标的时间线。
 ///
@@ -33,10 +29,7 @@ import 'remi.dart';
 /// 过学校网站的写「查阅 N 个来源」，N 是读过的不同网页数；再否则写第一个查询。有没
 /// 查到的：整行用提醒色，末尾加「N 项没查到」。点这一行展开时间线。
 ///
-/// 时间线按发生的先后，一条一个图标：思考是灯泡，正文开头那句话是对话气泡，搜索是
-/// 放大镜（下面挂前三条结果和「其余 N 条」），读网页是文章（附件是文件），其余的步
-/// 骤各有各的图标。回答里引用到的网页带上它的来源号，与正文里的角标对得上。界面上不
-/// 出现函数名与 JSON。
+/// 时间线见 [StepTimeline]。
 class StepTrace extends StatefulWidget {
   const StepTrace({
     super.key,
@@ -71,14 +64,8 @@ class StepTrace extends StatefulWidget {
   State<StepTrace> createState() => _StepTraceState();
 }
 
-/// 行首的 Remi、停下时的小方块与时间线的图标占的宽。
-const _lead = 18.0;
-
-/// 时间线与思考预览的正文从这里开始，与标题文字对齐。
-const _indent = _lead + Gap.s;
-
-/// 一行小字的高（rowMeta 13 × 1.3）：图标在这一行里居中。
-const _line = 17.0;
+/// 行首的 Remi。
+const _remi = 18.0;
 
 class _StepTraceState extends State<StepTrace> {
   /// 用户自己点过展开或收起：之后按用户的来，不再自动开合。
@@ -152,7 +139,7 @@ class _StepTraceState extends State<StepTrace> {
       };
     } else if (steps.isEmpty) {
       // 只想了、没动手查：写想了几秒。
-      label = trace.any((i) => i is ThoughtItem) ? l10n.assistantThoughtFor(_seconds(_thoughtTime(trace))) : '';
+      label = trace.any((i) => i is ThoughtItem) ? l10n.assistantThoughtFor(traceSeconds(_thoughtTime(trace))) : '';
       seconds = null;
     } else {
       label = [
@@ -160,7 +147,7 @@ class _StepTraceState extends State<StepTrace> {
         if (failures > 0) l10n.assistantStepsMissing(failures),
       ].join(' · ');
       final total = widget.elapsed ?? _thoughtTime(trace);
-      seconds = total == Duration.zero ? null : _seconds(total);
+      seconds = total == Duration.zero ? null : traceSeconds(total);
     }
 
     final Widget lead;
@@ -179,7 +166,7 @@ class _StepTraceState extends State<StepTrace> {
       // 从想到做事的变形都接得上。
       lead = Remi(
         key: const ValueKey('remi'),
-        size: _lead,
+        size: _remi,
         mood: switch (widget.status) {
           ReplyStatus.running when thinking != null || pending.isEmpty => RemiMood.thinking,
           ReplyStatus.running => RemiMood.working,
@@ -199,10 +186,10 @@ class _StepTraceState extends State<StepTrace> {
     final head = Row(
       children: [
         SizedBox.square(
-          dimension: _lead,
-          child: RucSwitcher(scale: true, alignment: Alignment.center, child: lead),
+          dimension: traceLead,
+          child: Center(child: RucSwitcher(scale: true, alignment: Alignment.center, child: lead)),
         ),
-        const SizedBox(width: Gap.s),
+        const SizedBox(width: traceGap),
         Flexible(
           child: RucSwitcher(
             alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
@@ -259,8 +246,8 @@ class _StepTraceState extends State<StepTrace> {
         RucExpand(
           open: thinking != null && !looking,
           builder: (context) => Padding(
-            padding: const EdgeInsetsDirectional.only(start: _indent, bottom: Gap.xs),
-            child: _ThoughtTail(_lastThought, style: t.rowMeta.copyWith(color: c.textTertiary)),
+            padding: const EdgeInsetsDirectional.only(start: traceLead + traceGap, bottom: Gap.xs),
+            child: ThoughtTail(_lastThought, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
         ),
         RucExpand(
@@ -271,9 +258,6 @@ class _StepTraceState extends State<StepTrace> {
       ],
     );
   }
-
-  /// 不足一秒也写 1 秒：写 0 秒像是什么都没做。
-  static int _seconds(Duration d) => d.inMilliseconds < 1000 ? 1 : (d.inMilliseconds / 1000).round();
 
   static Duration _thoughtTime(List<TraceItem> trace) =>
       trace.whereType<ThoughtItem>().fold(Duration.zero, (sum, t) => sum + (t.elapsed ?? Duration.zero));
@@ -293,7 +277,7 @@ String? traceHeadline(L10n l10n, List<StepView> steps) {
 /// 读到了的网页有几个（同一页读了几次算一个）。
 int _readCount(List<StepView> steps) => {
       for (final s in steps)
-        if (s.topic is CampusReadTopic && s.run?.output != null) _readId(s) ?? s.id,
+        if (s.topic is CampusReadTopic && s.run?.output != null) readId(s) ?? s.id,
     }.length;
 
 /// 读网页那一步读的是哪个编号（工具结果里的 `id`）。

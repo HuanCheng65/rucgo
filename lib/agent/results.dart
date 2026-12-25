@@ -118,7 +118,7 @@ sealed class StepTopic {
       'buildApp' => BuildAppTopic(s('name'), edit: b('edit')),
       'file' => FileTopic(FileAction.values.byName(s('action')!), s('what')),
       'spaces' => SpacesTopic(d('date')),
-      'classrooms' => ClassroomsTopic(d('date')),
+      'classrooms' => ClassroomsTopic(d('date'), building: s('building'), period: j['period'] as int?),
       'hallSearch' => HallSearchTopic(s('query')!),
       'hallStatus' => const HallStatusTopic(),
       'spaceBook' => SpaceBookTopic(s('place')),
@@ -438,12 +438,23 @@ class SpacesTopic extends StepTopic {
 }
 
 class ClassroomsTopic extends StepTopic {
-  const ClassroomsTopic(this.date);
+  const ClassroomsTopic(this.date, {this.building, this.period});
 
   final DateTime? date;
 
+  /// 只查一栋楼时写的名字。
+  final String? building;
+
+  /// 只查一个大节时是第几个，从 1 起。
+  final int? period;
+
   @override
-  Map<String, Object?> toJson() => {'k': 'classrooms', 'date': ?date?.toIso8601String()};
+  Map<String, Object?> toJson() => {
+        'k': 'classrooms',
+        'date': ?date?.toIso8601String(),
+        'building': ?building,
+        'period': ?period,
+      };
 }
 
 class HallSearchTopic extends StepTopic {
@@ -705,11 +716,49 @@ class ArchivedTopic extends StepTopic {
 }
 
 /// 一次工具调用交给界面的全部东西。
+/// 过程里一步下面列的一行结果：查的是哪一项、有几个、是哪几个。
+class Finding {
+  const Finding(this.label, {this.note, this.kind, this.count, this.details = const []});
+
+  /// 「第四大节」。
+  final String label;
+
+  /// 接在名字后面的时段。
+  final String? note;
+
+  /// [count] 数的是哪一类，界面据此写单位。
+  final DataKind? kind;
+  final int? count;
+
+  /// 点开以后列出的名字。
+  final List<String> details;
+
+  Map<String, Object?> toJson() => {
+        'label': label,
+        'note': ?note,
+        'kind': ?kind?.name,
+        'count': ?count,
+        if (details.isNotEmpty) 'details': details,
+      };
+
+  factory Finding.fromJson(Map<String, dynamic> j) => Finding(
+        j['label'] as String,
+        note: j['note'] as String?,
+        kind: switch (j['kind']) {
+          final String name => DataKind.values.byName(name),
+          _ => null,
+        },
+        count: j['count'] as int?,
+        details: (j['details'] as List?)?.cast<String>() ?? const [],
+      );
+}
+
 class ToolOutput {
   const ToolOutput({
     required this.data,
     this.counts = const {},
     this.missing = const {},
+    this.found = const [],
     this.cards = const [],
     this.items = const {},
     this.images = const [],
@@ -726,6 +775,9 @@ class ToolOutput {
 
   /// 取数失败、这一次缺了的那几类。
   final Set<DataKind> missing;
+
+  /// 过程里逐行列出的结果。为空时只写 [counts] 的摘要。
+  final List<Finding> found;
 
   final List<AssistantCard> cards;
 

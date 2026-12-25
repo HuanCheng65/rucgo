@@ -143,7 +143,7 @@ final List<StepTopic> _topics = [
   const RouteTopic('西直门', TravelMode.transit),
   const WeatherTopic('海淀'),
   SpacesTopic(_at),
-  ClassroomsTopic(_at),
+  ClassroomsTopic(_at, building: '立德楼', period: 7),
   const HallSearchTopic('证明'),
   const HallStatusTopic(),
   const SpaceBookTopic('立德 309'),

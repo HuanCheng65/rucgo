@@ -124,7 +124,7 @@ Future<void> showSources(BuildContext context, Citations citations, {int? focus}
                 focused: focus == i + 1,
                 onTap: () {
                   Navigator.of(sheet).pop();
-                  _open(context, source);
+                  openSource(context, source.item, quotes: source.quotes);
                 },
               ),
           ]),
@@ -132,14 +132,18 @@ Future<void> showSources(BuildContext context, Citations citations, {int? focus}
       ),
     );
 
-void _open(BuildContext context, CitedSource source) {
-  switch (source.item) {
+/// 能打开原文的：通知、网页、邮件。
+bool canOpenSource(ViewItem item) => item is NoticeItem || item is PageItem || item is MailItem;
+
+/// 打开原文。[quotes] 是回答引用的几句，邮件里标出来。
+void openSource(BuildContext context, ViewItem item, {List<String> quotes = const []}) {
+  switch (item) {
     case NoticeItem(:final notice):
       openNotice(context, notice);
     case PageItem(:final page):
       openInApp(context, page.url, page.title);
     case MailItem(:final mail):
-      MailPage.open(context, mail, quotes: source.quotes);
+      MailPage.open(context, mail, quotes: quotes);
     default:
   }
 }

@@ -92,6 +92,33 @@ Future<void> _shot(WidgetTester tester, String name) async {
   });
 }
 
+/// 与 `app_shell.dart` 给 Remi 页的一样：高度去掉键盘，底下让出输入条。
+class _Shell extends StatelessWidget {
+  const _Shell({required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!on) return child;
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom;
+    return Scaffold(
+      extendBody: true,
+      bottomNavigationBar: const SizedBox.shrink(),
+      body: MediaQuery(
+        data: media.copyWith(
+          size: Size(media.size.width, media.size.height - keyboard),
+          padding: media.padding.copyWith(bottom: (110 - keyboard).clamp(0, 110)),
+          viewInsets: EdgeInsets.zero,
+        ),
+        child: child,
+      ),
+    );
+  }
+}
+
 void main() {
   late MemoryChatStore store;
   late DateTime now;
@@ -125,7 +152,7 @@ void main() {
     }
   }
 
-  Future<void> show(WidgetTester tester, List<List<ChatDelta>> replies, {Brightness brightness = Brightness.light, bool installed = true}) async {
+  Future<void> show(WidgetTester tester, List<List<ChatDelta>> replies, {Brightness brightness = Brightness.light, bool installed = true, bool shell = false}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     tester.view.padding = const FakeViewPadding(top: 47 * 3, bottom: 34 * 3);
@@ -167,14 +194,26 @@ void main() {
             localizationsDelegates: L10n.localizationsDelegates,
             supportedLocales: L10n.supportedLocales,
             builder: (_, child) => PluginHost(kernel: kernel, child: child!),
-            home: AppPages.remi.of(
-              AssistantPage(nav: nav),
-              data: RemiPageProps(active: true, openCard: () {}, openTimetable: () {}),
+            home: _Shell(
+              on: shell,
+              child: AppPages.remi.of(
+                AssistantPage(nav: nav),
+                data: RemiPageProps(active: true, openCard: () {}, openTimetable: () {}),
+              ),
             ),
           ),
         ),
       ),
     );
+    await settle(tester);
+  }
+
+  /// 键盘弹起或收起，240 毫秒。
+  Future<void> keyboard(WidgetTester tester, {required bool up}) async {
+    for (var i = 1; i <= 15; i++) {
+      tester.view.viewInsets = FakeViewPadding(bottom: 336 * 3 * (up ? i : 15 - i) / 15);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await settle(tester);
   }
 
@@ -444,6 +483,66 @@ void main() {
       expect([for (final e in kept) e.emoji], ['👎', '❤️', null]);
     });
   }
+
+  testWidgets('键盘弹起、收起，内容跟着走：停在最新的地方就一直露着最后一条，翻上去的回到原处', (tester) async {
+    await show(tester, [for (var i = 0; i < 7; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
+    for (var i = 0; i < 6; i++) {
+      await ask(tester, '问题 $i');
+    }
+    final list = find.byType(Scrollable).first;
+    double bar() => tester.getTopLeft(find.byType(AssistantComposer)).dy;
+    double last() => tester.getBottomLeft(find.byType(Bubble).last).dy;
+    void atEnd(String when) {
+      final position = tester.state<ScrollableState>(list).position;
+      expect(position.maxScrollExtent - position.pixels, lessThan(1), reason: when);
+      expect(last(), lessThan(bar()), reason: when);
+    }
+
+    atEnd('答完');
+    await keyboard(tester, up: true);
+    expect(bar(), lessThan(844 - 336));
+    atEnd('键盘弹起');
+    await ask(tester, '键盘开着问');
+    atEnd('键盘开着发出');
+    await keyboard(tester, up: false);
+    atEnd('键盘收起');
+
+    await tester.drag(list, const Offset(0, 500));
+    await settle(tester);
+    final before = tester.getTopLeft(find.text('问题 4')).dy;
+    await keyboard(tester, up: true);
+    await keyboard(tester, up: false);
+    expect(tester.getTopLeft(find.text('问题 4')).dy, moreOrLessEquals(before, epsilon: 1));
+
+    // 自己滑回最下面，又接着跟。
+    await tester.fling(list, const Offset(0, -600), 4000);
+    await settle(tester);
+    await settle(tester);
+    atEnd('滑到底');
+    await keyboard(tester, up: true);
+    atEnd('滑到底以后再弹起键盘');
+  });
+
+  testWidgets('回复翻上去的一条：键盘弹起后仍看得见它；点空白处收起键盘', (tester) async {
+    await show(tester, [for (var i = 0; i < 6; i++) tells(['第 $i 个回答，写得长一点，占上两三行才能把一屏排满。' * 3])], shell: true);
+    for (var i = 0; i < 6; i++) {
+      await ask(tester, '问题 $i');
+    }
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 260));
+    await settle(tester);
+    final target = bubble('第 4 个').last;
+    await tester.drag(target, const Offset(120, 0));
+    await settle(tester);
+    await keyboard(tester, up: true);
+    final rect = tester.getRect(target);
+    expect(rect.top, greaterThan(47));
+    expect(rect.bottom, lessThan(tester.getTopLeft(find.byType(AssistantComposer)).dy));
+
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.tapAt(const Offset(385, 200));
+    await settle(tester);
+    expect(tester.testTextInput.isVisible, isFalse);
+  });
 
   testWidgets('以前那段里的一条也能点表情，记进那段', (tester) async {
     await _lastNight(store);

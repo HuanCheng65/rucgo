@@ -37,7 +37,11 @@ class ClassroomFreeTool extends AgentTool {
   Set<String> get sites => {Sites.undergraduate};
 
   @override
-  StepTopic topic(ToolArgs args, ToolContext context) => ClassroomsTopic(args.date('date') ?? context.today);
+  StepTopic topic(ToolArgs args, ToolContext context) => ClassroomsTopic(
+        args.date('date') ?? context.today,
+        building: args.string('building'),
+        period: args.integer('period'),
+      );
 
   @override
   Future<ToolOutput> run(ToolArgs args, ToolContext context) async {
@@ -71,25 +75,38 @@ class ClassroomFreeTool extends AgentTool {
     double? meters(BuildingVacancy b) => near?.metersTo([b.name]);
     String label(RoomPeriod p) => '${p.name} ${clockOf(p.from)}-${clockOf(p.to)}';
     final result = <Map<String, Object?>>[];
+    final found = <Finding>[];
     var total = 0;
     for (final i in indices) {
       final p = periods[i];
+      final time = '${clockOf(p.from)}–${clockOf(p.to)}';
       final vacancies = await data.vacancies(date, i);
       if (building == null) {
+        final open = [
+          for (final b in near == null ? vacancies : near.sort(vacancies, meters))
+            if (b.free > 0) b,
+        ];
         result.add({
           'period': label(p),
           'buildings': [
-            for (final b in near == null ? vacancies : near.sort(vacancies, meters))
-              if (b.free > 0)
-                {
-                  'name': b.name,
-                  if (b.campus.isNotEmpty) 'campus': b.campus,
-                  'free': b.free,
-                  ...?near?.fields(meters(b)),
-                },
+            for (final b in open)
+              {
+                'name': b.name,
+                if (b.campus.isNotEmpty) 'campus': b.campus,
+                'free': b.free,
+                ...?near?.fields(meters(b)),
+              },
           ],
         });
-        total += vacancies.fold(0, (sum, b) => sum + b.free);
+        final free = vacancies.fold(0, (sum, b) => sum + b.free);
+        found.add(Finding(
+          p.name,
+          note: time,
+          kind: DataKind.classrooms,
+          count: free,
+          details: [for (final b in open) '${b.name} ${b.free}'],
+        ));
+        total += free;
         continue;
       }
       final hits = vacancies.where((b) => b.name.contains(building)).toList();
@@ -99,6 +116,13 @@ class ClassroomFreeTool extends AgentTool {
       for (final b in hits) {
         final rooms = await data.freeRooms(date, i, b);
         total += rooms.length;
+        found.add(Finding(
+          hits.length > 1 ? '${b.name} ${p.name}' : p.name,
+          note: time,
+          kind: DataKind.classrooms,
+          count: rooms.length,
+          details: _numbers([for (final r in rooms) r.name]),
+        ));
         result.add({
           'period': label(p),
           'building': b.name,
@@ -115,7 +139,16 @@ class ClassroomFreeTool extends AgentTool {
         'results': result,
       },
       counts: {DataKind.classrooms: total},
+      found: found,
       location: near?.use,
     );
+  }
+
+  /// 同一栋楼的教室只留门牌号：「立德0412」写「0412」。前缀不一样的照原样。
+  static List<String> _numbers(List<String> names) {
+    final prefixes = {for (final n in names) RegExp(r'^\D*').stringMatch(n) ?? ''};
+    if (prefixes.length != 1) return names;
+    final cut = prefixes.single.length;
+    return names.any((n) => n.length == cut) ? names : [for (final n in names) n.substring(cut)];
   }
 }

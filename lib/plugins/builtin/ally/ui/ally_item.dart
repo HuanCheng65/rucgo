@@ -30,7 +30,7 @@ import '../../../../ui/assistant/child_views.dart';
 import '../../../../ui/assistant/citation_views.dart' show showSources;
 import '../../../../ui/assistant/remi.dart';
 import '../../../../ui/assistant/result_cards.dart';
-import '../../../../ui/assistant/step_trace.dart' show StepTimeline;
+import '../../../../ui/assistant/step_timeline.dart';
 import '../../../../ui/assistant/streaming_text.dart';
 import '../../../../ui/assistant/view_components.dart';
 import '../../../../ui/entries.dart' show appEntriesProvider;
@@ -207,7 +207,7 @@ class AllyItem extends ConsumerWidget {
       changesSource => l10n.proactiveChanges,
       _ => null,
     };
-    void trace(Citations citations) => showTrace(context, reply, citations: citations, onRetry: item.onRetry);
+    void trace(Citations citations) => showTrace(context, reply, citations: citations, said: joinSaid(messages));
     final sources = Citations.of(joinSaid(messages), (id) => known[id], also: whole.sources);
     final missing = running ? 0 : reply.steps.fold(0, (n, s) => n + s.failures);
     final status = replyStatus(l10n, reply) ?? (reply.status == ReplyStatus.stopped ? l10n.assistantStopped : null);
@@ -439,30 +439,25 @@ class AllyItem extends ConsumerWidget {
 /// 正在回复的那一条写什么：哪件事，没有名字的写它的第一行。
 String quoteLabel(QuotedMessage quoted) => quoted.name ?? quoted.text.split('\n').first;
 
-/// 「查看过程」：想了什么、查了什么。
-Future<void> showTrace(
-  BuildContext context,
-  ReplyTurn reply, {
-  required Citations citations,
-  Future<void> Function(String stepId)? onRetry,
-}) =>
+/// 「查看过程」：想了什么、查了什么。[said] 是已经发出的几条：直接写的字与它们重复时不再列。
+Future<void> showTrace(BuildContext context, ReplyTurn reply, {required Citations citations, required String said}) =>
     showRucSheet<void>(
       context: context,
       builder: (sheet) => RucSheetFrame(
         title: L10n.of(sheet).messageTraceTitle,
+        note: switch (reply.elapsed) {
+          final Duration d => L10n.of(sheet).assistantTraceSeconds(traceSeconds(d)),
+          _ => null,
+        },
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+            padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
             child: StepTimeline(
-              trace: reply.process,
-              running: false,
+              trace: [
+                for (final i in reply.process)
+                  if (i is! NoteItem || !said.contains(i.text.trim())) i,
+              ],
               citations: citations,
-              onRetry: onRetry == null
-                  ? null
-                  : (id) {
-                      Navigator.of(sheet).pop();
-                      onRetry(id);
-                    },
             ),
           ),
         ],
@@ -586,11 +581,13 @@ class _Job extends ConsumerWidget {
         ),
       );
     }
+    // 与普通页同一种卡片，右边让到与气泡对齐。
+    final card = Padding(padding: const EdgeInsetsDirectional.only(end: remiRoom), child: look.card(part));
     if (look.latestOnly) {
       if (!isLatest(part.subject)) return const SizedBox.shrink();
-      return RucMenuBystander(child: KeyedSubtree(key: jobKey(part.subject), child: look.card(part)));
+      return RucMenuBystander(child: KeyedSubtree(key: jobKey(part.subject), child: card));
     }
-    return told ? RucMenuBystander(child: look.card(part)) : const SizedBox.shrink();
+    return told ? RucMenuBystander(child: card) : const SizedBox.shrink();
   }
 }
 
