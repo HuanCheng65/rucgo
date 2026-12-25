@@ -94,7 +94,8 @@ sealed class StepTopic {
       'agendaChange' => AgendaChangeTopic(ActionKind.values.byName(s('kind')!), s('title')),
       'grades' => const GradesTopic(),
       'campusSearch' => CampusSearchTopic(s('query'), site: s('site')),
-      'campusRead' => CampusReadTopic(s('title')),
+      'campusRead' => CampusReadTopic(s('title'), download: b('download')),
+      'webSearch' => WebSearchTopic(s('query'), papers: b('papers')),
       'campusImage' => CampusImageTopic(s('title')),
       'card' => CardTopic(month: d('month')),
       'credit' => const CreditProgressTopic(),
@@ -206,17 +207,29 @@ class CampusSearchTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'campusSearch', 'query': ?query, 'site': ?site};
 }
 
-/// 读学校网站上的一页、一个附件或目录里的一个单位。[title] 取不到（编号不对）时为空。
-class CampusReadTopic extends StepTopic {
-  const CampusReadTopic(this.title);
+/// 搜索互联网。[papers] 是搜学术论文。
+class WebSearchTopic extends StepTopic {
+  const WebSearchTopic(this.query, {this.papers = false});
 
-  final String? title;
+  final String? query;
+  final bool papers;
 
   @override
-  Map<String, Object?> toJson() => {'k': 'campusRead', 'title': ?title};
+  Map<String, Object?> toJson() => {'k': 'webSearch', 'query': ?query, if (papers) 'papers': true};
 }
 
-/// 看网页里的一张图。[title] 是图的说明或所在页面的标题，取不到（编号不对）时为空。
+/// 读一个网页或目录里的一个单位，[download] 时是下载一个附件。[title] 取不到（编号不对）时为空。
+class CampusReadTopic extends StepTopic {
+  const CampusReadTopic(this.title, {this.download = false});
+
+  final String? title;
+  final bool download;
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'campusRead', 'title': ?title, if (download) 'download': true};
+}
+
+/// 下载网页里的一张图。[title] 是图的说明或所在页面的标题，取不到（编号不对）时为空。
 class CampusImageTopic extends StepTopic {
   const CampusImageTopic(this.title);
 

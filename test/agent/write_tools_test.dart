@@ -1063,7 +1063,7 @@ void main() {
           {'id': 'f3', 'name': '签章文件', 'required': true, 'format': 'jpg、pdf', 'size': '单个不超过 10 MB', 'count': '最多 1 个'},
           {'id': 'f4', 'name': '其他材料', 'format': 'jpg、pdf', 'size': '单个不超过 10 MB'},
         ]);
-        expect(out['not_filled'].single, contains('用户没有发来「协议.pdf」'));
+        expect(out['not_filled'].single, contains('没有「协议.pdf」这个文件'));
         final submit = _json(await _run(const HallSubmitTool(), context, {'matter': ref}));
         expect(submit['missing'], isNull);
         expect(submit['missing_attachments'], ['签章文件']);

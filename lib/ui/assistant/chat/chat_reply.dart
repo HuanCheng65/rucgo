@@ -4,6 +4,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../agent/agent_loop.dart' show AgentLimit;
 import '../../../agent/agents.dart';
@@ -12,11 +13,14 @@ import '../../../agent/citations.dart';
 import '../../../agent/followups.dart';
 import '../../../agent/results.dart';
 import '../../../agent/views.dart';
+import '../../../design/components.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../plugins/ui.dart';
 import '../../../state/assistant.dart';
+import '../../../state/web_access.dart' show blockedSitesProvider;
+import '../../../web/search.dart' show BlockedSite, WebSearchUnavailable;
 import '../../settings/settings_widgets.dart' show SettingsSpotlight;
 import '../../today/tiles/tile_specs.dart';
 import '../app_links.dart';
@@ -26,6 +30,7 @@ import '../citation_views.dart';
 import '../result_cards.dart';
 import '../step_trace.dart';
 import '../streaming_text.dart';
+import '../web_settings_page.dart' show verifySite;
 import '../view_components.dart';
 import 'attachments.dart';
 import 'chat_motion.dart';
@@ -250,6 +255,13 @@ class ChatReply extends StatelessWidget {
                 child: ViewComponent(part: ComponentPart(layout: ViewLayout.group, title: null, items: [item])),
               ),
             ),
+        // 搜索引擎要求验证，这一问没搜成：由用户去验证，回来接着问。
+        if (!running && answerable)
+          if (_blockedSite(reply) case final String site)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+              child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
+            ),
         // 模型问的问题：下面一排选项，答了以后这一排收起。
         if (reply.ask case final AskView ask)
           RucExpand(
@@ -319,6 +331,36 @@ class ChatReply extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 最后一次搜索因为要求验证没做成时的那家的名称。后来又搜到了的不算。
+String? _blockedSite(ReplyTurn reply) =>
+    switch (reply.steps.where((s) => s.topic is WebSearchTopic).lastOrNull?.run?.error) {
+      WebSearchUnavailable(:final blocked) => blocked,
+      _ => null,
+    };
+
+class _VerifyButton extends ConsumerWidget {
+  const _VerifyButton({required this.site, required this.onDone});
+
+  final String site;
+
+  /// 验证过了、搜索已经恢复。
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: RucButton(
+          label: L10n.of(context).webVerify,
+          onPressed: () async {
+            final BlockedSite? blocked =
+                ref.read(blockedSitesProvider).where((s) => s.name == site).firstOrNull;
+            // 已经在设置里验证过的，直接接着问。
+            if (blocked == null || await verifySite(context, blocked) && context.mounted) onDone();
+          },
+        ),
+      );
 }
 
 /// 回退时的排法：相邻的几段文字连成一段，入口照旧排在写它的地方。

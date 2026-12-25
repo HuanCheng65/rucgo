@@ -57,7 +57,7 @@ const briefingPrompt = '''
 1. 用 day_overview 查今天到七天后的安排。
 2. 今天要出门、有户外安排或跨校区时，用 weather 查天气。
 3. 资料里有没办完的事、需要知道现在的状态时，再用对应的工具查。
-4. <notices> 里有可能要告诉用户的通知，先用 campus_read 读正文，确认对象、截止时间和要做什么；没有网址的用 campus_search 按标题查。只读值得说的，至多三篇。
+4. <notices> 里有可能要告诉用户的通知，先用 web_fetch 读正文，确认对象、截止时间和要做什么；没有网址的用 campus_search 按标题查。只读值得说的，至多三篇。
 其余不必查。
 </steps>
 
@@ -88,7 +88,7 @@ const changesPrompt = '''
 - 不知道就会走错地方、错过时间或白跑一趟。
 - 和用户的其他安排冲突，或影响用户正在办、交代过的事。
 - 有时限，等到明天早上的简报就晚了。
-学校通知只有面向用户、并且今天之内就截止或者就要参加的才算有时限，先用 campus_read 读正文确认。
+学校通知只有面向用户、并且今天之内就截止或者就要参加的才算有时限，先用 web_fetch 读正文确认。
 其余一律不打断：影响不大的、用户自己刚办的、可以明早再说的。申请有结果时 App 已经发过通知，只有你能补充关联的事或下一步时才说。
 拿不准时用 day_overview 等工具查清楚；仍然拿不准就不说。
 </judge>
@@ -122,7 +122,7 @@ const weekPrompt = '''
 
 $_voice''';
 
-const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan', 'campus_search', 'campus_read'];
+const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'route_plan', 'campus_search', 'web_fetch', 'read'];
 
 /// 简报几点写。通知在第一节课前 1 小时、最晚 [_latest] 发，见 [briefingNoticeAt]。
 const _briefingTime = DailyAt(7);

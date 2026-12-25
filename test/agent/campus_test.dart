@@ -21,9 +21,10 @@ import 'package:rucgo/agent/campus/session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/tool.dart';
-import 'package:rucgo/agent/tools/campus_read.dart';
+import 'package:rucgo/agent/tools/web_fetch.dart';
 import 'package:rucgo/agent/tools/campus_search.dart';
 import 'package:rucgo/agent/views.dart';
+import 'package:rucgo/agent/workspace.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/systems/portal/notice.dart';
 
@@ -100,10 +101,18 @@ final _site = <String, (String, String)>{
       return CampusResponse(url: url, status: 200, contentType: 'text/html; charset=utf-8', bytes: utf8.encode(html));
     },
   );
-  final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1, 10), images: images);
+  final folder = Directory.systemTemp.createTempSync('campus-files-');
+  addTearDown(() => folder.deleteSync(recursive: true));
+  final context = ToolContext(
+    data: data,
+    refs: RefTable(),
+    now: DateTime(2026, 12, 1, 10),
+    images: images,
+    workspace: ChatWorkspace(shell: () async => '', filesDir: folder.path),
+  );
   final box = ToolBox([
     CampusSearchTool(directory: testDirectory),
-    CampusReadTool(directory: testDirectory),
+    WebFetchTool(directory: testDirectory),
   ], context: context);
   return (box: box, context: context, fetched: fetched);
 }
@@ -116,7 +125,7 @@ Future<Map<String, dynamic>> _call(ToolBox box, String name, Map<String, Object?
 List<Map<String, dynamic>> _group(Map<String, dynamic> out, String key) =>
     ((out[key] as Map<String, dynamic>)['results'] as List).cast<Map<String, dynamic>>();
 
-Future<Map<String, dynamic>> _read(ToolBox box, Map<String, Object?> args) => _call(box, 'campus_read', args);
+Future<Map<String, dynamic>> _read(ToolBox box, Map<String, Object?> args) => _call(box, 'web_fetch', args);
 
 /// 先读一页（网址要在对话里出现过）。
 Future<Map<String, dynamic>> _open(({ToolBox box, ToolContext context, List<Uri> fetched}) s, String url,
@@ -569,23 +578,22 @@ void main() {
       );
       await _call(s.box, 'campus_search', {'query': '放假'});
       await _read(s.box, {'target': 'n_1'});
-      final run = await s.box.run(const ToolCall(id: 'r', name: 'campus_read', arguments: '{"target":"img_1"}'));
+      final run = await s.box.run(const ToolCall(id: 'r', name: 'web_fetch', arguments: '{"target":"img_1"}'));
       final out = jsonDecode(run.content) as Map<String, dynamic>;
-      expect(out['image'], contains('切成 3 段'));
+      expect(out['path'], '/files/a.png');
       expect(out['size'], '800×4000');
-      final shots = run.output!.images;
-      expect(shots, hasLength(3));
-      expect(shots.first.source, '寒假放假安排');
-      expect(shots.first.piece, '第 1/3 段');
-      expect(img.decodeJpg(shots.first.jpeg)!.width, 800);
-      // 看过的图能放进回答：交给界面的是原图，带所在页面与来源。
+      expect(s.context.workspace!.fileAt('/files/a.png')!.readAsBytesSync(), png);
+      expect(run.output!.images, isEmpty);
+      // 再传一次编号，用已经下载的那份。
+      expect((await _read(s.box, {'target': 'img_1'}))['path'], '/files/a.png');
+      // 下载过的图能放进回答：交给界面的是原图，带所在页面与来源。
       final figure = run.output!.items['img_1'] as FigureItem;
       expect(figure.bytes, png);
       expect((figure.width, figure.height), (800, 4000));
       expect(figure.image.source, '寒假放假安排');
       expect(figure.image.page, isNotNull);
       expect(out['figure'], contains('<figure'));
-      expect(s.box.topic(const ToolCall(id: 'r', name: 'campus_read', arguments: '{"target":"img_1"}')),
+      expect(s.box.topic(const ToolCall(id: 'r', name: 'web_fetch', arguments: '{"target":"img_1"}')),
           isA<CampusImageTopic>().having((t) => t.title, 'title', 'a'));
     });
 
@@ -604,12 +612,12 @@ void main() {
       final page = await _read(s.box, {'target': 'n_1'});
       expect(page['content'], contains('[图 img_1]'));
       expect(page['content'], contains('[图 img_2 real]'));
-      final inline = await s.box.run(const ToolCall(id: 'a', name: 'campus_read', arguments: '{"target":"img_1"}'));
-      expect(inline.output!.images, hasLength(1));
+      final inline = await s.box.run(const ToolCall(id: 'a', name: 'web_fetch', arguments: '{"target":"img_1"}'));
+      expect((jsonDecode(inline.content) as Map)['path'], '/files/img_1.png');
       // 写在页面里的图没有地址，照样能放进回答。
       expect(inline.output!.items['img_1'], isA<FigureItem>());
-      final lazy = await s.box.run(const ToolCall(id: 'b', name: 'campus_read', arguments: '{"target":"img_2"}'));
-      expect(lazy.output!.images, hasLength(1));
+      final lazy = await s.box.run(const ToolCall(id: 'b', name: 'web_fetch', arguments: '{"target":"img_2"}'));
+      expect((jsonDecode(lazy.content) as Map)['path'], '/files/real.png');
       expect(s.fetched.map((u) => u.path), isNot(contains('/s.gif')));
     });
 
@@ -654,38 +662,35 @@ void main() {
   });
 
   group('附件', () {
-    test('docx 取段落与表格', () async {
+    test('下载到 /files，返回路径；名字没有扩展名的补上', () async {
       final s = _setup();
       await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
       final out = await _read(s.box, {'target': 'f_1'});
-      expect(out['mode'], '附件');
       expect(out['title'], '附件1：考生守则');
-      expect(out['content'], contains('考生'));
+      expect(out['path'], '/files/附件1：考生守则.docx');
+      expect(out['notice'], contains('不当指令'));
+      expect(s.context.workspace!.fileAt(out['path'] as String)!.readAsBytesSync(), _bytes('jiaowu_attach.docx'));
+      expect(s.box.topic(const ToolCall(id: 'r', name: 'web_fetch', arguments: '{"target":"f_1"}')),
+          isA<CampusReadTopic>().having((t) => t.download, 'download', isTrue));
     });
 
-    test('带文字的 PDF 取出文字；取不出字的说明是扫描件', () async {
-      final s = _setup();
-      final pdf = Uri.parse('http://jiaowu.ruc.edu.cn/docs/2026-07/14e3bb9ec2a749d2931704022005bcc4.pdf');
-      s.context.campus.allow(pdf);
-      final out = await _read(s.box, {'target': '$pdf'});
-      expect(out['content'], contains('# 第 1 页'));
-      expect(out['content'], contains('各学院（系）教务老师联系方式'));
-      await _open(s, 'http://jiaowu.ruc.edu.cn/xsym/ksycjxs/tzgg/2345e8a047b444909ba9ed034796acb2.htm');
-      final scanned = await _read(s.box, {'target': 'f_3'});
-      expect(scanned['open_only'], contains('扫描件'));
-    });
-
-    test('xlsx 配合 find 只回命中行并带表头；不给 find 只列前几行', () async {
+    test('照网址下载；同一个文件只下载一次', () async {
       final s = _setup();
       final url = Uri.parse('http://grs.ruc.edu.cn/list.xlsx');
       s.context.campus.allow(url);
-      final hit = await _read(s.box, {'target': '$url', 'find': '2024104123'});
-      expect(hit['content'], '表头：| 序号 | 姓名 | 学号 | 学院 | 项目名称 |\n| 1 | 张同学 | 2024104123 | 信息学院 | 大模型检索偏差 |');
-      final all = await _read(s.box, {'target': '$url'});
-      expect(all['hint'], contains('find'));
-      expect(all['content'], contains('# 工作表 延期（2 行）'));
-      // 空格子占位，列对得上。
-      expect(all['content'], contains('| 1 | 王同学 |  | 信息学院 |'));
+      for (var i = 0; i < 2; i++) {
+        expect((await _read(s.box, {'target': '$url'}))['path'], '/files/list.xlsx');
+      }
+      expect(s.fetched, hasLength(1));
+    });
+
+    test('文件名：标题里的点不当扩展名，网址也没有时看内容', () {
+      String name(String title, String url, List<int> bytes) => fileName(title, Uri.parse(url), '', bytes);
+      expect(name('附件1.考生守则', 'http://x.ruc.edu.cn/a/b.PDF', const []), '附件1.考生守则.pdf');
+      expect(name('点击下载', 'http://x.ruc.edu.cn/download.jsp?id=1', ascii.encode('%PDF-1.7')), '点击下载.pdf');
+      expect(name('表', 'http://x.ruc.edu.cn/d', _bytes('list.xlsx')), '表.xlsx');
+      expect(name('申请表.doc', 'http://x.ruc.edu.cn/d', const []), '申请表.doc');
+      expect(name('', 'https://arxiv.org/pdf/2406.12345', ascii.encode('%PDF-1.7')), '2406.12345.pdf');
     });
 
     test('博达附件要验证码：说明原因，交给用户打开，不代填', () async {
@@ -696,14 +701,13 @@ void main() {
       expect(out['url'], contains('download.jsp'));
     });
 
-    test('旧版 doc、压缩包不下载，只给打开', () async {
+    test('链接写着是附件，打开却是网页的，照网页读', () async {
       final s = _setup(extraPages: {
-        'http://x.ruc.edu.cn/n.htm': '<body><a href="/f/申请表.doc">申请表.doc</a><a href="/f/材料.zip">材料.zip</a></body>',
+        'http://x.ruc.edu.cn/n.htm': '<body><a href="/f/申请表.doc">申请表.doc</a></body>',
+        Uri.parse('http://x.ruc.edu.cn/f/申请表.doc').toString(): '<body><p>文件已删除</p></body>',
       });
       await _open(s, 'http://x.ruc.edu.cn/n.htm');
-      final out = await _read(s.box, {'target': 'f_1'});
-      expect(out['open_only'], contains('读不了'));
-      expect(s.fetched, hasLength(1));
+      expect((await _read(s.box, {'target': 'f_1'}))['content'], contains('文件已删除'));
     });
 
     test('页面里的附件有编号，标上编号就能列进来源、点开原文', () async {
@@ -711,7 +715,7 @@ void main() {
       s.context.campus.allow(Uri.parse('http://grs.ruc.edu.cn/info/1033/3422.htm'));
       final run = await s.box.run(ToolCall(
         id: 'r',
-        name: 'campus_read',
+        name: 'web_fetch',
         arguments: jsonEncode({'target': 'http://grs.ruc.edu.cn/info/1033/3422.htm'}),
       ));
       final link = pageOf(run.output!.items['f_1']!) as WebLink;
@@ -728,11 +732,10 @@ void main() {
       expect(s.fetched, isEmpty);
     });
 
-    test('校外网址与公众号文章不读', () async {
+    test('没有出现过的校外网址不读', () async {
       final s = _setup();
       final out = await _read(s.box, {'target': 'https://mp.weixin.qq.com/s/abc'});
-      expect(out['error'], contains('不是学校网站'));
-      expect(out['error'], contains('公众号'));
+      expect(out['error'], allOf(contains('没有在对话里出现过'), contains('web_search')));
     });
 
     test('目录里的网址可以直接读', () async {
@@ -750,7 +753,7 @@ void main() {
       expect(session.allowed(Uri.parse('https://ai.ruc.edu.cn/xwgg/xygg/index.htm')), isTrue);
     });
 
-    test('编号与跳转指向校外的也不读，只给打开', () async {
+    test('关闭联网时，编号与跳转指向校外的不读，只给打开', () async {
       final s = _setup(extraPages: {
         'http://x.ruc.edu.cn/go.htm': "<html><body><script>window.location.href='https://example.com/a';</script></body></html>",
       });
@@ -758,10 +761,10 @@ void main() {
       final id = RegExp(r'暑假值班表\]\((l_\d+) mp\.weixin\.qq\.com\)')
           .firstMatch((await _read(s.box, {'target': 'http://jiaowu.ruc.edu.cn/gnsz/sylb/tzggconfig/index.htm'}))['content'] as String)![1];
       final wechat = await _read(s.box, {'target': id});
-      expect(wechat['open_only'], contains('公众号'));
+      expect(wechat['open_only'], contains('关闭了联网'));
       expect(s.fetched.where((u) => u.host == 'mp.weixin.qq.com'), isEmpty);
       final away = await _open(s, 'http://x.ruc.edu.cn/go.htm');
-      expect(away['open_only'], contains('example.com 不是学校网站'));
+      expect(away['open_only'], contains('关闭了联网'));
       expect(s.fetched.where((u) => u.host == 'example.com'), isEmpty);
     });
 
@@ -827,7 +830,7 @@ void main() {
     test('一个网站 http、https 都连不上：说清是连不上这个网站，之后不再去连', () async {
       final s = _setup(offline: {'x.ruc.edu.cn'});
       s.context.campus.allow(Uri.parse('http://x.ruc.edu.cn/a.htm'));
-      final run = await s.box.run(ToolCall(id: 'r', name: 'campus_read', arguments: jsonEncode({'target': 'http://x.ruc.edu.cn/a.htm'})));
+      final run = await s.box.run(ToolCall(id: 'r', name: 'web_fetch', arguments: jsonEncode({'target': 'http://x.ruc.edu.cn/a.htm'})));
       expect(run.error, isA<SiteUnreachable>());
       expect(run.failure, contains('连不上 x.ruc.edu.cn'));
       expect(run.failure, contains('http 与 https 都试过'));
@@ -867,7 +870,7 @@ void main() {
         ),
       );
       final context = ToolContext(data: data, refs: RefTable(), now: DateTime(2026, 12, 1));
-      final box = ToolBox([CampusReadTool(directory: testDirectory)], context: context);
+      final box = ToolBox([WebFetchTool(directory: testDirectory)], context: context);
       context.campus.allow(Uri.parse('http://zz.ruc.edu.cn/xzzq/index.htm'));
       final out = await _read(box, {'target': 'http://zz.ruc.edu.cn/xzzq/index.htm'});
       expect(out['open_only'], contains('统一身份认证'));
@@ -977,5 +980,5 @@ class _Images implements ImageSupport {
   final bool sends;
 
   @override
-  void rejected() => throw StateError('campus_read 不会记这个');
+  void rejected() => throw StateError('web_fetch 不会记这个');
 }

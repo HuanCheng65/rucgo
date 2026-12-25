@@ -8,7 +8,8 @@ import 'package:rucgo/agent/tools/agenda.dart';
 import 'package:rucgo/agent/tools/ask_user.dart';
 import 'package:rucgo/agent/tools/booking_cancel.dart';
 import 'package:rucgo/agent/tools/build_app.dart';
-import 'package:rucgo/agent/tools/campus_read.dart';
+import 'package:rucgo/agent/tools/web_fetch.dart';
+import 'package:rucgo/agent/tools/web_search.dart';
 import 'package:rucgo/agent/tools/campus_search.dart';
 import 'package:rucgo/agent/tools/card_overview.dart';
 import 'package:rucgo/agent/tools/day_overview.dart';
@@ -32,7 +33,8 @@ List<AgentTool> assistantTools({required bool memory, required SiteDirectory dir
       const AgendaChangeTool(),
       const GradesSearchTool(),
       CampusSearchTool(directory: directory),
-      CampusReadTool(directory: directory),
+      const WebSearchTool(),
+      WebFetchTool(directory: directory),
       const CardOverviewTool(),
       const PlaceSearchTool(),
       const RoutePlanTool(),

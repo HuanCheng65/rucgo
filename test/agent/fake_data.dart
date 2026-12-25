@@ -9,6 +9,7 @@ import 'package:rucgo/agent/authorization.dart';
 import 'package:rucgo/agent/loop_plugins.dart';
 import 'package:rucgo/agent/campus/directory.dart';
 import 'package:rucgo/agent/campus/session.dart';
+import 'package:rucgo/web/access.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/hall_filling.dart';
 import 'package:rucgo/agent/intent_check.dart';
@@ -114,6 +115,7 @@ class FakeData implements AssistantData {
     this.onNotices,
     this.onCampusFetch,
     this.onCampusRender,
+    this.onWeb,
     this.filters,
     this.onDetail,
     this.account,
@@ -237,6 +239,9 @@ class FakeData implements AssistantData {
   final Future<NoticePage> Function(NoticeQuery, int)? onNotices;
   final Future<CampusResponse> Function(Uri)? onCampusFetch;
   final Future<CampusResponse> Function(Uri)? onCampusRender;
+
+  /// 没给时当作用户关闭了联网。
+  final WebAccess? onWeb;
   final Future<NoticeFilters> Function()? filters;
   final Future<NoticeDetail> Function(int)? onDetail;
   final Future<CardAccount> Function()? account;
@@ -296,6 +301,8 @@ class FakeData implements AssistantData {
   Future<CampusResponse> campusFetch(Uri url) => _need(onCampusFetch, 'campusFetch')(url);
   @override
   Future<CampusResponse> campusRender(Uri url) => _need(onCampusRender, 'campusRender')(url);
+  @override
+  Future<WebAccess?> web() async => onWeb;
   @override
   Future<NoticeFilters> noticeFilters() => _need(filters, 'noticeFilters')();
   @override

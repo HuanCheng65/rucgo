@@ -15,6 +15,7 @@ import '../systems/booking/booking.dart';
 import '../systems/reserve/reserve.dart';
 import '../systems/graduate/evaluation.dart' show EvaluationSubmitStopped, GsappRejected;
 import '../systems/undergraduate/evaluation.dart' show JwRejected;
+import '../web/search.dart' show WebSearchUnavailable;
 import 'agent_run.dart';
 import 'assistant_data.dart';
 import 'authorization.dart';
@@ -471,6 +472,8 @@ String describeFailure(Object error) => switch (error) {
       DioException(:final requestOptions) when isOffline(error) =>
         '连不上 ${requestOptions.uri.host}（${connectFailure(error)}）。可能这个系统只在校园网里开放，也可能用户的网络断了。'
             '请用户检查网络后重试；同一次里别的系统取得到时，问题在这个系统。',
+      WebSearchUnavailable(:final reason, :final blocked) => '无法搜索：$reason。告诉用户现在搜索不了，不要当作没有结果。'
+          '${blocked == null ? '' : '用户完成验证后可以继续，前往验证的按钮由 App 放在回答下方，不用写。'}',
       ActionStopped(:final by, :final reason) => '没有办理：用户装的应用「$by」拦下了，原因是：$reason。把原因告诉用户，不要再试。',
       _ => '出错了：$error',
     };

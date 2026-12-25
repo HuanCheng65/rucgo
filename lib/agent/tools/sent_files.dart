@@ -1,4 +1,4 @@
-/// 把用户在对话里发来的文件（/files）交给表单、报修单和邮件的附件栏。
+/// 把对话的 /files 里的文件（用户发来的，或 web_fetch 下载的）交给表单、报修单和邮件的附件栏。
 library;
 
 import 'dart:io';
@@ -27,7 +27,7 @@ bool looksLikeFiles(Object? value) => switch (value) {
   _ => false,
 };
 
-/// [path] 是用户发来的哪个文件。找不到时抛 [ToolArgumentError]，列出现有的。
+/// [path] 是 /files 里的哪个文件。找不到时抛 [ToolArgumentError]，列出现有的。
 File sentFile(ToolContext context, String path) {
   final folder = context.workspace?.filesPath;
   final name = path.startsWith(_root) ? path.substring(_root.length) : '';
@@ -40,7 +40,7 @@ File sentFile(ToolContext context, String path) {
       for (final e in Directory(folder).listSync())
         if (e is File) '$_root${e.uri.pathSegments.last}',
   ]..sort();
-  throw ToolArgumentError('用户没有发来「$path」。${have.isEmpty ? '用户还没有发来文件，附件栏请留空。' : '用户发来的文件有：${have.join('、')}'}');
+  throw ToolArgumentError('没有「$path」这个文件。${have.isEmpty ? '用户还没有发来文件，附件栏请留空。' : '/files 中的文件有：${have.join('、')}'}');
 }
 
 /// 交给学校系统的照片：重新编码，去掉拍摄时间、地点这些附带的信息，方向摆正；HEIC 这类

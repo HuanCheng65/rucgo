@@ -170,7 +170,7 @@ class Outliner {
     return '[$text]($id${hint.isEmpty ? '' : ' $hint'})';
   }
 
-  /// 一张图写成 `[图 img_3 说明 宽×高]`，能用 campus_read 读编号看图。说明取 alt、title，
+  /// 一张图写成 `[图 img_3 说明 宽×高]`，能用 web_fetch 读编号看图。说明取 alt、title，
   /// 没有就取文件名（长编号似的文件名不写）；宽高是页面上写明的。装饰性的图（见
   /// [_decorative]）不写。[inLink] 为真时不带方括号，免得和链接的方括号套在一起。
   String _image(Element img, {bool inLink = false}) {
