@@ -18,6 +18,7 @@ import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/briefing_status.dart';
 import 'package:rucgo/plugins/builtin/ally/campus_news.dart' show mayInterest;
 import 'package:rucgo/plugins/builtin/ally/proactive.dart';
 import 'package:rucgo/plugins/builtin/ally/snapshot.dart';
@@ -331,11 +332,14 @@ void main() {
       await pass();
     }
     expect(await posted(), isEmpty);
+    expect(container.read(briefingStatusProvider)?.error, isStateError);
+    expect(container.read(briefingStatusProvider)?.until, DateTime(2026, 12, 24, 18));
     offline = false;
     container.invalidate(scheduleOutlookProvider);
     now = DateTime(2026, 12, 24, 13, 46);
     while ((await runDue(container, awake: true, again: now)).end != DueEnd.idle) {}
     expect((await posted()).single.text, '今天没有课。');
+    expect(container.read(briefingStatusProvider), isNull);
   });
 
   test('过了 18 点不补；关了保存对话记录、关了开关都不写', () async {

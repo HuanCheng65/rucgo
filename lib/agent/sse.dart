@@ -131,8 +131,11 @@ class LlmError implements Exception {
       message.contains('maximum context length') ||
       message.contains('Range of input length should be');
 
+  /// 账户余额不足、欠费：DeepSeek 用 402，OpenAI 与阿里云百炼写在代码里。
+  bool get unpaid => status == 402 || code == 'insufficient_quota' || code == 'Arrearage';
+
   /// Key 无效、余额不足、没有权限：用户处理以前，再试也一样。
-  bool get refused => const {401, 402, 403}.contains(status);
+  bool get refused => unpaid || status == 401 || status == 403;
 
   @override
   String toString() => status == null ? message : 'HTTP $status：$message';

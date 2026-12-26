@@ -4,6 +4,7 @@ import '../../../../design/motion.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
 import '../../../../design/tokens.dart';
+import 'briefing_note.dart';
 import 'day_break.dart';
 import 'ally_intro.dart' show AllyRise;
 
@@ -71,6 +72,12 @@ class AllyBackView extends StatelessWidget {
                             child: Text(text!, style: context.type.heading.copyWith(height: 1.5)),
                           ),
                   ),
+                ),
+                const SizedBox(height: Gap.xl),
+                AnimatedOpacity(
+                  opacity: leaving ? 0 : 1,
+                  duration: Motion.reduced(context) ? Duration.zero : Motion.exit,
+                  child: const BriefingNote(),
                 ),
               ],
             ),

@@ -40,6 +40,7 @@ import '../../../systems/portal/schedule.dart';
 import '../../../ui/mail/mail_task_kinds.dart' show MailTaskView, openMailTasksProvider;
 import '../../agent_services.dart';
 import '../../triggers.dart';
+import 'briefing_status.dart';
 import 'campus_news.dart';
 import 'chats.dart';
 import 'snapshot.dart';
@@ -59,7 +60,7 @@ const _voice = '''
 </writing>''';
 
 const briefingPrompt = '''
-你是 Remi，RUCGo（中国人民大学学生用的校园 App）里的助手。现在是早上，用户没有在提问。请替用户看一遍今天和接下来几天的情况，写一份每日简报，它会出现在你和用户一直在用的那段对话里。
+你是 Remi，RUCGo（中国人民大学学生用的校园 App）里的助手。用户没有在提问。请替用户看一遍今天和接下来几天的情况，写一份每日简报，它会出现在你和用户一直在用的那段对话里。
 
 <steps>
 1. 用 day_overview 查今天到七天后的安排，用 weather 查今天的天气。
@@ -72,7 +73,7 @@ const briefingPrompt = '''
 先挑后写。只挑今天的安排，七天内要考的、要截止的、要提前准备的，和符合 <select> 的通知与活动。七天以后才到的不写。
 
 写成发给同学的几条消息，一件事一条，查完以后用 tell_user 一次发出，不用列表。按这个顺序：
-1. 今天。有什么安排，几点、在哪里；没有安排就直接说。接着说一句今天的天气，需要时提醒带伞、添衣。
+1. 今天。有什么安排，几点、在哪里；没有安排就直接说。接着说一句今天的天气，需要时提醒带伞、添衣。简报通常在早上写，也可能晚到下午。以 <now> 为准：已经结束的安排不写，天气只说接下来的。
 2. 接下来最该做的一件事。先说是什么、什么时候截止或开始，再说你的判断：哪几天有空可以做，来不来得及，要先准备什么。
 3. 还有别的要紧事时接着写，急的在前，最多两条。
 
@@ -228,10 +229,14 @@ class Proactive {
       _ref.read(chatHistorySettingsProvider).save && (await _ref.read(assistantConfigProvider.future)).llm.complete;
 
   Future<void> _brief(TriggerFire fire) async {
-    final now = fire.now;
     final choices = await _choices();
     if (choices.level == ProactiveLevel.less) return;
     if (!await _ready()) return;
+    await _ref.read(briefingStatusProvider.notifier).track(fire.due.add(_briefingLasts), () => _write(fire, choices));
+  }
+
+  Future<void> _write(TriggerFire fire, ProactiveChoices choices) async {
+    final now = fire.now;
     final (:snapshot, :days) = await _look();
     final old = await _stored();
     final seen = await _seen();
