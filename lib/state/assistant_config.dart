@@ -14,6 +14,8 @@ import '../agent/intent_check.dart';
 import '../agent/llm_client.dart';
 import '../agent/llm_provider.dart';
 import '../agent/tool.dart';
+import '../net/traffic.dart';
+import '../net/zipped_requests.dart';
 import '../plugins/agent_services.dart' show agentProviders;
 import 'dependencies.dart';
 import 'model_usage.dart' show usageMeterProvider;
@@ -129,7 +131,7 @@ final _llmDioProvider = Provider<Dio>((ref) {
   final dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 15),
     receiveTimeout: const Duration(seconds: 90),
-  ));
+  ))..httpClientAdapter = ZippedRequests(MeteredAdapter(TrafficUse.model));
   ref.onDispose(dio.close);
   return dio;
 }, name: 'llmDio');

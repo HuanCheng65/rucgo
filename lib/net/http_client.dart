@@ -8,6 +8,7 @@ import 'package:dio_cookie_manager/dio_cookie_manager.dart';
 import '../auth/topology.dart';
 import 'credential_scope.dart';
 import 'request_log.dart';
+import 'traffic.dart';
 import 'webvpn.dart';
 
 export 'credential_scope.dart' show OffCampusBlocked;
@@ -181,7 +182,7 @@ class RucHttp {
     _dio.interceptors
       ..add(RequestLogInterceptor(requestLog))
       ..add(CookieManager(ScopedCookieJar(jar, _gated)));
-    if (adapter != null) _dio.httpClientAdapter = adapter;
+    _dio.httpClientAdapter = adapter ?? MeteredAdapter(TrafficUse.school);
   }
 
   /// 与浏览器一致（Chrome 也是 20）。学务中心冷启动时的登录链要走十二三跳：

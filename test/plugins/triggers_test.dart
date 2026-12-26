@@ -132,19 +132,34 @@ void main() {
     expect((run.end, run.reloaded), (DueEnd.idle, true));
   });
 
+  test('隔一阵一次：遇上后台醒着可以早四分之一，专门叫醒晚四分之一', () async {
+    await make();
+    final fired = <DateTime>[];
+    await kernel().install(_Plugin(const EveryInterval(Duration(hours: 2)), (f) async => fired.add(f.now)));
+    await pass();
+    expect(wakes.last, DateTime(2026, 12, 2, 9, 30));
+    now = DateTime(2026, 12, 2, 8, 29);
+    await pass();
+    expect(fired, isEmpty);
+    now = DateTime(2026, 12, 2, 8, 30);
+    await pass();
+    expect(fired, [now]);
+    expect(wakes.last, DateTime(2026, 12, 2, 11));
+  });
+
   test('隔一阵一次：从上次做完算起，不攒着', () async {
     await make();
     final fired = <DateTime>[];
     await kernel().install(_Plugin(const EveryInterval(Duration(hours: 2)), (f) async => fired.add(f.now)));
     await pass();
-    now = DateTime(2026, 12, 2, 8, 59);
+    now = DateTime(2026, 12, 2, 8, 20);
     await pass();
     expect(fired, isEmpty);
     now = DateTime(2026, 12, 2, 15);
     await pass();
     await pass();
     expect(fired, [DateTime(2026, 12, 2, 15)]);
-    expect(wakes.last, DateTime(2026, 12, 2, 17));
+    expect(wakes.last, DateTime(2026, 12, 2, 17, 30));
   });
 
   test('没做成的再试，三次为止；登录过期不算试过；停用以后不跑，再打开从头算', () async {

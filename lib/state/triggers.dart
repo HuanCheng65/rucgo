@@ -56,7 +56,7 @@ Future<DueLook> lookTriggers(ProviderContainer c, {required L10n Function() l10n
     final at = t.time.due(handled[t.id]!, now);
     final until = switch (t.lasts) { final lasts? => at?.add(lasts), null => null };
     if (at == null || (until != null && !until.isAfter(now))) {
-      later.add((at: t.time.next(t.time is DailyAt ? now : handled[t.id]!), exact: false, key: t.id, name: t.id));
+      later.add((at: t.time.wake(t.time is DailyAt ? now : handled[t.id]!), exact: false, key: t.id, name: t.id));
       continue;
     }
     // 每天几点的记那一次的时刻，隔一阵的从做完这一次算起。

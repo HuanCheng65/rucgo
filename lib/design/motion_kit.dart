@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../net/disk_image.dart';
 import 'motion.dart';
 import 'tokens.dart';
 
@@ -319,7 +320,9 @@ class RucRollingNumber extends StatelessWidget {
 ///
 /// [placeholder] 垫在图片底下、撑满图片那一块，取到之前看到的是它；图片淡入时从
 /// 上面盖住它。取不到时显示 [errorBuilder] 给的，不经过淡入。参数照 [Image.network]：
-/// [cacheWidth] 原样交过去，缓存键与直接用 `ResizeImage(NetworkImage(...))` 的一致。
+/// [cacheWidth] 的缓存键与直接用 `ResizeImage(DiskNetworkImage(...))` 的一致。
+///
+/// 图片存在手机上，十四天内不重下。同一网址的内容随时会变时把 [keep] 关掉。
 class RucNetworkImage extends StatelessWidget {
   const RucNetworkImage(
     this.url, {
@@ -330,9 +333,11 @@ class RucNetworkImage extends StatelessWidget {
     this.cacheWidth,
     this.placeholder,
     this.errorBuilder,
+    this.keep = true,
   });
 
   final Uri url;
+  final bool keep;
   final double? width;
   final double? height;
   final BoxFit? fit;
@@ -341,12 +346,15 @@ class RucNetworkImage extends StatelessWidget {
   final ImageErrorWidgetBuilder? errorBuilder;
 
   @override
-  Widget build(BuildContext context) => Image.network(
-        url.toString(),
+  Widget build(BuildContext context) => Image(
+        image: ResizeImage.resizeIfNeeded(
+          cacheWidth,
+          null,
+          keep ? DiskNetworkImage(url) : NetworkImage(url.toString()) as ImageProvider,
+        ),
         width: width,
         height: height,
         fit: fit,
-        cacheWidth: cacheWidth,
         errorBuilder: errorBuilder,
         frameBuilder: (context, child, frame, synchronous) {
           if (synchronous) return child;

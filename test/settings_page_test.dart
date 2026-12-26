@@ -130,6 +130,7 @@ class _FixedUsage implements LocalDataUsage {
         LocalDataKind.mail: 0,
         LocalDataKind.courses: 0,
         LocalDataKind.updates: 0,
+        LocalDataKind.images: 0,
       };
 
   @override

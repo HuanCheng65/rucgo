@@ -39,14 +39,20 @@ Set<String> mailboxesForApps(List<MailAccount> accounts) {
 /// 有邮箱要看就登记，都不要就撤掉。
 Future<void> scheduleMailWatch(MailPrefs prefs, List<MailAccount> accounts) =>
     accounts.any(prefs.notifies) || mailboxesForApps(accounts).isNotEmpty
-    ? Workmanager().registerPeriodicTask(
-        mailWatchTask,
-        mailWatchTask,
-        frequency: const Duration(minutes: 15),
-        constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
-        existingWorkPolicy: ExistingPeriodicWorkPolicy.keep,
-      )
+    ? _register(ExistingPeriodicWorkPolicy.keep)
     : Workmanager().cancelByUniqueName(mailWatchTask);
+
+/// 过 [wait] 再开始看。会撤掉正在跑的这一次，放在最后调。
+Future<void> pauseMailWatch(Duration wait) => _register(ExistingPeriodicWorkPolicy.replace, wait);
+
+Future<void> _register(ExistingPeriodicWorkPolicy policy, [Duration? wait]) => Workmanager().registerPeriodicTask(
+  mailWatchTask,
+  mailWatchTask,
+  frequency: const Duration(minutes: 15),
+  initialDelay: wait,
+  constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
+  existingWorkPolicy: policy,
+);
 
 /// 看一遍。[preferences] 里记着各邮箱看到了哪一封，只通知比它新的、未读的、不是订阅的。
 ///

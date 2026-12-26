@@ -9,11 +9,14 @@ import 'kernel.dart';
 sealed class TriggerTime {
   const TriggerTime();
 
-  /// [handled] 之后、[now] 为止最近的一次；还没到为空。错过几次也只给最近的那一次。
+  /// [handled] 之后、[now] 为止最近的一次，[EveryInterval] 可以早一点；还没到为空。错过几次也只给最近的那一次。
   DateTime? due(DateTime handled, DateTime now);
 
   /// [after] 之后最早的一次。
   DateTime next(DateTime after);
+
+  /// [after] 之后，专门为它叫醒后台的时刻。
+  DateTime wake(DateTime after) => next(after);
 }
 
 /// 每天几点。0 到 6 点后台不跑，写在这段时间里的等 6 点以后补。
@@ -40,6 +43,8 @@ class DailyAt extends TriggerTime {
 }
 
 /// 每隔一阵。后台最密 15 分钟一次，再短也按 15 分钟算。
+///
+/// 前后各让出间隔的四分之一：早一点遇上后台因为别的事醒着就顺便做，晚了这么久还没遇上才专门叫醒。
 class EveryInterval extends TriggerTime {
   const EveryInterval(this._interval);
 
@@ -47,15 +52,19 @@ class EveryInterval extends TriggerTime {
 
   final Duration _interval;
   Duration get interval => _interval < shortest ? shortest : _interval;
+  Duration get _slack => interval ~/ 4;
 
   @override
   DateTime? due(DateTime handled, DateTime now) => switch (next(handled)) {
-    final at when at.isAfter(now) => null,
+    final at when at.subtract(_slack).isAfter(now) => null,
     final at => at,
   };
 
   @override
   DateTime next(DateTime after) => after.add(interval);
+
+  @override
+  DateTime wake(DateTime after) => next(after).add(_slack);
 }
 
 /// 到点要做的一件事。
@@ -84,6 +93,7 @@ class TriggerFire {
   /// 实际是什么时候。后台不准点，App 很久没开也会晚；晚了还做不做见 [AgentTrigger.lasts]。
   final DateTime now;
 
+  /// 早做的为负。
   Duration get late => now.difference(due);
 
   /// 起一段单独的 Remi 会话，不进主对话，交回它要说的话。算进「每日后台模型调用上限」。
