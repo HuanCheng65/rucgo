@@ -2,7 +2,7 @@
 ///
 /// - App 打开、回到前台、任务有变动时，[checkDue] 把到点了的一件件做完；
 /// - App 不在时由系统叫醒：平常的走 WorkManager（[dueTask]），准时的走精确闹钟（[dueMain]）。
-///   一次只做一件，做完约下一次。
+///   到点了的一件件做完，再约下一次。取数的那次叫醒也顺便做，见 `worker.dart`。
 ///
 /// 与取学校数据（`refresh.dart`）是两回事：那边登录过期、连不上，不耽误这边。
 library;
@@ -154,8 +154,20 @@ Future<Map<String, Object?>> stopDueInApp(ProviderContainer c) async {
 /// WorkManager 一次最多十分钟，留一点收尾。
 const _jobLimit = Duration(minutes: 9);
 
-/// WorkManager 叫醒的一次。
-Future<void> runDueJob() => _runJob('due', within: _jobLimit);
+/// 一次叫醒里过了这么久就不再开始下一件：一件可能要做几分钟，超过十分钟会被系统停掉。
+const _startWithin = Duration(minutes: 3);
+
+/// WorkManager 叫醒的一次。[woken] 是这次叫醒从什么时候开始的，前面可能已经做过别的。
+Future<void> runDueJob({DateTime? woken}) {
+  final from = woken ?? DateTime.now();
+  return _runJob('due', within: _jobLimit - DateTime.now().difference(from), woken: from);
+}
+
+/// 做完 [run] 要不要接着做下一件：它也到点了，时间还够。
+bool _goesOn(DueRun run, DueNext next, DateTime woken) {
+  final now = DateTime.now();
+  return run.end != DueEnd.idle && !(next.at?.isAfter(now) ?? true) && now.difference(woken) < _startWithin;
+}
 
 /// 精确闹钟叫醒的一次：由原生的 DueService 起，做完它才停。
 @pragma('vm:entry-point')
@@ -191,24 +203,34 @@ Future<void> dueMain() async {
 
 ProviderContainer? _own;
 
-Future<DueNext?> _runJob(String job, {required Duration within}) async {
-  final started = DateTime.now();
+/// [woken] 给了的，到点了的都做；没给只做一件。
+Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken}) async {
+  var started = DateTime.now();
+  final until = started.add(within);
   DueNext? next;
-  final handed = await handOff(job, within: within);
-  if (handed != null) {
-    if (handed.done && handed.result['error'] == null) {
-      final (run, after) = _decode(handed.result);
-      next = after;
-      if (run.end != DueEnd.idle) await _write(job, started, run, inApp: true);
-    } else {
+  var handed = await handOff(job, within: within);
+  while (handed != null) {
+    if (!handed.done || handed.result['error'] != null) {
+      next = null;
       await _write(job, started, DueRun(DueEnd.failed, error: handed.result['error'] ?? '没有做完'), inApp: true);
+      break;
     }
-  } else {
+    final (run, after) = _decode(handed.result);
+    next = after;
+    if (run.end != DueEnd.idle) await _write(job, started, run, inApp: true);
+    if (woken == null || !_goesOn(run, after, woken)) break;
+    started = DateTime.now();
+    final again = await handOff(job, within: until.difference(started));
+    // App 刚关上：剩下的下次叫醒再做。
+    if (again == null) break;
+    handed = again;
+  }
+  if (handed == null) {
     try {
       final open = await inBackground((c, settle) async {
         _own = c;
         try {
-          next = await _runOwn(c, settle, job, started);
+          next = await _runOwn(c, settle, job, woken: woken);
         } finally {
           _own = null;
         }
@@ -222,11 +244,7 @@ Future<DueNext?> _runJob(String job, {required Duration within}) async {
   }
   // 放到最后才约：这一次可能正是上一个叫醒，同名替换会连正在跑的这一个一起撤掉。
   if (next case final next?) {
-    final preferences = await openPreferences();
-    await scheduleDue(next, notificationL10n(switch (preferences.getString(SettingKeys.locale)) {
-      final code? => Locale(code),
-      null => null,
-    }), const PlatformExactAlarm());
+    await scheduleDue(next, await _l10n(), const PlatformExactAlarm());
   } else {
     // 不知道下一次什么时候：过一会儿再看，约好的闹钟不动。
     await _wake(DateTime.now().add(const Duration(minutes: 5)));
@@ -234,16 +252,31 @@ Future<DueNext?> _runJob(String job, {required Duration within}) async {
   return next;
 }
 
-Future<DueNext> _runOwn(ProviderContainer c, Future<void> Function() settle, String job, DateTime started) async {
+Future<L10n> _l10n() async => notificationL10n(switch ((await openPreferences()).getString(SettingKeys.locale)) {
+  final code? => Locale(code),
+  null => null,
+});
+
+/// 取完数，用同一份容器把到点了的做完，返回下一次什么时候。
+Future<DueNext> runDueAfterRefresh(ProviderContainer c, Future<void> Function() settle, DateTime woken) =>
+    _runOwn(c, settle, 'due', woken: woken);
+
+Future<DueNext> _runOwn(ProviderContainer c, Future<void> Function() settle, String job, {DateTime? woken}) async {
   final missing = await _classesFirst(c);
-  final run = await runDue(c, onlyExact: job == 'exact');
-  if ([run.error, missing].whereType<SessionExpired>().firstOrNull case final expired?) {
-    await c.read(reminderSchedulerProvider).noticeSignIn(secondFactor: expired is SecondFactorRequired);
-    await WidgetSnapshot.markSignInNeeded();
+  late DueNext next;
+  while (true) {
+    final started = DateTime.now();
+    final run = await runDue(c, onlyExact: job == 'exact');
+    if ([run.error, missing].whereType<SessionExpired>().firstOrNull case final expired?) {
+      await c.read(reminderSchedulerProvider).noticeSignIn(secondFactor: expired is SecondFactorRequired);
+      await WidgetSnapshot.markSignInNeeded();
+    }
+    await settle();
+    if (run.end != DueEnd.idle) await _write(job, started, run);
+    next = await nextDue(c);
+    // App 打开了，或准时的要办了：剩下的让出来。
+    if (woken == null || appOpen || exactWaiting || !_goesOn(run, next, woken)) break;
   }
-  await settle();
-  if (run.end != DueEnd.idle) await _write(job, started, run);
-  final next = await nextDue(c);
   // 没有课表，不知道相对课表的什么时候到点。
   if (missing == null || missing is SessionExpired) return next;
   final soon = DateTime.now().add(const Duration(minutes: 10));
