@@ -29,6 +29,7 @@ import '../welcome/welcome_page.dart';
 import 'background_runs_page.dart';
 import 'plugins_page.dart';
 import 'settings_widgets.dart';
+import 'traffic_page.dart';
 
 /// 排查问题用的两个工具。平时用不上，但出了问题要发给开发者的东西都在这里。
 class DebugPage extends ConsumerWidget {
@@ -113,6 +114,10 @@ class DebugPage extends ConsumerWidget {
               SettingsTile(
                 title: l10n.debugBackgroundTitle,
                 onTap: () => push(const BackgroundRunsPage()),
+              ),
+              SettingsTile(
+                title: l10n.debugTrafficTitle,
+                onTap: () => push(const TrafficPage()),
               ),
             ],
           ),

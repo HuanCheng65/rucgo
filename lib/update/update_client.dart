@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 
+import '../net/traffic.dart';
 import 'manifest.dart';
 import 'update_failure.dart';
 
@@ -19,11 +20,11 @@ class DownloadCancelled implements Exception {
 class UpdateClient {
   UpdateClient({Dio? dio, required this.cacheDir})
       : _dio = dio ??
-            Dio(BaseOptions(
+            (Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               // 下载时是两块数据之间最长等多久，不是整个文件。
               receiveTimeout: const Duration(seconds: 30),
-            ));
+            ))..httpClientAdapter = MeteredAdapter(TrafficUse.download));
 
   final Dio _dio;
 

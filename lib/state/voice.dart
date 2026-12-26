@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../agent/model_usage.dart';
+import '../net/traffic.dart';
 import 'model_usage.dart' show usageMeterProvider;
 import '../voice/speech_client.dart';
 import '../voice/wav.dart' show wavSeconds;
@@ -125,7 +126,7 @@ final _speechDioProvider = Provider<Dio>((ref) {
     connectTimeout: const Duration(seconds: 15),
     sendTimeout: const Duration(seconds: 60),
     receiveTimeout: const Duration(seconds: 60),
-  ));
+  ))..httpClientAdapter = MeteredAdapter(TrafficUse.model);
   ref.onDispose(dio.close);
   return dio;
 }, name: 'speechDio');

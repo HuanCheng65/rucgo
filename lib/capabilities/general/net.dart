@@ -32,6 +32,7 @@ import '../../auth/topology.dart';
 import '../../net/credential_scope.dart';
 import '../../net/http_client.dart' hide OffCampusBlocked;
 import '../../net/request_log.dart';
+import '../../net/traffic.dart';
 import '../../net/webvpn.dart';
 import '../capability.dart';
 import '../permissions.dart';
@@ -579,7 +580,7 @@ class NetFetcher {
     dio.interceptors
       ..add(RequestLogInterceptor(requestLog))
       ..add(CookieManager(jar));
-    if (_adapter != null) dio.httpClientAdapter = _adapter;
+    dio.httpClientAdapter = _adapter ?? MeteredAdapter(TrafficUse.web);
     return _clients[caller] = _AppClient(dio, declared.key);
   }
 
