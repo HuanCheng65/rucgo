@@ -22,6 +22,7 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
+import 'package:rucgo/agent/tasks/task_result.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
 import 'package:rucgo/agent/views.dart' show PageItem;
@@ -1290,6 +1291,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('在自动任务的对话里改结果文件：改过的全文记进任务记录，下次接着改过的办', (tester) async {
+    const id = '1766452200000';
+    await met();
+    await taskAgent();
+    await tasks.put(task());
+    await tasks.append(id, TaskResultEntry(now, path: '/work/list.md', text: '# 本周讲座\n\n一共 2 场。'));
+    await tasks.append(id, TaskRunEntry(now, run: 1, headline: '已查看', steps: const [], text: '这周有 2 场。'));
+    await show(tester, Brightness.light);
+    unawaited(AssistantPage.openTask(
+      tester.element(find.byType(Scaffold).first),
+      TodayNav(openCard: () {}, openTimetable: () {}),
+      id,
+    ));
+    await until(tester, () => find.text('这周有 2 场。').evaluate().isNotEmpty, '任务对话');
+    models.chat.script.addAll([
+      [calls([('e1', 'edit', {'path': '/work/list.md', 'edits': [{'oldText': '一共 2 场。', 'newText': '一共 1 场。'}]})])],
+      [const TextDelta('已去掉周五的。'), done],
+    ]);
+    await tester.enterText(find.byType(TextField).last, '去掉周五的');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await until(tester, () => find.textContaining('已去掉周五的').evaluate().isNotEmpty, '改好');
+    // 全文在说完以后才读出来记下。
+    var saved = '';
+    await until(tester, () {
+      unawaited(tasks.log(id).then((log) => saved = taskResults(log).docs.single.text));
+      return saved.contains('一共 1 场');
+    }, '记下改过的全文');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('没有办成：写原因，原文能复制，以前的结果还在', (tester) async {
     const id = '1766452200000';
