@@ -12,6 +12,7 @@ import 'package:rucgo/reminders/reminder_scheduler.dart';
 import 'package:rucgo/reminders/reminder_settings.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/background/due_jobs.dart' show runDueAfterRefresh;
 import 'package:rucgo/state/due.dart';
 import 'package:rucgo/state/plugins.dart';
 import 'package:rucgo/state/tasks.dart';
@@ -105,6 +106,24 @@ void main() {
     final names = [for (var i = 0; i < 4; i++) (await runDue(c)).name];
     expect(names, ['准时的', '早的', '晚的', null]);
     expect((await nextDue(c)).at, isNull);
+  });
+
+  test('取数的那次叫醒：到点了的一次做完，没到的留着，没做成的不马上重来', () async {
+    final jobs = [_Job('a', at(11)), _Job('b', at(11, 10))..error = StateError('不行'), _Job('c', at(11, 20)), _Job('d', at(15))];
+    final c = await make(jobs);
+    var settled = 0;
+    final next = await runDueAfterRefresh(c, () async => settled++, DateTime.now());
+    expect([for (final j in jobs) j.runs], [1, 1, 1, 0]);
+    expect(settled, greaterThanOrEqualTo(3));
+    expect(next.at, at(12, 5));
+  });
+
+  test('一次叫醒已经用了太久：只做一件，剩下的另约', () async {
+    final jobs = [_Job('a', at(11)), _Job('b', at(11, 10))];
+    final c = await make(jobs);
+    final next = await runDueAfterRefresh(c, () async {}, DateTime.now().subtract(const Duration(minutes: 5)));
+    expect([for (final j in jobs) j.runs], [1, 0]);
+    expect(next.at, now);
   });
 
   test('夜里不做的顺延到早上，下一次醒也落在早上，不会断；准时的照做；开着 App 照做', () async {

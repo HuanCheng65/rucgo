@@ -2,6 +2,9 @@
 ///
 /// 取数每两小时一次：取余额、电量、成绩与日程，排提醒、刷新桌面小组件。到点要 Remi 做的事另约
 /// 时间叫醒，见 `due_jobs.dart`。App 开着时都交给 App 做，见 `foreground.dart`。
+///
+/// 每叫醒一次都要起一个引擎、连一次网，所以能合的合在一起：看新邮件的那次到了该取数的时候就接着取，
+/// 取完数接着做到点了的。夜里不跑的，直接推到早上。
 library;
 
 import 'dart:async';
@@ -9,6 +12,7 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart' show SharedPreferencesAsync;
 import 'package:workmanager/workmanager.dart';
 
 import '../capabilities/campus/common.dart';
@@ -44,6 +48,22 @@ import 'refresh_log.dart';
 
 const _task = 'refresh';
 
+/// 上一次取数是什么时候开始的。各 isolate 都要看到最新的，不经内存里那一份设置。
+const _refreshedKey = 'background.refreshed';
+
+/// 别的叫醒过了这么久就接着取数；自己的那次比它晚，有别的叫醒时轮不到。
+const _refreshAfter = Duration(hours: 1, minutes: 45);
+const _refreshBackup = Duration(hours: 2, minutes: 30);
+
+Future<Duration> _sinceRefresh() async {
+  final at = await SharedPreferencesAsync().getInt(_refreshedKey);
+  return at == null ? const Duration(days: 1) : DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at));
+}
+
+/// 夜里（0–6 点）离早上还有多久，白天为空。
+Duration? untilMorning(DateTime now) =>
+    now.hour < quietUntil ? DateTime(now.year, now.month, now.day, quietUntil).difference(now) : null;
+
 /// 向系统登记周期任务。已经登记过的不重置下一次的时刻，但条件按这里的更新。
 ///
 /// **要声明「需联网」。**不声明的话系统不保证任务运行期间放行网络：2026-11-30 模拟器
@@ -53,18 +73,24 @@ const _task = 'refresh';
 Future<void> scheduleBackgroundRefresh() async {
   await Workmanager().initialize(backgroundDispatcher);
   await scheduleMiniAppTimer();
-  await Workmanager().registerPeriodicTask(
-    _task,
-    _task,
-    frequency: const Duration(hours: 2),
-    constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
-    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
-  );
+  await _registerRefresh(ExistingPeriodicWorkPolicy.update, _refreshBackup);
 }
+
+/// [wait] 只管登记以后的第一次。
+Future<void> _registerRefresh(ExistingPeriodicWorkPolicy policy, Duration wait) => Workmanager().registerPeriodicTask(
+  _task,
+  _task,
+  frequency: const Duration(hours: 2),
+  initialDelay: wait,
+  constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
+  existingWorkPolicy: policy,
+);
 
 /// 定时叫醒迷你应用（有应用用 every() 时）。15 分钟是 WorkManager 周期任务的下限；应用
 /// 自己记着上次跑的时间，没到它要的间隔就不跑。没有这样的应用就撤掉。
-Future<void> scheduleMiniAppTimer() async {
+///
+/// 给了 [pause] 就过那么久再开始，会撤掉正在跑的这一次，放在最后调。
+Future<void> scheduleMiniAppTimer({Duration? pause}) async {
   final every = [for (final a in allMiniApps) ?a.every];
   if (every.isEmpty) {
     await Workmanager().cancelByUniqueName(miniAppTimerTask);
@@ -74,8 +100,9 @@ Future<void> scheduleMiniAppTimer() async {
     miniAppTimerTask,
     miniAppTimerTask,
     frequency: every.reduce((a, b) => a < b ? a : b),
+    initialDelay: pause,
     constraints: Constraints(networkType: NetworkType.connected, requiresBatteryNotLow: true),
-    existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+    existingWorkPolicy: pause == null ? ExistingPeriodicWorkPolicy.update : ExistingPeriodicWorkPolicy.replace,
   );
 }
 
@@ -102,14 +129,31 @@ void backgroundDispatcher() {
       if (inputData?['caller'] case final String caller) await wakeMiniApps(caller: caller);
       return true;
     }
+    final night = untilMorning(DateTime.now());
     // 定时：夜里（0–6 点）不跑，同后台取数。
     if (task == miniAppTimerTask) {
-      if (DateTime.now().hour >= 6) await wakeMiniApps(scope: timerWake);
+      if (night != null) {
+        if (UserApps.installed.isEmpty) await UserApps.load();
+        await scheduleMiniAppTimer(pause: night);
+      } else {
+        await wakeMiniApps(scope: timerWake);
+      }
       return true;
     }
     // 新邮件：不用学校的 Cookie，不必和别的后台任务轮流。夜里同样不看。
     if (task == mailWatchTask) {
-      if (DateTime.now().hour >= 6) await _watchMail();
+      if (night != null) {
+        await pauseMailWatch(night);
+        return true;
+      }
+      try {
+        await _watchMail();
+      } finally {
+        if (await _sinceRefresh() >= _refreshAfter) {
+          await _runRefresh();
+          await _registerRefresh(ExistingPeriodicWorkPolicy.replace, _refreshBackup);
+        }
+      }
       return true;
     }
     if (task == dueTask) {
@@ -117,7 +161,9 @@ void backgroundDispatcher() {
       return true;
     }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
-    await _runRefresh();
+    // 别的叫醒刚取过。
+    if (await _sinceRefresh() >= const Duration(hours: 1)) await _runRefresh();
+    if (night != null) await _registerRefresh(ExistingPeriodicWorkPolicy.replace, night);
     return true;
   });
 }
@@ -172,7 +218,12 @@ Future<void> _runRefresh() async {
   ));
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (started.hour < quietUntil) return write(RefreshOutcome.night);
-  if (await handOff(_task, within: const Duration(minutes: 9)) != null) return;
+  final mark = SharedPreferencesAsync();
+  await mark.setInt(_refreshedKey, started.millisecondsSinceEpoch);
+  if (await handOff(_task, within: const Duration(minutes: 9)) case final handed?) {
+    if (handed.result['outcome'] == RefreshOutcome.done.name) await runDueJob(woken: started);
+    return;
+  }
   DartPluginRegistrant.ensureInitialized();
   DueNext? next;
   L10n? l10n;
@@ -183,8 +234,13 @@ Future<void> _runRefresh() async {
       final outcome = await refreshAll(c, yieldTo: () => appOpen || exactWaiting);
       await settle();
       await write(outcome);
-      // 取到了新的课表、比出了新记录，或上一次叫醒没约上：重新算下一次。
-      next = await nextDue(c);
+      // 让出来的不算取过，下一次叫醒就接着取。
+      if (outcome == RefreshOutcome.yielded) await mark.remove(_refreshedKey);
+      // 连不上、要登录时不接着做，另约一次叫醒。取到了新的课表、比出了新记录，或上一次叫醒没约上，都要
+      // 重新算下一次。
+      next = outcome == RefreshOutcome.done && !await isolateLockHeld(dueLock)
+          ? await runDueAfterRefresh(c, settle, started)
+          : await nextDue(c);
       l10n = c.read(reminderSchedulerProvider).l10n;
     });
     if (!open) await write(RefreshOutcome.signedOut);
@@ -211,12 +267,13 @@ Future<Map<String, Object?>> refreshInApp(ProviderContainer c) async {
     error: error?.toString(),
   ));
   try {
-    await write(await refreshAll(c));
+    final outcome = await refreshAll(c);
+    await write(outcome);
+    return {'outcome': outcome.name};
   } on Object catch (e) {
     await write(RefreshOutcome.failed, e);
     rethrow;
   }
-  return const {};
 }
 
 /// 在后台的 isolate 里打开一份容器，拿着登录信息的锁跑 [body]。`settle` 等旁观者排提醒、写小组件、叫醒
