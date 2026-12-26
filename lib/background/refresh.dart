@@ -17,6 +17,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/assistant_config.dart' show assistantConfigProvider;
 import '../state/library.dart';
 import '../agent/agents.dart' show AgentMessage;
 import '../agent/tasks/task.dart' show ClassWake;
@@ -79,6 +80,10 @@ void warmUp(ProviderContainer c) {
   // 到点了还没做的现在补，上次没做成的再试；插件开了、关了再看一遍，约好下一次叫醒。
   unawaited(checkDue(c, again: DateTime.now()));
   c.listen(serviceRevisionProvider(agentTriggers), (_, _) => unawaited(checkDue(c)));
+  // 换了模型、改了 Key：等着用户处理的再试。
+  c.listen(assistantConfigProvider, (before, now) {
+    if (before?.value != null && now.hasValue) unawaited(checkDue(c, again: DateTime.now()));
+  });
   // 「此刻」看申请有没有新结果时只看不写，起点在这里记：没放「我的申请」磁贴、也没
   // 打开过那一页的人，第一次取到时就把现在的样子当起点。
   freshOf(c, hallApplicationsProvider)

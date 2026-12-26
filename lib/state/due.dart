@@ -48,11 +48,22 @@ class DueWork {
   final DateTime? until;
 
   /// 做完才返回，自己记下做过了：下一遍看时不再给出这一次。抛错是没做成，过一会儿再试；登录过期
-  /// （[SessionExpired]）不算试过。
+  /// （[SessionExpired]）与 [WaitsForUser] 不算试过。
   final Future<void> Function() run;
 
   /// 试满 [dueTries] 次、也过了 [until]，还是不行：记下不再做这一次，该告诉用户的告诉用户。
   final Future<void> Function(Object error) giveUp;
+}
+
+/// 要用户先去处理才做得成，如模型服务余额不足。[DueWork.run] 抛它：不算试过，过一会儿再试也没有用，
+/// 等用户打开 App 时再试。
+class WaitsForUser implements Exception {
+  const WaitsForUser(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => '$cause';
 }
 
 /// 以后的一次。
@@ -94,6 +105,9 @@ Duration _retryAfter(int tries, {required bool exact}) => exact
 
 /// 登录过期的，等用户重新登录：打开 App 时会再试，这里只是隔一阵看一次。
 const _signInRetry = Duration(hours: 2);
+
+/// 等用户处理的，用户一直没打开 App 时多久看一次。
+const _userRetry = Duration(days: 1);
 
 /// 夜里不做不要求准时的事，等到几点。
 const quietUntil = 6;
@@ -181,6 +195,9 @@ enum DueEnd {
 
   /// 登录过期了。
   signInNeeded,
+
+  /// 要用户先去处理，见 [WaitsForUser]。
+  waiting,
 }
 
 class DueRun {
@@ -272,6 +289,9 @@ Future<DueRun> _run(ProviderContainer c, {required bool awake, required DateTime
   } on SessionExpired catch (error) {
     await settle((due: work.due, tries: tries - 1, at: now, retry: clock().add(_signInRetry)));
     return ended(DueEnd.signInNeeded, error);
+  } on WaitsForUser catch (error) {
+    await settle((due: work.due, tries: tries - 1, at: now, retry: clock().add(_userRetry)));
+    return ended(DueEnd.waiting, error);
   } on Object catch (error, stack) {
     log('${item.id} 没做成', name: 'due', error: error, stackTrace: stack);
     if (tries < dueTries || lasting()) {

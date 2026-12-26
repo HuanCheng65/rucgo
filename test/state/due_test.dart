@@ -210,6 +210,18 @@ void main() {
     expect(expired.gaveUp, isNull);
   });
 
+  test('要用户先处理的：不算试过，不接着重试，打开 App 再试；别的事照做', () async {
+    final job = _Job('简报', at(11), until: at(18))..error = const WaitsForUser('余额不足');
+    final c = await make([job, _Job('检查', at(11, 30))]);
+    expect((await runDue(c)).end, DueEnd.waiting);
+    expect((await runDue(c)).name, '检查');
+    expect((await nextDue(c)).at, at(12, 0, 26));
+    now = at(17);
+    expect((await runDue(c)).end, DueEnd.idle);
+    expect((await runDue(c, awake: true, again: now)).end, DueEnd.waiting);
+    expect(job.gaveUp, isNull);
+  });
+
   test('马上有准时的：别的让到它后面', () async {
     final c = await make([_Job('检查', at(11)), _Job('约空间', at(12, 3), exact: true)]);
     expect((await runDue(c)).end, DueEnd.idle);
