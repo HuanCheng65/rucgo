@@ -2,10 +2,12 @@
 /// ONE_CHAT_SHOTS=目录 FLUTTER_ROOT=… 出截图。
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show ImageByteFormat;
 
+import 'package:dio/dio.dart' show DioException, RequestOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart' show FontLoader, SystemChannels;
@@ -23,6 +25,7 @@ import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/ally/handoff.dart';
 import 'package:rucgo/plugins/builtin/ally/ally_plugin.dart';
+import 'package:rucgo/plugins/builtin/ally/briefing_status.dart';
 import 'package:rucgo/plugins/points.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/plugins/ui.dart';
@@ -925,6 +928,42 @@ void main() {
     expect(above(tester, '宿舍还剩多少电'), isTrue, reason: '以前的在上面，不露出来');
     expect(tester.takeException(), isNull);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('新的一屏写着简报正在写、为什么没写成；余额不足时去模型设置（${brightness.name}）', (tester) async {
+      await yesterday();
+      now = DateTime(2026, 12, 23, 13, 46);
+      await show(tester, const [], shell: true, brightness: brightness);
+      final status = container.read(briefingStatusProvider.notifier);
+      Future<void> attempt(Object? error, {DateTime? until}) async {
+        final gate = Completer<void>();
+        final done = status.track(until ?? DateTime(2026, 12, 23, 18), () => gate.future).then<void>((_) {}, onError: (_) {});
+        await settle(tester);
+        if (until == null) expect(find.text('正在写今天的简报').hitTestable(), findsOneWidget);
+        await _shot(tester, '26-writing-${brightness.name}');
+        error == null ? gate.complete() : gate.completeError(error);
+        await done;
+        await settle(tester);
+        expect(find.text('正在写今天的简报'), findsNothing);
+      }
+
+      await attempt(const LlmError('Insufficient Balance', status: 402));
+      expect(find.text('今天的简报未写成：模型服务余额不足。充值后重新打开，将自动补写。').hitTestable(), findsOneWidget);
+      expect(find.text('查看模型设置').hitTestable(), findsOneWidget);
+      await _shot(tester, '27-unpaid-${brightness.name}');
+
+      await attempt(DioException.connectionError(requestOptions: RequestOptions(), reason: '断网'));
+      expect(find.textContaining('无法连接网络').hitTestable(), findsOneWidget);
+      expect(find.text('查看模型设置'), findsNothing);
+      await _shot(tester, '28-offline-${brightness.name}');
+
+      await attempt(StateError('x'), until: DateTime(2026, 12, 23, 13));
+      expect(find.textContaining('简报'), findsNothing, reason: '过了时间不再补写，也不再说');
+      await attempt(null);
+      expect(find.textContaining('简报'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('早上的简报还没看过：先停在简报，它在最上面；看过再隔久了才是新的一屏', (tester) async {
     await yesterday();
