@@ -424,15 +424,18 @@ class RepairFillCard extends ActionCard<RepairFilling> {
 /// 一个自动任务（原型第 1 屏「已创建自动任务」）：检查时间、执行、授权、结束，底部
 /// 「修改」「删除任务」。
 class TaskCard extends ActionCard<TaskHandle> {
-  const TaskCard(this.handle);
+  const TaskCard(this.handle, {this.updated = false});
 
   final TaskHandle handle;
+
+  /// 改过以后放出来的，写「已修改」。
+  final bool updated;
 
   @override
   TaskHandle get action => handle;
 
   @override
-  List<CardSnapshot> snapshot(String tool) => [_done(ActionKind.taskCreate, handle.task.name, undone: handle.deleted)];
+  List<CardSnapshot> snapshot(String tool) => [_done(updated ? ActionKind.taskUpdate : ActionKind.taskCreate, handle.task.name, undone: handle.deleted)];
 }
 
 /// 一份代填的申请。同一份申请可能出现在几次回答里，只有 [version] 是最新的那张画

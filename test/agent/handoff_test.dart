@@ -10,6 +10,7 @@ import 'package:rucgo/agent/agent_run.dart';
 import 'package:rucgo/agent/agent_session.dart';
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/compaction.dart';
+import 'package:rucgo/agent/context_budget.dart';
 import 'package:rucgo/agent/handoff.dart';
 import 'package:rucgo/agent/long_work.dart';
 import 'package:rucgo/agent/results.dart';
@@ -37,14 +38,14 @@ List<ChatDelta> _say(String text) => [TextDelta(text), done];
 
 class _Desk {
   _Desk(this.model, {List<Plugin> extra = const [], this.window = 256000})
-      : conversation = AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.general, extra: extra);
+      : conversation = AgentConversation.open(builtinAgentKernel(), ProfilesPlugin.task, extra: extra);
 
   final ScriptedModel model;
   final AgentConversation conversation;
   final int window;
   final session = AgentSession();
 
-  Future<List<AgentEvent>> ask(List<ChatMessage> history) => session
+  Future<List<AgentEvent>> ask(List<ChatMessage> history, {int? restAt}) => session
       .run(
         conversation: conversation,
         model: model,
@@ -53,6 +54,7 @@ class _Desk {
         history: history,
         cancelled: Completer<void>().future,
         window: () async => window,
+        restAt: restAt,
       )
       .toList();
 }
@@ -111,6 +113,32 @@ void main() {
     final events = await _Desk(model, window: 1000000).ask([...long, const ChatMessage.user('继续')]);
     expect(events.whereType<AgentCompacted>(), isEmpty);
     expect(model.requests.single, hasLength(long.length + 2));
+  });
+
+  test('隔很久才接着办的：答完就换短，下次从摘要接着；不长的、平常的对话不动', () async {
+    final history = [const ChatMessage.user('查今年新入职的老师'), ..._rounds(12, 2000), const ChatMessage.user('继续')];
+    final model = ScriptedModel([_say('没有变化'), _say('## 目标\n名单')]);
+    // 开始时没有超过，办完才超过。
+    final events = await _Desk(model).ask(history, restAt: estimateMessages(history, withReasoning: true) + 1);
+    expect(model.requests, hasLength(2));
+    expect(events.last, isA<AgentFinished>());
+    final shorter = events.whereType<AgentCompacted>().single.history;
+    _paired(shorter);
+    expect(shorter.first.content, '查今年新入职的老师');
+    expect(shorter.singleWhere((m) => m.content.startsWith('<handoff>')).content, contains('名单'));
+    expect(shorter.last.content, '没有变化');
+    expect(estimateMessages(shorter, withReasoning: true), lessThan(15000));
+
+    // 以前攒长了的，开始时先换短。
+    final before = ScriptedModel([_say('摘要'), _say('好')]);
+    final early = await _Desk(before).ask(history, restAt: 20000);
+    expect(early.whereType<AgentCompacted>(), hasLength(1));
+    expect(before.requests, hasLength(2));
+
+    for (final restAt in [null, 200000]) {
+      final model = ScriptedModel([_say('好')]);
+      expect((await _Desk(model).ask(history, restAt: restAt)).whereType<AgentCompacted>(), isEmpty);
+    }
   });
 
   test('提示词可以换，要带的内容由几个插件各给各的，按次序拼起来', () async {

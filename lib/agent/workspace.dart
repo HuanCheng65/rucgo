@@ -13,9 +13,7 @@ import 'skills.dart';
 /// 外壳脚本，工作区与建应用共用。
 Future<String> loadShell() => rootBundle.loadString('assets/miniapp/shell.js');
 
-/// 工作区路径 [path]（/work、/files 下的）对应磁盘上的哪个文件，相对路径从 /work 算。不在这两个
-/// 文件夹里，或文件不存在时为空。[work]、[files] 是它们在磁盘上的位置。
-File? fileInWorkspace(String path, {required String? work, required String? files}) {
+List<String> _segments(String path) {
   final segments = <String>[if (!path.startsWith('/')) 'work'];
   for (final s in path.split('/')) {
     if (s == '..') {
@@ -24,6 +22,16 @@ File? fileInWorkspace(String path, {required String? work, required String? file
       segments.add(s);
     }
   }
+  return segments;
+}
+
+/// [path] 的完整写法：相对路径从 /work 算，去掉 . 与 ..。
+String fullPath(String path) => '/${_segments(path).join('/')}';
+
+/// 工作区路径 [path]（/work、/files 下的）对应磁盘上的哪个文件，相对路径从 /work 算。不在这两个
+/// 文件夹里，或文件不存在时为空。[work]、[files] 是它们在磁盘上的位置。
+File? fileInWorkspace(String path, {required String? work, required String? files}) {
+  final segments = _segments(path);
   final folder = switch (segments.firstOrNull) { 'work' => work, 'files' => files, _ => null };
   if (folder == null) return null;
   final file = File([folder, ...segments.skip(1)].join('/'));
@@ -97,6 +105,26 @@ class ChatWorkspace {
 
   /// /work 在磁盘上的位置。
   late final String _workPath = workDir ?? _tmpDir('work');
+
+  /// 一份文本文件此刻的内容，没有、读不到为空。不用起工作区。
+  ///
+  /// 命令和 Python 直接写磁盘，可能正写到一半，也可能写进了不成字的字节：照样读，不报错。
+  Future<String?> readText(String path) async {
+    try {
+      final bytes = await fileAt(path)?.readAsBytes();
+      return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// 开始办之前先放好一份文本文件。[path] 在 /work 下。
+  Future<void> putText(String path, String content) async {
+    if (!path.startsWith('/work/')) throw ArgumentError.value(path, 'path', '只能放在 /work 下');
+    final file = File('$_workPath/${path.substring('/work/'.length)}');
+    await file.parent.create(recursive: true);
+    replaceFile(file.path, utf8.encode(content));
+  }
 
   /// 工作区里的一个文件，见 [fileInWorkspace]。
   File? fileAt(String path) => fileInWorkspace(path, work: _workPath, files: filesPath);

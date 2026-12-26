@@ -7,6 +7,7 @@ import '../../agent/llm_client.dart';
 import '../../agent/places/amap_route.dart' show TravelMode;
 import '../../agent/results.dart';
 import '../../agent/sse.dart';
+import '../../agent/tasks/task_result.dart' show isReadable;
 import '../../l10n/l10n.dart';
 import '../../web/search.dart' show WebSearchUnavailable;
 import '../../net/http_client.dart';
@@ -83,6 +84,11 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       StepsTopic() => '更新步骤',
       FileTopic(action: FileAction.bash, what: final String w) => w,
       FileTopic(action: FileAction.bash) => '运行命令',
+      FileTopic(:final action, what: final String w) when isReadable(w) => switch (action) {
+          FileAction.write => l10n.stepDocWrite(_docName(w)),
+          FileAction.edit => l10n.stepDocEdit(_docName(w)),
+          _ => l10n.stepDocRead(_docName(w)),
+        },
       FileTopic(action: FileAction.read, what: final String w) => '读 $w',
       FileTopic(action: FileAction.read) => '读文件',
       FileTopic(:final action, what: final String w) => '${action == FileAction.write ? '写' : '改'} $w',
@@ -108,6 +114,8 @@ String stepDone(L10n l10n, StepTopic topic) => switch (topic) {
       TaskCreateTopic() => l10n.assistantStepTaskCreate,
       TaskCancelTopic(listing: true) => l10n.assistantStepTasks,
       TaskCancelTopic() => l10n.assistantStepTaskCancel,
+      TaskUpdateTopic() => l10n.assistantStepTaskUpdate,
+      TaskNextTopic() => l10n.assistantStepTaskNext,
       TaskNoteTopic() => l10n.assistantStepTaskNote,
       TaskDoneTopic() => l10n.assistantStepTaskDone,
       SpacesTopic(:final date) => l10n.assistantStepSpacesDone(_day(l10n, date)),
@@ -144,6 +152,7 @@ bool writesTo(StepTopic topic) => switch (topic) {
       EvaluationSubmitTopic() ||
       MailDraftTopic() ||
       TaskCreateTopic() ||
+      TaskUpdateTopic() ||
       TaskDoneTopic() =>
         true,
       TaskCancelTopic(:final listing) => !listing,
@@ -350,3 +359,6 @@ String travelModeName(L10n l10n, TravelMode mode) => switch (mode) {
       TravelMode.transit => l10n.travelTransit,
       TravelMode.drive => l10n.travelDrive,
     };
+
+/// 文档的名字：不带文件夹和后缀。
+String _docName(String path) => path.split('/').last.replaceFirst(RegExp(r'\.\w+$'), '');

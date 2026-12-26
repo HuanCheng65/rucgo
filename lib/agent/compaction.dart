@@ -45,8 +45,15 @@ class CompactionPlugin extends Plugin {
     if (system == null) return null;
     final tools = run.tools.specs;
     final overflow = r.moment == HistoryMoment.overflow;
+    final rest = switch (r.moment) {
+      HistoryMoment.question || HistoryMoment.rest => run.restAt,
+      _ => null,
+    };
+    final resting = rest != null &&
+        estimateMessages([...r.history, ...r.next], withReasoning: run.withReasoning) > rest;
+    if (r.moment == HistoryMoment.rest && !resting) return null;
     var tokens = 0;
-    if (!overflow) {
+    if (!overflow && !resting) {
       if (run.window == null || (r.moment == HistoryMoment.question && r.history.isEmpty && r.next.isEmpty)) return null;
       tokens = estimateHistory(
         history: r.history,
@@ -60,14 +67,15 @@ class CompactionPlugin extends Plugin {
       if (tokens < memory.retryAt || tokens <= handoffAt(defaultContextWindow)) return null;
     }
     final window = await run.window?.call() ?? defaultContextWindow;
-    if (!overflow && tokens <= handoffAt(window)) return null;
+    if (!overflow && !resting && tokens <= handoffAt(window)) return null;
     final room = handoffAt(window) - estimateRequest([system], tools, withReasoning: run.withReasoning);
     final states = [
       for (final s in run.kernel.get(agentHandoffState, null))
         if (await s.read() case final text? when text.trim().isNotEmpty) text.trim(),
     ];
-    final pending = r.moment != HistoryMoment.question;
-    final parts = splitHistory(r.history, room: room, pending: pending, withReasoning: run.withReasoning);
+    final pending = r.moment != HistoryMoment.question && r.moment != HistoryMoment.rest;
+    // 隔很久才接着办的，原话与最近的过程各至多留 [rest] 的四分之一。
+    final parts = splitHistory(r.history, room: resting ? math.min(room, rest * 2) : room, pending: pending, withReasoning: run.withReasoning);
     if (parts == null) return null;
     if (!overflow) {
       final kept = estimateMessages([
@@ -77,8 +85,10 @@ class CompactionPlugin extends Plugin {
         ChatMessage.user(states.join('\n')),
       ], withReasoning: run.withReasoning);
       if (!roomAfter(room: room, kept: kept)) return null;
+      // 留下的原话就占了一大半：换短也省不下多少。
+      if (resting && kept > rest ~/ 2) return null;
     }
-    _guard(memory, r.history);
+    if (!resting) _guard(memory, r.history);
     final String text;
     try {
       text = await askAtEnd(
@@ -99,7 +109,7 @@ class CompactionPlugin extends Plugin {
       if (overflow) rethrow;
       // 还发得出去：历史原样留着接着办，过一会儿再写。
       developer.log('交接摘要没写成', name: 'agent', error: error, stackTrace: stack);
-      memory.retryAt = tokens + _retryGap;
+      if (!resting) memory.retryAt = tokens + _retryGap;
       return null;
     }
     final saved = await _archive(run.tools, parts.older);

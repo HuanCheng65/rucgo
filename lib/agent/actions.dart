@@ -72,6 +72,7 @@ enum ActionKind {
   cardUnloss,
   evaluationSubmit,
   taskCreate,
+  taskUpdate,
   taskCancel,
   taskBooking,
 

@@ -241,7 +241,7 @@ class EventWake extends TaskWake {
 /// 用户的一句原话：说的时刻，回答 Remi 的提问时还有那个问题（核对时用来读懂回答）。
 @immutable
 class UserWords {
-  const UserWords({required this.text, required this.at, this.question});
+  const UserWords({required this.text, required this.at, this.question, this.about, this.viewing});
 
   final String text;
   final DateTime at;
@@ -249,12 +249,21 @@ class UserWords {
   /// 这句是对 Remi 一个提问的回答时，那个问题。
   final String? question;
 
-  Map<String, Object?> toJson() => {'text': text, 'at': at.toIso8601String(), 'question': ?question};
+  /// 用户说这句时指着结果里的哪一段。不是用户的话，核对授权不认它。
+  final String? about;
+
+  /// 说这句时页面上显示的是哪份结果，工作区里的路径。
+  final String? viewing;
+
+  Map<String, Object?> toJson() =>
+      {'text': text, 'at': at.toIso8601String(), 'question': ?question, 'about': ?about, 'viewing': ?viewing};
 
   factory UserWords.fromJson(Map<String, dynamic> json) => UserWords(
         text: json['text'] as String,
         at: DateTime.parse(json['at'] as String),
         question: json['question'] as String?,
+        about: json['about'] as String?,
+        viewing: json['viewing'] as String?,
       );
 }
 
@@ -283,6 +292,21 @@ class PlannedNotice {
   factory PlannedNotice.fromJson(Map<String, dynamic> json) => PlannedNotice(DateTime.parse(json['at'] as String), json['id'] as int);
 }
 
+/// Remi 自己定的下一次（task_next），用户定的时间以外的。
+@immutable
+class TaskNext {
+  const TaskNext(this.at, this.reason);
+
+  final DateTime at;
+
+  /// 到时候要做什么。
+  final String reason;
+
+  Map<String, Object?> toJson() => {'at': at.toIso8601String(), 'reason': reason};
+
+  factory TaskNext.fromJson(Map<String, dynamic> json) => TaskNext(DateTime.parse(json['at'] as String), json['reason'] as String);
+}
+
 enum TaskState {
   active,
   ended,
@@ -309,6 +333,7 @@ class AgentTask {
     this.exact = false,
     this.state = TaskState.active,
     this.note,
+    this.next,
     this.runs = 0,
     this.lastWake,
     this.scheduled,
@@ -338,6 +363,7 @@ class AgentTask {
         exact = false,
         state = TaskState.invalid,
         note = null,
+        next = null,
         runs = 0,
         lastWake = null,
         scheduled = null,
@@ -358,7 +384,8 @@ class AgentTask {
   /// 拿它当用户的话。
   final List<UserWords> instruction;
 
-  /// 主对话启动的 Agent 办的一件事，不是用户建的自动任务：没有唤醒时机，不在「自动任务」页列出。
+  /// 主对话启动的 Agent 办的一件事，不是用户建的自动任务。用户后来要求定期办理、有了唤醒时机的，才在
+  /// 「自动任务」页列出。
   final bool spawned;
 
   /// 只发提醒的：通知里写的那句话。不调模型。
@@ -377,8 +404,11 @@ class AgentTask {
 
   final TaskState state;
 
-  /// Remi 给下一次的自己记的一句（task_note）。
+  /// 以前每次唤醒都从头开始时，Remi 给下一次的自己记的一句。接着原来的对话办以后不再写，告诉过它就清掉。
   final String? note;
+
+  /// Remi 自己定的下一次，没有定为空。
+  final TaskNext? next;
 
   /// 后台跑过几次。
   final int runs;
@@ -417,7 +447,15 @@ class AgentTask {
   AgentTask copyWith({
     String? name,
     TaskState? state,
-    String? note,
+    bool clearNote = false,
+    TaskNext? next,
+    bool clearNext = false,
+    List<UserWords>? instruction,
+    String? reminder,
+    TaskActs? acts,
+    DateTime? until,
+    bool? untilSemesterEnd,
+    bool? exact,
     int? runs,
     DateTime? lastWake,
     DateTime? scheduled,
@@ -434,15 +472,16 @@ class AgentTask {
         name: name ?? this.name,
         created: created,
         wakes: wakes ?? this.wakes,
-        instruction: instruction,
+        instruction: instruction ?? this.instruction,
         spawned: spawned,
-        reminder: reminder,
-        acts: acts,
-        until: until,
-        untilSemesterEnd: untilSemesterEnd,
-        exact: exact,
+        reminder: reminder ?? this.reminder,
+        acts: acts ?? this.acts,
+        until: until ?? this.until,
+        untilSemesterEnd: untilSemesterEnd ?? this.untilSemesterEnd,
+        exact: exact ?? this.exact,
         state: state ?? this.state,
-        note: note ?? this.note,
+        note: clearNote ? null : note,
+        next: clearNext ? null : next ?? this.next,
         runs: runs ?? this.runs,
         lastWake: lastWake ?? this.lastWake,
         scheduled: unschedule ? null : scheduled ?? this.scheduled,
@@ -468,6 +507,7 @@ class AgentTask {
         if (exact) 'exact': true,
         'state': state.name,
         'note': ?note,
+        'next': ?next?.toJson(),
         'runs': runs,
         if (lastWake case final t?) 'last_wake': t.toIso8601String(),
         if (scheduled case final t?) 'scheduled': t.toIso8601String(),
@@ -508,6 +548,7 @@ class AgentTask {
       exact: json['exact'] as bool? ?? false,
       state: TaskState.values.byName(json['state'] as String),
       note: json['note'] as String?,
+      next: json['next'] == null ? null : TaskNext.fromJson(json['next'] as Map<String, dynamic>),
       runs: json['runs'] as int,
       lastWake: json['last_wake'] == null ? null : DateTime.parse(json['last_wake'] as String),
       scheduled: json['scheduled'] == null ? null : DateTime.parse(json['scheduled'] as String),

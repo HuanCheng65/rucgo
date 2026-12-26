@@ -34,7 +34,7 @@ abstract class _MailTool extends AgentTool {
   Set<String> get sites => const {'mail'};
 
   MailDesk desk(ToolContext context) =>
-      context.mail ?? (throw const ToolUnavailable('用户没有添加邮箱。可以在 设置 › 邮箱 里添加'));
+      context.mail ?? (throw ToolUnavailable(context.mailClosed ?? '用户没有添加邮箱。可以在 设置 › 邮箱 里添加'));
 }
 
 String _when(DateTime d) => '${ymd(d)} ${weekdayName(d)} ${hm(d)}';

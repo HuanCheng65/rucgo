@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/campus/session.dart';
@@ -24,6 +26,28 @@ void expectGrowsOnly(String answer) {
 }
 
 void main() {
+  testWidgets('读出来的整段直接显示，只有正在写的逐组淡入', (tester) async {
+    Future<double> faintest(String text, {required bool streaming}) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: rucTheme(Brightness.light),
+        home: StreamingText(text: text, streaming: streaming, style: const TextStyle(color: Color(0xFF000000), fontSize: 15)),
+      ));
+      var least = 1.0;
+      for (final rich in tester.widgetList<RichText>(find.byType(RichText))) {
+        rich.text.visitChildren((span) {
+          if (span is TextSpan && span.text != null) least = min(least, span.style?.color?.a ?? 1);
+          return true;
+        });
+      }
+      return least;
+    }
+
+    await faintest('', streaming: false);
+    expect(await faintest('一共三位，都是今年入职的。', streaming: false), 1);
+    expect(await faintest('一共三位，都是今年入职的。还有', streaming: true), lessThan(1));
+    await tester.pumpAndSettle();
+  });
+
   group('解析', () {
     test('加粗、链接、普通文字', () {
       final blocks = parseAnswer('已提交，**审核需 3 天**。详见[办事指南](https://service.ruc.edu.cn/a)。');

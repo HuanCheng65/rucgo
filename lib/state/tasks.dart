@@ -26,13 +26,17 @@ import '../agent/long_work.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
+import '../agent/tasks/task_result.dart';
 import '../agent/tasks/task_runner.dart';
 import '../agent/tasks/task_store.dart';
+import '../agent/tasks/task_wakes.dart';
 import '../agent/code_mode.dart' show loadCodeRuntime;
+import '../agent/views.dart' show ViewItem;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../agent/prompt.dart' show serviceContext;
 import '../agent/tool.dart';
+import '../agent/tools/tasks.dart' show taskDoneName, taskNextName, taskUpdateName;
 import '../agent/tools/todo.dart' show WorkStep, WorkSteps, todoName;
 import '../plugins/agent_services.dart';
 import '../plugins/kernel.dart' show Plugin;
@@ -94,11 +98,29 @@ class TaskChanges extends ChangeNotifier {
 
 final taskChangesProvider = Provider<TaskChanges>((ref) => TaskChanges(), name: 'taskChanges');
 
-/// 全部任务，自动任务页与任务对话用。改了任务的地方作废它。
+/// 会定时办理的任务，自动任务页与任务对话用。改了任务的地方作废它。
 final tasksProvider = FutureProvider.autoDispose<List<AgentTask>>(
-  (ref) async => [for (final t in await ref.watch(taskStoreProvider).all()) if (!t.spawned) t],
+  (ref) async => [for (final t in await ref.watch(taskStoreProvider).all()) if (!t.spawned || t.wakes.isNotEmpty) t],
   name: 'tasks',
 );
+
+/// 任务 [id] 下一次什么时候接着办：Remi 自己定的带着原因。没有下一次的为空。
+final taskUpcomingProvider = FutureProvider.autoDispose.family<({DateTime at, String? reason})?, String>((ref, id) async {
+  final all = ref.watch(runningTasksProvider);
+  final busy = all.busy(id);
+  final changes = ref.watch(taskChangesProvider);
+  void changed() => ref.invalidateSelf();
+  void ran() => all.busy(id) == busy ? null : ref.invalidateSelf();
+  changes.addListener(changed);
+  all.addListener(ran);
+  ref.onDispose(() {
+    changes.removeListener(changed);
+    all.removeListener(ran);
+  });
+  final task = await ref.watch(taskStoreProvider).get(id);
+  final at = task == null ? null : TaskRunner.upcoming(task);
+  return at == null ? null : (at: at, reason: task!.next?.at == at ? task.next!.reason : null);
+}, name: 'taskUpcoming');
 
 /// 自动任务页的设置。
 class TaskSettings {
@@ -241,17 +263,25 @@ Future<void> tellTask(
 const taskKind = 'task';
 const generalKind = 'general';
 
-/// 办这个任务的是哪一种 Agent。两种都是 Remi 单独办事，自动任务多 task_note、task_done。
+/// 办这个任务的是哪一种 Agent。两种办法一样，差别只在谁起的头。
 String agentTypeOf(AgentTask task) => task.spawned ? generalKind : taskKind;
 
 /// 正在后台办的一件：办到哪一步，用户又说了什么。
 class RunningTask extends ChangeNotifier {
   RunningTask(this.task, this.line, {AgentMessage? message})
-      : words = [?message?.words],
+      : woken = message == null,
+        words = [?message?.words],
         files = [...?message?.files];
 
   final AgentTask task;
   final AgentLine line;
+
+  /// 到了时间、有了新记录自己醒来的，没有人说话。
+  final bool woken;
+
+  /// 从什么时候开始办的；还没开始为空。
+  DateTime? get since => _since;
+  DateTime? _since;
 
   /// 引起这一次的、途中又说的用户原话，与随它们来的文件。
   final List<UserWords> words;
@@ -263,6 +293,10 @@ class RunningTask extends ChangeNotifier {
   /// 这一次的过程与正在写的回答；还没开始为空。
   ReplyTurn? get reply => _reply;
   ReplyTurn? _reply;
+
+  /// 这一次交出去的、改过的结果，按路径：正改到哪了。
+  Map<String, String> get results => _results;
+  Map<String, String> _results = const {};
 
   final _stopping = Completer<void>();
 
@@ -365,20 +399,74 @@ class RunningTasks extends ChangeNotifier {
   }
 }
 
-/// 停下正在办的自动任务。
+/// 停下到了时间正在办的。
 void stopTasks(ProviderContainer c) {
   for (final running in [...c.read(runningTasksProvider).all]) {
-    if (!running.task.spawned) running.stop();
+    if (running.woken || !running.task.spawned) running.stop();
   }
 }
 
 final runningTasksProvider = Provider<RunningTasks>((ref) => RunningTasks(), name: 'runningTasks');
 
+/// 任务 [id] 的结果各版，见 [taskResults]。办起来、办完、撤销以后重新读。
+final taskResultsProvider = FutureProvider.autoDispose.family<TaskResults, String>((ref, id) async {
+  final all = ref.watch(runningTasksProvider);
+  final busy = all.busy(id);
+  void changed() => all.busy(id) == busy ? null : ref.invalidateSelf();
+  all.addListener(changed);
+  ref.onDispose(() => all.removeListener(changed));
+  return taskResults(await ref.watch(taskStoreProvider).log(id));
+}, name: 'taskResults');
+
+/// 撤销结果的最后一次修改。正在办的不能撤。
+Future<void> undoTaskResult(WidgetRef ref, String id) async {
+  if (ref.read(runningTasksProvider).busy(id)) return;
+  await ref.read(taskStoreProvider).append(id, TaskResultUndoneEntry(ref.read(assistantClockProvider)()));
+  ref.invalidate(taskResultsProvider(id));
+}
+
+/// 开始办以前，工作区里的结果照记录 [log] 写回去：用户撤销过的、直接发出来没有存成文件的。返回每一份现在的样子。
+Future<Map<String, TaskResult>> restoreResults(List<TaskLogEntry> log, ChatWorkspace workspace) async {
+  final docs = {for (final d in taskResults(log).docs) d.path: d};
+  final undone = log.lastIndexWhere((e) => e is TaskResultUndoneEntry) > log.lastIndexWhere((e) => e is TaskMessagesEntry);
+  for (final d in docs.values) {
+    if (undone || workspace.fileAt(d.path) == null) await workspace.putText(d.path, d.text);
+  }
+  return docs;
+}
+
+/// 改过的全文记进任务记录。[found] 是这一次查到的，标注的来源从里面找。
+Future<void> keepResults(
+  TaskStore store,
+  String task,
+  Map<String, TaskResult> before,
+  Map<String, String> changed, {
+  required DateTime at,
+  required Map<String, ViewItem> found,
+}) async {
+  for (final MapEntry(key: path, value: text) in changed.entries) {
+    final items = {...?before[path]?.sources, ...found};
+    await store.append(task, TaskResultEntry(at, path: path, text: text, sources: citedItems(text, items)));
+  }
+}
+
+/// 与 [before] 相比改过的结果，按路径；[handed] 是新交出去的。
+Future<Map<String, String>> changedResults(ChatWorkspace workspace, Map<String, TaskResult> before, [Set<String> handed = const {}]) async => {
+  for (final path in {...before.keys, ...handed})
+    if (await workspace.readText(path) case final text? when text.trim().isNotEmpty && text != before[path]?.text) path: text,
+};
+
+/// 用户看过、满意了。
+Future<void> reviewTask(WidgetRef ref, String id) async {
+  await ref.read(taskStoreProvider).append(id, TaskReviewedEntry(ref.read(assistantClockProvider)()));
+  ref.invalidate(taskResultsProvider(id));
+}
+
 Future<AgentRecord?> _agentOf(ProviderContainer c, AgentTask task) =>
     c.read(agentsProvider).latest(agentTypeOf(task), task.id);
 
 /// 结果发给上级。主对话里说的是哪一次，编号由任务与那一刻定。
-Future<MessageReceipt?> _report(ProviderContainer c, AgentTask task, TaskRunEntry entry, ChildOutcome outcome) => _toParent(
+Future<MessageReceipt?> _report(ProviderContainer c, AgentTask task, TaskRunEntry entry, ChildOutcome outcome, {String? result}) => _toParent(
   c,
   task,
   outcome,
@@ -387,12 +475,13 @@ Future<MessageReceipt?> _report(ProviderContainer c, AgentTask task, TaskRunEntr
   run: entry.at,
   options: entry.options,
   files: entry.files,
+  report: result == null ? '' : resultReport(result, name: task.name),
 );
 
 /// 途中发来的一条：上级告诉用户的，也发通知。
 Future<void> _update(ProviderContainer c, TaskOutlet outlet, AgentTask task, ToldMessage message, {required String key, required bool waited}) async {
   final text = message.text;
-  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: message.files);
+  final heard = await _toParent(c, task, ChildOutcome.update, text, key: key, files: [for (final f in message.files) if (!isReadable(f)) f]);
   if (heard != null && heard.said == null) return;
   await outlet.notify(TaskNotice(task: task, title: task.name, body: heard?.said ?? briefOf(text), inChat: heard != null, waited: waited));
 }
@@ -406,6 +495,7 @@ Future<MessageReceipt?> _toParent(
   DateTime? run,
   List<String> options = const [],
   List<String> files = const [],
+  String report = '',
 }) async {
   try {
     final agent = await _agentOf(c, task);
@@ -417,7 +507,7 @@ Future<MessageReceipt?> _toParent(
         at: c.read(assistantClockProvider)(),
         text: text,
         key: key,
-        part: ChildPart(kind: agent.type, id: task.id, name: task.name, outcome: outcome, agent: agent.id, run: run, files: files),
+        part: ChildPart(kind: agent.type, id: task.id, name: task.name, outcome: outcome, agent: agent.id, run: run, files: files, report: report),
         options: options,
       ),
     );
@@ -438,13 +528,18 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n, 
     runAgent: (task, block) => _runAgent(container, outlet, telling, task, block, l10n),
     tellAgent: (task, block, message, pressed) =>
         _runAgent(container, outlet, telling, task, block, l10n, message: message, pressed: pressed, onSeen: onSeen),
-    start: (task) => container.read(agentsProvider).start(
-      AgentRequest(type: agentTypeOf(task), name: task.name, subject: task.id, words: task.instruction),
-    ),
+    // 一直是同一个 Agent，主对话记得的编号才一直能用。以前没有上级的重新启动一个，现在也许有了。
+    start: (task) async => switch (await _agentOf(container, task)) {
+      final agent? when agent.reports => agent,
+      _ => await container.read(agentsProvider).start(
+        AgentRequest(type: agentTypeOf(task), name: task.name, subject: task.id, words: task.instruction),
+      ),
+    },
     agentOf: (task) => _agentOf(container, task),
     telling: telling,
     onSettled: container.read(runningTasksProvider)._settled,
-    report: (task, entry, outcome) => _report(container, task, entry, outcome),
+    busy: container.read(runningTasksProvider).busy,
+    report: (task, entry, outcome, {result}) => _report(container, task, entry, outcome, result: result),
     notify: outlet.notify,
     budget: PrefsTaskBudget(prefs),
     now: clock,
@@ -480,13 +575,18 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
   return outlook == null ? null : classEndAt(classSpans(outlook.days), at);
 }
 
-/// 任务对话是哪一种 Agent、另外要装什么：由办它的 Agent 有没有上级定。前台后台一样，前缀缓存才接得上；
+/// 任务对话另外要装什么：由办它的 Agent 有没有上级定。前台后台一样，前缀缓存才接得上；
 /// [line] 与接着办的 [history] 只有后台正在办的那份有。
-({String profile, List<Plugin> plugins}) taskConversation(AgentTask task, AgentRecord? agent, {AgentLine? line, List<ChatMessage> history = const []}) => (
-  profile: task.spawned ? ProfilesPlugin.general : ProfilesPlugin.task,
+({String profile, List<Plugin> plugins}) taskConversation(AgentRecord? agent, {AgentLine? line, List<ChatMessage> history = const []}) => (
+  profile: ProfilesPlugin.task,
+  // 先装的后改提示，它的那段才排在前面。
   plugins: [
-    if (agent?.reports ?? false) AgentReportsPlugin(line),
-    if (task.spawned) LongWorkPlugin.of(history),
+    if (agent?.reports ?? false) ...[
+      AgentReportsPlugin(line, keeps: true),
+      TaskWakesPlugin(reports: true),
+      LongWorkPlugin.of(history),
+    ] else
+      TaskWakesPlugin(reports: false),
   ],
 );
 
@@ -495,14 +595,11 @@ Future<DateTime?> _classEnd(ProviderContainer c, DateTime at) async {
 PromptInput taskPromptInput(SiteDirectory directory, DateTime now, {bool mail = false}) =>
     PromptInput(directory: directory, now: now, mail: mail);
 
-/// Remi 能读的邮箱：用户接了、允许 Remi 读的才有。[task] 是任务对话的：自动任务不读邮件，主对话启动的
-/// 与主对话一样。
+/// Remi 能读的邮箱：用户接了、允许 Remi 读的才有。
 Future<MailDesk?> remiMail({
   required Future<List<MailAccount>> Function() accounts,
   required MailDesk Function() desk,
-  AgentTask? task,
 }) async {
-  if (task != null && !task.spawned) return null;
   try {
     return (await accounts()).any((a) => a.remi) ? desk() : null;
   } on Object {
@@ -554,7 +651,7 @@ Future<TaskRunResult> _runAgent(
   final waited = message != null;
   final line = AgentLine(
     since: since,
-    bookkeeping: const {'task_note', 'task_done', todoName},
+    bookkeeping: const {taskNextName, taskUpdateName, taskDoneName, todoName},
     onUpdate: (message, nth) => telling.add(
       _update(
         c,
@@ -594,9 +691,7 @@ Future<TaskRunResult> _run(
   if (!llm.complete) throw StateError('助手的模型服务没有设置完整');
   final store = c.read(taskStoreProvider);
   final clock = c.read(assistantClockProvider);
-  final now = clock();
-  // 每次唤醒是一个新的 Agent：以前的过程不带。随这一遍的第一条一起记，没跑成的不留痕迹。
-  var fresh = message == null;
+  final now = running._since = clock();
   final log = await store.log(task.id);
   final agent = await _agentOf(c, task);
   final linked = agent?.reports ?? false;
@@ -612,23 +707,18 @@ Future<TaskRunResult> _run(
 
   final writer = ChatLogWriter(
     kind: LoggedChat.messagesOnly,
-    append: (entry) {
-      if (fresh) writes.add(store.append(task.id, TaskCompactedEntry(now, const [])));
-      fresh = false;
-      writes.add(store.append(task.id, entry));
-    },
+    append: (entry) => writes.add(store.append(task.id, entry)),
   );
   late final AgentThread thread;
   thread = AgentThread(now: clock, onAdded: (event) => writer.write(thread.log, event));
   final app = c.read(pluginKernelProvider);
-  final history = fresh ? const <ChatMessage>[] : taskHistory(log);
+  final history = taskHistory(log);
   running.unfinished = WorkSteps.unfinished(history);
-  final conversation = taskConversation(task, agent, line: line, history: history);
+  final conversation = taskConversation(agent, line: line, history: history);
   final kernel = thread.open(app, conversation.profile, plugins: () => conversation.plugins);
   final mail = await remiMail(
     accounts: () => c.read(mailAccountsProvider.future),
     desk: () => c.read(mailDeskProvider),
-    task: task,
   );
   final services = await taskServices(() => c.read(mcpServersProvider.future), () => c.read(mcpHubProvider));
   await warmHooks(app, agentPromptSession);
@@ -670,6 +760,26 @@ Future<TaskRunResult> _run(
     apps: UserApps.sourceMounts,
     skills: prompt.skills,
   );
+  // 结果以记录为准：用户撤销过的、直接发出来没有存成文件的，先照记录写回去。
+  final before = linked ? await restoreResults(log, workspace) : const <String, TaskResult>{};
+
+  /// 这一次交出去的、改过的结果，按路径。
+  Future<Map<String, String>> changed() async => linked
+      ? await changedResults(workspace, before, {for (final p in line.handed) if (isReadable(p)) fullPath(p)})
+      : const {};
+
+  // 记录里、结果里用过的编号不再发：标注才指得回原来的来源。
+  final refs = RefTable();
+  for (final m in history) {
+    refs.skipPast(m.content);
+  }
+  for (final d in before.values) {
+    refs.skipPast(d.text);
+  }
+  // 压缩掉的过程里用过的，页面上以前的结论还在标注它们。
+  for (final e in log.whereType<TaskRunEntry>()) {
+    refs.skipPast(e.sources.keys.join(' '));
+  }
   final box = ToolBox(
     prompt.tools,
     deferred: [...prompt.deferred, ...services.tools],
@@ -679,7 +789,7 @@ Future<TaskRunResult> _run(
     kernel: kernel,
     context: ToolContext(
       data: c.read(assistantDataProvider)(l10n.campusMain),
-      refs: RefTable(),
+      refs: refs,
       now: now,
       tasks: store,
       auth: auth.store,
@@ -687,7 +797,8 @@ Future<TaskRunResult> _run(
       said: texts,
       words: words,
       outbox: linked ? line : null,
-      mail: mail,
+      mail: message == null ? null : mail,
+      mailClosed: message == null && mail != null ? mailClosedOnWake : null,
       taskId: task.id,
       images: images,
       places: c.read(placeSourceProvider),
@@ -715,6 +826,7 @@ Future<TaskRunResult> _run(
     return messages;
   }
 
+  var results = const <String, String>{};
   try {
     await for (final event in thread.run(
       model: c.read(chatModelFactoryProvider)(llm),
@@ -722,6 +834,7 @@ Future<TaskRunResult> _run(
       tools: box,
       cancelled: running._stopping.future,
       window: () => c.read(modelWindowsProvider).of(llm),
+      restAt: message == null ? taskRestAt : null,
       withReasoning: llm.echoesReasoning,
       images: images,
       incoming: incoming,
@@ -735,6 +848,7 @@ Future<TaskRunResult> _run(
         line.onStep(call.name);
       }
       thread.apply(event, retryable: box.retryable);
+      if (event is StepFinished) running._results = await changed();
       running._show(() => thread.turns.last as ReplyTurn, soon: event is! AgentText && event is! AgentReasoning);
       if (event case AgentAsked(:final callId) when !linked) {
         // 后台没人回答：这次调用当场收尾，问题写给用户，用户在任务对话里回答。
@@ -753,6 +867,10 @@ Future<TaskRunResult> _run(
       }
     }
   } finally {
+    // 停下的、出错的也记：接着办时还是同一份。
+    results = await changed();
+    final found = thread.turns.whereType<ReplyTurn>().lastOrNull?.items;
+    await keepResults(store, task.id, before, results, at: clock(), found: found ?? const {});
     workspace.dispose();
     thread.close();
   }
@@ -762,16 +880,17 @@ Future<TaskRunResult> _run(
   // 停下来问的，前面发的都是途中的。
   if (ask != null) line.flush();
   final conclusion = line.last();
-  // 最后发的那一条就是完整的结果。
-  final result = (conclusion?.text ?? reply.text).trim();
+  // 结果另有一份的，消息里又写的全文不要。
+  final spoken = conclusion?.text ?? reply.text;
+  final told = (results.isEmpty ? spoken : briefOf(spoken)).trim();
   final trace = reply.trace.where((t) => t is! StepView || t.run != null).toList();
   final work = workParts(l10n, trace, from: running.unfinished);
   final did = work.isEmpty ? stepLines(l10n, trace) : [for (final w in work) ...w.lines];
   return TaskRunResult(
     // 后台的回答作为通知发出：建议那一行（界面上的按钮）已经不在里面。
     text: stripCites(reply.text).trim(),
-    written: result,
-    sources: citedItems(result, reply.items),
+    written: told,
+    sources: citedItems(told, reply.items),
     steps: [for (final s in did) (text: s.text, denied: s.denied)],
     work: [for (final w in work) (step: w.step, steps: w.lines.length)],
     calls: did.fold(0, (n, s) => n + s.count),
@@ -779,10 +898,12 @@ Future<TaskRunResult> _run(
     cards: records,
     acted: records.where((r) => r is BookedRecord || r is DoneRecord).length,
     options: ask?.options,
-    message: linked && ask != null ? ask.question : conclusion == null ? null : stripCites(result),
-    files: conclusion?.files ?? const [],
+    message: linked && ask != null ? ask.question : conclusion == null ? null : stripCites(told),
+    // 能直接阅读的在页面上，不再当文件列出来。
+    files: [for (final f in conclusion?.files ?? const <String>[]) if (!isReadable(f)) f],
     given: running.files,
     stopped: reply.status == ReplyStatus.stopped,
+    result: results.values.firstOrNull,
     updates: line.updates,
     heard: heard,
   );

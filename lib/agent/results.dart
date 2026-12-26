@@ -141,6 +141,8 @@ sealed class StepTopic {
       'evaluationSubmit' => const EvaluationSubmitTopic(),
       'taskCreate' => TaskCreateTopic(s('name')),
       'taskNote' => const TaskNoteTopic(),
+      'taskUpdate' => const TaskUpdateTopic(),
+      'taskNext' => const TaskNextTopic(),
       'taskDone' => const TaskDoneTopic(),
       'taskCancel' => TaskCancelTopic(listing: b('listing')),
       'mailSearch' => MailSearchTopic(s('query')),
@@ -643,7 +645,23 @@ class TaskCreateTopic extends StepTopic {
   Map<String, Object?> toJson() => {'k': 'taskCreate', 'name': ?name};
 }
 
-/// 自动任务的对话里，Remi 给下一次的自己记一句。
+/// 修改了一个任务的时间或要求。
+class TaskUpdateTopic extends StepTopic {
+  const TaskUpdateTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskUpdate'};
+}
+
+/// 任务自己的对话里，Remi 定下一次什么时候接着办。
+class TaskNextTopic extends StepTopic {
+  const TaskNextTopic();
+
+  @override
+  Map<String, Object?> toJson() => {'k': 'taskNext'};
+}
+
+/// 自动任务的对话里，Remi 给下一次的自己记一句。只有以前的记录里有。
 class TaskNoteTopic extends StepTopic {
   const TaskNoteTopic();
 

@@ -75,9 +75,9 @@ class ChatMessages extends ConsumerWidget {
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             child: ResultCard(card: card),
           ),
-        TaskRunTurn(:final entry, :final cards) => Padding(
+        TaskRunTurn(:final task, :final entry, :final cards) => Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: TaskRunView(entry: entry, cards: cards),
+            child: TaskRunView(task: task, entry: entry, cards: cards, fileAt: item.fileAt, nav: item.nav),
           ),
         final ReplyTurn reply => ChatReply(
             reply: reply,

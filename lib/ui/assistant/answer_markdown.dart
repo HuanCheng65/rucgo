@@ -9,6 +9,7 @@ library;
 import 'package:markdown/markdown.dart' as md;
 
 import '../../agent/citations.dart';
+import '../../agent/views.dart' show TextSegment, splitAnswer;
 
 /// 一段同样式的文字，或一处来源标注。
 class AnswerRun {
@@ -363,3 +364,9 @@ String _withoutOpenTable(String s) {
   if (!closed && lines[end - 1].trim() == '|') return lines.take(end - 1).map((l) => '$l\n').join();
   return s;
 }
+
+/// 整篇回答或文档去掉标签与标记，只留文字。
+String plainText(String body) => answerText([
+      for (final part in splitAnswer(body))
+        if (part case TextSegment(:final text)) text,
+    ].join('\n'));

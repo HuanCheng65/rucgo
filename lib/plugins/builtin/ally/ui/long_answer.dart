@@ -15,14 +15,8 @@ import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart' show AnswerParts;
 import '../../../../ui/assistant/citation_views.dart' show SourcesRow;
 
-/// 去掉标签与标记，只留文字。
-String _plain(String body) => answerText([
-      for (final part in splitAnswer(body))
-        if (part case TextSegment(:final text)) text,
-    ].join('\n'));
-
 /// 长按卡片选「复制」得到的：整份内容，卡片上只露出开头。
-String longCopy(LongAnswer long) => '${long.title}\n\n${_plain(long.body)}';
+String longCopy(LongAnswer long) => '${long.title}\n\n${plainText(long.body)}';
 
 /// 长内容收成的卡片：标题与开头几行，往下渐隐。
 class LongCard extends StatelessWidget {
@@ -40,7 +34,7 @@ class LongCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final preview = _plain(body);
+    final preview = plainText(body);
     return Semantics(
       button: true,
       child: ValueListenableBuilder(

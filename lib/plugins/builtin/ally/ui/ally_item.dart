@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../agent/agents.dart';
 import '../../../../agent/citations.dart';
 import '../../../../agent/long_answer.dart';
+import '../../../../agent/tasks/task_result.dart' show TaskResult, resultReport;
 import '../../../../agent/quoted.dart';
 import '../../../../agent/results.dart';
 import '../../../../agent/speech.dart';
@@ -26,6 +27,7 @@ import '../../../../ui/assistant/chat/chat_item.dart';
 import '../../../../ui/assistant/chat/chat_motion.dart' show Staggered;
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/chat/made_file.dart';
+import '../../../../ui/assistant/spawned_page.dart' show resultRow;
 import '../../../../ui/assistant/child_looks.dart';
 import '../../../../ui/assistant/child_views.dart';
 import '../../../../ui/assistant/citation_views.dart' show showSources;
@@ -395,27 +397,25 @@ class AllyItem extends ConsumerWidget {
           options: message.options,
           quoted: (text) => QuotedMessage(text, name: one?.name, agent: one?.agent),
           // 接着说同一件事的不再写名字。
-          // 有结果卡片的，卡片上写着是什么。
-          name: i > 0 || one == null || one.report.isNotEmpty || _childOf(before)?.subject == one.subject ? null : one.name,
+          name: i > 0 || one == null || _childOf(before)?.subject == one.subject ? null : one.name,
           onName: look == null ? null : open,
           onTrace: look == null ? null : () => open(context),
           card: true,
         ),
       for (final part in reply.children) ...[
-        if (longAnswer(part.report) case final long?)
+        // 结果一份一行，与文件在同一张卡里，点哪份开哪份。
+        if (_docs(ref, part) case final docs when docs.isNotEmpty)
           _long(
             'report ${part.subject}',
-            BubbleActions(
-              onReply: _quote(QuotedMessage(long.title, name: part.name, agent: part.agent)),
-              copy: longCopy(long),
-            ),
-            LongCard(
-              title: long.title,
-              body: long.body,
-              onTap: (card) => childLookOf(ref, part.kind)?.open(card, ref, part),
-            ),
-          ),
-        if (_files(ref, part) case final files when files.isNotEmpty)
+            docs.length > 1
+                ? BubbleActions.none
+                : BubbleActions(
+                    onReply: _quote(QuotedMessage(docs.single.title, name: part.name, agent: part.agent)),
+                    copy: docs.single.copy,
+                  ),
+            MadeFiles(_files(ref, part), docs: [for (final d in docs) d.row]),
+          )
+        else if (_files(ref, part) case final files when files.isNotEmpty)
           _aside('files ${part.subject}', Padding(padding: remiInset, child: MadeFiles(files))),
         _Job(key: ValueKey(part.subject), part: part, isLatest: isLatest, jobKey: jobKey, told: part.outcome != ChildOutcome.started),
       ],
@@ -430,6 +430,19 @@ class AllyItem extends ConsumerWidget {
       if (item.onAnswer != null && one != null && look?.resume != null && isLatest(one.subject))
         _Resume(part: one, look: look!),
     ]);
+  }
+
+  /// 这件事现在一共有哪几份结果，都放在最后那一条下面。还没读出来时先用消息里带的那份。
+  List<({String title, String copy, MadeDoc row})> _docs(WidgetRef ref, ChildPart part) {
+    if (part.report.isEmpty || !isLatest(resultSubject(part))) return const [];
+    final look = childLookOf(ref, part.kind);
+    final saved = switch (look?.results) { final results? => ref.watch(results(part.id))?.docs ?? const <TaskResult>[], null => const <TaskResult>[] };
+    ({String title, String copy, MadeDoc row}) doc(String text, String? path) {
+      final row = resultRow(text, name: part.name, open: (row) => look?.openResult?.call(row, ref, part, path));
+      return (title: row.title, copy: resultReport(text, name: part.name), row: row);
+    }
+
+    return saved.isEmpty ? [doc(part.report, null)] : [for (final d in saved) doc(d.text, d.path)];
   }
 
   /// 这一条交来的文件，后来又改过的只留在最后那一条。

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/agents.dart';
+import '../../agent/tasks/task_result.dart' show TaskResults;
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
@@ -31,6 +32,8 @@ class ChildLook {
     this.progress = false,
     this.resume,
     this.fileAt,
+    this.results,
+    this.openResult,
   });
 
   /// 同 [AgentKind.id]。
@@ -62,6 +65,12 @@ class ChildLook {
 
   /// 它交给用户的文件（[ChildPart.files]）在哪。
   final File? Function(WidgetRef ref, String id, String path)? fileAt;
+
+  /// 它的结果现在的样子。读出来以前是空值，先用消息里带的那份（[ChildPart.report]）。
+  final ProviderListenable<TaskResults?> Function(String id)? results;
+
+  /// 打开其中一份结果；还没读出来的不给路径，打开最近的那份。
+  final void Function(BuildContext context, WidgetRef ref, ChildPart part, String? path)? openResult;
 }
 
 String _kind(ChildLook look) => look.kind;
@@ -181,7 +190,8 @@ String childStatus(L10n l10n, ChildNow now) => switch (now.stage) {
     null => l10n.jobWorking,
   },
   ChildStage.asking => l10n.jobAsking,
-  ChildStage.done => l10n.jobDone,
+  // 办完了由 Remi 说，说了以后这一行只是入口。
+  ChildStage.done => now.telling ? l10n.jobTelling : '',
   ChildStage.stopped => l10n.jobStopped,
   ChildStage.failed => l10n.jobFailed,
 };
@@ -234,7 +244,7 @@ class ChildProgress extends ConsumerWidget {
                       ),
                     ),
                   )
-                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), onTap: open);
+                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), live: now?.telling ?? false, onTap: open);
           },
         ),
       ),
@@ -243,10 +253,13 @@ class ChildProgress extends ConsumerWidget {
 }
 
 class _ChildLine extends StatelessWidget {
-  const _ChildLine({required this.name, required this.status, required this.onTap});
+  const _ChildLine({required this.name, required this.status, required this.onTap, this.live = false});
 
   final String name;
   final String status;
+
+  /// 状态写的是正在做的事：有光扫过。
+  final bool live;
   final VoidCallback onTap;
 
   @override
@@ -271,8 +284,11 @@ class _ChildLine extends StatelessWidget {
                   Flexible(
                     child: Text(name, style: style.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  const SizedBox(width: Gap.s - 2),
-                  Text(status, style: style.copyWith(color: c.textTertiary)),
+                  if (status.isNotEmpty) const SizedBox(width: Gap.s - 2),
+                  if (live)
+                    RucShimmerText(status, style: style, base: c.textTertiary, highlight: c.textPrimary)
+                  else
+                    Text(status, style: style.copyWith(color: c.textTertiary)),
                   Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
                 ],
               ),

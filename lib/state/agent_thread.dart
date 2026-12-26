@@ -88,6 +88,7 @@ class AgentThread {
     required Future<void> cancelled,
     bool newQuestion = true,
     Future<int> Function()? window,
+    int? restAt,
     bool withReasoning = true,
     ImageSupport? images,
     List<AgentMessage> Function()? incoming,
@@ -102,6 +103,7 @@ class AgentThread {
       cancelled: cancelled,
       newQuestion: newQuestion,
       window: window,
+      restAt: restAt,
       withReasoning: withReasoning,
       images: images,
       incoming: incoming == null

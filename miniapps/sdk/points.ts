@@ -1356,6 +1356,8 @@ export interface Replaceable {
   'remi.tools.booking_cancel': true;
   /** Remi 的工具：建定时或有新记录时运行的自动任务。 */
   'remi.tools.task_create': true;
+  /** Remi 的工具：修改任务的时间和要求。 */
+  'remi.tools.task_update': true;
   /** Remi 的工具：取消自动任务。 */
   'remi.tools.task_cancel': true;
   /** Remi 的工具：开始制作迷你应用。 */

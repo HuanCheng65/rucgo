@@ -24,9 +24,15 @@ const _maxHeight = 420.0;
 
 /// 一起交来的几份：图片一张一张显示，其余的排进同一张卡。
 class MadeFiles extends StatelessWidget {
-  const MadeFiles(this.files, {super.key});
+  const MadeFiles(this.files, {super.key, this.docs = const [], this.color});
 
   final List<File> files;
+
+  /// 能在页面上直接阅读的几份文档，排在文件前面，同一张卡。
+  final List<MadeDoc> docs;
+
+  /// 卡的底色；为空是 `surface`。
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -37,14 +43,71 @@ class MadeFiles extends StatelessWidget {
       spacing: Gap.xs,
       children: [
         for (final f in photos) MadeFile(f, key: ValueKey(f.path)),
-        if (others.length == 1)
-          MadeFile(others.single, key: ValueKey(others.single.path))
-        else if (others.isNotEmpty)
+        if (docs.length + others.length > 0)
           DecoratedBox(
-            decoration: ShapeDecoration(color: context.colors.surface, shape: rucShape(Radii.card)),
-            child: Column(children: [for (final f in others) MadeFile._row(f, key: ValueKey(f.path))]),
+            decoration: ShapeDecoration(color: color ?? context.colors.surface, shape: rucShape(Radii.card)),
+            child: Column(
+              children: [
+                for (final d in docs) _DocRow(d),
+                for (final f in others) MadeFile._row(f, key: ValueKey(f.path)),
+              ],
+            ),
           ),
       ],
+    );
+  }
+}
+
+/// 一份文档：标题、开头一句，点了打开。[MadeDoc.updated] 是刚改过，写「已更新」。
+typedef MadeDoc = ({String title, String preview, bool updated, void Function(BuildContext context) onTap});
+
+/// 与文件的一行同样大小、左右对齐。
+class _DocRow extends StatelessWidget {
+  const _DocRow(this.doc);
+
+  final MadeDoc doc;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final t = context.type;
+    return Semantics(
+      button: true,
+      child: RucPressScale(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => doc.onTap(context),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.l, Gap.m),
+            child: Row(
+              spacing: Gap.m,
+              children: [
+                Container(
+                  width: 40,
+                  height: 44,
+                  decoration: ShapeDecoration(color: const Color(0xFF7A736D), shape: rucShape(8)),
+                  child: const Icon(Icons.notes_rounded, size: 22, color: Colors.white),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(doc.title, style: t.rowTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      if (doc.preview.isNotEmpty) Text(doc.preview, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ],
+                  ),
+                ),
+                if (doc.updated)
+                  Text(
+                    L10n.of(context).jobResultUpdated,
+                    style: t.rowMeta.copyWith(color: c.positive, fontWeight: FontWeight.w600),
+                  ),
+                Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

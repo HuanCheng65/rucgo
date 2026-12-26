@@ -17,6 +17,7 @@ import 'package:rucgo/agent/tasks/task.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/agent/tasks/task_wakes.dart' show mailClosedOnWake;
 import 'package:rucgo/agent/tools/ask_user.dart';
 import 'package:rucgo/auth/topology.dart' show undergraduateSystem;
 import 'package:rucgo/design/theme.dart';
@@ -29,6 +30,8 @@ import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
 import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/mail/mail_account.dart';
+import 'package:rucgo/state/mail.dart';
 import 'package:rucgo/state/mcp.dart';
 import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/tasks.dart';
@@ -36,9 +39,11 @@ import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText, taskRows;
 import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/result_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
+import '../mail/fake_mail.dart';
 import '../support/reminders.dart';
 import '../voice/fake_voice.dart';
 import 'fake_data.dart';
@@ -62,6 +67,11 @@ class _Fixed extends AssistantConfigNotifier {
 
   @override
   Future<void> save(AssistantConfig config) async => state = AsyncData(config);
+}
+
+class _Mailbox extends MailAccountsNotifier {
+  @override
+  Future<List<MailAccount>> build() async => const [rucMail];
 }
 
 final _nav = TodayNav(openCard: () {}, openTimetable: () {});
@@ -196,7 +206,7 @@ void main() {
     expect(classTriggerText(zh, const ClassTrigger(after: true, minutes: 5, course: '数据结构')), '「数据结构」下课后 5 分钟');
   });
 
-  test('后台两次唤醒：每次从头开始，系统提示与工具一字不变；问用户的问题当场收尾', () async {
+  test('后台两次唤醒：接着同一段对话，系统提示与工具一字不变；问用户的问题当场收尾', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
     final model = ScriptedModel([
@@ -219,8 +229,11 @@ void main() {
 
     final [a, b] = model.requests;
     String json(List<ChatMessage> ms) => jsonEncode([for (final m in ms) m.toJson(withReasoning: true)]);
-    expect(json([b.first]), json([a.first]));
-    expect(b, hasLength(2));
+    expect(json(b.sublist(0, a.length)), json(a));
+    expect(b, hasLength(a.length + 2));
+    expect(b[a.length].content, '立德 310 周五晚上还约不了，开放后再看。');
+    expect(a.first.content, contains('直接结束，不写回答'));
+    expect(b.last.content, isNot(contains('没有听过')));
     expect(b.last.content, startsWith('<task_run time="2026-12-03（周四）20:00" run="2">'));
     expect(model.toolCounts[0], model.toolCounts[1]);
 
@@ -257,6 +270,24 @@ void main() {
     final [first, second] = model.requests;
     expect(first.last.content, allOf(startsWith('<task_run '), endsWith('</task_run>\n<context>\n已接入的外部服务：天气服务\n</context>')));
     expect(second.last.content, allOf(contains('weather_forecast'), isNot(contains('weather_subscribe'))));
+  });
+
+  test('接了邮箱：自己醒来时工具都在，用到才说明为什么不能读', () async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final model = ScriptedModel([
+      [calls([('m1', 'mail_search', {'query': '报名'})])],
+      [const TextDelta('要读邮件，你回复后我再查。'), done],
+    ]);
+    final c = ProviderContainer(overrides: [
+      ..._overrides(store: store, clock: () => DateTime(2026, 12, 3, 8), model: model),
+      mailAccountsProvider.overrideWith(_Mailbox.new),
+      mailDeskProvider.overrideWith((ref) => deskOf(FakeMailClient(), const [rucMail])),
+    ]);
+    addTearDown(c.dispose);
+    await _runInBackground(c);
+    expect(model.toolNames.first, contains('mail_search'));
+    expect(model.requests[1].last.content, contains(mailClosedOnWake));
   });
 
   test('后台连接断了重发：断之前那半句不进通知', () async {
@@ -317,7 +348,7 @@ void main() {
         ]),
       ];
 
-  test('任务对话里的提问没人回答：下次唤醒从头开始，那次调用不留下', () async {
+  test('任务对话里的提问没人回答：下次唤醒接着办，那次调用补上没有回答', () async {
     final store = MemoryTaskStore();
     await store.put(_task());
     for (final e in asked()) {
@@ -332,10 +363,8 @@ void main() {
     await _runInBackground(c);
     final sent = model.requests.single;
     expect([for (final m in sent) m.role],
-        [ChatRole.system, ChatRole.user]);
-    final history = taskHistory(await store.log(_task().id));
-    expect([for (final m in history) m.role],
-        [ChatRole.user, ChatRole.assistant]);
+        [ChatRole.system, ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user]);
+    expect(sent[3].content, contains('用户没有回答'));
   });
 
   testWidgets('回答 Remi 的提问后出错：回答已记下，下一句话接在它后面', (tester) async {
@@ -361,6 +390,20 @@ void main() {
     history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
     expect([for (final m in history) m.role],
         [ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user, ChatRole.assistant]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('自动任务交过结果文件的：那一次下面一行一份，点开在结果页看', (tester) async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final at = DateTime(2026, 12, 3, 8);
+    await store.append(_task().id, TaskResultEntry(at, path: '/work/list.md', text: '# 本周讲座\n\n一共 2 场。'));
+    await store.append(_task().id, TaskRunEntry(at, run: 1, headline: '已查看', steps: const [], text: '这周有 2 场。'));
+    await _show(tester, AssistantPage(nav: _nav, task: _task().id), store: store);
+    expect(find.text('这周有 2 场。'), findsOneWidget);
+    await tester.tap(find.text('本周讲座'));
+    await _settle(tester);
+    expect(find.byType(ResultPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

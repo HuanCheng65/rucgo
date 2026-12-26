@@ -11,15 +11,17 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 
 import '../long_answer.dart';
+import '../sse.dart' show LlmError;
 import '../../events/event_log.dart';
 import '../../l10n/l10n.dart';
-import '../../net/http_client.dart' show SessionExpired;
+import '../../net/http_client.dart' show SessionExpired, isOffline;
 import '../agents.dart' show AgentMessage, AgentRecord, ChildOutcome, MessageReceipt;
 import '../tools/format.dart';
 import '../views.dart' show ViewItem;
 import 'task.dart';
 import 'task_chat.dart' show laterWords;
 import 'task_log.dart';
+import 'task_result.dart' show spokenNote;
 import 'task_store.dart';
 
 /// 一条要发的通知。[at] 不为空时排到那一刻（上课期间推迟到下课）。
@@ -81,6 +83,7 @@ class TaskRunResult {
     this.files = const [],
     this.given = const [],
     this.stopped = false,
+    this.result,
   });
 
   /// 直接写的话；什么都没说为空串。
@@ -124,6 +127,9 @@ class TaskRunResult {
   /// 用户叫停的。
   final bool stopped;
 
+  /// 这一次改过的结果全文，来源标注还在；没有改为空。
+  final String? result;
+
   /// 要用户处理的几张（待确认、要补的申请表）。
   int get pending => cards.where((c) => c is ConfirmRecord || c is ApplicationRecord).length;
 }
@@ -148,6 +154,7 @@ class TaskEnv {
     this.start,
     this.agentOf,
     this.onSettled,
+    this.busy,
     List<Future<void>>? telling,
   }) : telling = telling ?? [];
 
@@ -164,20 +171,24 @@ class TaskEnv {
   /// 那一步。
   final Future<TaskRunResult> Function(AgentTask task, String block, AgentMessage message, PressedStep? pressed)? tellAgent;
 
-  /// 每次唤醒启动一个新的 Agent，定下它的上级。为空是没有上级（测试）。
+  /// 办这个任务的 Agent：一直是同一个，还没有的启动一个、定下它的上级。为空是没有上级（测试）。
   final Future<AgentRecord> Function(AgentTask task)? start;
 
   /// 最近办这个任务的 Agent。
   final Future<AgentRecord?> Function(AgentTask task)? agentOf;
 
-  /// 主对话让办的一次记完了。
+  /// 办完的一次记完了。
   final void Function(String id, TaskRunEnd end)? onSettled;
+
+  /// 正在办这个任务。
+  final bool Function(String id)? busy;
 
   /// 正在告诉用户的。主对话可能要等正在答的那一问答完：不占着队列，这一遍结束前等完。
   final List<Future<void>> telling;
 
   /// 这一次的结果发给上级，上级看过以后返回；没有上级、上级不收的为空，直接通知用户。
-  final Future<MessageReceipt?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome)? report;
+  /// [result] 是这一次交来或改过的结果全文，有几份时是排在最前的，没有为空。
+  final Future<MessageReceipt?> Function(AgentTask task, TaskRunEntry entry, ChildOutcome outcome, {String? result})? report;
   final Future<void> Function(TaskNotice notice) notify;
   final TaskBudget budget;
   final DateTime Function() now;
@@ -238,6 +249,11 @@ class TaskRunner {
           final task = await _tidy(listed.id, sessions);
           if (task == null) continue;
           final now = env.now();
+          // 用户正在和它说话：过一会儿再看。
+          if (env.busy?.call(task.id) ?? false) {
+            later.add(TaskDue(task, now.add(const Duration(minutes: 1))));
+            continue;
+          }
           final at = _due(task, sessions);
           if (at != null && !at.isAfter(now)) {
             due.add(TaskDue(task, at));
@@ -293,8 +309,18 @@ class TaskRunner {
     return earliest;
   }
 
-  static DateTime? _due(AgentTask task, List<ClassSession>? sessions) =>
+  /// 用户定的下一次。
+  static DateTime? _timed(AgentTask task, List<ClassSession>? sessions) =>
       nextWake(task.wakes, task.lastWake ?? task.created, sessions);
+
+  /// 用户定的与 Remi 自己定的（[AgentTask.next]），哪个早算哪个。
+  static DateTime? _due(AgentTask task, List<ClassSession>? sessions) => switch ((_timed(task, sessions), task.next?.at)) {
+        (final a?, final b?) => a.isBefore(b) ? a : b,
+        (final a, final b) => a ?? b,
+      };
+
+  /// 下一次什么时候办，相对课表的算不出来。已经结束的为空。
+  static DateTime? upcoming(AgentTask task) => task.active ? _due(task, null) : null;
 
   /// 整理一个任务，返回照原话办、还在进行的。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
   Future<AgentTask?> _tidy(String id, List<ClassSession>? sessions, {bool replan = false}) async {
@@ -335,8 +361,8 @@ class TaskRunner {
           else
             await () async {
               final r = await env.events!.after(w.event, w.after ?? 0, filter: w.filter, limit: _eventLimit);
-              // 头一回读：从建任务那一刻起算。
-              final fresh = [for (final e in r.events) if (w.after != null || e.foundAt.isAfter(task.created)) e];
+              // 头一回读：从建任务、改时间那一刻起算。
+              final fresh = [for (final e in r.events) if (w.after != null || e.foundAt.isAfter(task.lastWake ?? task.created)) e];
               return (w.read(r.events.length < _eventLimit ? r.latest : r.events.last.id), fresh);
             }(),
       ];
@@ -349,6 +375,9 @@ class TaskRunner {
         final now = env.now();
         final read = await _read(task);
         final wakes = [for (final (w, _) in read) w];
+        final events = [for (final (_, found) in read) ...found];
+        final next = switch (task.next) { final n? when !n.at.isAfter(now) => n, _ => null };
+        final timed = switch (_timed(task, await env.classes())) { final at? => !at.isAfter(now), null => false };
         if (!await env.budget.available(now)) return _overBudget(task.copyWith(wakes: wakes), now);
         await env.budget.spend(now);
         final run = task.runs + 1;
@@ -362,18 +391,24 @@ class TaskRunner {
             now,
             run,
             due: due.at,
-            later: laterWords(log),
+            timed: timed,
+            next: next,
+            unheard: _unheard(task, log),
+            first: taskHistory(log).isEmpty,
             cards: unreportedCardNotes(log),
-            events: [for (final (_, events) in read) ...events],
-            linked: linked,
+            events: events,
           ),
         );
-        // 后台 Remi 可能记了笔记、结束了任务：在它写过的那份上改。
+        // 办的途中它自己、用户在主对话里都可能改过任务：在那一份上改。
         final after = await env.store.get(id) ?? task;
+        final rescheduled = after.lastWake != task.lastWake;
         await env.store.put(after.copyWith(
           runs: run,
-          lastWake: now,
-          wakes: wakes,
+          // 只是它自己定的那一次到了：用户定的时间不变。
+          lastWake: rescheduled || (next != null && !timed && events.isEmpty) ? null : now,
+          wakes: rescheduled ? null : wakes,
+          clearNext: next != null && after.next?.at == next.at,
+          clearNote: true,
           failures: 0,
           failureNoticed: false,
           pending: after.pending + result.pending,
@@ -381,9 +416,24 @@ class TaskRunner {
         if (result.text.isEmpty && result.message == null && result.cards.isEmpty && result.heard.isEmpty) return;
         final entry = _entry(result, now, run: run, late: _lateBy(task, due.at, now)?.inMinutes);
         await env.store.append(id, entry);
+        env.onSettled?.call(id, entry.end);
         if (_silent(result, linked: linked, waited: result.heard.isNotEmpty)) return;
-        _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty);
+        _tellUser(task, now, entry, _outcome(result), waited: result.heard.isNotEmpty, result: result.result);
       });
+
+  /// 用户说过、它的对话里还没有的：第一次办是全部原话，之后是用户在主对话里新提的、压缩时没有留下的。
+  /// 交办时已有的那些不算，要求写在交办的那条消息里。
+  static List<UserWords> _unheard(AgentTask task, List<TaskLogEntry> log) {
+    final heard = [for (final m in taskHistory(log)) m.content];
+    return [
+      for (final w in [
+        for (final w in task.instruction)
+          if (!task.spawned || w.at.isAfter(task.created)) w,
+        ...laterWords(log),
+      ])
+        if (!heard.any((text) => text.contains(w.text))) w,
+    ];
+  }
 
   TaskRunEntry _entry(TaskRunResult result, DateTime now, {required int run, UserWords? said, int? late}) => TaskRunEntry(
         now,
@@ -455,12 +505,14 @@ class TaskRunner {
         final linked = (await env.agentOf?.call(task))?.reports ?? false;
         final now = env.now();
         TaskRunEntry entry;
+        String? changed;
         var outcome = ChildOutcome.done;
         var silent = false;
         try {
+          final log = await env.store.log(id);
           final result = await ask(
             task,
-            taskTellBlock(message, cards: unreportedCardNotes(await env.store.log(id))),
+            taskTellBlock(message, cards: unreportedCardNotes(log), saved: linked ? spokenNote(log) : null),
             message,
             pressed,
           );
@@ -469,6 +521,7 @@ class TaskRunner {
           outcome = _outcome(result);
           silent = _silent(result, linked: linked, waited: message.words != null || result.heard.isNotEmpty);
           entry = _entry(result, now, run: after.runs, said: message.words);
+          changed = result.result;
         } on Exception catch (error) {
           outcome = ChildOutcome.failed;
           entry = TaskRunEntry(
@@ -476,7 +529,8 @@ class TaskRunner {
             run: task.runs,
             headline: env.l10n.taskRunFailed,
             steps: const [],
-            text: env.l10n.taskTellFailed(error is SessionExpired ? env.l10n.taskTellSignIn : '$error'),
+            text: env.l10n.taskTellFailed(_reason(error)),
+            error: '$error',
             ok: false,
             said: message.words,
             given: message.files,
@@ -488,15 +542,15 @@ class TaskRunner {
         } finally {
           env.onSettled?.call(id, entry.end);
         }
-        if (!silent) _tellUser(task, now, entry, outcome, waited: true);
+        if (!silent) _tellUser(task, now, entry, outcome, waited: true, result: changed);
   }
 
   /// 主对话说一遍，再发通知。
   ///
   /// 主对话收了的，通知写它说的那句；它觉得不用告诉用户的，也不通知。
-  void _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false}) {
+  void _tellUser(AgentTask task, DateTime now, TaskRunEntry entry, ChildOutcome outcome, {bool waited = false, String? result}) {
     final telling = () async {
-      final heard = await env.report?.call(task, entry, outcome);
+      final heard = await env.report?.call(task, entry, outcome, result: result);
       if (heard != null && heard.said == null) return;
       await _notice(
         task,
@@ -520,13 +574,27 @@ class TaskRunner {
     await env.notify(TaskNotice(task: task, title: task.name, body: env.l10n.taskInvalidBody));
   }
 
-  /// 额度用完：这一次跳过（记为醒过，当天不再试），当天只通知一次。
+  /// 额度用完：这一次跳过（记为醒过，当天不再试），当天只通知一次。它自己定的只有那一次，挪到第二天。
   Future<void> _overBudget(AgentTask task, DateTime now) async {
-    await env.store.put(task.copyWith(lastWake: now));
+    await env.store.put(task.copyWith(
+      lastWake: now,
+      next: switch (task.next) {
+        TaskNext(:final at, :final reason) when !at.isAfter(now) => TaskNext(DateTime(now.year, now.month, now.day + 1), reason),
+        _ => null,
+      },
+    ));
     if (await env.budget.noticed(now)) return;
     await env.budget.markNoticed(now);
     await env.notify(TaskNotice(task: task, title: env.l10n.taskBudgetTitle, body: env.l10n.taskBudgetBody));
   }
+
+  /// 没有办成的原因，写给用户的：App 自己出的错不写原文。
+  String _reason(Object error) => switch (error) {
+        SessionExpired() => env.l10n.taskTellSignIn,
+        LlmError(:final message) when message.isNotEmpty => env.l10n.taskModelFailed(message),
+        _ when isOffline(error) => env.l10n.stateOffline,
+        _ => env.l10n.taskAppFailed,
+      };
 
   /// 试了 [tries] 次都没办成：这一次不再办，告诉用户。会再醒的任务接连没办成时只说一回。
   Future<void> giveUp(TaskDue due, Object error, {required int tries}) => _serial(() async {
@@ -534,7 +602,14 @@ class TaskRunner {
         if (task == null || !task.active) return;
         final now = env.now();
         final wakes = [for (final (w, _) in await _read(task)) w];
-        final done = task.copyWith(runs: task.runs + 1, lastWake: now, wakes: wakes, failures: tries, failureNoticed: true);
+        final done = task.copyWith(
+          runs: task.runs + 1,
+          lastWake: now,
+          wakes: wakes,
+          clearNext: !(task.next?.at.isAfter(now) ?? true),
+          failures: tries,
+          failureNoticed: true,
+        );
         await env.store.put(done);
         final again = nextWake(wakes, now, await env.classes()) != null || wakes.any((w) => w is! AtWake);
         if (again && task.failureNoticed) return;
@@ -543,12 +618,14 @@ class TaskRunner {
           run: done.runs,
           headline: env.l10n.taskRunFailed,
           steps: const [],
-          text: again ? env.l10n.taskFailedText(tries, '$error') : env.l10n.taskFailedOnce(tries, '$error'),
+          text: again ? env.l10n.taskFailedText(tries, _reason(error)) : env.l10n.taskFailedOnce(tries, _reason(error)),
+          error: '$error',
           ok: false,
           options: again ? const [] : [env.l10n.taskTryAgain, env.l10n.taskLeaveIt],
           end: TaskRunEnd.failed,
         );
         await env.store.append(task.id, entry);
+        env.onSettled?.call(task.id, entry.end);
         _tellUser(task, now, entry, ChildOutcome.failed);
       });
 
@@ -643,24 +720,6 @@ class TaskRunner {
   }
 }
 
-/// 后台唤醒时的规则。只写在 `<task_run>` 里，不进系统提示：平时的对话用不上。
-final taskRules = _rules('''
-- 没有需要办理、也没有需要告诉用户的内容时，直接结束，不写回答。
-- 办理了，或查到需要告诉用户的内容时，写一两句纯文字结论，不用组件标签。它会作为通知发送。
-- 缺少信息时，在回答中一次问清，用户之后会回答。''');
-
-/// 有上级时的规则。怎么发消息写在系统提示的 `<agent>` 里。
-final linkedTaskRules = _rules('''
-- 没有需要办理、也没有需要告诉用户的内容时，直接结束，不发消息，也不写别的。''');
-
-String _rules(String telling) => '''
-App 在后台唤醒你执行一个自动任务。用户现在不在。
-- 任务原话是用户的要求，按它查询、判断和办理，核对方式与平时相同。用户撤销过的预约、选择了「暂不办理」的步骤不要再次办理。
-$telling
-- 下次需要知道的内容用 task_note 记录，如已预约的日期、已通知过的成绩。
-- 原话要办的事已经完成，或继续办理没有意义时，用 task_done 结束任务。
-- 用户在待确认卡片上按下「办理」后，会发来「办理：某一步」。重新查询一次，按同样的参数办理；情况有变化时照实际可行的办理，并说明哪里变了。''';
-
 /// 准时的任务晚了这么久才算晚。
 const _late = Duration(minutes: 3);
 
@@ -671,37 +730,53 @@ Duration? _lateBy(AgentTask task, DateTime? due, DateTime now) {
   return by < _late ? null : by;
 }
 
-/// 唤醒后台 Remi 的那条消息：此刻、第几次、任务的原话、上次的笔记。由代码写，格式固定。
-String taskRunBlock(AgentTask task, DateTime now, int run,
-        {DateTime? due, List<UserWords> later = const [], List<String> cards = const [], List<AppEvent> events = const [], bool linked = false}) =>
+/// 到了时间、有了新记录时叫它接着办的那条消息。由代码写，格式固定；怎么办写在系统提示的 `<wake>` 里。
+///
+/// [first] 是它的对话还空着，写上是什么事；[unheard] 是它还没见过的用户原话。[timed] 是到了用户定的时间，
+/// [next] 是到了它自己定的那一次。
+String taskRunBlock(
+  AgentTask task,
+  DateTime now,
+  int run, {
+  DateTime? due,
+  bool timed = true,
+  TaskNext? next,
+  bool first = false,
+  List<UserWords> unheard = const [],
+  List<String> cards = const [],
+  List<AppEvent> events = const [],
+}) =>
     [
       '<task_run time="${ymd(now)}（${weekdayName(now)}）${hm(now)}" run="$run">',
-      '任务：${task.name}',
-      if (_lateBy(task, due, now) case final late?)
-        '这个任务要准时开始，本该 ${ymd(due!)} ${hm(due)} 开始，晚了 ${late.inMinutes} 分钟。结论里说明晚了多久、对结果有没有影响。',
-      '原话：',
-      for (final w in task.instruction) _quote(w),
-      if (later.isNotEmpty) ...['用户后来又说过：', for (final w in later) _quote(w)],
-      describeEnd(task),
-      '上次笔记：${task.note ?? '无'}',
-      if (cards.isNotEmpty) ...['上次唤醒以后，用户在卡片上的操作：', for (final c in cards) '- $c'],
+      if (first) '任务：${task.name}',
+      if (unheard.isNotEmpty) ...['用户原话：', for (final w in unheard) _quote(w)],
+      if (timed) '原因：到了用户定的时间（${_wakeTimes(task.wakes)}）',
+      if (next != null) '原因：你上次定的，${next.reason}',
       if (events.isNotEmpty) ...[
-        '本次唤醒的原因是有新记录（流水金额单位为分，支出为负）：',
+        '原因：有新记录（流水金额单位为分，支出为负）：',
         for (final e in events)
           '- ${eventWhat[e.kind] ?? e.kind}：${jsonEncode({'at': '${ymd(e.at)} ${hm(e.at)}', ...e.data})}',
       ],
-      '规则：',
-      linked ? linkedTaskRules : taskRules,
+      if (_lateBy(task, due, now) case final late?)
+        '这个任务要准时开始，本该 ${ymd(due!)} ${hm(due)} 开始，晚了 ${late.inMinutes} 分钟。结论里说明晚了多久、对结果有没有影响。',
+      if (task.wakes.isNotEmpty) describeEnd(task),
+      if (task.note case final note?) '上次笔记：$note',
+      if (cards.isNotEmpty) ...['上次办理以后，用户在卡片上的操作：', for (final c in cards) '- $c'],
       '</task_run>',
     ].join('\n');
+
+/// 「每周一 08:00」，等新记录的不写。
+String _wakeTimes(List<TaskWake> wakes) =>
+    describeWakes([for (final w in wakes) if (w is! EventWake) w]).replaceAll(RegExp('（(固定钟点|只一次|随课表与调课变)）'), '');
 
 String _quote(UserWords w) =>
     '- 「${w.text}」（${ymd(w.at)} ${hm(w.at)}${w.question == null ? '' : '，回答你问的「${w.question}」'}）';
 
 /// 上级发来一条消息：接着办。
-String taskTellBlock(AgentMessage message, {List<String> cards = const []}) => [
+String taskTellBlock(AgentMessage message, {List<String> cards = const [], String? saved}) => [
       message.block(),
-      if (cards.isNotEmpty) ...['用户在卡片上的操作：', for (final c in cards) '- $c'],
+      ?saved,
+      if (cards.isNotEmpty) ...['用户在页面上的操作：', for (final c in cards) '- $c'],
     ].join('\n');
 
 /// 「结束：2027-01-08（学期末）」「结束：由你判断办完后用 task_done 结束」。

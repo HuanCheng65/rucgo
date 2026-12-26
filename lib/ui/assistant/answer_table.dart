@@ -13,7 +13,7 @@ typedef AnswerCell = ({List<AnswerRun> runs, List<InlineSpan> spans});
 ///
 /// 每列先按内容给宽，放不下时窄的列照旧、宽的列折行；折到 [_narrow] 还放不下的，整张表横着滑。
 class AnswerTableView extends StatelessWidget {
-  const AnswerTableView({super.key, required this.rows, required this.style, required this.compact});
+  const AnswerTableView({super.key, required this.rows, required this.style, required this.compact, this.onRow, this.pickedRow});
 
   /// 第一行是表头，每行的格数相同。
   final List<List<AnswerCell>> rows;
@@ -21,6 +21,10 @@ class AnswerTableView extends StatelessWidget {
 
   /// 放在气泡里：按内容缩窄，滑动时不越出气泡。
   final bool compact;
+
+  /// 点了第几行；表头不算。
+  final ValueChanged<int>? onRow;
+  final int? pickedRow;
 
   /// 折行的列至少这么宽，约八个字。
   static const _narrow = 128.0;
@@ -48,17 +52,28 @@ class AnswerTableView extends StatelessWidget {
             children: [
               for (final (r, row) in rows.indexed)
                 TableRow(
-                  decoration: r == rows.length - 1 ? null : BoxDecoration(border: Border(bottom: line)),
+                  decoration: r == rows.length - 1 && r != pickedRow
+                      ? null
+                      : BoxDecoration(
+                          color: r > 0 && r == pickedRow ? context.colors.background : null,
+                          // 底色往两边多出一点，字不贴边。
+                          boxShadow: r > 0 && r == pickedRow
+                              ? [for (final dx in const [-Gap.m, Gap.m]) BoxShadow(color: context.colors.background, offset: Offset(dx, 0))]
+                              : null,
+                          border: r == rows.length - 1 ? null : Border(bottom: line),
+                        ),
                   children: [
                     for (final (i, c) in row.indexed)
-                      Padding(
+                      _tappable(
+                        r,
+                        Padding(
                         padding: EdgeInsetsDirectional.only(
                           top: r == 0 ? 0 : Gap.s,
                           bottom: Gap.s,
                           end: i == row.length - 1 ? 0 : _gap,
                         ),
                         child: Text.rich(TextSpan(style: r == 0 ? head : cell, children: c.spans)),
-                      ),
+                      )),
                   ],
                 ),
             ],
@@ -67,6 +82,14 @@ class AnswerTableView extends StatelessWidget {
       },
     );
   }
+
+  Widget _tappable(int row, Widget child) => switch (onRow) {
+        final onRow? when row > 0 => TableCell(
+            verticalAlignment: TableCellVerticalAlignment.intrinsicHeight,
+            child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onRow(row), child: child),
+          ),
+        _ => child,
+      };
 
   /// 第 [column] 列不折行要多宽，含与下一列的间隔。
   double _natural(BuildContext context, int column, TextStyle style) {

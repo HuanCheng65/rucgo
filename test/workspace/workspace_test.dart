@@ -1,10 +1,20 @@
 // 共用外壳：文件夹挂载的规矩（DirFs）、Remi 那一边的挂载表、共用文件工具。
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/workspace/dir_fs.dart';
 import 'package:rucgo/workspace/file_tools.dart';
 import 'package:rucgo/workspace/workspace.dart';
+
+/// 在另一个 isolate 里反复重写同一份。
+Future<void> _rewrite(String root, String text) => Isolate.run(() {
+      final fs = DirFs(root);
+      for (var i = 0; i < 1500; i++) {
+        fs.handle(['write', '/result.md', text]);
+      }
+    });
 
 void main() {
   late Directory tmp;
@@ -33,6 +43,23 @@ void main() {
       expect(fs.handle(['rm', '/lib', true, false]), isNull);
       expect(fs.handle(['read', '/lib/x.ts']), {'e': 'ENOENT'});
       expect(fs.handle(['write', '/no/such/dir.ts', 'x']), {'e': 'ENOENT'});
+    });
+
+    test('一边写一边读，读到的总是完整的一份；旁边不留下东西', () async {
+      final root = dir('race').path;
+      final text = '信息学院新入职教师资料，' * 400;
+      DirFs(root).handle(['write', '/result.md', text]);
+      final writing = _rewrite(root, text);
+      var done = false;
+      writing.whenComplete(() => done = true).ignore();
+      var reads = 0;
+      while (!done) {
+        expect(utf8.decode(await File('$root/result.md').readAsBytes()), text);
+        reads++;
+      }
+      await writing;
+      expect(reads, greaterThan(50));
+      expect(DirFs(root).handle(['all', '/']), ['/result.md']);
     });
 
     test('出不了文件夹，不认链接', () {

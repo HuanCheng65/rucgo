@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import '../../agent/actions.dart' show TaskConfirm;
 import '../../agent/agents.dart';
 import '../../agent/tasks/task.dart' show UserWords;
+import '../../agent/tasks/task_result.dart' show TaskResults;
 import '../../agent/workspace.dart' show fileInWorkspace;
 import '../../background/refresh.dart' show tellTaskFromChat;
 import '../../design/tokens.dart';
@@ -23,9 +24,18 @@ import '../background_notice.dart';
 import 'child_looks.dart';
 import 'child_open.dart';
 import 'result_cards.dart';
+import 'result_page.dart';
 import 'spawned_page.dart';
 
-const taskLook = ChildLook(kind: taskKind, header: _header, open: _open, card: TaskCards.new);
+const taskLook = ChildLook(
+  kind: taskKind,
+  header: _header,
+  open: _open,
+  card: TaskCards.new,
+  fileAt: _fileAt,
+  results: _resultsOf,
+  openResult: _openResult,
+);
 
 /// 主对话启动、单独办一件事的：办到哪了由对话页放（[ChildLook.progress]），有了结果的那一条接着放办出的卡片。
 const generalLook = ChildLook(
@@ -37,6 +47,8 @@ const generalLook = ChildLook(
   progress: true,
   resume: _resume,
   fileAt: _fileAt,
+  results: _resultsOf,
+  openResult: _openResult,
 );
 
 String _header(L10n l10n, String name, String time) => l10n.childTask(name, time);
@@ -53,6 +65,11 @@ Widget _generalCard(ChildPart part) => part.run == null ? const SizedBox.shrink(
 ProviderListenable<ChildNow?> _generalNow(String id) => spawnedNowProvider(id);
 
 void _resume(WidgetRef ref, ChildPart part) => unawaited(resumeSpawned(ref, part.id));
+
+ProviderListenable<TaskResults?> _resultsOf(String id) => taskResultsProvider(id).select((r) => r.value);
+
+void _openResult(BuildContext context, WidgetRef ref, ChildPart part, String? path) =>
+    unawaited(ResultPage.open(context, id: part.id, name: part.name, nav: ChildOpen.of(context)!.nav, path: path));
 
 File? _fileAt(WidgetRef ref, String id, String path) {
   final store = ref.read(taskStoreProvider);

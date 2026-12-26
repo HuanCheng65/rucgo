@@ -44,10 +44,11 @@ List<AgentTool> assistantTools({required bool memory, required SiteDirectory dir
       const HallStatusTool(),
       const BookingCancelTool(),
       const TaskCreateTool(),
+      const TaskUpdateTool(),
       const TaskCancelTool(),
       const AskUserTool(),
       if (!task) const BuildAppTool(),
-      if (task) ...const [TaskNoteTool(), TaskDoneTool()],
+      if (task) ...const [TaskNextTool(), TaskDoneTool()],
       ...workspaceTools,
       if (memory) ...memoryTools(store ?? MemoryStore(MemoryFileArea()), search ?? (_) async => const []),
     ];

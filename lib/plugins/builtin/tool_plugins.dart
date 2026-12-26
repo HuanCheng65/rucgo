@@ -8,6 +8,7 @@ import '../../agent/prompt.dart';
 import '../../agent/skills.dart';
 import '../../agent/tool.dart';
 import '../../agent/tools/mail.dart' show mailTools;
+import '../../agent/tools/tasks.dart' show taskDoneName, taskNextName;
 import '../../agent/tools/workspace_tools.dart' show workspaceTools;
 import '../agent_services.dart';
 import '../kernel.dart';
@@ -89,8 +90,8 @@ class SkillPlugin extends Plugin {
   void setup(PluginScope scope) => scope.contribute(agentSkills, (_) => [skill], order: order);
 }
 
-/// 停下来问用户、给自动任务记事和收尾的几件，换坏了对话会停在半路。
-const _fixed = {'ask_user', 'task_note', 'task_done'};
+/// 停下来问用户、给任务定下次和收尾的几件，换坏了对话会停在半路。
+const _fixed = {'ask_user', taskNextName, taskDoneName};
 
 /// 自带的全部工具与 skill。在名单里的先后就是列在这里的先后。
 List<Plugin> toolPlugins() {
@@ -116,8 +117,8 @@ List<Plugin> toolPlugins() {
     ...made(chatOnlyTools, ToolOrder.conversation, const {ProfilesPlugin.chat}),
     ...made(taskOnlyTools, ToolOrder.conversation, const {ProfilesPlugin.task}),
     WorkspaceToolsPlugin(),
-    // 接了邮箱才有。自动任务不读邮件。
-    ...made(mailTools, ToolOrder.mail, const {ProfilesPlugin.chat, ProfilesPlugin.general}, mail: true),
+    // 接了邮箱才有。
+    ...made(mailTools, ToolOrder.mail, const {ProfilesPlugin.chat, ProfilesPlugin.task}, mail: true),
     for (final (i, t) in deferredTools.indexed) ToolPlugin(t.name, (_) => t, order: i, into: agentDeferredTools),
     for (final (i, s) in builtinSkills.indexed) SkillPlugin(s, order: i),
   ];

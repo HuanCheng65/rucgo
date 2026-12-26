@@ -60,6 +60,7 @@ final commonToolMakers = <String, ToolMaker>{
   'hall_status': (_) => const HallStatusTool(),
   'booking_cancel': (_) => const BookingCancelTool(),
   'task_create': (_) => const TaskCreateTool(),
+  taskUpdateName: (_) => const TaskUpdateTool(),
   'task_cancel': (_) => const TaskCancelTool(),
   AskUserTool.toolName: (_) => const AskUserTool(),
 };
@@ -67,8 +68,8 @@ final commonToolMakers = <String, ToolMaker>{
 /// 只在用户自己的对话里有的。
 const chatOnlyTools = <AgentTool>[BuildAppTool()];
 
-/// 只在自动任务的对话里有的（后台唤醒与用户在任务对话里接着问用同一套）。
-const taskOnlyTools = <AgentTool>[TaskNoteTool(), TaskDoneTool()];
+/// 只在任务自己的对话里有的（到点接着办与用户在任务对话里接着问用同一套）。
+const taskOnlyTools = <AgentTool>[TaskNextTool(), TaskDoneTool()];
 
 /// 不进工具列表的工具，模型用 find_tools 查到说明，在 run_code 里调（见 [ToolBox.deferred]）。
 /// 前四个要先有前一步的结果才用得上，由那一步把说明带出来（见 [AgentTool.leadsTo]）；其余是
@@ -213,7 +214,7 @@ const _tools = '''
 学校系统只有统一安排的考试，随堂考试由老师通知。没有查到考试时写「没有查到考试安排」，不写「没有考试」。
 
 选择工具：
-- 记下要做的事或某天的安排：agenda_change。到时间提醒、定时办理、出现新记录时通知：task_create。
+- 记下要做的事或某天的安排：agenda_change。到时间提醒、定时办理、出现新记录时通知：task_create；修改已有的：task_update。
 - 预约空间：先 space_search，再 space_book。取消预约、活动报名和访客预约：booking_cancel。
 - 办事申请、报修：先 hall_search，再 hall_fill；用户要求提交时用 hall_submit；进度用 hall_status。
 - 学校的通知、规章、办事指南和部门信息：campus_search，正文用 web_fetch。

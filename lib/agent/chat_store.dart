@@ -124,6 +124,7 @@ ChatResult? resultOf(CardSnapshot card) => switch (card) {
           ActionKind.cardUnloss ||
           ActionKind.evaluationSubmit ||
           ActionKind.taskCreate ||
+          ActionKind.taskUpdate ||
           ActionKind.externalTool ||
           ActionKind.appAction =>
             ChatResult.done,

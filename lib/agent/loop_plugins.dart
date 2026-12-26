@@ -384,7 +384,38 @@ class DriverPlugin extends _Builtin {
   String get id => 'remi.driver';
 
   @override
-  void setup(PluginScope scope) => scope.provideStream(agentDriver, _drive);
+  void setup(PluginScope scope) => scope.provideStream(agentDriver, _run);
+
+  /// 答完以后，给了 [AgentRun.restAt] 的再看一次历史要不要换短。
+  Stream<AgentEvent> _run(AgentRun run) async* {
+    if (run.restAt == null) {
+      yield* _drive(run);
+      return;
+    }
+    var history = [...run.history];
+    var asked = false;
+    await for (final event in _drive(run)) {
+      switch (event) {
+        case AgentCommitted(:final messages):
+          history.addAll(messages);
+        case AgentCompacted(history: final shorter):
+          history = [...shorter];
+        case AgentAsked():
+          asked = true;
+        case AgentFinished(stopped: false) when !asked:
+          List<ChatMessage>? shorter;
+          try {
+            shorter = await run.kernel.call(agentHistory, HistoryRequest(run: run, moment: HistoryMoment.rest, history: history));
+          } on ChatCancelled {
+            // 已经答完了，不换也行。
+          }
+          if (shorter != null) yield AgentCompacted(shorter);
+        case _:
+          break;
+      }
+      yield event;
+    }
+  }
 
   Stream<AgentEvent> _drive(AgentRun run) async* {
     final kernel = run.kernel;

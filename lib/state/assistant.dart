@@ -43,6 +43,7 @@ import '../agent/sse.dart';
 import '../agent/tasks/task.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
+import '../agent/tasks/task_result.dart' show TaskResult;
 import '../agent/terms.dart' show CurrentTerm;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
@@ -190,7 +191,7 @@ class AssistantChat extends Notifier<ChatState> {
           for (final w in [?e.said, ...e.heard]) {
             turns.add(UserTurn(w.text));
           }
-          turns.add(TaskRunTurn(e, rebuilt));
+          turns.add(TaskRunTurn(found, e, rebuilt));
           for (final card in rebuilt) {
             // 重新打开的申请表：告诉助手它的编号，用户在这段对话里让补填时接着填这一份。
             if (card case HallFillCard(:final filling)) {
@@ -203,7 +204,8 @@ class AssistantChat extends Notifier<ChatState> {
           final folder = store.filesDir(task!);
           final sent = folder == null || files.isEmpty ? null : Sent(folder, files);
           turns.addAll([UserTurn(question, sent: sent), ReplyTurn(text: answer, status: ReplyStatus.done)]);
-        case TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() || TaskDoneEntry() || PluginEntry():
+        case TaskResultEntry() || TaskResultUndoneEntry() || TaskReviewedEntry() || TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() ||
+              TaskDoneEntry() || PluginEntry():
           break;
         case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
               ReactedEntry() || ChatRewoundEntry():
@@ -671,7 +673,7 @@ class AssistantChat extends Notifier<ChatState> {
   /// 一样，只有 App 自带的（见 [taskConversation]）。
   Kernel _open(Kernel app) {
     final conversation = switch (_taskLog) {
-      (:final task, log: _, :final agent) => taskConversation(task, agent, history: _thread.history),
+      (task: _, log: _, :final agent) => taskConversation(agent, history: _thread.history),
       null => (profile: ProfilesPlugin.chat, plugins: const <Plugin>[]),
     };
     return _thread.open(app, conversation.profile, plugins: () => [...conversation.plugins, _handoff()]);
@@ -821,6 +823,11 @@ class AssistantChat extends Notifier<ChatState> {
       authSession.clearConfirmed();
     }
     _pressed = null;
+    if (taskLog?.agent?.reports ?? false) {
+      await _keeping;
+      _results = await restoreResults(await ref.read(taskStoreProvider).log(task!), _workspaceNow());
+      if (!identical(asking, _log)) return;
+    }
     // 任务的核对记录由任务记录重建，里面还没有这次打开以后说的话。
     if (started && taskLog != null) {
       for (final e in _log.events) {
@@ -831,11 +838,10 @@ class AssistantChat extends Notifier<ChatState> {
     final events = _log.of(pendingNotesView);
     final directory = await ref.read(siteDirectoryProvider.future);
     // 系统提示、工具、这一问要加的段，由插件内核组。
-    // 接了邮箱才有邮箱的工具，排在最后。自动任务的对话不带。
+    // 接了邮箱才有邮箱的工具，排在最后。
     final mail = await remiMail(
       accounts: () => ref.read(mailAccountsProvider.future),
       desk: () => ref.read(mailDeskProvider),
-      task: _taskLog?.task,
     );
     // 任务对话只带声明了只读的外部服务，与后台一样。
     final services = task == null
@@ -1003,6 +1009,7 @@ class AssistantChat extends Notifier<ChatState> {
       [..._log.events.whereType<MessagePosted>(), ..._waiting].any((m) => m.source == source && m.key == key);
 
   void _ended() {
+    if (task case final id? when _results.isNotEmpty) _keeping = _keepResults(id, _workspaceNow());
     final waiting = [..._waiting];
     _waiting.clear();
     waiting.forEach(_add);
@@ -1010,6 +1017,24 @@ class AssistantChat extends Notifier<ChatState> {
     _done?.complete();
     _done = null;
   }
+
+  /// 用户在任务对话里让它改了结果的，记下改过的全文，见 `task_result.dart`。
+  Future<void> _keepResults(String id, ChatWorkspace workspace) async {
+    final before = _results;
+    final store = ref.read(taskStoreProvider);
+    final at = _now();
+    final found = {for (final t in _log.of(turnsView)) if (t is ReplyTurn) ...t.items};
+    final changed = await changedResults(workspace, before);
+    if (changed.isEmpty) return;
+    await keepResults(store, id, before, changed, at: at, found: found);
+    if (ref.mounted) ref.invalidate(taskResultsProvider(id));
+  }
+
+  /// 这一问开始时，任务的结果每一份的样子；主对话为空。
+  Map<String, TaskResult> _results = const {};
+
+  /// 上一问改的结果正在记。
+  Future<void> _keeping = Future.value();
 
   void _apply(AgentEvent event) {
     if (event case StepFinished(:final run)) {
