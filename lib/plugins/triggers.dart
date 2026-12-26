@@ -60,13 +60,16 @@ class EveryInterval extends TriggerTime {
 
 /// 到点要做的一件事。
 class AgentTrigger {
-  const AgentTrigger({required this.id, required this.time, required this.run});
+  const AgentTrigger({required this.id, required this.time, required this.run, this.lasts});
 
   /// 固定的编号，以插件的编号开头，如 `my.plugin.briefing`：跑到哪一次、用量算谁的都按它记。
   final String id;
   final TriggerTime time;
 
-  /// 做完才返回。抛错的这一次没做成，过几分钟再试，试过几次还不行就不做这一次了。
+  /// 晚多久还值得做。这段时间里没做成的一直再试，过了就不做这一次。不写的，多晚都做，试过几次不行就算了。
+  final Duration? lasts;
+
+  /// 做完才返回。抛错的这一次没做成，过几分钟再试，见 [lasts]。
   /// 先自己比对有没有变化，没有就直接返回，不要起模型。
   final Future<void> Function(TriggerFire fire) run;
 }
@@ -78,7 +81,7 @@ class TriggerFire {
   /// 本该是什么时候。同一次重试时不变，可以拿来当只放一次的编号。
   final DateTime due;
 
-  /// 实际是什么时候。后台不准点，App 很久没开也会晚；晚了还做不做由插件自己定。
+  /// 实际是什么时候。后台不准点，App 很久没开也会晚；晚了还做不做见 [AgentTrigger.lasts]。
   final DateTime now;
 
   Duration get late => now.difference(due);

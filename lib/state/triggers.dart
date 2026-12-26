@@ -54,7 +54,8 @@ Future<DueLook> lookTriggers(ProviderContainer c, {required L10n Function() l10n
   final later = <DueWake>[];
   for (final t in triggers) {
     final at = t.time.due(handled[t.id]!, now);
-    if (at == null) {
+    final until = switch (t.lasts) { final lasts? => at?.add(lasts), null => null };
+    if (at == null || (until != null && !until.isAfter(now))) {
       later.add((at: t.time.next(t.time is DailyAt ? now : handled[t.id]!), exact: false, key: t.id, name: t.id));
       continue;
     }
@@ -64,6 +65,7 @@ Future<DueLook> lookTriggers(ProviderContainer c, {required L10n Function() l10n
       key: t.id,
       name: t.id,
       due: at,
+      until: until,
       run: () async {
         try {
           await t.run(TriggerFire(due: at, now: now, ask: (ask) => askInBackground(c, ask, l10n(), from: t.id)));

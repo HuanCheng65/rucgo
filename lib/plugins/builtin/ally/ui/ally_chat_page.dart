@@ -264,13 +264,14 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     if (!_back || (!now.busy && now.turns.length == before?.turns.length)) return;
     if (!now.busy && now.turns.lastOrNull is! ReplyTurn) return;
     scroll.spacer.value = AllyBackView.heightOf(context, bottom: scroll.reserved);
+    // 别处发来的一条（补写的简报）与打开时没看过的一样，排到顶上来，以前的不露出来。
+    final pinned = now.busy ? asked : now.turns.length - 1;
     setState(() {
       _back = false;
       _backLeaving = false;
-      _gap = now.busy;
-      _pinned = now.busy ? asked : null;
+      _gap = now.busy || pinned == 0;
+      _pinned = pinned;
     });
-    // 别处发来的一条：滚过去看它。
     if (!now.busy) scroll.toEnd();
   }
 

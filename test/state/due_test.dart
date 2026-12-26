@@ -20,11 +20,12 @@ import '../support/reminders.dart';
 
 /// 一件事：到 [at] 该做，做完就没有了。
 class _Job {
-  _Job(this.name, this.at, {this.exact = false});
+  _Job(this.name, this.at, {this.exact = false, this.until});
 
   final String name;
   final DateTime at;
   final bool exact;
+  final DateTime? until;
   Object? error;
   var runs = 0;
   Object? gaveUp;
@@ -52,6 +53,7 @@ class _Jobs extends Plugin {
               name: j.name,
               due: j.at,
               exact: j.exact,
+              until: j.until,
               run: () async {
                 j.runs++;
                 if (j.error case final e?) throw e;
@@ -129,6 +131,23 @@ void main() {
     now = at(12, 20);
     expect((await runDue(c)).end, DueEnd.gaveUp);
     expect((job.runs, job.gaveUp), (3, job.error));
+  });
+
+  test('还值得做的时候试满了也不放手，隔一小时接着试，打开 App 马上再试；过了才放手', () async {
+    final job = _Job('简报', at(11), until: at(15))..error = StateError('连不上');
+    final c = await make([job]);
+    for (final next in [at(12, 5), at(12, 20), at(13, 20), at(14, 20)]) {
+      expect((await runDue(c)).end, DueEnd.failed);
+      expect((await nextDue(c)).at, next);
+      now = next;
+    }
+    now = at(13, 40);
+    expect((await runDue(c)).end, DueEnd.idle);
+    expect((await runDue(c, awake: true, again: now)).end, DueEnd.failed);
+    now = at(15);
+    expect((await runDue(c)).end, DueEnd.gaveUp);
+    expect(job.runs, 5);
+    expect(job.gaveUp, isStateError);
   });
 
   test('准时的隔一分钟就再试', () async {

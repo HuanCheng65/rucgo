@@ -177,6 +177,7 @@ void main() {
   late MemoryStore memory;
   late DateTime now;
   late List<ScheduleDay> days;
+  var offline = false;
   late _News news;
   late List<ActivitySummary> activities;
 
@@ -199,6 +200,7 @@ void main() {
     await letters.write('tasks', {'seen': const <String, int>{}, 'tasks': [for (final t in mail ?? const <MailTask>[]) t.toJson()]});
     now = DateTime(2026, 12, 23, 20);
     days = week();
+    offline = false;
     news = _News();
     activities = [];
     container = ProviderContainer(
@@ -218,7 +220,7 @@ void main() {
           ReminderScheduler(port: port, settings: ReminderSettings(prefs), locale: () => const Locale('zh'), clock: () => now),
         ),
         accountProvider.overrideWith((ref) async => const Account(identities: [], currentCode: '1')),
-        scheduleOutlookProvider.overrideWith((ref) async => ScheduleOutlook(allDay: const [], remaining: const [], days: days)),
+        scheduleOutlookProvider.overrideWith((ref) async => offline ? throw StateError('连不上') : ScheduleOutlook(allDay: const [], remaining: const [], days: days)),
         examsProvider.overrideWith((ref) async => throw StateError('后台登录不了教务')),
         hallApplicationsProvider.overrideWith((ref) async => const []),
         siteCatalogProvider.overrideWith((ref) async => _catalog),
@@ -309,10 +311,37 @@ void main() {
     expect(model.requests.last[1].content, contains('<disliked>\n- 周五有一场讲座。\n</disliked>'));
   });
 
-  test('过了中午不补；关了保存对话记录、关了开关都不写', () async {
+  test('早上没写成，下午打开时补上，算今天的；第二天照常', () async {
+    await make(['今天没有课。', '周五也没有课。']);
+    await pass();
+    now = DateTime(2026, 12, 24, 13, 46);
+    await pass();
+    await pass();
+    expect([for (final m in await posted()) (m.key, m.text)], [('2026-12-24', '今天没有课。')]);
+    now = DateTime(2026, 12, 25, 6, 10);
+    await pass();
+    expect([for (final m in await posted()) m.key], unorderedEquals(['2026-12-24', '2026-12-25']));
+  });
+
+  test('早上一直取不到日程，试过好几次：下午打开时照样补上', () async {
+    await make(['今天没有课。']);
+    await pass();
+    offline = true;
+    for (now = DateTime(2026, 12, 24, 6, 10); now.hour < 9; now = now.add(const Duration(minutes: 5))) {
+      await pass();
+    }
+    expect(await posted(), isEmpty);
+    offline = false;
+    container.invalidate(scheduleOutlookProvider);
+    now = DateTime(2026, 12, 24, 13, 46);
+    while ((await runDue(container, awake: true, again: now)).end != DueEnd.idle) {}
+    expect((await posted()).single.text, '今天没有课。');
+  });
+
+  test('过了 18 点不补；关了保存对话记录、关了开关都不写', () async {
     await make(['不该写']);
     await pass();
-    now = DateTime(2026, 12, 24, 12, 30);
+    now = DateTime(2026, 12, 24, 18);
     await pass();
     expect(asked(), 0);
 
