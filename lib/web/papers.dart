@@ -5,6 +5,7 @@ import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
 import '../agent/campus/outline.dart' show clean;
+import '../net/traffic.dart';
 import 'engine.dart' show hasChinese, webAddress;
 import 'search.dart' show WebSearcher;
 
@@ -255,7 +256,7 @@ String _day(DateTime date) => date.toIso8601String().substring(0, 10);
 
 Dio _dio() => Dio(
   BaseOptions(connectTimeout: const Duration(seconds: 8), receiveTimeout: const Duration(seconds: 15)),
-);
+)..httpClientAdapter = MeteredAdapter(TrafficUse.web);
 
 /// OpenAlex：各学科都有，带引用数。中文论文收录不全。
 ///

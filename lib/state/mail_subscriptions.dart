@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../mail/mail_account.dart';
 import '../mail/mail_client.dart';
 import '../mail/mailbox.dart';
+import '../net/traffic.dart';
 import 'assistant.dart' show assistantClockProvider;
 import 'mail.dart';
 import 'mailbox.dart';
@@ -68,7 +69,8 @@ class UnsubscribeFailure implements Exception {
 /// 向退订地址发一键退订的请求（RFC 8058）。不带 Cookie；跳去别处的不跟，那多半是要人在网页上点。
 final unsubscribePostProvider = Provider<Future<void> Function(Uri link)>(
   (ref) => (link) async {
-    final dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 20)));
+    final dio = Dio(BaseOptions(connectTimeout: const Duration(seconds: 15), receiveTimeout: const Duration(seconds: 20)))
+      ..httpClientAdapter = MeteredAdapter(TrafficUse.web);
     try {
       final response = await dio.postUri<void>(
         link,

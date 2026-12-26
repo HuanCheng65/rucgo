@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../net/request_log.dart';
+import '../../net/traffic.dart';
 import '../json.dart';
 
 /// 食堂此刻有多少人在消费。
@@ -12,13 +13,13 @@ class CanteenRepository {
   CanteenRepository([Dio? dio])
     : _dio =
           dio ??
-          Dio(
+          (Dio(
             BaseOptions(
               baseUrl: 'https://cardview.ruc.edu.cn/ddsPhoneApi',
               connectTimeout: const Duration(seconds: 15),
               receiveTimeout: const Duration(seconds: 15),
             ),
-          )
+          )..httpClientAdapter = MeteredAdapter(TrafficUse.school))
       ..interceptors.add(RequestLogInterceptor(requestLog));
 
   final Dio _dio;

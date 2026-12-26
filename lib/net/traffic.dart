@@ -148,7 +148,10 @@ final trafficLog = TrafficLog(getApplicationSupportDirectory);
 
 /// 数一个 Dio 收发了多少，记在 [use] 名下。
 class MeteredAdapter implements HttpClientAdapter {
-  MeteredAdapter(this.use, {HttpClientAdapter? inner, TrafficLog? to}) : _inner = inner ?? IOHttpClientAdapter(), _log = to ?? trafficLog;
+  /// [inner] 交回的内容不能是解压过的，不然数的比网上走的多。
+  MeteredAdapter(this.use, {HttpClientAdapter? inner, TrafficLog? to})
+    : _inner = inner ?? IOHttpClientAdapter(createHttpClient: () => HttpClient()..autoUncompress = false),
+      _log = to ?? trafficLog;
 
   final TrafficUse use;
   final HttpClientAdapter _inner;
@@ -165,14 +168,12 @@ class MeteredAdapter implements HttpClientAdapter {
       }),
       cancelFuture,
     );
-    // 压缩过的，流里是解开以后的，网上走的看回应头。
-    final declared = int.tryParse(body.headers[Headers.contentLengthHeader]?.firstOrNull ?? '');
     var received = 0;
     var noted = false;
     void note() {
       if (noted) return;
       noted = true;
-      unawaited(_log.add(use, sent: sent, received: declared != null && declared < received ? declared : received));
+      unawaited(_log.add(use, sent: sent, received: received));
     }
 
     Stream<Uint8List> counted(Stream<Uint8List> source) async* {
@@ -186,7 +187,10 @@ class MeteredAdapter implements HttpClientAdapter {
       }
     }
 
-    body.stream = counted(body.stream);
+    final raw = counted(body.stream);
+    // 默认就声明能收 gzip，数完再解开。
+    final zipped = body.headers[HttpHeaders.contentEncodingHeader]?.firstOrNull?.toLowerCase() == 'gzip';
+    body.stream = zipped ? raw.cast<List<int>>().transform(gzip.decoder).map(Uint8List.fromList) : raw;
     return body;
   }
 

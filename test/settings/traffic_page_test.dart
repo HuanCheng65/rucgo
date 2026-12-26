@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/agent/model_usage.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/traffic.dart';
@@ -43,6 +44,26 @@ class _Log implements TrafficLog {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _Usage implements ModelUsageLog {
+  @override
+  Future<List<UsageRecord>> month(DateTime month) async => [
+    if (month.month == 12)
+      for (final hour in [2, 3, 8])
+        UsageRecord(
+          at: DateTime(2026, 12, 25, hour),
+          use: const ModelUse(ModelUseKind.chat),
+          host: 'api.example.com',
+          model: 'm',
+          input: 2000,
+          cached: 18000,
+          output: 700,
+        ),
+  ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   testWidgets('按天列出，点一天看网络与前后台、用途、时段', (tester) async {
     final shots = Platform.environment['SETTINGS_SHOTS'];
@@ -56,7 +77,7 @@ void main() {
       });
     }
     tester.view
-      ..physicalSize = const Size(800, 1800)
+      ..physicalSize = const Size(800, 2400)
       ..devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final boundary = GlobalKey();
@@ -77,7 +98,7 @@ void main() {
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
         theme: rucTheme(Brightness.light),
-        home: TrafficPage(system: _System(), log: _Log()),
+        home: TrafficPage(system: _System(), log: _Log(), usage: _Usage()),
       ),
     ));
     await tester.pumpAndSettle();
@@ -92,6 +113,8 @@ void main() {
     expect(find.text('52.0 MB'), findsNWidgets(2), reason: '合计一处，时段一处');
     expect(find.text('模型服务'), findsOneWidget);
     expect(find.text('10:00–12:00'), findsNWidgets(2));
+    expect(find.text('02:00–04:00'), findsOneWidget);
+    expect(find.text('2 次'), findsOneWidget);
     await shot('traffic-day');
   });
 }
