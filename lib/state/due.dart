@@ -89,7 +89,7 @@ Duration _retryAfter(int tries, {required bool exact}) => exact
     : switch (tries) {
         1 => const Duration(minutes: 5),
         < dueTries => const Duration(minutes: 15),
-        _ => const Duration(hours: 1),
+        _ => const Duration(hours: 2),
       };
 
 /// 登录过期的，等用户重新登录：打开 App 时会再试，这里只是隔一阵看一次。
