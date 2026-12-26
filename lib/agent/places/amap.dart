@@ -10,6 +10,7 @@ import 'dart:math' as math;
 import 'package:dio/dio.dart';
 
 import '../../net/request_log.dart';
+import '../../net/traffic.dart';
 import 'amap_route.dart';
 import 'campus_places.dart';
 
@@ -75,6 +76,7 @@ class AmapClient {
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: const Duration(seconds: 10),
       ))
+        ..httpClientAdapter = MeteredAdapter(TrafficUse.web)
         ..interceptors.add(RequestLogInterceptor(requestLog));
 
   final String key;

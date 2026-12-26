@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../agent/campus/outline.dart' show clean;
+import '../net/traffic.dart';
 import 'engine.dart';
 import 'open_web.dart';
 import 'search.dart';
@@ -10,7 +11,8 @@ import 'search.dart';
 /// 照 https://api-docs.deepseek.com/zh-cn/guides/search/ （2026-12-25）写，没有实际调用过。
 class DeepSeekWeb implements WebSearch {
   DeepSeekWeb({required this.apiKey, Dio? dio})
-    : _dio = dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)));
+    : _dio = dio ?? (Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)))
+        ..httpClientAdapter = MeteredAdapter(TrafficUse.web));
 
   final String apiKey;
   final Dio _dio;

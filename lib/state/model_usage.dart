@@ -14,6 +14,7 @@ import 'package:path_provider/path_provider.dart';
 import '../agent/llm_client.dart' show LlmConfig;
 import '../agent/model_prices.dart';
 import '../agent/model_usage.dart';
+import '../net/traffic.dart';
 import '../update/manifest.dart' show updateBaseUrl;
 import 'assistant.dart' show assistantClockProvider;
 import 'assistant_config.dart';
@@ -84,7 +85,7 @@ final priceSourceProvider = Provider<Future<String?> Function()>((ref) {
     connectTimeout: const Duration(seconds: 10),
     receiveTimeout: const Duration(seconds: 10),
     responseType: ResponseType.plain,
-  ));
+  ))..httpClientAdapter = MeteredAdapter(TrafficUse.web);
   ref.onDispose(dio.close);
   return () async {
     try {
@@ -191,7 +192,7 @@ final modelBalanceProvider = FutureProvider.autoDispose<ModelBalance?>((ref) asy
   final dio = Dio(BaseOptions(
     connectTimeout: const Duration(seconds: 10),
     receiveTimeout: const Duration(seconds: 10),
-  ));
+  ))..httpClientAdapter = MeteredAdapter(TrafficUse.model);
   ref.onDispose(dio.close);
   return readBalance(config.llm, dio);
 }, name: 'modelBalance', retry: (_, _) => null);
