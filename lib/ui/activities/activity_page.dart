@@ -11,6 +11,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
+import '../../net/disk_image.dart';
 import '../../net/http_client.dart';
 import '../../state/activities.dart';
 import '../../state/campus_actions.dart';
@@ -392,7 +393,7 @@ class _PosterThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     // 与下面缩略图同一个缓存键（RucNetworkImage 的 cacheWidth 就是这样包的）。
-    final thumb = ResizeImage(NetworkImage(poster.toString()), width: 216);
+    final thumb = ResizeImage(DiskNetworkImage(poster), width: 216);
     return Semantics(
       button: true,
       label: name,

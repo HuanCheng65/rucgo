@@ -465,6 +465,7 @@ String storageKindLabel(L10n l10n, LocalDataKind kind) => switch (kind) {
       LocalDataKind.mail => l10n.storageMail,
       LocalDataKind.courses => l10n.storageCourses,
       LocalDataKind.updates => l10n.storageUpdates,
+      LocalDataKind.images => l10n.storageImages,
     };
 
 /// 字节数写成「13.8 MB」这样。

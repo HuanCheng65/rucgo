@@ -9,6 +9,7 @@ import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/disk_image.dart';
 import '../../update/manifest.dart';
 import '../../update/update_failure.dart';
 import '../../update/update_provider.dart';
@@ -251,7 +252,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
           ? null
           : WhatsNewView(
               content: whatsNew,
-              image: (path) => NetworkImage('$updateBaseUrl/$path'),
+              image: (path) => DiskNetworkImage(Uri.parse('$updateBaseUrl/$path')),
               controller: _whatsNew,
             ),
       children: whatsNew != null ? null : [
