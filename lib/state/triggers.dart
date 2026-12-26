@@ -17,6 +17,7 @@ import '../agent/authorization.dart' show Consequence;
 import '../agent/citations.dart';
 import '../agent/model_usage.dart';
 import '../agent/speech.dart';
+import '../agent/sse.dart' show LlmError;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
 import '../agent/tools/tell_user.dart';
@@ -71,6 +72,9 @@ Future<DueLook> lookTriggers(ProviderContainer c, {required L10n Function() l10n
           await t.run(TriggerFire(due: at, now: now, ask: (ask) => askInBackground(c, ask, l10n(), from: t.id)));
         } on BackgroundBudgetSpent {
           // 今天的次数用完了，这一次不再试。
+        } on LlmError catch (error) {
+          if (error.refused) throw WaitsForUser(error);
+          rethrow;
         }
         await done();
       },

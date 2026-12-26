@@ -188,6 +188,24 @@ void main() {
     expect(runs, 8);
   });
 
+  test('模型服务余额不足、Key 无效：不接着重试，打开 App 再试', () async {
+    await make();
+    var runs = 0;
+    Object? error = const LlmError('Insufficient Balance', status: 402);
+    await kernel().install(_Plugin(const DailyAt(7, 30), (f) async {
+      runs++;
+      if (error case final e?) throw e;
+    }));
+    await pass();
+    now = DateTime(2026, 12, 2, 8);
+    expect((await pass()).end, DueEnd.waiting);
+    now = DateTime(2026, 12, 2, 12);
+    expect((await pass()).end, DueEnd.idle);
+    error = null;
+    expect((await runDue(container, awake: true, again: now)).end, DueEnd.done);
+    expect(runs, 2);
+  });
+
   test('单独问 Remi：自己的提示与工具，查完交回最后那段话；算进每日上限，用完了这一次不再试', () async {
     await make([
       [const TextDelta('先看一下今天。'), calls([('c1', 'day_overview', {})])],
