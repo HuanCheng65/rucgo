@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../agent/campus/session.dart' show CampusResponse, CampusSession;
+import '../net/traffic.dart';
 import 'engine.dart' show webAddress;
 
 /// 不能读的地址：不是公开网页，或要用读学校网站的那一路。
@@ -84,9 +85,13 @@ class OpenWeb {
 
   static Future<Uint8List> _read(Uri url, HttpClientResponse response) async {
     final out = BytesBuilder(copy: false);
-    await for (final chunk in response) {
-      out.add(chunk);
-      if (out.length > maxBytes) throw WebPageRefused(url, '超过 ${maxBytes ~/ (1024 * 1024)} MB');
+    try {
+      await for (final chunk in response) {
+        out.add(chunk);
+        if (out.length > maxBytes) throw WebPageRefused(url, '超过 ${maxBytes ~/ (1024 * 1024)} MB');
+      }
+    } finally {
+      unawaited(trafficLog.add(TrafficUse.web, sent: 0, received: out.length));
     }
     return out.takeBytes();
   }

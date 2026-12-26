@@ -37,6 +37,9 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
     // 方法通道 rucgo/due：准时任务的闹钟与授权（DueAlarm.kt）。后台引擎也要约下一次。
     private lateinit var due: MethodChannel
 
+    // 方法通道 rucgo/traffic：系统记下的本应用流量（Traffic.kt）。
+    private lateinit var traffic: MethodChannel
+
     // 方法通道 rucgo/live：进行中通知（LiveNotes.kt）。只在有界面的那个引擎上接：后台引擎
     // （WorkManager、通知按钮）不管写应用和 Remi。
     private var live: MethodChannel? = null
@@ -57,15 +60,31 @@ class RucgoDevicePlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCall
         language.setMethodCallHandler(::onLanguageCall)
         due = MethodChannel(binding.binaryMessenger, "rucgo/due")
         due.setMethodCallHandler { call, result -> DueAlarm.onCall(context, activity?.activity, call, result) }
+        traffic = MethodChannel(binding.binaryMessenger, "rucgo/traffic")
+        traffic.setMethodCallHandler(::onTrafficCall)
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
         language.setMethodCallHandler(null)
         due.setMethodCallHandler(null)
+        traffic.setMethodCallHandler(null)
         if (live != null) LiveNotes.onAction = null
         live?.setMethodCallHandler(null)
         live = null
+    }
+
+    private fun onTrafficCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method != "query") return result.notImplemented()
+        val since = call.argument<Number>("since")!!.toLong()
+        Thread {
+            try {
+                val rows = Traffic.query(context, since)
+                main.post { result.success(rows) }
+            } catch (e: Exception) {
+                main.post { result.error("failed", e.message, null) }
+            }
+        }.start()
     }
 
     private fun onLanguageCall(call: MethodCall, result: MethodChannel.Result) {

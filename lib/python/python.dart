@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:remi_python/remi_python.dart';
 
+import '../net/traffic.dart';
 import '../update/manifest.dart' show updateBaseUrl;
 import '../update/update_failure.dart' show classifyNetworkError;
 
@@ -37,7 +38,8 @@ class Python {
   Python({this.process = const RemiPython(), this.bundle = current, Dio? dio, Future<Directory> Function()? support})
     : _dio =
           dio ??
-          Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30))),
+          (Dio(BaseOptions(connectTimeout: const Duration(seconds: 10), receiveTimeout: const Duration(seconds: 30)))
+            ..httpClientAdapter = MeteredAdapter(TrafficUse.download)),
       _support = support ?? getApplicationSupportDirectory;
 
   static final shared = Python();
