@@ -31,7 +31,10 @@ enum LocalDataKind {
   courses([], temporary: ['obe']),
 
   /// 应用内更新下载的安装包。
-  updates([], temporary: ['update']);
+  updates([], temporary: ['update']),
+
+  /// 下载过的海报、图标等图片。
+  images([], temporary: ['images']);
 
   const LocalDataKind(this.directories, {this.temporary = const []});
 

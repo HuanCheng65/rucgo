@@ -979,7 +979,7 @@ class _NodeView extends StatelessWidget {
         if (src == null || !(src.isScheme('https') || src.isScheme('http'))) return const SizedBox.shrink();
         return ClipRRect(
           borderRadius: BorderRadius.circular(radius),
-          child: RucNetworkImage(src, height: height ?? 160),
+          child: RucNetworkImage(src, height: height ?? 160, keep: false),
         );
       case 'Spacer':
         return SizedBox.square(dimension: miniGap(n.str('size') ?? 'm'));
