@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../net/traffic.dart';
+import '../net/zipped_requests.dart';
 import 'chat.dart';
 import 'context_budget.dart' show estimateMessages, estimateTokens;
 import 'intent_check.dart';
@@ -219,7 +220,7 @@ class LlmClient implements ModelConnection {
               connectTimeout: const Duration(seconds: 15),
               // 流式回复两块之间可能停很久（模型在想），按块计不按整次计。
               receiveTimeout: const Duration(seconds: 90),
-            ))..httpClientAdapter = MeteredAdapter(TrafficUse.model));
+            ))..httpClientAdapter = ZippedRequests(MeteredAdapter(TrafficUse.model)));
 
   final LlmConfig config;
   final Dio _dio;
