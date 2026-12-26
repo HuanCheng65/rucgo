@@ -228,8 +228,11 @@ class _AppShellState extends ConsumerState<AppShell>
           if (ref.read(obeBookProvider.exists)) {
             ref.read(obeBookProvider.notifier).reread().ignore();
           }
-          // 不在前台时到点了、没做成的，现在做。
-          unawaited(checkDue(ProviderScope.containerOf(context, listen: false)));
+          // 不在前台时到点了、没做成的，现在做。刚试过的不算，来回切换时不会几下就试满。
+          unawaited(checkDue(
+            ProviderScope.containerOf(context, listen: false),
+            again: DateTime.now().subtract(const Duration(minutes: 5)),
+          ));
         },
         // 切走了：在录的不要了（后台也录不了）；在识别的照常识别。已建立的外部 MCP
         // 长连接也一并释放（保留工具清单缓存），避免后台空耗电。

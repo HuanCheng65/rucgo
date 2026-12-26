@@ -161,8 +161,8 @@ const _tools = ['day_overview', 'weather', 'card_overview', 'hall_status', 'rout
 const _briefingTime = DailyAt(6, 10);
 const _latest = 9;
 
-/// 过了中午，早上的简报就不补了。
-const _briefingUntil = 12;
+/// 早上没写成的，18 点前都补。
+const _briefingLasts = Duration(hours: 11, minutes: 50);
 
 /// 白天多久看一次、一天至多几条。几点到几点不打断由用户定，见 [ProactiveChoices.quietAt]。
 const _checkEvery = EveryInterval(Duration(hours: 2));
@@ -219,7 +219,7 @@ class Proactive {
   Future<ProactiveChoices> _choices() => _ref.read(proactiveProvider.notifier).ready();
 
   List<AgentTrigger> get triggers => [
-    AgentTrigger(id: briefingSource, time: _briefingTime, run: _brief),
+    AgentTrigger(id: briefingSource, time: _briefingTime, lasts: _briefingLasts, run: _brief),
     AgentTrigger(id: changesSource, time: _checkEvery, run: _check),
   ];
 
@@ -231,7 +231,7 @@ class Proactive {
     final now = fire.now;
     final choices = await _choices();
     if (choices.level == ProactiveLevel.less) return;
-    if (ymd(fire.due) != ymd(now) || now.hour >= _briefingUntil || !await _ready()) return;
+    if (!await _ready()) return;
     final (:snapshot, :days) = await _look();
     final old = await _stored();
     final seen = await _seen();

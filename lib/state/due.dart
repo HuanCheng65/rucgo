@@ -29,6 +29,7 @@ class DueWork {
     required this.run,
     required this.giveUp,
     this.exact = false,
+    this.until,
   });
 
   /// 在自己的来源里认这一件。
@@ -43,11 +44,14 @@ class DueWork {
   /// 要准时：夜里也做，排在别的前面。
   final bool exact;
 
+  /// 在这以前都还值得做：试满 [dueTries] 次也不放手，隔久一点接着试。
+  final DateTime? until;
+
   /// 做完才返回，自己记下做过了：下一遍看时不再给出这一次。抛错是没做成，过一会儿再试；登录过期
   /// （[SessionExpired]）不算试过。
   final Future<void> Function() run;
 
-  /// 试满 [dueTries] 次还是不行：记下不再做这一次，该告诉用户的告诉用户。
+  /// 试满 [dueTries] 次、也过了 [until]，还是不行：记下不再做这一次，该告诉用户的告诉用户。
   final Future<void> Function(Object error) giveUp;
 }
 
@@ -76,12 +80,17 @@ const dueSources = ListMethod<void, DueSource>(
   policy: ServicePolicy(userIntercept: InterceptMode.none),
 );
 
-/// 一件事至多试几次。
+/// 一件事至多试几次，[DueWork.until] 以前不限。
 const dueTries = 3;
 
 /// 没做成的过多久再试。准时的等不起，隔得短。
-Duration _retryAfter(int tries, {required bool exact}) =>
-    exact ? const Duration(minutes: 1) : Duration(minutes: tries == 1 ? 5 : 15);
+Duration _retryAfter(int tries, {required bool exact}) => exact
+    ? const Duration(minutes: 1)
+    : switch (tries) {
+        1 => const Duration(minutes: 5),
+        < dueTries => const Duration(minutes: 15),
+        _ => const Duration(hours: 1),
+      };
 
 /// 登录过期的，等用户重新登录：打开 App 时会再试，这里只是隔一阵看一次。
 const _signInRetry = Duration(hours: 2);
@@ -247,10 +256,11 @@ Future<DueRun> _run(ProviderContainer c, {required bool awake, required DateTime
     await ledger.save(prefs);
   }
 
+  bool lasting() => work.until?.isAfter(clock()) ?? false;
   DueRun ended(DueEnd end, [Object? error]) => DueRun(end, name: work.name, error: error, reloaded: reloaded);
-  // 上一次试到一半进程没了，已经试满。
-  if (tries > dueTries) {
-    final error = StateError('没有做完就中断了');
+  // 已经试满：上一次做到一半进程没了，或过了 [DueWork.until]。
+  if (tries > dueTries && !lasting()) {
+    final error = StateError('试满了次数，没有做完');
     await work.giveUp(error);
     await settle(null);
     return ended(DueEnd.gaveUp, error);
@@ -264,7 +274,7 @@ Future<DueRun> _run(ProviderContainer c, {required bool awake, required DateTime
     return ended(DueEnd.signInNeeded, error);
   } on Object catch (error, stack) {
     log('${item.id} 没做成', name: 'due', error: error, stackTrace: stack);
-    if (tries < dueTries) {
+    if (tries < dueTries || lasting()) {
       await settle((due: work.due, tries: tries, at: now, retry: clock().add(_retryAfter(tries, exact: work.exact))));
       return ended(DueEnd.failed, error);
     }

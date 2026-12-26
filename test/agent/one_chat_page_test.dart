@@ -907,6 +907,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('打开时简报还没写，停在新的一屏；补写好了当场换成简报', (tester) async {
+    await yesterday();
+    now = DateTime(2026, 12, 23, 13, 46);
+    await show(tester, const [], shell: true);
+    expect(find.text(said.text).hitTestable(), findsOneWidget);
+    await tester.runAsync(() => container.read(conversationsProvider).post(
+          source: briefingSource,
+          key: '2026-12-23',
+          messages: const [SaidMessage('今天没有课，外面是晴天。'), SaidMessage('数据库的实验 05 下周三 23:55 截止，周末两天都空着。')],
+        ));
+    await settle(tester);
+    await _shot(tester, '25-late-brief');
+    expect(find.text(said.text), findsNothing);
+    expect(find.text('每日简报').hitTestable(), findsOneWidget);
+    expect(find.textContaining('实验 05').hitTestable(), findsOneWidget);
+    expect(above(tester, '宿舍还剩多少电'), isTrue, reason: '以前的在上面，不露出来');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('早上的简报还没看过：先停在简报，它在最上面；看过再隔久了才是新的一屏', (tester) async {
     await yesterday();
     await store.append(
