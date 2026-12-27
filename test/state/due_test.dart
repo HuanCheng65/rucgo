@@ -100,6 +100,23 @@ void main() {
 
   DateTime at(int h, [int m = 0, int day = 25]) => DateTime(2026, 12, day, h, m);
 
+  test('手机没有网时没做成的不算试过，一刻钟后再试；有网以后照常计次', () async {
+    final job = _Job('简报', at(11), until: at(18))..error = StateError('连不上');
+    final c = await make([job]);
+    for (var i = 0; i < 5; i++) {
+      expect((await runDue(c, online: false)).end, DueEnd.failed);
+      expect((await nextDue(c)).at, now.add(const Duration(minutes: 15)));
+      now = now.add(const Duration(minutes: 15));
+    }
+    // 有网了，这才是第一次：没做成五分钟后再试。
+    expect((await runDue(c)).end, DueEnd.failed);
+    expect((await nextDue(c)).at, now.add(const Duration(minutes: 5)));
+    job.error = null;
+    now = now.add(const Duration(minutes: 5));
+    expect((await runDue(c)).end, DueEnd.done);
+    expect(job.gaveUp, isNull);
+  });
+
   test('一遍只做一件：准时的在前，别的按该做的先后；做完就没有了', () async {
     final jobs = [_Job('晚的', at(11)), _Job('早的', at(9)), _Job('准时的', at(12), exact: true)];
     final c = await make(jobs);

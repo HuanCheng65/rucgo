@@ -20,7 +20,7 @@ class BackgroundRunsPage extends StatefulWidget {
 class _BackgroundRunsPageState extends State<BackgroundRunsPage> {
   late final _runs = (widget.log ?? backgroundLog).recent();
 
-  static const _jobs = {'refresh': '取数据', 'due': '到点的事', 'exact': '准时的事'};
+  static const _jobs = {'refresh': '取数据', 'due': '到点的事', 'exact': '准时的事', 'network': '等网络'};
 
   @override
   Widget build(BuildContext context) {

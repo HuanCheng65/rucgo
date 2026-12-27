@@ -47,7 +47,7 @@ class BackgroundRun {
   /// 开始的时刻。
   final DateTime at;
 
-  /// `refresh` 取数，`due` 到点要做的事，`exact` 准时的。
+  /// `refresh` 取数，`due` 到点要做的事，`exact` 准时的，`network` 醒来后等网络。
   final String job;
   final String outcome;
 

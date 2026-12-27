@@ -109,6 +109,9 @@ const _signInRetry = Duration(hours: 2);
 /// 等用户处理的，用户一直没打开 App 时多久看一次。
 const _userRetry = Duration(days: 1);
 
+/// 手机没有网时隔多久再试。叫醒本来就要等系统说有网，真的一直没网时不会每次都醒。
+const _offlineRetry = Duration(minutes: 15);
+
 /// 夜里不做不要求准时的事，等到几点。
 const quietUntil = 6;
 
@@ -224,15 +227,27 @@ bool get dueRunning => _running > 0;
 /// 做一件到点了的事。
 ///
 /// [awake]：用户开着 App，夜里也做。[again]：这一刻以前没做成的不等再试的时间，用户刚打开 App 时用。
-/// [onlyExact]：只做准时的。
-Future<DueRun> runDue(ProviderContainer c, {bool awake = false, DateTime? again, bool onlyExact = false}) {
+/// [onlyExact]：只做准时的。[online] 为 false：手机这时没有网，没做成的不算试过。
+Future<DueRun> runDue(
+  ProviderContainer c, {
+  bool awake = false,
+  DateTime? again,
+  bool onlyExact = false,
+  bool online = true,
+}) {
   _running++;
-  final result = _tail.then((_) async => (await _look(c)).items.isEmpty ? const DueRun(DueEnd.idle) : await withIsolateLock(dueLock, () => _run(c, awake: awake, again: again, onlyExact: onlyExact)));
+  final result = _tail.then((_) async => (await _look(c)).items.isEmpty ? const DueRun(DueEnd.idle) : await withIsolateLock(dueLock, () => _run(c, awake: awake, again: again, onlyExact: onlyExact, online: online)));
   _tail = result.then((_) {}, onError: (Object _) {});
   return result.whenComplete(() => _running--);
 }
 
-Future<DueRun> _run(ProviderContainer c, {required bool awake, required DateTime? again, required bool onlyExact}) async {
+Future<DueRun> _run(
+  ProviderContainer c, {
+  required bool awake,
+  required DateTime? again,
+  required bool onlyExact,
+  required bool online,
+}) async {
   final reloaded = await c.read(dueReloadProvider)();
   final prefs = c.read(preferencesProvider);
   final clock = c.read(assistantClockProvider);
@@ -294,6 +309,10 @@ Future<DueRun> _run(ProviderContainer c, {required bool awake, required DateTime
     return ended(DueEnd.waiting, error);
   } on Object catch (error, stack) {
     log('${item.id} 没做成', name: 'due', error: error, stackTrace: stack);
+    if (!online) {
+      await settle((due: work.due, tries: tries - 1, at: now, retry: clock().add(_offlineRetry)));
+      return ended(DueEnd.failed, error);
+    }
     if (tries < dueTries || lasting()) {
       await settle((due: work.due, tries: tries, at: now, retry: clock().add(_retryAfter(tries, exact: work.exact))));
       return ended(DueEnd.failed, error);
