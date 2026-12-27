@@ -38,6 +38,7 @@ class ChatFrame extends ConsumerStatefulWidget {
     required this.onSend,
     required this.onStop,
     this.largeTitle,
+    this.onTitle,
     this.barChild,
     this.keepBar = false,
     this.intro = true,
@@ -62,6 +63,9 @@ class ChatFrame extends ConsumerStatefulWidget {
   /// 顶栏里的名字；[largeTitle] 是内容最上面的大标题，不给就是同一个。
   final String title;
   final String? largeTitle;
+
+  /// 大标题点得开时，后面带一个箭头。
+  final ({String label, VoidCallback onTap})? onTitle;
 
   /// 换掉顶栏里的名字。
   final Widget? barChild;
@@ -266,7 +270,8 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             largeTitle: AnimatedOpacity(
                               opacity: empty ? 0 : 1,
                               duration: Motion.enter,
-                              child: Row(
+                              child: ChatTitleLink(link: widget.onTitle, child: Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
                                   if (remi != null) ...[
                                     Opacity(
@@ -278,8 +283,10 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                                   Flexible(
                                     child: Text(widget.largeTitle ?? widget.title, style: context.type.pageTitle),
                                   ),
+                                  if (widget.onTitle != null)
+                                    Icon(Icons.chevron_right_rounded, size: 28, color: context.colors.textSecondary),
                                 ],
-                              ),
+                              )),
                             ),
                             controller: scroll.controller,
                             keepBar: widget.keepBar,
@@ -466,4 +473,29 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
       },
     );
   }
+}
+
+/// 点得开的名字。[link] 为空时只是显示。
+class ChatTitleLink extends StatelessWidget {
+  const ChatTitleLink({super.key, required this.link, required this.child});
+
+  final ({String label, VoidCallback onTap})? link;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => switch (link) {
+    null => child,
+    (:final label, :final onTap) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      heightFactor: 1,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: RucPressScale(
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: child),
+        ),
+      ),
+    ),
+  };
 }

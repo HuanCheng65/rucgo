@@ -319,8 +319,8 @@ class TaskRunner {
         (final a, final b) => a ?? b,
       };
 
-  /// 下一次什么时候办，相对课表的算不出来。已经结束的为空。
-  static DateTime? upcoming(AgentTask task) => task.active ? _due(task, null) : null;
+  /// 下一次什么时候办，相对课表的按 [sessions] 算，没有课表时为空。已经结束的为空。
+  static DateTime? upcoming(AgentTask task, [List<ClassSession>? sessions]) => task.active ? _due(task, sessions) : null;
 
   /// 整理一个任务，返回照原话办、还在进行的。每次从盘上重读：前台与后台换手以后，内存里的可能是旧的。
   Future<AgentTask?> _tidy(String id, List<ClassSession>? sessions, {bool replan = false}) async {
@@ -512,7 +512,7 @@ class TaskRunner {
           final log = await env.store.log(id);
           final result = await ask(
             task,
-            taskTellBlock(message, cards: unreportedCardNotes(log), saved: linked ? spokenNote(log) : null),
+            taskTellBlock(message, unheard: unheardWords(log), cards: unreportedCardNotes(log), saved: linked ? spokenNote(log) : null),
             message,
             pressed,
           );
@@ -772,8 +772,26 @@ String _wakeTimes(List<TaskWake> wakes) =>
 String _quote(UserWords w) =>
     '- 「${w.text}」（${ymd(w.at)} ${hm(w.at)}${w.question == null ? '' : '，回答你问的「${w.question}」'}）';
 
-/// 上级发来一条消息：接着办。
-String taskTellBlock(AgentMessage message, {List<String> cards = const [], String? saved}) => [
+/// 用户说过、那一次没有办成而没有进对话的话。
+List<TaskRunEntry> unheardWords(List<TaskLogEntry> log) {
+  final unheard = <TaskRunEntry>[];
+  for (final e in log.reversed) {
+    if (e is TaskRunEntry) {
+      if (e.end != TaskRunEnd.failed) break;
+      if (e.said != null) unheard.add(e);
+    } else if (e is TaskMessagesEntry && unheard.isNotEmpty && !e.at.isBefore(unheard.last.at)) {
+      // 办到一半才出错的，话已经在对话里。
+      unheard.removeLast();
+      break;
+    }
+  }
+  return unheard.reversed.toList();
+}
+
+/// 上级发来一条消息：接着办。[unheard] 见 [unheardWords]，排在前面。
+String taskTellBlock(AgentMessage message, {List<TaskRunEntry> unheard = const [], List<String> cards = const [], String? saved}) => [
+      for (final e in unheard)
+        AgentMessage(from: message.from, to: message.to, at: e.at, words: e.said, files: e.given).block(),
       message.block(),
       ?saved,
       if (cards.isNotEmpty) ...['用户在页面上的操作：', for (final c in cards) '- $c'],

@@ -59,11 +59,11 @@ void main() {
     // 考试排在上课之后。
     expect(tester.getTopLeft(find.text('考试前')).dy, greaterThan(tester.getTopLeft(find.text('上课前')).dy));
     expect(tester.getTopLeft(find.text('考试前')).dy, lessThan(tester.getTopLeft(find.text('预约开始前')).dy));
-    // 最上面「上课期间不通知」，最下面「自动任务」，都默认开着。
+    // 最上面「上课期间不通知」，最下面「任务」，都默认开着。
     final switches = tester.widgetList<Switch>(find.byType(Switch)).map((s) => s.value).toList();
     expect(switches, [true, true, true, true, true, true, true, true, false, true, true, true]);
     expect(find.text('上课期间不通知'), findsOneWidget);
-    expect(find.text('自动任务'), findsOneWidget);
+    expect(find.text('任务'), findsOneWidget);
     expect(find.text('申请有结果'), findsOneWidget);
     expect(find.text('通知未开启'), findsNothing);
     // 没登录 OBE 的没有这两项。
@@ -91,7 +91,7 @@ void main() {
 
     await tester.drag(find.byType(Scrollable).first, const Offset(0, -400));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('自动任务'));
+    await tester.tap(find.text('任务'));
     await tester.pumpAndSettle();
     expect(scheduler.settings.tasksOn, false);
     expect(port.pending.keys, [ReminderKind.classes.idBase]);

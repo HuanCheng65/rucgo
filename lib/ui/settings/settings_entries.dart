@@ -385,6 +385,7 @@ final builtinSettings = [
           l10n.assistantMemoryListTitle,
           l10n.chatSettingsSave,
           l10n.chatSettingsKeep,
+          l10n.tasksBudget,
           if (mailboxes.isNotEmpty) l10n.remiMail,
           l10n.webTitle,
           l10n.externalToolsGroup,

@@ -9,7 +9,6 @@ import '../agent/agents.dart';
 import '../agent/quoted.dart';
 import '../agent/results.dart';
 import '../agent/speech.dart';
-import '../agent/tasks/task.dart' show AgentTask;
 import '../agent/tasks/task_log.dart';
 import '../agent/tool.dart';
 import '../agent/views.dart';
@@ -366,22 +365,3 @@ class ChatState {
         _ => false,
       };
 }
-
-
-/// 任务对话开头的那张任务卡。
-class TaskHeadTurn extends ChatTurn {
-  const TaskHeadTurn(this.card);
-
-  final TaskCard card;
-}
-
-/// 后台唤醒的一次：时刻与「自动任务」、过程行、一段话、几张卡。
-class TaskRunTurn extends ChatTurn {
-  const TaskRunTurn(this.task, this.entry, this.cards);
-
-  final AgentTask task;
-
-  final TaskRunEntry entry;
-  final List<AssistantCard> cards;
-}
-

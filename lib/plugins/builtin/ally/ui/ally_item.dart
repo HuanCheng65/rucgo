@@ -154,7 +154,6 @@ class AllyItem extends ConsumerWidget {
               children: reply.children.isEmpty ? _reply(context, reply) : _told(context, ref, reply),
             ),
           ),
-        _ => const SizedBox.shrink(),
       };
 
   Widget _user(BuildContext context, WidgetRef ref, UserTurn turn) {

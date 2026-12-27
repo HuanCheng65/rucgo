@@ -170,13 +170,14 @@ class _Groups extends ConsumerWidget {
               SettingsTile(title: p.title(l10n), value: p.value(l10n, ref.watch), onTap: () => push(p.page())),
             SettingsTile(
               title: l10n.tasksTitle,
-              value: switch (ref.watch(tasksProvider)) {
-                AsyncData(:final value) when value.any((t) => t.active) =>
-                  l10n.tasksActiveCount(value.where((t) => t.active).length),
+              value: switch (ref.watch(taskListProvider)) {
+                AsyncData(:final value) when value.any((b) => b.task.active) =>
+                  l10n.tasksActiveCount(value.where((b) => b.task.active).length),
                 _ => null,
               },
               onTap: () => TasksPage.open(context),
             ),
+            const TaskBudgetTile(),
           ],
         ),
       ],
@@ -246,3 +247,35 @@ String chatKeepName(L10n l10n, ChatKeep keep) => switch (keep.days) {
       null => l10n.chatKeepForever,
       final int days => l10n.chatKeepDays(days),
     };
+
+/// 任务每天在后台最多调用几次模型。
+class TaskBudgetTile extends ConsumerWidget {
+  const TaskBudgetTile({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final settings = ref.watch(taskSettingsProvider);
+    return RucMenu(
+      header: l10n.tasksBudget,
+      semanticLabel: l10n.tasksBudget,
+      groups: [
+        [
+          for (final n in taskBudgets)
+            RucMenuItem(
+              label: l10n.tasksBudgetValue(n),
+              selected: n == settings.budget,
+              onTap: () => ref.read(taskSettingsProvider.notifier).setBudget(n),
+            ),
+        ],
+      ],
+      triggerBuilder: (context, toggle) => SettingsTile(
+        title: l10n.tasksBudget,
+        subtitle: l10n.tasksBudgetNote(settings.usedToday),
+        value: l10n.tasksBudgetValue(settings.budget),
+        popup: true,
+        onTap: toggle,
+      ),
+    );
+  }
+}

@@ -191,7 +191,7 @@ void main() {
 
       final alarm = FakeAlarm(_access('xiaomi'));
       await page(alarm, const TasksPage());
-      expect(find.textContaining('08:00 准时办理'), findsOneWidget);
+      expect(find.textContaining('08:00 开始办理'), findsOneWidget);
       expect(find.text('允许后台运行'), findsOneWidget);
       await shot('due-list');
 

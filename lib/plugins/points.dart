@@ -175,7 +175,7 @@ abstract final class AppPages {
   static const remi = PagePoint<RemiPageProps>(
     'page.remi@1',
     toJson: _remiJson,
-    type: {'active': {'boolean': '用户正看着这一页'}, 'task': {'optional': {'string': '自动任务的编号；主对话没有'}}},
+    type: {'active': {'boolean': '用户正看着这一页'}},
     describe: 'Remi 的对话页。',
   );
 
@@ -188,14 +188,13 @@ abstract final class AppPages {
 Object? _hallJson(int id) => {'hall': id};
 Object? _roomJson(int id) => {'room': id};
 Object? _matterJson(int id) => {'matter': id};
-Object? _remiJson(RemiPageProps p) => {'active': p.active, 'task': ?p.task};
+Object? _remiJson(RemiPageProps p) => {'active': p.active};
 
 /// Remi 对话页拿到的东西。
 class RemiPageProps {
-  const RemiPageProps({required this.active, required this.openCard, required this.openTimetable, this.task, this.listenRequests});
+  const RemiPageProps({required this.active, required this.openCard, required this.openTimetable, this.listenRequests});
 
   final bool active;
-  final String? task;
   final VoidCallback openCard;
   final VoidCallback openTimetable;
 

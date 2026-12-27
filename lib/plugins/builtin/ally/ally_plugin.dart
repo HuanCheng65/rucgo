@@ -192,20 +192,18 @@ class AllyPlugin extends Plugin {
       ..interceptStream(agentModel, _withEarlier)
       ..wrapWidget(
         AppPages.remi,
-        (context, props, original) => props.task != null
-            ? original
-            : LeaveWatch(
-                onLeave: () => unawaited(handOff()),
-                onAnswered: () {
-                  // 快到不得不另起的长度了：先写好，免得另起时没有。
-                  if (_length() > _lines().force * 3 ~/ 4) unawaited(handOff());
-                },
-                child: AllyChatPage(
-                  nav: TodayNav(openCard: props.openCard, openTimetable: props.openTimetable),
-                  active: props.active,
-                  listenRequests: props.listenRequests,
-                ),
-              ),
+        (context, props, original) => LeaveWatch(
+          onLeave: () => unawaited(handOff()),
+          onAnswered: () {
+            // 快到不得不另起的长度了：先写好，免得另起时没有。
+            if (_length() > _lines().force * 3 ~/ 4) unawaited(handOff());
+          },
+          child: AllyChatPage(
+            nav: TodayNav(openCard: props.openCard, openTimetable: props.openTimetable),
+            active: props.active,
+            listenRequests: props.listenRequests,
+          ),
+        ),
       );
   }
 

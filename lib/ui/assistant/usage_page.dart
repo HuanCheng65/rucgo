@@ -45,6 +45,7 @@ import '../today/tiles/tile_specs.dart' show TodayNav;
 import 'assistant_model_page.dart' show SettingsInputRow;
 import 'assistant_page.dart';
 import 'assistant_settings_page.dart' show ThinkingPage;
+import 'spawned_page.dart' show SpawnedPage;
 import 'tasks_page.dart';
 
 /// 页面上的一项用途。
@@ -787,7 +788,7 @@ class UsageSourcePage extends ConsumerWidget {
   List<Widget> _things(BuildContext context, WidgetRef ref, List<UsageRecord> records, PriceBook prices) {
     final l10n = L10n.of(context);
     final chats = source.kind == UsageKind.chat ? ref.watch(chatListProvider) : null;
-    final tasks = source.kind == UsageKind.task ? ref.watch(tasksProvider) : null;
+    final tasks = source.kind == UsageKind.task ? ref.watch(taskListProvider) : null;
     final drafts = source.kind == UsageKind.build ? ref.watch(_draftNamesProvider) : null;
     // 名字没读出来之前不把它们说成已删除。
     if ([chats, tasks, drafts].any((v) => v != null && v.isLoading && !v.hasValue)) return const [SizedBox(height: 56)];
@@ -795,7 +796,7 @@ class UsageSourcePage extends ConsumerWidget {
         ? null
         : switch (source.kind) {
             UsageKind.chat => chats?.value?.where((c) => c.id == id).firstOrNull?.title,
-            UsageKind.task => tasks?.value?.where((t) => t.id == id).firstOrNull?.name,
+            UsageKind.task => tasks?.value?.where((b) => b.task.id == id).firstOrNull?.task.name,
             UsageKind.build => UserApps.byProject(id)?.name ?? drafts?.value?[id],
             _ => miniAppByCaller(id)?.name,
           };
@@ -832,7 +833,7 @@ class UsageSourcePage extends ConsumerWidget {
             openRemiTab!();
           },
     UsageKind.task => () => unawaited(
-      AssistantPage.openTask(context, TodayNav(openCard: () {}, openTimetable: () {}), id),
+      SpawnedPage.open(context, id, nav: TodayNav(openCard: () {}, openTimetable: () {})),
     ),
     UsageKind.build => () => unawaited(BuildScreen.open(context, ref, id)),
     UsageKind.apps => () => pushManage(context, MiniAppManagePage(id: miniAppByCaller(id)!.id)),

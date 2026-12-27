@@ -11,8 +11,6 @@ import '../../entries.dart';
 import '../../failure.dart';
 import '../../today/tiles/tile_specs.dart';
 import '../assistant_model_page.dart' show ModelSettingsPage;
-import '../result_cards.dart';
-import '../task_run_view.dart';
 import 'chat_item.dart';
 import 'chat_motion.dart';
 import 'chat_reply.dart';
@@ -71,14 +69,6 @@ class ChatMessages extends ConsumerWidget {
   /// 普通页的样子。
   static Widget plain(ChatItem item) => switch (item.turn) {
         UserTurn(:final text, :final sent) => UserBubble(text, sent: sent),
-        TaskHeadTurn(:final card) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: ResultCard(card: card),
-          ),
-        TaskRunTurn(:final task, :final entry, :final cards) => Padding(
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: TaskRunView(task: task, entry: entry, cards: cards, fileAt: item.fileAt, nav: item.nav),
-          ),
         final ReplyTurn reply => ChatReply(
             reply: reply,
             earlier: item.earlier,

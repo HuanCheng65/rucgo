@@ -421,8 +421,8 @@ class RepairFillCard extends ActionCard<RepairFilling> {
   TaskCardRecord taskRecord(String tool) => throw StateError('后台放出了报修单：报修不在自动任务里办');
 }
 
-/// 一个自动任务（原型第 1 屏「已创建自动任务」）：检查时间、执行、授权、结束，底部
-/// 「修改」「删除任务」。
+/// 一个任务：时间、结束、要求、办理，底部
+/// 「修改」「取消任务」。
 class TaskCard extends ActionCard<TaskHandle> {
   const TaskCard(this.handle, {this.updated = false});
 

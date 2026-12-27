@@ -1,4 +1,4 @@
-/// 自动任务在主对话里的样子。卡片就是任务对话里的那几张，在哪边按都一样。
+/// 任务在主对话里的样子。卡片就是任务页里的那几张，在哪边按都一样。
 library;
 
 import 'dart:async';
@@ -18,6 +18,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant.dart';
 import '../../state/child_now.dart';
+import '../../state/task_chat.dart';
 import '../../state/tasks.dart';
 import 'action_cards.dart' show ConfirmScope;
 import '../background_notice.dart';
@@ -41,7 +42,7 @@ const taskLook = ChildLook(
 const generalLook = ChildLook(
   kind: generalKind,
   header: _generalHeader,
-  open: _openGeneral,
+  open: _open,
   card: _generalCard,
   now: _generalNow,
   progress: true,
@@ -55,10 +56,8 @@ String _header(L10n l10n, String name, String time) => l10n.childTask(name, time
 
 String _generalHeader(L10n l10n, String name, String time) => '$name $time'.trim();
 
-void _open(BuildContext context, WidgetRef ref, ChildPart part) => ChildOpen.of(context)?.openTask(part.id);
-
-void _openGeneral(BuildContext context, WidgetRef ref, ChildPart part) =>
-    unawaited(SpawnedPage.open(context, part, nav: ChildOpen.of(context)!.nav));
+void _open(BuildContext context, WidgetRef ref, ChildPart part) =>
+    unawaited(SpawnedPage.expand(context, id: part.id, name: part.name, nav: ChildOpen.of(context)!.nav));
 
 Widget _generalCard(ChildPart part) => part.run == null ? const SizedBox.shrink() : TaskCards(part);
 
@@ -100,13 +99,12 @@ class _TaskCardsState extends ConsumerState<TaskCards> {
       if (!mounted) return;
       // 任务删掉了：没有卡片可放。
       if (await ref.read(taskStoreProvider).get(widget.part.id) == null || !mounted) return;
-      final notifier = ref.read(taskChatProvider(widget.part.id).notifier)..mainCampus = l10n.campusMain;
-      await notifier.loadTask(l10n);
+      await ref.read(taskChatProvider(widget.part.id).notifier).load(l10n);
     });
   }
 
   /// 按「办理」：等于用户在主对话里说「办理：那一步」，任务办完由主对话告诉用户。
-  bool _press(TaskConfirm confirm) {
+  void _press(TaskConfirm confirm) {
     final now = ref.read(assistantClockProvider)();
     unawaited(
       tellTaskFromChat(
@@ -116,12 +114,11 @@ class _TaskCardsState extends ConsumerState<TaskCards> {
         pressed: (tool: confirm.tool, intent: confirm.intent),
       ),
     );
-    return true;
   }
 
   @override
   Widget build(BuildContext context) {
-    final turns = ref.watch(taskChatProvider(widget.part.id).select((s) => s.turns));
+    final turns = ref.watch(taskChatProvider(widget.part.id));
     final runs = turns.whereType<TaskRunTurn>().toList();
     final at = runs.indexWhere((t) => t.entry.at == widget.part.run);
     if (at < 0) return const SizedBox.shrink();

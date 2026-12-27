@@ -63,6 +63,10 @@ class TaskResults {
       };
 }
 
+/// 自己醒来、没有新的可说的那次，不用再看一遍。
+bool nothingNew(TaskRunEntry e) =>
+    e.said == null && e.end == TaskRunEnd.done && e.text.isEmpty && e.answer.isEmpty && e.files.isEmpty;
+
 /// 从任务记录里读出结果。
 ///
 /// 没有写文件、把长结果直接发出来的那次，那条消息也算一版，存在 [spokenPath]。
@@ -77,9 +81,7 @@ TaskResults taskResults(Iterable<TaskLogEntry> log) {
       case TaskReviewedEntry():
         results = TaskResults(results.versions, results.undone, true);
       case TaskRunEntry(:final at, :final sources):
-        // 自己醒来、没有新的可说的，不用再看一遍。
-        final silent = e.said == null && e.end == TaskRunEnd.done && e.text.isEmpty && e.answer.isEmpty && e.files.isEmpty;
-        results = TaskResults(results.versions, results.undone, results.reviewed && silent && results.versions.every((v) => v.run != null));
+        results = TaskResults(results.versions, results.undone, results.reviewed && nothingNew(e) && results.versions.every((v) => v.run != null));
         if (results.versions.any((v) => v.run == null)) {
           results = TaskResults([
             for (final v in results.versions) v.run == null ? (path: v.path, text: v.text, sources: v.sources, run: at) : v,

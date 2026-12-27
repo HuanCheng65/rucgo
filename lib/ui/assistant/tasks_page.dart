@@ -1,164 +1,198 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../agent/citations.dart' show stripCites;
+import '../../agent/long_answer.dart' show briefOf;
 import '../../agent/tasks/task.dart';
-import '../../agent/tasks/task_runner.dart' show TaskRunner;
+import '../../agent/tasks/task_brief.dart';
+import '../../agent/tasks/task_log.dart' show TaskRunEnd;
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
-import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import '../async_view.dart';
 import '../background_notice.dart';
-import '../booking/room_timeline.dart' show clockText;
+import '../format.dart';
 import '../settings/settings_widgets.dart';
-import '../today/tiles/tile_specs.dart';
-import 'assistant_page.dart';
+import '../today/tiles/tile_specs.dart' show TodayNav, TodayNavScope;
+import 'answer_markdown.dart' show plainText;
+import 'child_looks.dart' show childStatus;
+import 'remi.dart';
+import 'spawned_page.dart';
+import 'task_plan_sheet.dart' show upcomingText;
 
-/// 「自动任务」：Remi 建的任务（进行中、已结束）与每日后台模型调用上限。入口在 Remi
-/// 的设置里。原有的提醒与「上课期间不通知」在设置 › 通知。
-class TasksPage extends ConsumerWidget {
+/// 「任务」：交给 Remi 的全部事情，按待处理、办理中、以后办理、已完成分组，点开是同一种任务页
+/// （[SpawnedPage]）。
+class TasksPage extends ConsumerStatefulWidget {
   const TasksPage({super.key});
 
   static Future<void> open(BuildContext context) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const TasksPage()));
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = L10n.of(context);
-    final tasks = ref.watch(tasksProvider);
-    final settings = ref.watch(taskSettingsProvider);
-    // 从设置进来时没有外壳的标签页可切；任务对话里的课表、校园卡入口那时不切标签页。
-    final nav = TodayNavScope.maybeOf(context) ?? TodayNav(openCard: () {}, openTimetable: () {});
+  ConsumerState<TasksPage> createState() => _TasksPageState();
+}
 
+class _TasksPageState extends ConsumerState<TasksPage> {
+  /// 已完成的先只列这几项。
+  static const _doneShown = 3;
+
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    // 从设置进来时没有外壳的标签页可切；任务里的课表、校园卡入口那时不切标签页。
+    final nav = TodayNavScope.maybeOf(context) ?? TodayNav(openCard: () {}, openTimetable: () {});
     return Scaffold(
       body: RucPage(
         title: l10n.tasksTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           RucAsync(
-            value: tasks,
-            onRetry: () => ref.invalidate(tasksProvider),
-            data: (all) {
-              final active = [for (final t in all) if (t.active) t];
-              // 结束的与失效的（旧方式建的）都在「已结束」里；用户删掉的不再列出。
-              final ended = [for (final t in all) if (t.state == TaskState.ended || t.state == TaskState.invalid && !t.legacyEnded) t];
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (active.any((t) => t.exact)) const BackgroundBanner(),
-                  if (active.isEmpty && ended.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: Gap.xxl),
-                      child: RucMessage(text: l10n.tasksEmpty, detail: l10n.tasksEmptyNote),
-                    ),
-                  if (active.isNotEmpty)
-                    SettingsGroup(
-                      label: l10n.tasksActive,
-                      children: [
-                        for (final t in active)
-                          SettingsTile(
-                            title: t.name,
-                            subtitle: _meta(l10n, t),
-                            trailing: _Pill(task: t),
-                            onTap: () => AssistantPage.openTask(context, nav, t.id),
-                          ),
-                      ],
-                    ),
-                  if (ended.isNotEmpty)
-                    SettingsGroup(
-                      label: l10n.tasksEnded,
-                      children: [
-                        for (final t in ended.reversed)
-                          SettingsTile(
-                            title: t.name,
-                            subtitle: t.state == TaskState.invalid ? l10n.taskInvalidShort : l10n.taskEndedOn(t.lastWake ?? t.created),
-                            onTap: () => AssistantPage.openTask(context, nav, t.id),
-                          ),
-                      ],
-                    ),
-                  SettingsGroup(
-                    label: l10n.tasksSettings,
+            value: ref.watch(taskListProvider),
+            onRetry: () => ref.invalidate(taskListProvider),
+            data: (all) => all.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: Gap.xxl),
+                    child: RucMessage(text: l10n.tasksEmpty, detail: l10n.tasksEmptyNote),
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SettingsTile(
-                        title: l10n.tasksBudget,
-                        subtitle: l10n.tasksBudgetNote(settings.usedToday),
-                        value: l10n.tasksBudgetValue(settings.budget),
-                        onTap: () => _pickBudget(context, ref, settings.budget),
-                      ),
+                      if (all.any((b) => b.task.active && b.task.exact)) const BackgroundBanner(),
+                      ..._groups(l10n, nav, all),
                     ],
                   ),
-                ],
-              );
-            },
           ),
         ],
       ),
     );
   }
 
-  /// 「只查询并通知 · 下次 18:40 · 1月8日 23:59 结束」。
-  static String _meta(L10n l10n, AgentTask t) {
-    final now = DateTime.now();
-    // 相对课表的下一次要课表，这里不取：只提醒的写排好的下一次通知，照原话办的不写。
-    final next = t.isReminder
-        ? [t.scheduled, ...t.planned.map((p) => p.at)].whereType<DateTime>().where((d) => d.isAfter(now)).fold<DateTime?>(
-              null, (a, b) => a == null || b.isBefore(a) ? b : a)
-        : TaskRunner.upcoming(t);
-    String clock(DateTime d) => clockText(Duration(hours: d.hour, minutes: d.minute));
-    return [
-      if (t.isReminder) l10n.taskReminderShort else switch (t.acts) {
-        TaskActs.notify => l10n.taskActsNotify,
-        TaskActs.reversible || TaskActs.irreversible => l10n.taskActionAutoShort,
-      },
-      if (next != null)
-        (t.exact ? l10n.taskNextOnTime : l10n.taskNextCheck)(
-          next.day == now.day ? clock(next) : '${l10n.taskDay(next)} ${clock(next)}',
+  List<Widget> _groups(L10n l10n, TodayNav nav, List<TaskBrief> all) {
+    final groups = <Widget>[];
+    for (final group in TaskGroup.values) {
+      final briefs = [for (final b in all) if (b.group == group) b];
+      if (briefs.isEmpty) continue;
+      if (group == TaskGroup.later) briefs.sort(_soonest);
+      final folded = group == TaskGroup.done && !_all && briefs.length > _doneShown;
+      groups.add(
+        SettingsGroup(
+          label: switch (group) {
+            TaskGroup.todo => l10n.tasksToDo,
+            TaskGroup.working => l10n.tasksWorking,
+            TaskGroup.later => l10n.tasksLater,
+            TaskGroup.done => l10n.tasksDone,
+          },
+          first: groups.isEmpty,
+          children: [
+            for (final b in folded ? briefs.take(_doneShown) : briefs) _TaskRow(b, nav: nav, key: ValueKey(b.task.id)),
+            if (folded) SettingsTile(title: l10n.tasksShowAll(briefs.length), onTap: () => setState(() => _all = true)),
+          ],
         ),
-      if (t.until case final u?) l10n.taskEndsAt('${l10n.taskDay(u)} ${clock(u)}'),
-    ].join(' · ');
+      );
+    }
+    return groups;
   }
 
-  Future<void> _pickBudget(BuildContext context, WidgetRef ref, int current) async {
-    final l10n = L10n.of(context);
-    final picked = await showRucSheet<int>(
-      context: context,
-      builder: (sheet) => RucSheetFrame(
-        title: l10n.tasksBudget,
-        children: [
-          RucSheetGroup(
-            children: [
-              for (final b in taskBudgets)
-                RucSheetOption(
-                  label: l10n.tasksBudgetValue(b),
-                  selected: b == current,
-                  onTap: () => Navigator.of(sheet).pop(b),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-    if (picked != null) await ref.read(taskSettingsProvider.notifier).setBudget(picked);
-  }
+  /// 最先办的在前，没有时刻的在后。
+  static int _soonest(TaskBrief a, TaskBrief b) => switch ((a.next?.at, b.next?.at)) {
+    (final x?, final y?) => x.compareTo(y),
+    (null, null) => 0,
+    (null, _) => 1,
+    _ => -1,
+  };
 }
 
-/// 行尾的状态：待确认几项（警示）、检查没成功（警示）、进行中。
-class _Pill extends StatelessWidget {
-  const _Pill({required this.task});
+class _TaskRow extends ConsumerWidget {
+  const _TaskRow(this.brief, {super.key, required this.nav});
 
-  final AgentTask task;
+  final TaskBrief brief;
+  final TodayNav nav;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final (text, tone) = task.pending > 0
-        ? (l10n.taskPending(task.pending), c.warning)
-        : task.failures > 0
-            ? (l10n.taskFailing, c.warning)
-            : (l10n.taskRunning, c.positive);
-    return RucStatusTag(label: text, tone: tone);
+    final t = context.type;
+    final TaskBrief(:task, :group, :last, :end) = brief;
+    final line = switch (group) {
+      TaskGroup.todo => _said(),
+      TaskGroup.working => switch (ref.watch(spawnedNowProvider(task.id))) {
+        final now? when now.stage == ChildStage.working => childStatus(l10n, now),
+        _ => l10n.jobWorking,
+      },
+      TaskGroup.later => upcomingText(l10n, brief),
+      TaskGroup.done when brief.cancelled => l10n.taskCancelled,
+      TaskGroup.done when task.state == TaskState.invalid => l10n.taskInvalidShort,
+      TaskGroup.done => formatMomentShort(l10n, brief.at),
+    };
+    final trailing = switch (group) {
+      TaskGroup.working => const Remi(size: 24, mood: RemiMood.working),
+      TaskGroup.todo => Text(
+        switch (end) {
+          TaskRunEnd.asking => l10n.jobAsking,
+          TaskRunEnd.failed => l10n.jobFailed,
+          TaskRunEnd.stopped => l10n.jobStopped,
+          _ => l10n.jobToReview,
+        },
+        style: t.rowMeta.copyWith(
+          color: end == TaskRunEnd.asking || end == TaskRunEnd.failed ? c.warning : c.textSecondary,
+        ),
+      ),
+      _ => null,
+    };
+    return InkWell(
+      onTap: () => unawaited(SpawnedPage.expand(context, id: task.id, name: task.name, nav: nav)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 72),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      task.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: group == TaskGroup.done ? t.body.copyWith(color: c.textPrimary) : t.rowTitle,
+                    ),
+                    if (line.isNotEmpty)
+                      RucSwitcher(
+                        fast: true,
+                        alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+                        child: Text(
+                          line,
+                          key: ValueKey(line),
+                          maxLines: group == TaskGroup.todo ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.rowMeta.copyWith(color: c.textSecondary),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (trailing != null) ...[const SizedBox(width: Gap.m), trailing],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 它问的、交来的那句话，排成一段。
+  String _said() {
+    final text = brief.last?.text ?? '';
+    return plainText(briefOf(stripCites(text))).split('\n').where((l) => l.trim().isNotEmpty).join(' ').trim();
   }
 }

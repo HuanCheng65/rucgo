@@ -334,14 +334,6 @@ class TurnRestored extends ChatEvent {
   final bool edits;
 }
 
-/// 打开任务对话：任务卡、后台那几次、以前接着问的。核对记录与原话由任务自己的记录重建，
-/// 不从这里算。
-class TaskTurnsRestored extends ChatEvent {
-  const TaskTurnsRestored(super.at, this.turns);
-
-  final List<ChatTurn> turns;
-}
-
 /// 存着的对话记录换成事件。[replies] 是照记录还原好的各问（要取数、重建卡片，由打开的
 /// 一方先做），与记录里的 [ChatTurnEntry] 一一对应。
 ///
@@ -638,8 +630,6 @@ class _TurnsView implements ChatView<List<ChatTurn>> {
             posted: messages,
           ),
         ];
-      case TaskTurnsRestored(:final turns):
-        return [...state, ...turns];
       case QuestionPosted() ||
             MessagesCommitted() ||
             HistoryReplaced() ||
@@ -806,8 +796,6 @@ int turnOfAction(List<ChatTurn> turns, CardAction action) =>
 
 List<AssistantCard> cardsOf(ChatTurn turn) => switch (turn) {
       ReplyTurn(:final cards) => cards,
-      TaskHeadTurn(:final card) => [card],
-      TaskRunTurn(:final cards) => cards,
       UserTurn() => const <AssistantCard>[],
     };
 

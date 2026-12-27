@@ -945,24 +945,42 @@ void main() {
     });
   });
 
+  test('只读记录末尾：从最后一条满足的起，跨过几块也不丢字', () async {
+    final dir = Directory.systemTemp.createTempSync('tail');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = FileTaskStore(dir);
+    await store.put(_task());
+    TaskRunEntry run(int n, String text) =>
+        TaskRunEntry(DateTime(2026, 12, 2, n), run: n, headline: '', steps: const [], text: text);
+    await store.append('1', run(1, '第一次'));
+    await store.append('1', run(2, '研讨室' * 30000));
+    await store.append('1', TaskReviewedEntry(DateTime(2026, 12, 2, 3)));
+    final last = await store.tail('1', (e) => e is TaskRunEntry);
+    expect((last.length, (last.first as TaskRunEntry).run), (2, 2));
+    expect((last.first as TaskRunEntry).text, '研讨室' * 30000);
+    expect(await store.tail('1', (_) => false), hasLength(3));
+    expect(await store.tail('没有', (_) => true), isEmpty);
+  });
+
+  test('没有办成的那次说过的话，下次带上；已经进了对话的不重复', () {
+    UserWords words(String text) => UserWords(text: text, at: DateTime(2026, 12, 2, 9));
+    TaskRunEntry run(int n, TaskRunEnd end, String said) =>
+        TaskRunEntry(DateTime(2026, 12, 2, n), run: n, headline: '', steps: const [], text: '', end: end, said: words(said));
+    final log = [run(1, TaskRunEnd.failed, '早的'), run(2, TaskRunEnd.done, '办好的'), run(3, TaskRunEnd.failed, '周五'), run(4, TaskRunEnd.failed, '六个人')];
+    expect([for (final e in unheardWords(log)) e.said!.text], ['周五', '六个人']);
+    final heard = [log[2], TaskMessagesEntry(DateTime(2026, 12, 2, 4), [ChatMessage.user('六个人')]), log[3]];
+    expect(unheardWords(heard), isEmpty);
+  });
+
   group('任务对话的卡片', () {
-    test('待确认卡：按「办理」交给对话发出去，记下结局、待确认少一项；正在回答时不接', () async {
+    test('待确认卡：按「办理」交给办它的 Agent，记下结局、待确认少一项', () async {
       final store = MemoryTaskStore();
       await store.put(_task().copyWith(pending: 1));
       final card = await rebuildCard(_confirm('预约 立德公寓 310'),
           task: _task(), of: _firstWake, index: 0, store: store, context: contextWith(FakeData()), outcome: null, l10n: _l10n);
       final confirm = (card as TaskConfirmCard).confirm;
       final sent = <String>[];
-      var busy = true;
-      confirm.onPress = (c) {
-        if (busy) return false;
-        sent.add(c.intent);
-        return true;
-      };
-      confirm.press();
-      expect(confirm.state, TaskConfirmState.pending);
-      busy = false;
-      confirm.press();
+      confirm.press((c) => sent.add(c.intent));
       expect(sent, ['预约 立德公寓 310']);
       expect(confirm.state, TaskConfirmState.pressed);
       await pumpEventQueue();

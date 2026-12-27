@@ -50,6 +50,7 @@ import '../update/update_provider.dart';
 import '../update/update_state.dart';
 import 'activities/activity_page.dart';
 import 'assistant/assistant_page.dart';
+import 'assistant/spawned_page.dart' show SpawnedPage;
 import 'assistant/assistant_model_page.dart' show ModelSettingsPage;
 import 'assistant/voice_dock.dart';
 import 'assistant/voice_widgets.dart';
@@ -83,7 +84,7 @@ import '../state/assistant_prefill.dart';
 import '../state/shared.dart';
 import '../state/capabilities.dart';
 import '../state/shell_tabs.dart';
-import '../state/tasks.dart' show TaskChanges, taskChangesProvider;
+import '../state/tasks.dart' show TaskChanges, taskChangesProvider, taskListProvider;
 import '../state/plugged.dart';
 import 'news/news_feed_page.dart';
 import '../debug/render_switches.dart';
@@ -218,7 +219,9 @@ class _AppShellState extends ConsumerState<AppShell>
           ref.invalidate(miniAppTileProvider);
           // 应用在后台整理过的邮件，管理页上要看得到。
           MailTidyStore.changes.value++;
-          // 自动任务也可能改了待办与日程。读不出时页面上自有说明。
+          // 后台办过的任务，列表和件数要跟上。
+          if (ref.read(taskListProvider.exists)) ref.invalidate(taskListProvider);
+          // 任务也可能改了待办与日程。读不出时页面上自有说明。
           if (ref.read(agendaBookProvider.exists)) {
             ref.read(agendaBookProvider.notifier).reread().ignore();
           }
@@ -517,7 +520,7 @@ class _AppShellState extends ConsumerState<AppShell>
         push(AppPages.power(const ElectricityPage()));
         unawaited(_payElectricity());
       case OpenTask(:final id):
-        unawaited(AssistantPage.openTask(context, _nav, id));
+        unawaited(SpawnedPage.open(context, id, nav: _nav));
       case OpenSignIn():
         // 余额、电量、日程都在统一身份认证之后，按门户登录。
         unawaited(signIn(context, ref, portalSystem));

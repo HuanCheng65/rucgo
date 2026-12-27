@@ -1,4 +1,4 @@
-/// 准时的任务缺系统授权时的提示：任务卡与对话里的一行（[BackgroundNotice]）、自动任务页顶上的一条
+/// 准时的任务缺系统授权时的提示：任务卡与对话里的一行（[BackgroundNotice]）、任务列表顶上的一条
 /// （[BackgroundBanner]）。不缺时都不占地方。
 library;
 

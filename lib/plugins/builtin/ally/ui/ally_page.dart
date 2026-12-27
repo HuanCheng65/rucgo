@@ -238,9 +238,9 @@ class _Settings extends ConsumerWidget {
               ),
               SettingsTile(
                 title: l10n.tasksTitle,
-                value: switch (ref.watch(tasksProvider)) {
-                  AsyncData(:final value) when value.any((t) => t.active) =>
-                    l10n.tasksActiveCount(value.where((t) => t.active).length),
+                value: switch (ref.watch(taskListProvider)) {
+                  AsyncData(:final value) when value.any((b) => b.task.active) =>
+                    l10n.tasksActiveCount(value.where((b) => b.task.active).length),
                   _ => null,
                 },
                 onTap: () => TasksPage.open(context),

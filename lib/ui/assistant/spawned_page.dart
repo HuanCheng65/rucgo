@@ -8,7 +8,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../agent/agents.dart';
 import '../../agent/citations.dart';
 import '../../agent/followups.dart' show visibleAnswer;
-import '../../agent/tasks/task.dart' show UserWords;
+import '../../agent/tasks/task.dart' show TaskState, UserWords;
+import '../../agent/tasks/task_brief.dart';
 import '../../agent/long_answer.dart';
 import '../../agent/speech.dart' show SaidMessage;
 import '../../agent/tasks/task_log.dart';
@@ -25,10 +26,10 @@ import '../../l10n/l10n.dart';
 import '../../state/agents.dart';
 import '../../state/assistant.dart';
 import '../../state/child_now.dart';
+import '../../state/task_chat.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
 import '../failure.dart';
-import '../booking/room_timeline.dart' show clockText;
 import '../today/tiles/tile_specs.dart' show TodayNav;
 import 'answer_markdown.dart' show plainText;
 import 'chat/chat_frame.dart';
@@ -43,23 +44,33 @@ import 'result_page.dart';
 import 'step_lines.dart';
 import 'streaming_text.dart';
 import 'task_child.dart' show TaskCards;
+import 'task_plan_sheet.dart';
 import 'work_list.dart';
 
-/// 主对话交办的一件事自己的页面。可以在这里接着说，办的途中可以停止。
+/// 任务页：主对话交办的一件事、定期办的、到点提醒的都用这一页。可以在这里接着说，办的途中可以停止。
 ///
-/// 最上面是名字、现在怎么样了和结果，结果一份一行，点开在另一页看（`result_page.dart`）；下面是从头到尾的
+/// 最上面是名字、现在怎么样了（以后还要办的写下次什么时候，点开看时间与要求）和结果，结果一份一行，点开在另一页看（`result_page.dart`）；下面是从头到尾的
 /// 对话。看过、满意了，由用户按「完成」。
 class SpawnedPage extends ConsumerStatefulWidget {
   const SpawnedPage({super.key, required this.id, required this.name, required this.nav});
 
   /// 从 [context] 那张卡展开，返回时收回去。
-  static Future<void> open(BuildContext context, ChildPart part, {required TodayNav nav}) => Navigator.of(context).push(
+  static Future<void> expand(BuildContext context, {required String id, required String name, required TodayNav nav}) => Navigator.of(context).push(
         RucExpandRoute<void>(
           origin: RucExpandRoute.originOf(context),
           radius: Radii.card,
-          builder: (_) => SpawnedPage(id: part.id, name: part.name, nav: nav),
+          builder: (_) => SpawnedPage(id: id, name: name, nav: nav),
         ),
       );
+
+  /// 只知道编号时用（点通知、用量页）。
+  static Future<void> open(BuildContext context, String id, {required TodayNav nav}) async {
+    final task = await ProviderScope.containerOf(context, listen: false).read(taskStoreProvider).get(id);
+    if (task == null || !context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SpawnedPage(id: id, name: task.name, nav: nav)),
+    );
+  }
 
   final String id;
   final String name;
@@ -93,8 +104,8 @@ Future<void> tellSpawned(WidgetRef ref, String id, String text, {List<File> file
   final agents = ref.read(agentsProvider);
   final now = ref.read(assistantClockProvider)();
   final task = await ref.read(taskStoreProvider).get(id);
-  final record = task == null ? null : await agents.latest(agentTypeOf(task), id);
-  if (record == null) return;
+  if (task == null) return;
+  final record = await agentFor(agents, task);
   unawaited(
     agents.send(
       AgentMessage(
@@ -135,8 +146,6 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   bool _hasDocs = false;
   Object? _failed;
 
-  NotifierProvider<AssistantChat, ChatState> get _chat => taskChatProvider(widget.id);
-
   @override
   void initState() {
     super.initState();
@@ -161,12 +170,13 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
 
   Future<void> _load() async {
     final l10n = L10n.of(context);
-    final notifier = ref.read(_chat.notifier)..mainCampus = l10n.campusMain;
     try {
-      await notifier.loadTask(l10n);
+      await ref.read(taskChatProvider(widget.id).notifier).load(l10n);
       if (!mounted) return;
       ref.invalidate(taskResultsProvider(widget.id));
       final results = await ref.read(taskResultsProvider(widget.id).future);
+      // 与对话一起换，状态不先跳一下。
+      await ref.read(taskBriefProvider(widget.id).future);
       if (!mounted) return;
       _results = results;
       _failed = null;
@@ -231,9 +241,14 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     if (mounted) setState(() => _results = results);
   }
 
+  Future<void> _plan() async {
+    final brief = ref.read(taskBriefProvider(widget.id)).value;
+    if (brief != null && await showTaskPlan(context, ref, brief.task) && mounted) _input.focus.requestFocus();
+  }
+
   void _stop() => stopSpawned(ref, widget.id, name: widget.name);
 
-  Iterable<TaskRunTurn> _runs() => ref.read(_chat).turns.whereType<TaskRunTurn>();
+  Iterable<TaskRunTurn> _runs() => ref.read(taskChatProvider(widget.id)).whereType<TaskRunTurn>();
 
   File? _fileAt(String path) {
     final store = ref.read(taskStoreProvider);
@@ -243,12 +258,13 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final runs = ref.watch(_chat.select((s) => s.turns)).whereType<TaskRunTurn>().toList();
+    final turns = ref.watch(taskChatProvider(widget.id));
+    final runs = turns.whereType<TaskRunTurn>().toList();
+    final brief = ref.watch(taskBriefProvider(widget.id)).value;
     final now = ref.watch(spawnedNowProvider(widget.id));
     final running = _running;
     final stage = now?.stage;
     final last = runs.lastOrNull?.entry;
-    final next = ref.watch(taskUpcomingProvider(widget.id)).value;
     // 接着办的那一次还会标注以前找到的来源。
     final sources = {for (final run in runs) ...run.entry.sources};
     final idle = running == null && _said.isEmpty;
@@ -263,46 +279,65 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
           if (!runs.skip(i + 1).any((r) => r.entry.files.contains(path)))
             if (_fileAt(path) case final file?) (at: run.entry.at, file: file),
     ];
+    // 用户按过「完成」、取消了的，不再等 TA 回答或接着办。
+    final waits = idle && !(brief?.reviewed ?? false) && !(brief?.cancelled ?? false);
+    final halted = waits && (stage == ChildStage.stopped || stage == ChildStage.failed);
     // 停在半路的那一次。
-    bool stoppedHere(int i) =>
-        idle && i == runs.length - 1 && (stage == ChildStage.stopped || stage == ChildStage.failed);
+    bool stoppedHere(int i) => halted && i == runs.length - 1;
+    final cancelledAt = brief?.task.cancelledAt;
+    // 取消以后又说过话的，那一行夹在中间。
+    final cancelledBefore = cancelledAt == null ? -1 : turns.indexWhere((t) => t.at.isAfter(cancelledAt));
     final talk = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_failed case final error?) RucFailure(error: error, onRetry: _load),
-        for (final (i, run) in runs.indexed) ...[
-          _Run(
-            key: ValueKey(run.entry.at),
-            woke: run.entry.said == null ? run.entry.at : null,
-            words: [?run.entry.said, ...run.entry.heard],
-            given: [for (final path in run.entry.given) ?_fileAt(path)],
-            steps: _linesOf(run.entry),
-            work: _summary(l10n, run.entry) == null && !stoppedHere(i) ? const [] : _workOf(run.entry),
-            stopped: stoppedHere(i),
-            summary: _summary(l10n, run.entry),
-            landed: run.entry.at == _landed,
-            text: _textOf(run.entry),
-            sources: sources,
-            fileAt: _fileAt,
-            nav: widget.nav,
-            undo: _results?.undone.contains(run.entry.at) ?? false
-                ? const _Undo.done()
-                : idle && _results?.undoable == run.entry.at
-                ? _Undo(_undo)
-                : null,
-            cards: run.cards.isEmpty
-                ? null
-                : TaskCards(
-                    ChildPart(
-                      kind: generalKind,
-                      id: widget.id,
-                      name: widget.name,
-                      outcome: ChildOutcome.done,
-                      run: run.entry.at,
-                    ),
-                  ),
-          ),
+        for (final (n, turn) in turns.indexed) ...[
+          if (n == cancelledBefore) _Note(l10n.taskDeleted),
+          if (turn case TaskAskTurn(:final entry))
+            _Run(
+              key: ValueKey(n),
+              words: [UserWords(text: entry.question, at: entry.at)],
+              given: [for (final f in entry.files) ?_fileAt('/files/${f.name}')],
+              text: entry.answer,
+              fileAt: _fileAt,
+              nav: widget.nav,
+            ),
+          if (turn case final TaskRunTurn run)
+            if (runs.indexOf(run) case final i)
+              _Run(
+                key: ValueKey(n),
+                woke: run.entry.said == null ? run.entry.at : null,
+                words: [?run.entry.said, ...run.entry.heard],
+                given: [for (final path in run.entry.given) ?_fileAt(path)],
+                steps: _linesOf(run.entry),
+                work: _summary(l10n, run.entry) == null && !stoppedHere(i) ? const [] : _workOf(run.entry),
+                stopped: stoppedHere(i),
+                summary: _summary(l10n, run.entry),
+                landed: run.entry.at == _landed,
+                text: _textOf(run.entry),
+                sources: sources,
+                fileAt: _fileAt,
+                nav: widget.nav,
+                undo: _results?.undone.contains(run.entry.at) ?? false
+                    ? const _Undo.done()
+                    : idle && _results?.undoable == run.entry.at
+                    ? _Undo(_undo)
+                    : null,
+                cards: run.cards.isEmpty
+                    ? null
+                    : TaskCards(
+                        ChildPart(
+                          kind: generalKind,
+                          id: widget.id,
+                          name: widget.name,
+                          outcome: ChildOutcome.done,
+                          run: run.entry.at,
+                        ),
+                      ),
+              ),
         ],
+        if (cancelledAt != null && cancelledBefore < 0) _Note(l10n.taskDeleted),
+        if (brief?.task.state == TaskState.invalid) _Note(l10n.taskInvalidBody),
         if (running != null) ...[
           ListenableBuilder(
             listenable: running,
@@ -333,7 +368,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         if (_said.isNotEmpty) ...[
           _Run(words: _said, fileAt: _fileAt, nav: widget.nav),
         ],
-        if (idle && stage == ChildStage.asking && last != null && last.options.isNotEmpty)
+        if (waits && stage == ChildStage.asking && last != null && last.options.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, Gap.m, _inset, 0),
             child: AskOptions(
@@ -343,7 +378,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
               height: 44,
             ),
           ),
-        if (idle && (stage == ChildStage.stopped || stage == ChildStage.failed))
+        if (halted)
           Padding(
             padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
             child: Align(
@@ -362,8 +397,6 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         SizedBox(key: _scroll.endKey, height: Gap.l),
       ],
     );
-    // 刚说了话，还没开始办的也算在办。
-    final at = idle ? stage : ChildStage.working;
     final reviewed = _results?.reviewed ?? false;
     return ChatFrame(
       scroll: _scroll,
@@ -385,33 +418,20 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
           alignment: Alignment.centerRight,
           child: _tasks.find(widget.id) != null
               ? _BarPill(key: const ValueKey('stop'), l10n.assistantStop, onTap: _stop)
-              : at == ChildStage.done && _results != null && !reviewed && (next == null || docs.length + handed.length > 0)
+              : idle && _results != null && brief?.group == TaskGroup.todo
               ? _BarPill(key: const ValueKey('finish'), l10n.jobFinish, primary: true, onTap: _finish)
               : const SizedBox(key: ValueKey('none')),
         ),
       ],
       slivers: [
         SliverToBoxAdapter(
-          child: Column(
+          child: _PlanTap(
+            onTap: idle && brief?.group == TaskGroup.later ? _plan : null,
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Stage(at, reviewed: reviewed, waiting: next != null && docs.isEmpty && handed.isEmpty),
-              RucExpand(
-                open: next != null && idle,
-                builder: (context) => next == null
-                    ? const SizedBox.shrink()
-                    : Container(
-                        alignment: AlignmentDirectional.centerStart,
-                        padding: const EdgeInsets.fromLTRB(_inset, Gap.xs, _inset, 0),
-                        child: Text(
-                          switch (next.reason) {
-                            final reason? => l10n.jobNextFor(_moment(l10n, next.at), reason),
-                            null => l10n.jobNext(_moment(l10n, next.at)),
-                          },
-                          style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
-                        ),
-                      ),
-              ),
+              // 刚说了话，还没开始办的也算在办。
+              _Stage(brief, busy: !idle, onPlan: _plan),
               if (docs.length + handed.length > 0)
                 ChatAppear(
                   child: Padding(
@@ -434,7 +454,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
                 ),
               talk,
             ],
-          ),
+          )),
         ),
       ],
     );
@@ -489,54 +509,106 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
       };
 }
 
-/// 「12月28日 08:00」，今天的只写时刻。
-String _moment(L10n l10n, DateTime at) {
-  final now = DateTime.now();
-  final clock = clockText(Duration(hours: at.hour, minutes: at.minute));
-  return DateUtils.isSameDay(at, now) ? clock : '${l10n.taskDay(at)} $clock';
-}
-
 /// 内容离屏幕两边的距离，同大标题。
 const _inset = pageInset + Gap.xs;
 
-/// 名字下面的一行：现在怎么样了。
+/// 名字下面的一行：现在怎么样了。以后还要办的写下次什么时候，点开看时间与要求。
 class _Stage extends StatelessWidget {
-  const _Stage(this.stage, {required this.reviewed, this.waiting = false});
+  const _Stage(this.brief, {required this.busy, required this.onPlan});
 
   /// 还没读出来为空。
-  final ChildStage? stage;
-  final bool reviewed;
-
-  /// 还没有结果可看，定了以后再办。
-  final bool waiting;
+  final TaskBrief? brief;
+  final bool busy;
+  final VoidCallback onPlan;
 
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final (label, color) = switch (stage) {
+    final brief = this.brief;
+    final stopped = brief?.end == TaskRunEnd.stopped && !(brief?.reviewed ?? false);
+    final (label, color) = switch (brief?.group) {
+      _ when busy => (l10n.jobWorking, c.textPrimary),
       null => ('', c.textSecondary),
-      ChildStage.working => (l10n.jobWorking, c.textPrimary),
-      ChildStage.asking => (l10n.jobAsking, c.warning),
-      ChildStage.done when waiting => (l10n.jobWaiting, c.textSecondary),
-      ChildStage.done when reviewed => (l10n.jobDone, c.textSecondary),
-      ChildStage.done => (l10n.jobToReview, c.positive),
-      ChildStage.stopped => (l10n.jobStopped, c.textSecondary),
-      ChildStage.failed => (l10n.jobFailed, c.warning),
+      TaskGroup.working => (l10n.jobWorking, c.textPrimary),
+      TaskGroup.later => (upcomingText(l10n, brief!), c.textSecondary),
+      TaskGroup.todo => switch (brief!.end) {
+        TaskRunEnd.asking => (l10n.jobAsking, c.warning),
+        TaskRunEnd.failed => (l10n.jobFailed, c.warning),
+        TaskRunEnd.stopped => (l10n.jobStopped, c.textSecondary),
+        _ => (l10n.jobToReview, c.positive),
+      },
+      TaskGroup.done when brief!.cancelled => (l10n.taskCancelled, c.textSecondary),
+      TaskGroup.done when stopped || brief!.task.state == TaskState.invalid => (l10n.jobStopped, c.textSecondary),
+      TaskGroup.done => (l10n.jobDone, c.textSecondary),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: _inset),
-      child: RucSwitcher(
-        fast: true,
-        alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
-        child: Text(
-          label,
-          key: ValueKey(label),
-          style: context.type.label.copyWith(color: color, fontWeight: FontWeight.w600),
-        ),
+    final style = context.type.label.copyWith(color: color, fontWeight: FontWeight.w600);
+    final planned = !busy && brief?.group == TaskGroup.later;
+    return RucSwitcher(
+      fast: true,
+      alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+      child: Align(
+        key: ValueKey(label),
+        alignment: AlignmentDirectional.centerStart,
+        child: planned
+            ? Semantics(
+                button: true,
+                onTap: onPlan,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: _inset),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(child: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: style)),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: color),
+                    ],
+                  ),
+                ),
+              )
+            : Padding(padding: const EdgeInsets.symmetric(horizontal: _inset), child: Text(label, style: style)),
       ),
     );
   }
+}
+
+/// 状态行只有一行字高，点击区往下伸进它与对话之间的空处，够 44。
+class _PlanTap extends StatelessWidget {
+  const _PlanTap({required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    children: [
+      child,
+      if (onTap case final onTap?)
+        PositionedDirectional(
+          top: 0,
+          start: 0,
+          end: 120,
+          height: 44,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: onTap),
+        ),
+    ],
+  );
+}
+
+/// 对话中间居中的一行。
+class _Note extends StatelessWidget {
+  const _Note(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(_inset, Gap.xl, _inset, 0),
+    child: Text(
+      text,
+      textAlign: TextAlign.center,
+      style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+    ),
+  );
 }
 
 /// 顶栏右边的一颗：「停止」是玻璃，「完成」是实心。
@@ -664,15 +736,7 @@ class _Run extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (woke case final woke?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(_inset, Gap.xl, _inset, 0),
-            child: Text(
-              _moment(l10n, woke),
-              textAlign: TextAlign.center,
-              style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
-            ),
-          ),
+        if (woke case final woke?) _Note(dayTime(l10n, woke)),
         for (final (i, file) in given.indexed)
           Padding(
             padding: EdgeInsets.fromLTRB(pageInset + 56, i == 0 ? Gap.l : Gap.xs, pageInset, 0),

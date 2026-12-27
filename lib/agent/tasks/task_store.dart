@@ -29,6 +29,9 @@ abstract interface class TaskStore {
 
   /// 这段任务对话的记录，按先后。
   Future<List<TaskLogEntry>> log(String id);
+
+  /// 记录末尾的几条，从满足 [from] 的最后一条起，按先后；都不满足是全部。从后往前读，记录很长也不用读完。
+  Future<List<TaskLogEntry>> tail(String id, bool Function(TaskLogEntry entry) from);
   Future<void> append(String id, TaskLogEntry entry);
 }
 
@@ -65,6 +68,13 @@ class MemoryTaskStore implements TaskStore {
 
   @override
   Future<List<TaskLogEntry>> log(String id) async => [...?_logs[id]];
+
+  @override
+  Future<List<TaskLogEntry>> tail(String id, bool Function(TaskLogEntry entry) from) async {
+    final all = await log(id);
+    final at = all.lastIndexWhere(from);
+    return at < 0 ? all : all.sublist(at);
+  }
 
   @override
   Future<void> append(String id, TaskLogEntry entry) async => (_logs[id] ??= []).add(entry);
@@ -145,6 +155,43 @@ class FileTaskStore implements TaskStore {
         ];
       });
 
+  static const _chunk = 32 * 1024;
+
+  @override
+  Future<List<TaskLogEntry>> tail(String id, bool Function(TaskLogEntry entry) from) => _serial(() async {
+        final f = _log(id);
+        if (!await f.exists()) return const [];
+        final file = await f.open();
+        final found = <TaskLogEntry>[];
+        bool take(List<int> line) {
+          final text = utf8.decode(line).trim();
+          if (text.isEmpty) return false;
+          final entry = TaskLogEntry.fromJson(jsonDecode(text) as Map<String, dynamic>);
+          found.add(entry);
+          return from(entry);
+        }
+
+        try {
+          // 还没有读到开头的那一行，字节按先后。
+          var rest = <int>[];
+          for (var end = await file.length(); end > 0;) {
+            final start = end > _chunk ? end - _chunk : 0;
+            await file.setPosition(start);
+            rest = [...await file.read(end - start), ...rest];
+            end = start;
+            for (var at = rest.lastIndexOf(0x0a); at >= 0; at = rest.lastIndexOf(0x0a)) {
+              final line = rest.sublist(at + 1);
+              rest = rest.sublist(0, at);
+              if (take(line)) return found.reversed.toList();
+            }
+          }
+          take(rest);
+          return found.reversed.toList();
+        } finally {
+          await file.close();
+        }
+      });
+
   @override
   Future<void> append(String id, TaskLogEntry entry) => _serial(() async {
         await directory.create(recursive: true);
@@ -205,6 +252,9 @@ class NoticeCancellingTaskStore implements TaskStore {
 
   @override
   Future<List<TaskLogEntry>> log(String id) => inner.log(id);
+
+  @override
+  Future<List<TaskLogEntry>> tail(String id, bool Function(TaskLogEntry entry) from) => inner.tail(id, from);
 
   @override
   Future<void> append(String id, TaskLogEntry entry) => inner.append(id, entry);

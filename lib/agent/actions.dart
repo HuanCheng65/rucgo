@@ -666,17 +666,13 @@ class TaskConfirm extends CardAction {
 
   TaskConfirmState state = TaskConfirmState.pending;
 
-  /// 由任务对话接上：把「办理：这一步」发出去。正在回答、发不出去时为假，卡片照旧待确认。
-  bool Function(TaskConfirm)? onPress;
-
   @override
   bool get busy => false;
 
-  /// [via] 是另外的发法：在主对话里按的，由主对话转给任务。
-  void press([bool Function(TaskConfirm)? via]) {
+  /// [send] 把「办理：这一步」交给办它的 Agent。
+  void press(void Function(TaskConfirm) send) {
     if (state != TaskConfirmState.pending) return;
-    final send = via ?? onPress ?? (throw StateError('待确认卡没有接到任务对话上'));
-    if (!send(this)) return;
+    send(this);
     state = TaskConfirmState.pressed;
     notifyListeners();
   }
@@ -689,7 +685,7 @@ class TaskConfirm extends CardAction {
   }
 }
 
-/// 卡片上的一个自动任务：删除、去自动任务页修改。删除只改任务的状态，后台不再查。
+/// 卡片上的一个任务：修改、取消。取消只改任务的状态，后台不再查。
 class TaskHandle extends CardAction {
   TaskHandle({required this.task, required this.store});
 
@@ -709,12 +705,12 @@ class TaskHandle extends CardAction {
     notifyListeners();
     try {
       final current = await store.get(task.id) ?? task;
-      task = current.copyWith(state: TaskState.cancelled);
+      task = current.cancel(DateTime.now());
       await store.put(task);
     } finally {
       deleting = false;
       notifyListeners();
     }
-    onActed?.call(CardActed(kind: CardActionKind.deleteTask, modelNote: '用户在卡片上删除了自动任务「${task.name}」。'));
+    onActed?.call(CardActed(kind: CardActionKind.deleteTask, modelNote: '用户在卡片上取消了任务「${task.name}」，以后不再办理。'));
   }
 }

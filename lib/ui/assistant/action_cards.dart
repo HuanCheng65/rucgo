@@ -939,8 +939,8 @@ class TaskEditScope extends InheritedWidget {
   bool updateShouldNotify(TaskEditScope oldWidget) => onEdit != oldWidget.onEdit;
 }
 
-/// 已创建的自动任务（原型第 1 屏）：状态「已创建自动任务」、任务名，检查时间、执行、
-/// 授权、结束四行，底部「修改」「删除任务」。
+/// 已创建的任务：状态「已创建任务」、任务名，检查时间、执行、
+/// 授权、结束四行，底部「修改」「取消任务」。
 class TaskCardView extends ConsumerWidget {
   const TaskCardView(this.card, {super.key});
 
@@ -1041,7 +1041,7 @@ class TaskCardView extends ConsumerWidget {
   }
 }
 
-/// 任务卡与任务对话顶上共用的几行：原话（只提醒的是提醒的话）、时间、办理、结束。
+/// 任务卡与「时间与要求」共用的几行：时间、结束、要求（只提醒的是提醒的话）、办理。
 List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask task) {
   final classes = task.wakes.any((w) => w is ClassWake);
   final acts = switch (task.acts) {
@@ -1050,13 +1050,13 @@ List<({String label, String value, String? note})> taskRows(L10n l10n, AgentTask
     TaskActs.irreversible => (value: l10n.taskActsIrreversible, note: l10n.taskActsIrreversibleNote as String?),
   };
   return [
+    (label: l10n.taskWakeLabel, value: task.exact ? l10n.taskOnTime(wakesText(l10n, task.wakes)) : wakesText(l10n, task.wakes), note: classes ? l10n.taskClassNote : null),
+    (label: l10n.taskEndLabel, value: endText(l10n, task), note: task.untilSemesterEnd ? l10n.taskSemesterEnd : null),
     if (task.reminder case final String r)
       (label: l10n.taskReminderLabel, value: r, note: null)
     else
-      (label: l10n.taskInstructionLabel, value: [for (final w in task.instruction) '「${w.text}」'].join('\n'), note: null),
-    (label: l10n.taskWakeLabel, value: task.exact ? l10n.taskOnTime(wakesText(l10n, task.wakes)) : wakesText(l10n, task.wakes), note: classes ? l10n.taskClassNote : null),
+      (label: l10n.taskInstructionLabel, value: [for (final w in task.instruction) w.text].join('\n'), note: null),
     if (!task.isReminder) (label: l10n.taskActsLabel, value: acts.value, note: acts.note),
-    (label: l10n.taskEndLabel, value: endText(l10n, task), note: task.untilSemesterEnd ? l10n.taskSemesterEnd : null),
   ];
 }
 
@@ -2026,14 +2026,14 @@ String _rowLine(L10n l10n, HallFilling filling, FormRepeat repeat, Map<String, O
   return [?name, ...states].join(' · ');
 }
 
-/// 主对话里显示的任务卡片：按「办理」由主对话转给任务，见 [TaskConfirm.press]。
+/// 任务办出的卡片外面套的：按「办理」交给办它的 Agent，见 [TaskConfirm.press]。
 class ConfirmScope extends InheritedWidget {
   const ConfirmScope({super.key, required this.onPress, required super.child});
 
-  final bool Function(TaskConfirm confirm) onPress;
+  final void Function(TaskConfirm confirm) onPress;
 
-  static bool Function(TaskConfirm)? of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<ConfirmScope>()?.onPress;
+  static void Function(TaskConfirm) of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ConfirmScope>()!.onPress;
 
   @override
   bool updateShouldNotify(ConfirmScope old) => false;

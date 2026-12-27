@@ -621,7 +621,7 @@ class TaskCancelTool extends WriteTool {
     final task = context.refs.get<AgentTask>(ref, '自动任务');
     Future<ToolOutput> cancel() async {
       final current = await context.tasks.get(task.id);
-      if (current != null) await context.tasks.put(current.copyWith(state: TaskState.cancelled));
+      if (current != null) await context.tasks.put(current.cancel(context.now));
       return ToolOutput(data: {'status': 'done', 'name': task.name});
     }
 

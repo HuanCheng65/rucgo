@@ -24,6 +24,7 @@ import '../agent/llm_client.dart';
 import '../agent/long_answer.dart';
 import '../agent/long_work.dart';
 import '../agent/tasks/task.dart';
+import '../agent/tasks/task_brief.dart';
 import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
 import '../agent/tasks/task_result.dart';
@@ -76,7 +77,10 @@ abstract final class TaskKeys {
   /// 哪一天通知过额度用完：存成「2026-12-02」。
   static const budgetNoticed = 'tasks.budgetNoticed';
 
-  static const all = {budget, used, budgetNoticed};
+  /// 有「完成」以前办完的那些处理过了，见 [_settleOld]。
+  static const settled = 'tasks.settled';
+
+  static const all = {budget, used, budgetNoticed, settled};
 }
 
 /// 每日后台模型调用上限的默认值。
@@ -98,31 +102,86 @@ class TaskChanges extends ChangeNotifier {
 
 final taskChangesProvider = Provider<TaskChanges>((ref) => TaskChanges(), name: 'taskChanges');
 
-/// 会定时办理的任务，自动任务页与任务对话用。改了任务的地方作废它。
-final tasksProvider = FutureProvider.autoDispose<List<AgentTask>>(
-  (ref) async => [for (final t in await ref.watch(taskStoreProvider).all()) if (!t.spawned || t.wakes.isNotEmpty) t],
-  name: 'tasks',
+/// 任务 [id] 现在怎么样了。已经删除的为空。
+final taskBriefProvider = FutureProvider.autoDispose.family<TaskBrief?, String>((ref, id) async {
+  final running = ref.watch(runningTasksProvider);
+  _follow(ref, () => running.busy(id));
+  final task = await ref.watch(taskStoreProvider).get(id);
+  return task == null ? null : _brief(ref.container, task);
+}, name: 'taskBrief');
+
+/// 全部任务，最近动过的在前。以前的版本里删除的不列。
+final taskListProvider = FutureProvider.autoDispose<List<TaskBrief>>((ref) async {
+  final running = ref.watch(runningTasksProvider);
+  _follow(ref, () => {...running.busyIds}.join(' '));
+  final store = ref.watch(taskStoreProvider);
+  await _settleOld(store, ref.read(preferencesProvider), ref.read(assistantClockProvider)());
+  final briefs = [
+    for (final task in await store.all())
+      if (task.state != TaskState.cancelled || task.cancelledAt != null) await _brief(ref.container, task),
+  ];
+  return briefs..sort((a, b) => b.at.compareTo(a.at));
+}, name: 'taskList');
+
+/// 等用户处理的有几件。
+final tasksToDoProvider = Provider.autoDispose<int>(
+  (ref) => ref.watch(taskListProvider).value?.where((b) => b.group == TaskGroup.todo).length ?? 0,
+  name: 'tasksToDo',
 );
 
-/// 任务 [id] 下一次什么时候接着办：Remi 自己定的带着原因。没有下一次的为空。
-final taskUpcomingProvider = FutureProvider.autoDispose.family<({DateTime at, String? reason})?, String>((ref, id) async {
-  final all = ref.watch(runningTasksProvider);
-  final busy = all.busy(id);
+/// 任务改过、[busy] 变了时重新读。
+void _follow(Ref ref, Object Function() busy) {
+  final running = ref.read(runningTasksProvider);
   final changes = ref.watch(taskChangesProvider);
+  final before = busy();
   void changed() => ref.invalidateSelf();
-  void ran() => all.busy(id) == busy ? null : ref.invalidateSelf();
+  void ran() => busy() == before ? null : ref.invalidateSelf();
   changes.addListener(changed);
-  all.addListener(ran);
+  running.addListener(ran);
   ref.onDispose(() {
     changes.removeListener(changed);
-    all.removeListener(ran);
+    running.removeListener(ran);
   });
-  final task = await ref.watch(taskStoreProvider).get(id);
-  final at = task == null ? null : TaskRunner.upcoming(task);
-  return at == null ? null : (at: at, reason: task!.next?.at == at ? task.next!.reason : null);
-}, name: 'taskUpcoming');
+}
 
-/// 自动任务页的设置。
+Future<TaskBrief> _brief(ProviderContainer c, AgentTask task) async => TaskBrief.read(
+  c.read(taskStoreProvider),
+  task,
+  busy: c.read(runningTasksProvider).busy(task.id),
+  sessions: task.active && task.wakes.any((w) => w is ClassWake) ? await _classes(c) : null,
+);
+
+/// 有「完成」以前办完的那些，用户早就看过了：头一次列出时都算已完成，不堆在「待处理」里。
+Future<void> _settleOld(TaskStore store, SharedPreferencesWithCache prefs, DateTime now) async {
+  if (prefs.getBool(TaskKeys.settled) ?? false) return;
+  await prefs.setBool(TaskKeys.settled, true);
+  for (final task in await store.all()) {
+    if (task.active || task.state == TaskState.invalid) continue;
+    final tail = await store.tail(task.id, (e) => e is TaskRunEntry && !nothingNew(e));
+    if (tail.every((e) => e is! TaskReviewedEntry)) await store.append(task.id, TaskReviewedEntry(now));
+  }
+}
+
+/// 别处改过任务：列表和任务页重新读。
+void _reread(ProviderContainer c) => c
+  ..invalidate(taskListProvider)
+  ..invalidate(taskBriefProvider);
+
+/// 用户取消了以后的办理，结果和对话都留着。
+Future<void> cancelTask(WidgetRef ref, String id) async {
+  final store = ref.read(taskStoreProvider);
+  final task = await store.get(id);
+  if (task == null || !task.active) return;
+  await store.put(task.cancel(ref.read(assistantClockProvider)()));
+  _refreshTask(ref, id);
+  ref.read(assistantChatProvider.notifier).note('用户在任务页取消了任务「${task.name}」，以后不再办理。');
+}
+
+void _refreshTask(WidgetRef ref, String id) => ref
+  ..invalidate(taskBriefProvider(id))
+  ..invalidate(taskListProvider);
+
+/// 每日后台模型调用上限与今天用掉的。
 class TaskSettings {
   const TaskSettings({required this.budget, required this.usedToday});
 
@@ -208,7 +267,7 @@ Future<DueLook> lookTasks(ProviderContainer container, {required TaskOutlet outl
     try {
       await job();
     } finally {
-      container.invalidate(tasksProvider);
+      _reread(container);
     }
   }
 
@@ -231,13 +290,13 @@ Future<DueLook> lookTasks(ProviderContainer container, {required TaskOutlet outl
 /// 课表更新了：只提醒的、相对课表的任务按新课表重排。
 Future<void> planClassTasks(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
   await TaskRunner(await _env(container, outlet, l10n)).planClasses();
-  container.invalidate(tasksProvider);
+  _reread(container);
 }
 
 /// 通知设置变了：已排给系统的任务通知按现在的设置重排。
 Future<void> planTaskNotices(ProviderContainer container, {required TaskOutlet outlet, required L10n l10n}) async {
   await TaskRunner(await _env(container, outlet, l10n)).planNotices();
-  container.invalidate(tasksProvider);
+  _reread(container);
 }
 
 /// 上级给任务 [id] 发了一条消息，见 [TaskRunner.tell]。
@@ -256,7 +315,7 @@ Future<void> tellTask(
   } finally {
     running._over(id);
   }
-  container.invalidate(tasksProvider);
+  _reread(container);
 }
 
 /// 自动任务与单独办一件事的 Agent 在 [agentTypes] 里的编号。
@@ -346,6 +405,8 @@ class RunningTasks extends ChangeNotifier {
 
   /// 正在办，或刚停下、还没记完。
   bool busy(String id) => _all.containsKey(id) || _settling.contains(id);
+
+  Iterable<String> get busyIds => [..._all.keys, ..._settling];
 
   /// 这次打开 App 以后办完过的，最后那次怎么结束的。
   TaskRunEnd? ended(String id) => _ends[id];
@@ -460,7 +521,14 @@ Future<Map<String, String>> changedResults(ChatWorkspace workspace, Map<String, 
 Future<void> reviewTask(WidgetRef ref, String id) async {
   await ref.read(taskStoreProvider).append(id, TaskReviewedEntry(ref.read(assistantClockProvider)()));
   ref.invalidate(taskResultsProvider(id));
+  _refreshTask(ref, id);
 }
+
+/// 办 [task] 的那个 Agent，还没有时启动一个。
+Future<AgentRecord> agentFor(Agents agents, AgentTask task) async => switch (await agents.latest(agentTypeOf(task), task.id)) {
+      final agent? when agent.reports => agent,
+      _ => await agents.start(AgentRequest(type: agentTypeOf(task), name: task.name, subject: task.id, words: task.instruction)),
+    };
 
 Future<AgentRecord?> _agentOf(ProviderContainer c, AgentTask task) =>
     c.read(agentsProvider).latest(agentTypeOf(task), task.id);
@@ -529,12 +597,7 @@ Future<TaskEnv> _env(ProviderContainer container, TaskOutlet outlet, L10n l10n, 
     tellAgent: (task, block, message, pressed) =>
         _runAgent(container, outlet, telling, task, block, l10n, message: message, pressed: pressed, onSeen: onSeen),
     // 一直是同一个 Agent，主对话记得的编号才一直能用。以前没有上级的重新启动一个，现在也许有了。
-    start: (task) async => switch (await _agentOf(container, task)) {
-      final agent? when agent.reports => agent,
-      _ => await container.read(agentsProvider).start(
-        AgentRequest(type: agentTypeOf(task), name: task.name, subject: task.id, words: task.instruction),
-      ),
-    },
+    start: (task) => agentFor(container.read(agentsProvider), task),
     agentOf: (task) => _agentOf(container, task),
     telling: telling,
     onSettled: container.read(runningTasksProvider)._settled,

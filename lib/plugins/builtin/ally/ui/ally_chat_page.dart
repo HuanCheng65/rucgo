@@ -20,6 +20,7 @@ import '../../../../state/assistant_prefill.dart';
 import '../../../../state/chat_history.dart' show chatStoreProvider;
 import '../../../../state/chat_log.dart' show MessageReacted;
 import '../../../../state/conversations.dart' show conversationsProvider;
+import '../../../../state/tasks.dart' show tasksToDoProvider;
 import '../../../../ui/assistant/action_cards.dart' show TaskEditScope;
 import '../../../../ui/assistant/assistant_page.dart';
 import '../../../../ui/assistant/assistant_settings_page.dart';
@@ -31,6 +32,7 @@ import '../../../../ui/assistant/chat/chat_remi.dart';
 import '../../../../ui/assistant/chat/chat_reply.dart';
 import '../../../../ui/assistant/child_open.dart';
 import '../../../../ui/assistant/child_views.dart' show lastTold, toldChildren;
+import '../../../../ui/assistant/tasks_page.dart';
 import '../../../../ui/today/tiles/tile_specs.dart' show TodayNav;
 import '../back.dart';
 import '../chats.dart';
@@ -117,8 +119,11 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   /// 那一屏正在收起：那句话淡出，Remi 飞进顶栏。
   bool _backLeaving = false;
 
-  /// 那一屏往下滑出去了，或正在收起：顶栏写上名字。
-  final _backAway = ValueNotifier<bool>(false);
+  /// 页面上的 Remi（那一屏的大 Remi、大标题里的）滑出去了，或正飞进顶栏：顶栏的名字前面放一个。
+  final _remiAway = ValueNotifier<bool>(false);
+
+  /// 大标题滑出去了：顶栏写上名字。
+  final _titleAway = ValueNotifier<bool>(false);
 
   /// 从那一屏问的，或停在简报上：上面照旧空出顶栏那一段，以前的对话不露在顶栏后面。
   bool _gap = false;
@@ -196,7 +201,8 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     _lifecycle.dispose();
     _meeting?.cancel();
     _noticeOver?.cancel();
-    _backAway.dispose();
+    _remiAway.dispose();
+    _titleAway.dispose();
     _found.dispose();
     super.dispose();
   }
@@ -238,7 +244,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     final back = !missed && !waits && ref.read(assistantClockProvider)().difference(at) >= allyGap;
     if (back == _back && missed == (_pinned != null)) return;
     scroll.release();
-    _backAway.value = false;
+    _remiAway.value = false;
     setState(() {
       _back = back;
       _backLeaving = false;
@@ -277,8 +283,11 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
 
   @override
   void onScrollMeasured(ScrollPosition position) {
+    _titleAway.value = position.pixels > barHeight;
     if (_back && !_backLeaving) {
-      _backAway.value = position.maxScrollExtent - position.pixels > 160 && position.pixels > barHeight;
+      _remiAway.value = position.maxScrollExtent - position.pixels > 160 && position.pixels > barHeight;
+    } else if (!_back) {
+      _remiAway.value = _titleAway.value;
     }
     _measureJobs();
     // 往上翻到头了：再读一批。
@@ -396,7 +405,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     input.text.clear();
     if (back && !_backLeaving) {
       remi.fly(to: _barRemiKey);
-      _backAway.value = true;
+      _remiAway.value = true;
       setState(() => _backLeaving = true);
       if (!Motion.reduced(context)) await Future<void>.delayed(Motion.exit);
       if (!mounted) return;
@@ -451,9 +460,11 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     final working = workingAmong(ref, toldChildren([for (final c in past.shown) ...c.turns, ...turns]).values);
     final hidden = [for (final part in working) if (_away.contains(part.subject)) part];
 
+    final toDo = ref.watch(tasksToDoProvider);
+    final settings = (label: l10n.assistantSettingsTitle, onTap: () => unawaited(AssistantSettingsPage.open(context)));
+
     return ChildOpen(
       nav: widget.nav,
-      openTask: (id) => unawaited(AssistantPage.openTask(context, widget.nav, id)),
       child: TaskEditScope(
         onEdit: (task) => input.write(l10n.taskEditPrefill(task.name)),
         child: RucMenuFocus(child: ChatFrame(
@@ -463,16 +474,18 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
           title: l10n.assistantName,
           largeTitle: introduced ? l10n.assistantHello : null,
           keepBar: true,
-          barChild: _back || (remi.flying && _backAway.value)
-              ? ValueListenableBuilder(
-                  valueListenable: _backAway,
-                  builder: (context, away, _) => AllyBarName(
-                    shown: away,
-                    name: l10n.assistantName,
-                    remi: Opacity(opacity: remi.flying ? 0 : 1, child: _remi(_barRemiKey, 24, remi.titleGreetings)),
-                  ),
-                )
-              : null,
+          onTitle: introduced ? null : settings,
+          barChild: ListenableBuilder(
+            listenable: Listenable.merge([_remiAway, _titleAway]),
+            builder: (context, _) => AllyBarName(
+              // 大标题就是这个名字、还看得见时不写两遍。
+              shown: _titleAway.value || empty || introduced,
+              withRemi: _remiAway.value,
+              name: l10n.assistantName,
+              remi: Opacity(opacity: remi.flying ? 0 : 1, child: _remi(_barRemiKey, 24, remi.titleGreetings)),
+              link: settings,
+            ),
+          ),
           ready: ready,
           empty: empty,
           // 正在改刚才那句：发出时先让它停下。
@@ -512,9 +525,10 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
           actions: [
             RucBarAction(icon: Icons.search_rounded, tooltip: l10n.chatHistorySearch, onPressed: _openSearch),
             RucBarAction(
-              icon: Icons.tune_rounded,
-              tooltip: l10n.assistantSettingsTitle,
-              onPressed: () => AssistantSettingsPage.open(context),
+              icon: Icons.checklist_rounded,
+              tooltip: toDo == 0 ? l10n.tasksTitle : l10n.tasksBarLabel(toDo),
+              count: toDo,
+              onPressed: () => TasksPage.open(context),
             ),
           ],
           slivers: [

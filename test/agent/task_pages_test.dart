@@ -38,7 +38,7 @@ import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText, taskRows;
-import 'package:rucgo/ui/assistant/assistant_page.dart';
+import 'package:rucgo/ui/assistant/spawned_page.dart';
 import 'package:rucgo/ui/assistant/result_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
@@ -101,8 +101,10 @@ List<Override> _overrides({
   ScriptedModel? model,
   AuthSettings auth = const AuthSettings(mode: AuthMode.reversible),
   FakeData? data,
+  bool settled = false,
 }) {
   final prefs = MemoryPrefs();
+  if (settled) unawaited(prefs.setBool(TaskKeys.settled, true));
   return [
     preferencesProvider.overrideWithValue(prefs),
     reminderSchedulerProvider.overrideWithValue(
@@ -116,6 +118,7 @@ List<Override> _overrides({
     checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
     assistantConfigProvider.overrideWith(_Fixed.new),
     voiceConfigProvider.overrideWith(() => FixedVoiceConfig(sameAsChat)),
+    voiceRecorderProvider.overrideWithValue(FakeRecorder()),
     assistantDataProvider.overrideWithValue((_) => data ?? _data()),
     siteDirectoryProvider.overrideWith((ref) async => testDirectory),
     // 日程还没取到：不为课表去取数。
@@ -125,13 +128,13 @@ List<Override> _overrides({
   ];
 }
 
-Future<void> _show(WidgetTester tester, Widget page, {required TaskStore store, ScriptedModel? model, AuthSettings? auth}) async {
+Future<void> _show(WidgetTester tester, Widget page, {required TaskStore store, ScriptedModel? model, AuthSettings? auth, bool settled = false}) async {
   tester.view.physicalSize = const Size(390 * 3, 1400 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
-    overrides: _overrides(store: store, clock: () => _now, model: model, auth: auth ?? const AuthSettings(mode: AuthMode.reversible)),
+    overrides: _overrides(store: store, clock: () => _now, model: model, auth: auth ?? const AuthSettings(mode: AuthMode.reversible), settled: settled),
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
@@ -147,6 +150,15 @@ Future<void> _settle(WidgetTester tester, [int n = 10]) async {
   for (var i = 0; i < n; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+/// 等到 [done]：办的途中有真的读文件，假时钟推不动。
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 100 && !done(); i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  await _settle(tester);
 }
 
 /// 后台跑一遍：通知记下来。
@@ -183,15 +195,18 @@ class _Weather implements McpSession {
 }
 
 void main() {
-  test('任务卡的几行：原话、时间、办理、结束；只提醒的写提醒的话', () async {
+  // 上一个测试排着的在它的假时钟里，这里等不到。
+  setUp(TaskRunner.resetQueue);
+
+  test('任务卡的几行：时间、结束、要求、办理；只提醒的写提醒的话', () async {
     await initializeDateFormatting();
     final zh = lookupL10n(const Locale('zh'));
     final rows = taskRows(zh, _task());
-    expect([for (final r in rows) r.label], ['原话', '时间', '办理', '结束']);
-    expect(rows[0].value, '「${_said.text}」');
-    expect(rows[1].value, '每周二、周三、周四、周五 08:00、20:00');
-    expect(rows[2].value, '可办理能撤销的事');
-    expect(rows[3].note, '学期末');
+    expect([for (final r in rows) r.label], ['时间', '结束', '要求', '办理']);
+    expect(rows[0].value, '每周二、周三、周四、周五 08:00、20:00');
+    expect(rows[1].note, '学期末');
+    expect(rows[2].value, _said.text);
+    expect(rows[3].value, '可办理能撤销的事');
     final reminder = AgentTask(
       id: '2',
       name: '课前提醒',
@@ -200,9 +215,9 @@ void main() {
       reminder: '带上实验报告',
     );
     final reminderRows = taskRows(zh, reminder);
-    expect([for (final r in reminderRows) r.label], ['提醒', '时间', '结束']);
-    expect(reminderRows[1].value, '每节课上课前 10 分钟');
-    expect(reminderRows[2].value, '办完后由 Remi 结束');
+    expect([for (final r in reminderRows) r.label], ['时间', '结束', '提醒内容']);
+    expect(reminderRows[0].value, '每节课上课前 10 分钟');
+    expect(reminderRows[1].value, '办完后由 Remi 结束');
     expect(classTriggerText(zh, const ClassTrigger(after: true, minutes: 5, course: '数据结构')), '「数据结构」下课后 5 分钟');
   });
 
@@ -367,7 +382,7 @@ void main() {
     expect(sent[3].content, contains('用户没有回答'));
   });
 
-  testWidgets('回答 Remi 的提问后出错：回答已记下，下一句话接在它后面', (tester) async {
+  testWidgets('回答 Remi 的提问后出错：下一句话带上没有办成的那句', (tester) async {
     final store = MemoryTaskStore();
     await store.put(_task());
     for (final e in asked()) {
@@ -377,19 +392,19 @@ void main() {
     final model = ScriptedModel([
       [const TextDelta('已改约 315。'), done],
     ])..cutAt[0] = const LlmError('Insufficient Balance', status: 402);
-    await _show(tester, AssistantPage(nav: _nav, task: _task().id), store: store, model: model);
+    await _show(tester, SpawnedPage(nav: _nav, id: _task().id, name: _task().name), store: store, model: model);
     await tester.enterText(find.byType(TextField), '315');
     await tester.testTextInput.receiveAction(TextInputAction.send);
-    await _settle(tester, 20);
-    var history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
-    expect(history.last.role, ChatRole.tool);
-    expect(history.last.toolCallId, 'a1');
+    await _until(tester, () => find.text('继续').evaluate().isNotEmpty);
+    expect(find.text('继续'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '就约 315');
     await tester.testTextInput.receiveAction(TextInputAction.send);
-    await _settle(tester, 20);
-    history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
+    await _until(tester, () => find.text('已改约 315。').evaluate().isNotEmpty);
+    final history = taskHistory((await tester.runAsync(() => store.log(_task().id)))!);
     expect([for (final m in history) m.role],
         [ChatRole.user, ChatRole.assistant, ChatRole.tool, ChatRole.user, ChatRole.assistant]);
+    expect('用户原话：'.allMatches(history[3].content), hasLength(2));
+    expect(history[3].content, stringContainsInOrder(['用户原话：315', '用户原话：就约 315']));
     expect(tester.takeException(), isNull);
   });
 
@@ -399,7 +414,7 @@ void main() {
     final at = DateTime(2026, 12, 3, 8);
     await store.append(_task().id, TaskResultEntry(at, path: '/work/list.md', text: '# 本周讲座\n\n一共 2 场。'));
     await store.append(_task().id, TaskRunEntry(at, run: 1, headline: '已查看', steps: const [], text: '这周有 2 场。'));
-    await _show(tester, AssistantPage(nav: _nav, task: _task().id), store: store);
+    await _show(tester, SpawnedPage(nav: _nav, id: _task().id, name: _task().name), store: store);
     expect(find.text('这周有 2 场。'), findsOneWidget);
     await tester.tap(find.text('本周讲座'));
     await _settle(tester);
@@ -407,11 +422,12 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('旧格式的任务：打开只显示任务卡，不读旧记录', (tester) async {
+  testWidgets('旧格式的任务：打开写明已停止，不读旧记录', (tester) async {
     final store = _LegacyLogStore();
     await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1), invalidNoticed: true));
-    await _show(tester, AssistantPage(nav: _nav, task: '9'), store: store);
+    await _show(tester, SpawnedPage(nav: _nav, id: '9', name: '旧任务'), store: store);
     expect(find.text('旧任务'), findsWidgets);
+    expect(find.textContaining('这个任务按旧方式建立'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -437,12 +453,12 @@ void main() {
       [calls([('c2', 'task_cancel', {'task': 'tk_2'})])],
       [const TextDelta('已删除「旧的提醒任务」。'), done],
     ]);
-    await _show(tester, AssistantPage(nav: _nav, task: _task().id),
+    await _show(tester, SpawnedPage(nav: _nav, id: _task().id, name: _task().name),
         store: store, model: model, auth: const AuthSettings(mode: AuthMode.ask));
     expect(find.text('旧的提醒任务和这个重复了，删掉它要你确认。'), findsOneWidget);
     // 任务卡上那一行也叫「办理」：按钮是后面那个。
     await tester.tap(find.text('办理').last);
-    await _settle(tester);
+    await _until(tester, () => find.text('已删除「旧的提醒任务」。').evaluate().isNotEmpty);
 
     expect(find.text('办理：删除自动任务「旧的提醒任务」'), findsOneWidget);
     expect(find.text('已交给 Remi 办理'), findsOneWidget);
@@ -456,24 +472,111 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自动任务页：进行中的带待确认数；旧方式建的列在已结束里，写明要重新建立', (tester) async {
+  /// 办过一次的任务 [task]，最后那次是 [end]。
+  Future<void> ran(TaskStore store, AgentTask task, TaskRunEnd end, String text, {List<String> options = const []}) async {
+    await store.put(task);
+    await store.append(
+      task.id,
+      TaskRunEntry(DateTime(2026, 12, 2, 9), run: 1, headline: '', steps: const [], text: text, end: end, options: options),
+    );
+  }
+
+  AgentTask once(String id, String name, {TaskState state = TaskState.ended}) => AgentTask(
+    id: id,
+    name: name,
+    created: DateTime(2026, 12, 2, 8),
+    wakes: const [],
+    instruction: [_said],
+    state: state,
+  );
+
+  testWidgets('任务页：按待处理、以后办理、已完成分组；已完成先列三项', (tester) async {
     final store = MemoryTaskStore();
-    await store.put(_task(pending: 1));
+    await store.put(_task());
+    await ran(store, once('2', '整理报销材料'), TaskRunEnd.done, '共需 4 份材料，发票要在 12 月 30 日前交。');
+    await ran(store, once('3', '周日研讨室'), TaskRunEnd.asking, '周日下午已约满，改到上午吗？', options: ['改到上午']);
     await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1)));
-    await _show(tester, const TasksPage(), store: store);
-    expect(find.text('立德研讨室'), findsOneWidget);
-    expect(find.text('1 项待确认'), findsOneWidget);
-    expect(find.textContaining('可办理能撤销的事'), findsNothing);
-    expect(find.text('旧任务'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await ran(store, once('1$i', '看过的 $i'), TaskRunEnd.done, '办好了。');
+      await store.append('1$i', TaskReviewedEntry(DateTime(2026, 12, 2, 10)));
+    }
+    await _show(tester, const TasksPage(), store: store, settled: true);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    expect(find.text('办理中'), findsNothing);
+    expect(
+      [for (final t in ['待处理', '周日研讨室', '以后办理', '立德研讨室', '已完成', '看过的 0']) top(t)],
+      orderedEquals([for (final t in ['待处理', '周日研讨室', '以后办理', '立德研讨室', '已完成', '看过的 0']) top(t)]..sort()),
+    );
+    expect(top('整理报销材料'), lessThan(top('以后办理')));
+    expect(find.text('待回答'), findsOneWidget);
+    expect(find.text('待查看'), findsOneWidget);
+    expect(find.textContaining('开始办理'), findsOneWidget);
+    expect(find.text('旧任务'), findsNothing);
+    await tester.tap(find.text('查看全部 4 项'));
+    await _settle(tester);
     expect(find.text('已停止，需重新建立'), findsOneWidget);
-    expect(find.text('每日后台模型调用上限'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('自动任务页：没有任务时写一句怎么建', (tester) async {
+  testWidgets('任务页：头一次打开时，有「完成」以前办完的都算已完成', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, once('2', '整理报销材料'), TaskRunEnd.done, '共需 4 份材料。');
+    await _show(tester, const TasksPage(), store: store);
+    expect(find.text('待处理'), findsNothing);
+    expect(find.text('整理报销材料'), findsOneWidget);
+  });
+
+  testWidgets('任务页：没有任务时写什么会在这里', (tester) async {
     await _show(tester, const TasksPage(), store: MemoryTaskStore());
-    expect(find.text('暂无自动任务'), findsOneWidget);
-    expect(find.text('每日后台模型调用上限'), findsOneWidget);
+    expect(find.text('暂无任务'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('定期任务：点下次时间看时间与要求；取消以后写已取消，结果和对话还在', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, _task(), TaskRunEnd.done, '310 还约不了。');
+    await _show(tester, SpawnedPage(nav: _nav, id: _task().id, name: _task().name), store: store);
+    expect(find.text('完成'), findsNothing);
+    await tester.tap(find.textContaining('再次办理'));
+    await _settle(tester);
+    expect(find.text('时间与要求'), findsOneWidget);
+    expect(find.text(_said.text), findsOneWidget);
+    await tester.tap(find.text('修改'));
+    await _settle(tester);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    await tester.tap(find.textContaining('再次办理'));
+    await _settle(tester);
+    await tester.tap(find.text('取消任务'));
+    await _settle(tester);
+    expect(find.text('取消后不再办理。已有的结果和对话保留。'), findsOneWidget);
+    await tester.tap(find.text('取消任务').last);
+    await _settle(tester);
+    expect(find.text('已取消'), findsOneWidget);
+    expect(find.text('已取消任务'), findsOneWidget);
+    expect(find.text('310 还约不了。'), findsOneWidget);
+    final task = (await tester.runAsync(() => store.get(_task().id)))!;
+    expect((task.state, task.cancelledAt), (TaskState.cancelled, _now));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('待回答的也能按「完成」，按了就不再等回答', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, once('3', '周日研讨室'), TaskRunEnd.asking, '改到上午吗？', options: ['改到上午']);
+    await _show(tester, SpawnedPage(nav: _nav, id: '3', name: '周日研讨室'), store: store);
+    expect(find.text('待回答'), findsOneWidget);
+    expect(find.text('改到上午'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await _settle(tester);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.text('改到上午'), findsNothing);
+  });
+
+  testWidgets('以前在任务对话里问的一问一答照样看得到', (tester) async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    await store.append(_task().id, TaskAskEntry(DateTime(2026, 12, 2, 12), question: '312 行吗', answer: '312 也约满了。'));
+    await _show(tester, SpawnedPage(nav: _nav, id: _task().id, name: _task().name), store: store);
+    expect(find.text('312 行吗'), findsOneWidget);
+    expect(find.text('312 也约满了。'), findsOneWidget);
   });
 }

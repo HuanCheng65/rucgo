@@ -997,8 +997,6 @@ export interface WrapPoints {
   'page.remi@1': {
     /** 用户正看着这一页 */
     active: boolean;
-    /** 自动任务的编号；主对话没有 */
-    task?: string;
   };
 }
 
@@ -1354,11 +1352,11 @@ export interface Replaceable {
   'remi.tools.hall_status': true;
   /** Remi 的工具：取消空间预约、活动报名与访客预约。 */
   'remi.tools.booking_cancel': true;
-  /** Remi 的工具：建定时或有新记录时运行的自动任务。 */
+  /** Remi 的工具：创建定时或有新记录时运行的任务。 */
   'remi.tools.task_create': true;
   /** Remi 的工具：修改任务的时间和要求。 */
   'remi.tools.task_update': true;
-  /** Remi 的工具：取消自动任务。 */
+  /** Remi 的工具：取消任务。 */
   'remi.tools.task_cancel': true;
   /** Remi 的工具：开始制作迷你应用。 */
   'remi.tools.build_app': true;

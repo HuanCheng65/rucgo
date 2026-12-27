@@ -1,4 +1,4 @@
-/// 对话里的事件写进文件：主对话写进对话记录，任务对话写进任务记录（后台与前台都接着它）。
+/// 对话里的事件写进文件：主对话写进对话记录，任务写进任务记录。
 /// 文件的格式没有随事件变（见 `task_log.dart`），以前存的与现在存的是同一种。
 library;
 
@@ -18,9 +18,6 @@ import 'reply_archive.dart';
 enum LoggedChat {
   /// 主对话：一问结束时连同过程、卡片一起记。
   assistant,
-
-  /// 任务对话：一问只记问答的文字；办成的一步、卡片上按下的由授权关与卡片自己记。
-  task,
 
   /// 只记发给模型的消息：自动任务在后台醒的一次（样子由 `TaskRunner` 记）、制作页（各项
   /// 由 `BuildJob` 记）。
@@ -80,22 +77,8 @@ class ChatLogWriter {
         append(entry);
       case IntentDone(:final at, :final intent):
         if (kind == LoggedChat.assistant) append(TaskDoneEntry(at, intent));
-      case TurnEnded(:final at, :final status):
-        ReplyTurn reply() => log.of(turnsView).last as ReplyTurn;
-        switch (kind) {
-          case LoggedChat.assistant:
-            _turn(reply());
-          case LoggedChat.task when status == ReplyStatus.done:
-            // 停在问题上的这一问也记：以后翻得到用户当时要办的事。
-            append(TaskAskEntry(
-              at,
-              question: _question!.question,
-              files: _question!.sent?.files ?? const [],
-              answer: stripCites(reply().answer).trim(),
-            ));
-          case LoggedChat.task || LoggedChat.messagesOnly:
-            break;
-        }
+      case TurnEnded():
+        if (kind == LoggedChat.assistant) _turn(log.of(turnsView).last as ReplyTurn);
       case CardPressed(:final at, :final action):
         if (kind == LoggedChat.assistant) _cards(at, log.of(turnsView)[turnOfAction(log.of(turnsView), action)] as ReplyTurn);
       case CardRevised(:final at, :final action):
@@ -130,7 +113,7 @@ class ChatLogWriter {
         // 过程随一问结束时一起记（见 [archiveReply]）；系统提示与工具重开时按那时装的重新
         // 组（App 可能更新过，旧的定义对不上现在的工具）。
         break;
-      case TurnRestored() || TaskTurnsRestored():
+      case TurnRestored():
         throw StateError('重开时换来的事件本来就在文件里');
     }
   }

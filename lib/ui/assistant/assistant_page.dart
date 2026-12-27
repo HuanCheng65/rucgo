@@ -9,11 +9,9 @@ import '../../agent/results.dart';
 import '../../agent/tasks/task.dart' show AgentTask;
 import '../../design/page.dart';
 import '../../l10n/l10n.dart';
-import '../../plugins/points.dart';
 import '../../state/assistant.dart';
 import '../../state/assistant_prefill.dart';
 import '../../state/identity.dart';
-import '../../state/tasks.dart';
 import '../../state/term_calendar.dart';
 import '../../systems/portal/identity.dart';
 import '../today/tiles/tile_specs.dart';
@@ -25,45 +23,22 @@ import 'chat/chat_page_parts.dart';
 import 'chat_history_sheet.dart';
 import 'child_open.dart';
 import 'intro_examples.dart';
-import 'spawned_page.dart';
 
 void Function()? openRemiTab;
 
-/// 助手：一段一段的对话，可以换新的，也能从对话记录里打开以前的；[task] 是某个自动任务的对话。
+/// 助手：一段一段的对话，可以换新的，也能从对话记录里打开以前的。
 /// 各处零件在 `chat/`。
 class AssistantPage extends ConsumerStatefulWidget {
   const AssistantPage({
     super.key,
     required this.nav,
     this.listen = false,
-    this.task,
     this.active = true,
     this.listenRequests,
   });
 
   /// 入口里要切到课表、校园卡标签页时用。
   final TodayNav nav;
-
-  /// 一个自动任务的那段对话（原型第 3、4 屏）；主对话为空。
-  final String? task;
-
-  /// 打开一个自动任务的对话（点通知、自动任务页点一行）。
-  ///
-  /// 主对话交办的一件事后来定了时间的，打开它自己的页面。
-  static Future<void> openTask(BuildContext context, TodayNav nav, String task) async {
-    final found = await ProviderScope.containerOf(context, listen: false).read(taskStoreProvider).get(task);
-    if (!context.mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => found != null && found.spawned
-            ? SpawnedPage(id: task, name: found.name, nav: nav)
-            : AppPages.remi.of(
-                AssistantPage(nav: nav, task: task),
-                data: RemiPageProps(active: true, task: task, openCard: nav.openCard, openTimetable: nav.openTimetable),
-              ),
-      ),
-    );
-  }
 
   /// 一进来就开始轻点录音：读屏在底栏圆钮上选了「语音提问」（读屏没法长按）。
   final bool listen;
@@ -81,7 +56,7 @@ class AssistantPage extends ConsumerStatefulWidget {
 class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProviderStateMixin, ChatPageParts {
   @override
   NotifierProvider<AssistantChat, ChatState> get chat =>
-      widget.task == null ? assistantChatProvider : taskChatProvider(widget.task!);
+      assistantChatProvider;
 
   @override
   bool get active => widget.active;
@@ -90,7 +65,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
   bool get empty => ref.read(chat).turns.isEmpty;
 
   @override
-  bool get takesPrefill => widget.task == null;
+  bool get takesPrefill => true;
 
   @override
   ValueListenable<int>? get listenRequests => widget.listenRequests;
@@ -101,7 +76,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     SchedulerBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (widget.listen) input.listen();
-      widget.task == null ? _showPicked() : unawaited(_loadTask());
+      _showPicked();
     });
   }
 
@@ -111,16 +86,9 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     if (widget.active != old.active) activeChanged();
   }
 
-  Future<void> _loadTask() async {
-    final l10n = L10n.of(context);
-    final notifier = ref.read(chat.notifier)..mainCampus = l10n.campusMain;
-    await notifier.loadTask(l10n);
-    if (mounted) scroll.toEnd();
-  }
-
   /// 别处点开的一段。
   void _showPicked() {
-    if (widget.task != null || ref.read(chatToShowProvider) == null) return;
+    if (ref.read(chatToShowProvider) == null) return;
     if (ref.read(chatToShowProvider.notifier).take() case final id?) unawaited(_open(id));
   }
 
@@ -170,36 +138,29 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
     ref.listen(assistantPrefillProvider, (_, _) => takePrefill());
     // 取走要改提供者，等这一轮通知完。
     ref.listen(chatToShowProvider, (_, _) => scheduleMicrotask(() => mounted ? _showPicked() : null));
-    final taskName = widget.task == null
-        ? null
-        : ref.watch(tasksProvider).value?.where((t) => t.id == widget.task).firstOrNull?.name ?? '';
     final last = state.turns.lastOrNull;
     return ChildOpen(
       nav: widget.nav,
-      openTask: (id) => unawaited(AssistantPage.openTask(context, widget.nav, id)),
       child: TaskEditScope(
         onEdit: _editTask,
         child: ChatFrame(
           scroll: scroll,
           input: input,
           remi: remi,
-          title: taskName ?? l10n.assistantName,
+          title: l10n.assistantName,
           ready: ref.watch(assistantConfigProvider).value?.llm.complete ?? false,
           empty: state.turns.isEmpty,
-          intro: widget.task == null,
           busy: state.busy,
-          examples: state.turns.isEmpty && widget.task == null ? introLabels(ref, l10n) : const [],
+          examples: state.turns.isEmpty ? introLabels(ref, l10n) : const [],
           suggestions: suggestionsAfter(last),
           suggestionsKey: state.turns.length,
           hint: composerHint(l10n, state),
           onSend: _send,
           onStop: () => ref.read(chat.notifier).stop(),
           actions: [
-            if (widget.task == null) ...[
-              RucBarAction(icon: Icons.history_rounded, tooltip: l10n.chatHistoryTitle, onPressed: _openHistory),
-              if (state.turns.isNotEmpty)
-                RucBarAction(icon: Icons.add_rounded, tooltip: l10n.assistantNewChat, onPressed: _startNew),
-            ],
+            RucBarAction(icon: Icons.history_rounded, tooltip: l10n.chatHistoryTitle, onPressed: _openHistory),
+            if (state.turns.isNotEmpty)
+              RucBarAction(icon: Icons.add_rounded, tooltip: l10n.assistantNewChat, onPressed: _startNew),
             RucBarAction(
               icon: Icons.tune_rounded,
               tooltip: l10n.assistantSettingsTitle,

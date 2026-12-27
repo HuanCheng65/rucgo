@@ -332,6 +332,7 @@ class AgentTask {
     this.untilSemesterEnd = false,
     this.exact = false,
     this.state = TaskState.active,
+    this.cancelledAt,
     this.note,
     this.next,
     this.runs = 0,
@@ -362,6 +363,7 @@ class AgentTask {
         untilSemesterEnd = false,
         exact = false,
         state = TaskState.invalid,
+        cancelledAt = null,
         note = null,
         next = null,
         runs = 0,
@@ -384,8 +386,7 @@ class AgentTask {
   /// 拿它当用户的话。
   final List<UserWords> instruction;
 
-  /// 主对话启动的 Agent 办的一件事，不是用户建的自动任务。用户后来要求定期办理、有了唤醒时机的，才在
-  /// 「自动任务」页列出。
+  /// 主对话启动的 Agent 办的一件事，不是用户建的自动任务。两种都在「任务」页列出。
   final bool spawned;
 
   /// 只发提醒的：通知里写的那句话。不调模型。
@@ -403,6 +404,9 @@ class AgentTask {
   final bool exact;
 
   final TaskState state;
+
+  /// 用户取消的那一刻。以前的版本里删除的没有记，不再列出。
+  final DateTime? cancelledAt;
 
   /// 以前每次唤醒都从头开始时，Remi 给下一次的自己记的一句。接着原来的对话办以后不再写，告诉过它就清掉。
   final String? note;
@@ -447,6 +451,7 @@ class AgentTask {
   AgentTask copyWith({
     String? name,
     TaskState? state,
+    DateTime? cancelledAt,
     bool clearNote = false,
     TaskNext? next,
     bool clearNext = false,
@@ -480,6 +485,7 @@ class AgentTask {
         untilSemesterEnd: untilSemesterEnd ?? this.untilSemesterEnd,
         exact: exact ?? this.exact,
         state: state ?? this.state,
+        cancelledAt: cancelledAt ?? this.cancelledAt,
         note: clearNote ? null : note,
         next: clearNext ? null : next ?? this.next,
         runs: runs ?? this.runs,
@@ -491,6 +497,9 @@ class AgentTask {
         failureNoticed: failureNoticed ?? this.failureNoticed,
         invalidNoticed: invalidNoticed ?? this.invalidNoticed,
       );
+
+  /// 用户取消了：以后不再办，结果和对话都留着。
+  AgentTask cancel(DateTime at) => copyWith(state: TaskState.cancelled, cancelledAt: at, clearNext: true);
 
   Map<String, Object?> toJson() => {
         'v': taskFormat,
@@ -506,6 +515,7 @@ class AgentTask {
         if (untilSemesterEnd) 'until_semester_end': true,
         if (exact) 'exact': true,
         'state': state.name,
+        if (cancelledAt case final t?) 'cancelled_at': t.toIso8601String(),
         'note': ?note,
         'next': ?next?.toJson(),
         'runs': runs,
@@ -547,6 +557,7 @@ class AgentTask {
       untilSemesterEnd: json['until_semester_end'] as bool? ?? false,
       exact: json['exact'] as bool? ?? false,
       state: TaskState.values.byName(json['state'] as String),
+      cancelledAt: json['cancelled_at'] == null ? null : DateTime.parse(json['cancelled_at'] as String),
       note: json['note'] as String?,
       next: json['next'] == null ? null : TaskNext.fromJson(json['next'] as Map<String, dynamic>),
       runs: json['runs'] as int,

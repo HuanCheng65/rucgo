@@ -508,6 +508,7 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
     required this.tooltip,
     required this.onPressed,
     this.badge = false,
+    this.count = 0,
     this.busy = false,
   });
 
@@ -517,6 +518,9 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
 
   /// 右上角一个人大红小点，表示这里有生效中的设置（如筛选）。
   final bool badge;
+
+  /// 右上角的件数，为 0 时没有。读屏念的写在 [tooltip] 里。
+  final int count;
 
   /// 点下去之后、结果回来之前：图标换成转圈，按钮暂时不能点。转圈与图标同宽同高，
   /// 两种状态之间不跳。
@@ -559,7 +563,9 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Tooltip(
         message: tooltip,
-        child: Badge(
+        child: _Counted(
+          count: count,
+          child: Badge(
           isLabelVisible: badge,
           backgroundColor: c.brand,
           smallSize: 7,
@@ -573,7 +579,7 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
                 opacity >= 1 ? child! : Opacity(opacity: opacity, child: child),
             child: button,
           ),
-        ),
+        )),
       ),
     );
   }
@@ -597,7 +603,9 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
             onTap: enabled ? onPressed : null,
             radius: 20,
             highlightShape: BoxShape.circle,
-            child: SizedBox.square(
+            child: _Counted(
+              count: count,
+              child: SizedBox.square(
               dimension: 44,
               child: Center(
                 child: Badge(
@@ -627,10 +635,59 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
                   ),
                 ),
               ),
-            ),
+            )),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 顶栏图标右上角的件数，有了、没了时淡入淡出。
+class _Counted extends StatelessWidget {
+  const _Counted({required this.count, required this.child});
+
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Stack(
+      children: [
+        child,
+        PositionedDirectional(
+          top: 4,
+          end: 5,
+          child: IgnorePointer(
+            child: RucSwitcher(
+              fast: true,
+              scale: true,
+              alignment: Alignment.center,
+              child: count == 0
+                  ? const SizedBox.shrink(key: ValueKey(0))
+                  : Container(
+                      key: ValueKey(count),
+                      constraints: const BoxConstraints(minWidth: 16),
+                      height: 16,
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(color: c.textPrimary, shape: const StadiumBorder()),
+                      child: Text(
+                        count > 99 ? '99+' : '$count',
+                        textScaler: TextScaler.noScaling,
+                        style: context.type.rowMeta.copyWith(
+                          fontSize: 10.5,
+                          height: 1,
+                          color: c.background,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

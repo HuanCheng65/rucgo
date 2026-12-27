@@ -66,10 +66,10 @@ final spawnedNowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, 
       }),
     );
   }
-  final end = all.ended(id) ?? switch (ref.watch(_savedEndProvider(id))) {
-    AsyncData(:final value) => value,
-    _ => null,
-  };
+  // 刚停下时记录还没读完，先看这次打开以后记下的。
+  final saved = ref.watch(taskBriefProvider(id));
+  final end = saved.isLoading ? all.ended(id) ?? saved.value?.end : saved.value?.end;
+  if (end == null && saved.value != null) return const ChildNow(ChildStage.done);
   return switch (end) {
     TaskRunEnd.done => ChildNow(ChildStage.done, telling: all.handling.contains(id)),
     TaskRunEnd.asking => const ChildNow(ChildStage.asking),
@@ -78,10 +78,3 @@ final spawnedNowProvider = Provider.autoDispose.family<ChildNow?, String>((ref, 
     null => null,
   };
 }, name: 'spawnedNow');
-
-/// 记录里最后一次怎么结束的。一次都没记完的，是办到一半 App 关了。
-final _savedEndProvider = FutureProvider.autoDispose.family<TaskRunEnd, String>(
-  (ref, id) async =>
-      (await ref.watch(taskStoreProvider).log(id)).whereType<TaskRunEntry>().lastOrNull?.end ?? TaskRunEnd.stopped,
-  name: 'spawnedEnd',
-);

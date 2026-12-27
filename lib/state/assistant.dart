@@ -41,9 +41,7 @@ import '../agent/quoted.dart';
 import '../agent/results.dart';
 import '../agent/sse.dart';
 import '../agent/tasks/task.dart';
-import '../agent/tasks/task_chat.dart';
 import '../agent/tasks/task_log.dart';
-import '../agent/tasks/task_result.dart' show TaskResult;
 import '../agent/terms.dart' show CurrentTerm;
 import '../agent/tool.dart';
 import '../agent/tools/ask_user.dart';
@@ -51,7 +49,6 @@ import '../agent/code_mode.dart' show loadCodeRuntime;
 import '../agent/workspace.dart';
 import '../miniapp/user_apps.dart';
 import '../plugins/agent_services.dart';
-import '../agent/agents.dart' show AgentRecord;
 import '../plugins/kernel.dart' show CallTrace, Kernel, Plugin;
 import '../systems/portal/identity.dart' show StudyLevel;
 import 'assistant_config.dart';
@@ -90,11 +87,6 @@ final siteDirectoryProvider = FutureProvider<SiteDirectory>(
 
 final assistantChatProvider = NotifierProvider<AssistantChat, ChatState>(AssistantChat.new, name: 'assistantChat');
 
-/// 一个自动任务的那段对话：后台办了什么、待确认的卡、用户接着问的，都在这里。
-final taskChatProvider =
-    NotifierProvider.family<AssistantChat, ChatState, String>(AssistantChat.forTask, name: 'taskChat');
-
-
 /// 各模型的上下文窗口，按地址与模型名记，一个应用进程里只取一次。
 final modelWindowsProvider = Provider<ModelWindows>((ref) => ModelWindows(ref), name: 'modelWindows');
 
@@ -130,110 +122,13 @@ Future<int> modelWindow(Ref ref, LlmConfig config, Map<String, int> cache) async
 }
 
 class AssistantChat extends Notifier<ChatState> {
-  AssistantChat() : task = null;
-
-  AssistantChat.forTask(String this.task);
-
-  /// 任务对话的任务编号；主对话为空。
-  final String? task;
-
-  Future<void>? _loading;
-
-  /// 任务对话：从记录重建界面与发给模型的历史。每次打开都调：读过以后任务又办了几次的，重新读。
-  Future<void> loadTask(L10n l10n) {
-    if (task == null) return Future.value();
-    final before = _loading;
-    return _loading = () async {
-      await before;
-      if (_taskLog != null) {
-        if (state.busy) return;
-        final log = await ref.read(taskStoreProvider).log(task!);
-        final last = log.whereType<TaskRunEntry>().lastOrNull?.at;
-        if (last == null || state.turns.any((t) => t is TaskRunTurn && t.entry.at == last)) return;
-        if (state.busy) return;
-        reset();
-      }
-      await _loadTask(l10n);
-    }();
-  }
-
-  Future<void> _loadTask(L10n l10n) async {
-    final id = task!;
-    final store = ref.read(taskStoreProvider);
-    final found = await store.get(id) ?? (throw StateError('没有编号为 $id 的自动任务'));
-    // 旧格式任务的记录读不懂（也不再接着用）：只显示任务卡。
-    final log = found.state == TaskState.invalid ? const <TaskLogEntry>[] : await store.log(id);
-    _taskLog = (task: found, log: log, agent: await ref.read(agentsProvider).latest(agentTypeOf(found), id));
-    final context = ToolContext(
-      data: ref.read(assistantDataProvider)(_mainCampus),
-      refs: _refs,
-      now: ref.read(assistantClockProvider)(),
-      tasks: store,
-      fillings: _fillings,
-      auth: ProviderAuthStore(ref),
-      history: ref.read(hallHistoryProvider),
-      taskId: id,
-      places: ref.read(placeSourceProvider),
-      amapClient: ref.read(amapClientFactoryProvider),
-    );
-    final head = TaskCard(TaskHandle(task: found, store: store));
-    final outcomes = {for (final e in log) if (e is TaskCardEntry) (e.of, e.index): e.outcome};
-    final turns = <ChatTurn>[TaskHeadTurn(head)];
-    final notes = <String>[];
-    for (final e in log) {
-      switch (e) {
-        case TaskRunEntry(:final cards):
-          final rebuilt = [
-            for (final (i, record) in cards.indexed)
-              await rebuildCard(record,
-                  task: found, of: e.at, index: i, store: store, context: context, outcome: outcomes[(e.at, i)], l10n: l10n),
-          ];
-          for (final w in [?e.said, ...e.heard]) {
-            turns.add(UserTurn(w.text));
-          }
-          turns.add(TaskRunTurn(found, e, rebuilt));
-          for (final card in rebuilt) {
-            // 重新打开的申请表：告诉助手它的编号，用户在这段对话里让补填时接着填这一份。
-            if (card case HallFillCard(:final filling)) {
-              final matter = _refs.idOf('m', 'false:${filling.matter.id}');
-              notes.add('任务对话里放着「${filling.matter.name}」的申请卡（事项 $matter，已带着占下的那一单打开）。'
-                  '用户要补填时用 hall_fill（matter 为 $matter）填，用户在卡片上按「提交申请」才交；用户不约了，用 booking_cancel 取消那一单。');
-            }
-          }
-        case TaskAskEntry(:final question, :final files, :final answer):
-          final folder = store.filesDir(task!);
-          final sent = folder == null || files.isEmpty ? null : Sent(folder, files);
-          turns.addAll([UserTurn(question, sent: sent), ReplyTurn(text: answer, status: ReplyStatus.done)]);
-        case TaskResultEntry() || TaskResultUndoneEntry() || TaskReviewedEntry() || TaskCardEntry() || TaskMessagesEntry() || TaskCompactedEntry() ||
-              TaskDoneEntry() || PluginEntry():
-          break;
-        case ChatTurnEntry() || ChatCardsEntry() || ChatTitleEntry() || ChatOpenedEntry() || BuildRoundEntry() || PostedEntry() ||
-              ReactedEntry() || ChatRewoundEntry():
-          throw StateError('任务记录里不该有主对话或制作页的条目');
-      }
-    }
-    _hookCards([for (final t in turns) ...cardsOf(t)]);
-    final now = ref.read(assistantClockProvider)();
-    for (final e in [
-      TaskTurnsRestored(now, turns),
-      HistoryReplaced(now, taskHistory(log)),
-      ...pluginEvents(log),
-      for (final n in [...notes, ...unreportedCardNotes(log)]) ModelNoteAdded(now, n),
-    ]) {
-      _log.add(e);
-    }
-    _publish();
-  }
-
   /// 重新打开对话记录里的一段，接着问。各问照记录还原成 [ReplyTurn]（见 `reply_archive.dart`），卡片停在最后
   /// 的样子；发给模型的历史、核对记录、用户原话由记录重建。旧编号指的东西没有存下来：
   /// 新编号跳过它们，并告诉模型旧编号已失效。
   Future<void> openChat(String id, {required L10n l10n, required String mainCampus}) async {
-    if (task != null) throw StateError('任务对话不从对话记录打开');
     reset();
     final opening = _opening;
     _l10n = l10n;
-    _mainCampus = mainCampus;
     final log = await ref.read(chatStoreProvider).log(id);
     final entries = [for (final e in log) if (e is ChatTurnEntry) e];
     if (entries.isEmpty && !log.any((e) => e is PostedEntry)) throw StateError('对话记录里没有编号为 $id 的对话');
@@ -342,26 +237,6 @@ class AssistantChat extends Notifier<ChatState> {
     ref.invalidate(chatStorageProvider);
   }
 
-  /// 打开任务对话时读到的任务与记录：第一问时由它重建核对记录（见 [taskAuthSession]）。
-  ({AgentTask task, List<TaskLogEntry> log, AgentRecord? agent})? _taskLog;
-
-  /// 用户在待确认卡上按了「办理」的那一步：下一问建好授权关后交给它（见
-  /// [AuthSession.confirmOnce]）。别的话发出去时作废。
-  ({String tool, String intent})? _pressed;
-
-  /// 按「办理」：等于用户在任务对话里说「办理：那一步」。正在回答时不接。
-  bool _press(TaskConfirm confirm) {
-    if (state.busy) return false;
-    _pressed = (tool: confirm.tool, intent: confirm.intent);
-    _send('办理：${confirm.intent}', features: const {}, mainCampus: _mainCampus);
-    return true;
-  }
-
-  /// 任务对话取数时用的校区名（与主对话页给的一样，见 [assistantDataProvider]）。
-  String _mainCampus = '';
-
-  set mainCampus(String name) => _mainCampus = name;
-
   /// 短编号在一段对话里一直有效：上一问查到的通知，下一问还能打开。
   RefTable _refs = RefTable();
 
@@ -411,7 +286,7 @@ class AssistantChat extends Notifier<ChatState> {
   late ChatLogWriter _writer = _newWriter();
 
   ChatLogWriter _newWriter([void Function(TaskLogEntry entry)? append]) => ChatLogWriter(
-        kind: task == null ? LoggedChat.assistant : LoggedChat.task,
+        kind: LoggedChat.assistant,
         append: append ?? _save,
         putFile: _putFile,
         l10n: () => _l10n ?? (throw StateError('主对话每一问都带着界面语言')),
@@ -421,7 +296,7 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 日志后面接了一件事：写进文件，界面照新的日志重算。
   void _added(ChatEvent event) {
-    if (task != null || _saving) _writer.write(_log, event);
+    if (_saving) _writer.write(_log, event);
     _publish();
   }
 
@@ -488,18 +363,16 @@ class AssistantChat extends Notifier<ChatState> {
   /// 这段对话的工作区，第一问时建（用到文件工具时才真正起来），换对话时关掉。
   ChatWorkspace? _workspace;
 
-  /// 工作区的 /work 与 /files：任务对话用任务的（与后台共用），记进对话记录的放在记录旁边，不记的
+  /// 工作区的 /work 与 /files：记进对话记录的放在记录旁边，不记的
   /// 放在临时文件夹里，换对话时删掉。
   ChatWorkspace _workspaceNow() => _workspace ??= ChatWorkspace(
         shell: loadShell,
-        workDir: switch ((task, _conversation)) {
-          (final String id, _) => ref.read(taskStoreProvider).workDir(id),
-          (null, final String id) when _saving => ref.read(chatStoreProvider).workDir(id),
+        workDir: switch (_conversation) {
+          final id? when _saving => ref.read(chatStoreProvider).workDir(id),
           _ => null,
         },
-        filesDir: switch ((task, _conversation)) {
-          (final String id, _) => ref.read(taskStoreProvider).filesDir(id),
-          (null, final String id) when _saving => ref.read(chatStoreProvider).filesDir(id),
+        filesDir: switch (_conversation) {
+          final id? when _saving => ref.read(chatStoreProvider).filesDir(id),
           _ => null,
         },
         apps: UserApps.sourceMounts,
@@ -540,7 +413,7 @@ class AssistantChat extends Notifier<ChatState> {
   }) {
     if (state.busy) return;
     // 隔久了、太长了要不要另起一段，由管它的插件定。停在提问上的那段要等回答，不另起。
-    if (task == null && _conversation != null && _pendingAsk() == null) {
+    if (_conversation != null && _pendingAsk() == null) {
       final place = ref.read(conversationsProvider).place((
         openedBy: _openedBy,
         last: lastMoved(_log.events) ?? _now(),
@@ -548,7 +421,6 @@ class AssistantChat extends Notifier<ChatState> {
       ));
       if (place.fresh) reset();
     }
-    _pressed = null;
     _l10n = l10n;
     _send(text, files: files, quoted: quoted, features: features, mainCampus: mainCampus);
   }
@@ -569,8 +441,8 @@ class AssistantChat extends Notifier<ChatState> {
     final pending = _pendingAsk();
     if (_conversation == null) {
       _conversation = conversationName(ref.read(assistantClockProvider)());
-      _saving = task == null && ref.read(chatHistorySettingsProvider).save;
-      _openedBy = task == null ? ref.read(conversationsProvider).place(null).opener : null;
+      _saving = ref.read(chatHistorySettingsProvider).save;
+      _openedBy = ref.read(conversationsProvider).place(null).opener;
       _openingUnsaved = _openedBy != null;
     }
     final stored = files.isEmpty ? null : storeFiles(files, _workspaceNow().filesPath);
@@ -622,7 +494,6 @@ class AssistantChat extends Notifier<ChatState> {
       _thread.auth = null;
       _earlier.clear();
     }
-    _pressed = null;
     _l10n = l10n;
     _send(
       text,
@@ -669,15 +540,8 @@ class AssistantChat extends Notifier<ChatState> {
   /// 这段对话的系统提示与工具，装撤插件前不重算（见 [PromptCache]）。
   final _promptCache = PromptCache();
 
-  /// 这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。任务对话与后台那份
-  /// 一样，只有 App 自带的（见 [taskConversation]）。
-  Kernel _open(Kernel app) {
-    final conversation = switch (_taskLog) {
-      (task: _, log: _, :final agent) => taskConversation(agent, history: _thread.history),
-      null => (profile: ProfilesPlugin.chat, plugins: const <Plugin>[]),
-    };
-    return _thread.open(app, conversation.profile, plugins: () => [...conversation.plugins, _handoff()]);
-  }
+  /// 这段对话的内核：App 装的都看得见，另有只在用户自己的对话里有的工具。
+  Kernel _open(Kernel app) => _thread.open(app, ProfilesPlugin.chat, plugins: () => [_handoff()]);
 
   /// 已经写给模型的开头资料，换对话时换新的；重新打开的旧对话从头写一份。
   ToldOpening _told = ToldOpening();
@@ -693,7 +557,7 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 交接时在摘要后面重写一份最新的开头资料。这一问自己带着的，原样留下，不重复写。
   Plugin _handoff() => ChatHandoffPlugin(
-        ownPrompt: task == null,
+        ownPrompt: true,
         opening: () async => _openingAsked ? null : [for (final b in await _resources?.call() ?? const <OpeningBlock>[]) b.block].join('\n'),
       );
 
@@ -735,10 +599,7 @@ class AssistantChat extends Notifier<ChatState> {
     // 下面几处要等，等的时候用户可能已经换了对话（[asking] 是问的时候的日志）：那时这一问
     // 不再往下做，免得记进新的那段。
     final settings = await ref.read(assistantConfigProvider.future);
-    final config = switch (task) {
-      final id? => settings.llm.forUse(ModelUseKind.task, id),
-      null => settings.llm.forUse(ModelUseKind.chat, _conversation),
-    };
+    final config = settings.llm.forUse(ModelUseKind.chat, _conversation);
     if (!config.complete) throw StateError('助手的模型服务没有设置完整');
     // 插件都启动完：自带的要读出设置，应用要装上（可能代替自带的一项），工具与提示才定得下来。
     final app = ref.read(pluginKernelProvider);
@@ -772,11 +633,8 @@ class AssistantChat extends Notifier<ChatState> {
     if (!identical(asking, _log)) return;
     final kernel = _open(app);
     _llm = config;
-    final earlier = task == null ? await _earlierWords(kernel) : const <ChatTurnEntry>[];
+    final earlier = await _earlierWords(kernel);
     if (!identical(asking, _log)) return;
-    final taskLog = _taskLog;
-    if (task != null && taskLog == null) throw StateError('任务对话还没有从记录载入');
-    final started = _thread.auth == null;
     void addEarlier(CheckRecord record) {
       for (final e in earlier.where((e) => e.question.isNotEmpty)) {
         record.saidEarlier(e.question, at: e.at, question: e.asked);
@@ -792,48 +650,21 @@ class AssistantChat extends Notifier<ChatState> {
 
     // 接着问时又带进来的，接在后面。
     if (_thread.auth case final open?) addEarlier(open.record);
-    final authSession = _thread.auth ??= taskLog != null
-        ? taskAuthSession(
-            task: taskLog.task,
-            log: taskLog.log,
-            llm: config,
-            checkModel: ref.read(checkModelFactoryProvider),
-            store: ProviderAuthStore(ref),
-            authLog: ref.read(authLogProvider),
-            tasks: ref.read(taskStoreProvider),
-            now: ref.read(assistantClockProvider),
-          )
-        : AuthSession(
-            store: ProviderAuthStore(ref),
-            connect: (model) {
-              final llm = _llm!;
-              return ref.read(checkModelFactoryProvider)(
-                model == null ? llm : llm.withModel(model),
-              );
-            },
-            defaultModel: () => _llm!.model.trim(),
-            record: record(),
-            now: ref.read(assistantClockProvider),
-            log: ref.read(authLogProvider),
-            onExecuted: _executedIn(_log),
+    final authSession = _thread.auth ??= AuthSession(
+        store: ProviderAuthStore(ref),
+        connect: (model) {
+          final llm = _llm!;
+          return ref.read(checkModelFactoryProvider)(
+            model == null ? llm : llm.withModel(model),
           );
-    if (_pressed case final pressed?) {
-      authSession.confirmOnce(tool: pressed.tool, intent: pressed.intent);
-    } else {
-      authSession.clearConfirmed();
-    }
-    _pressed = null;
-    if (taskLog?.agent?.reports ?? false) {
-      await _keeping;
-      _results = await restoreResults(await ref.read(taskStoreProvider).log(task!), _workspaceNow());
-      if (!identical(asking, _log)) return;
-    }
-    // 任务的核对记录由任务记录重建，里面还没有这次打开以后说的话。
-    if (started && taskLog != null) {
-      for (final e in _log.events) {
-        recordWords(authSession.record, e);
-      }
-    }
+        },
+        defaultModel: () => _llm!.model.trim(),
+        record: record(),
+        now: ref.read(assistantClockProvider),
+        log: ref.read(authLogProvider),
+        onExecuted: _executedIn(_log),
+      );
+    authSession.clearConfirmed();
     // 卡片上的操作不在对话历史里，模型不知道，随这一问一起告诉它。
     final events = _log.of(pendingNotesView);
     final directory = await ref.read(siteDirectoryProvider.future);
@@ -843,26 +674,22 @@ class AssistantChat extends Notifier<ChatState> {
       accounts: () => ref.read(mailAccountsProvider.future),
       desk: () => ref.read(mailDeskProvider),
     );
-    // 任务对话只带声明了只读的外部服务，与后台一样。
-    final services = task == null
-        ? null
-        : await taskServices(() => ref.read(mcpServersProvider.future), () => ref.read(mcpHubProvider));
     final about = contextBlock(
       level: level,
       organization: organization,
       term: term,
       places: await _placeFacts(),
-      apps: task == null ? await _appNames() : const [],
-      services: task == null ? _serviceNames() : services!.names.isEmpty ? null : services.names,
+      apps: await _appNames(),
+      services: _serviceNames(),
     );
     final input = PromptInput(directory: directory, now: now, features: features, mail: mail != null, about: about);
     final prompt = await _promptCache.session(
       kernel,
-      task == null ? input : taskPromptInput(directory, now, mail: mail != null),
+      input,
       // 插件说自己的设置变了（开关「使用记忆」）当场见效，不等下一段对话。
       basis: kernel.announced(agentTools) + kernel.announced(agentPromptSession) + kernel.announced(agentSkills),
     );
-    final List<PromptSection> turnBlocks = task == null ? await kernel.call(agentPromptTurn, input) : const [];
+    final List<PromptSection> turnBlocks = await kernel.call(agentPromptTurn, input);
     // 对话开头的资料只写一次，之后只说变化（见 agent/opening.dart）。
     Future<List<OpeningBlock>> resources([CallTrace? trace]) => kernel.call(agentPromptOpening, input, trace: trace);
     _resources = resources;
@@ -919,7 +746,7 @@ class AssistantChat extends Notifier<ChatState> {
     final model = ref.read(chatModelFactoryProvider)(config);
     // 用户接进来的外部服务（MCP）的工具，与长尾工具一起不进工具列表，排在长尾后面
     // （find_tools 找、run_code 调）。
-    final external = services?.tools ?? await _externalTools();
+    final external = await _externalTools();
     // 用户发来的学校网址可以读（web_fetch 只读对话里出现过的网址）。
     if (answering == null) _campus.allowFromText(question);
     final system = prompt.system;
@@ -944,14 +771,13 @@ class AssistantChat extends Notifier<ChatState> {
         said: [for (final w in words) w.text],
         words: words,
         tasks: ref.read(taskStoreProvider),
-        taskId: task,
         images: images,
         places: ref.read(placeSourceProvider),
         locator: newLocator(ref, data, now),
         amapClient: ref.read(amapClientFactoryProvider),
-        builds: task == null ? JobsStarter(ref.read(buildJobsProvider)) : null,
-        outbox: task == null ? ref.read(agentsProvider).main : null,
-        spawner: task == null ? ref.read(agentsProvider) : null,
+        builds: JobsStarter(ref.read(buildJobsProvider)),
+        outbox: ref.read(agentsProvider).main,
+        spawner: ref.read(agentsProvider),
         workspace: _workspaceNow()..skills = prompt.skills,
       ),
     );
@@ -1009,7 +835,6 @@ class AssistantChat extends Notifier<ChatState> {
       [..._log.events.whereType<MessagePosted>(), ..._waiting].any((m) => m.source == source && m.key == key);
 
   void _ended() {
-    if (task case final id? when _results.isNotEmpty) _keeping = _keepResults(id, _workspaceNow());
     final waiting = [..._waiting];
     _waiting.clear();
     waiting.forEach(_add);
@@ -1017,24 +842,6 @@ class AssistantChat extends Notifier<ChatState> {
     _done?.complete();
     _done = null;
   }
-
-  /// 用户在任务对话里让它改了结果的，记下改过的全文，见 `task_result.dart`。
-  Future<void> _keepResults(String id, ChatWorkspace workspace) async {
-    final before = _results;
-    final store = ref.read(taskStoreProvider);
-    final at = _now();
-    final found = {for (final t in _log.of(turnsView)) if (t is ReplyTurn) ...t.items};
-    final changed = await changedResults(workspace, before);
-    if (changed.isEmpty) return;
-    await keepResults(store, id, before, changed, at: at, found: found);
-    if (ref.mounted) ref.invalidate(taskResultsProvider(id));
-  }
-
-  /// 这一问开始时，任务的结果每一份的样子；主对话为空。
-  Map<String, TaskResult> _results = const {};
-
-  /// 上一问改的结果正在记。
-  Future<void> _keeping = Future.value();
 
   void _apply(AgentEvent event) {
     if (event case StepFinished(:final run)) {
@@ -1057,12 +864,10 @@ class AssistantChat extends Notifier<ChatState> {
     }
   }
 
-  /// 记一条：任务对话进任务记录，主对话进对话记录（这段对话记的话）。写不进去不能挡住
+  /// 记一条进对话记录（这段对话记的话）。写不进去不能挡住
   /// 回答，但也不能当没发生：交给 Zone 的错误处理报出来。
   void _save(TaskLogEntry entry) {
-    if (task case final String id) {
-      unawaited(ref.read(taskStoreProvider).append(id, entry));
-    } else if (_conversation case final id? when _saving) {
+    if (_conversation case final id? when _saving) {
       if (_openingUnsaved) unawaited(ref.read(chatStoreProvider).append(id, ChatOpenedEntry(entry.at, _openedBy!)));
       _openingUnsaved = false;
       unawaited(ref.read(chatStoreProvider).append(id, entry));
@@ -1079,7 +884,6 @@ class AssistantChat extends Notifier<ChatState> {
   void _hookCards(List<AssistantCard> cards) {
     for (final card in cards) {
       if (card case ActionCard(:final action)) action.onActed = (acted) => _acted(action, acted);
-      if (card case TaskConfirmCard(:final confirm)) confirm.onPress = _press;
       // 用户在写信页里改过草稿：那一问的卡重记一遍，重开时是改过的样子。
       if (card case MailDraftCard(:final draft)) draft.onSettled = () => _resave(draft);
       // 待确认卡片上勾了「始终允许」、办成了：记一条规则。
@@ -1129,14 +933,6 @@ class AssistantChat extends Notifier<ChatState> {
     // 卡片都在对话里，找不到就是对话已经换过：那张卡片不该还能按。
     if (turnOfAction(_log.of(turnsView), action) < 0) throw StateError('按下的卡片不在当前对话里');
     _add(ModelNoteAdded(_now(), acted.modelNote));
-    // 这张卡在主对话里也看得到、多半就是在那里按的：主对话的模型也要知道。
-    if (task case final id?) {
-      final main = ref.read(assistantChatProvider.notifier);
-      final shown = main.events.whereType<MessagePosted>().any(
-        (m) => m.text.isNotEmpty && m.children.any((c) => c.kind == taskKind && c.id == id),
-      );
-      if (shown) main.note(acted.modelNote);
-    }
     // 待确认卡片上按了「预约」：约成后换上的卡（能撤销、要接着填的申请）也要接上。
     if (action case ResultingAction(:final ToolOutput result)) _hookCards(result.cards);
     // 办成了的记进核对记录：之后的核对知道已经办过什么。「暂不」与确认声明不是办理。
@@ -1194,7 +990,6 @@ class AssistantChat extends Notifier<ChatState> {
 
   /// 新对话：丢下进行中的那一问，清空记录与短编号。
   void reset() {
-    if (task != null) _taskLog = null;
     _opening++;
     // 答到一半换了对话：这一问照按了停止记进对话记录。不记的话，第一问就停下的那段在
     // 列表上没有、保存期限也管不到它。
@@ -1220,7 +1015,6 @@ class AssistantChat extends Notifier<ChatState> {
     _campus = CampusSession();
     _box = null;
     _earlier.clear();
-    _pressed = null;
     _conversation = null;
     _openedBy = null;
     _openingUnsaved = false;

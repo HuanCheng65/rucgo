@@ -21,6 +21,7 @@ import 'package:rucgo/agent/live_status.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task.dart';
+import 'package:rucgo/agent/tasks/task_brief.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_result.dart';
 import 'package:rucgo/agent/tasks/task_runner.dart';
@@ -64,7 +65,9 @@ import 'package:rucgo/ui/assistant/chat/chat_dock.dart' show QuotedBar;
 import 'package:rucgo/ui/assistant/citation_views.dart' show CiteMark;
 import 'package:rucgo/ui/assistant/chat/made_file.dart';
 import 'package:rucgo/ui/assistant/result_page.dart';
+import 'package:rucgo/ui/assistant/assistant_settings_page.dart' show AssistantSettingsPage;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
+import 'package:rucgo/ui/assistant/tasks_page.dart';
 import 'package:rucgo/ui/assistant/work_list.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/state/chat_log.dart';
@@ -315,6 +318,7 @@ void main() {
     addTearDown(live.close);
     now = DateTime(2026, 12, 23, 11, 32);
     final prefs = MemoryPrefs();
+    await prefs.setBool(TaskKeys.settled, true);
     container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -741,8 +745,8 @@ void main() {
 
     final agent = (await container.read(agentsProvider).all()).single;
     expect((agent.type, agent.name, agent.parent), (generalKind, '整理报销通知', 'main'));
-    // 不是用户建的自动任务，不在那一页列出。
-    expect(await container.read(tasksProvider.future), isEmpty);
+    final listed = (await container.read(taskListProvider.future)).single;
+    expect((listed.task.name, listed.group), ('整理报销通知', TaskGroup.todo));
     final first = models.task.requests.first;
     expect(first.first.content, contains('<agent>'));
     expect(first.first.content, isNot(contains('<style>')));
@@ -1258,8 +1262,8 @@ void main() {
       unawaited(Navigator.of(tester.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(
         builder: (_) => SpawnedPage(id: task.id, name: task.name, nav: TodayNav(openCard: () {}, openTimetable: () {})),
       )));
-      await until(tester, () => find.text('12月24日 08:05 继续：$reason').evaluate().isNotEmpty, '下次时间');
-      expect(find.text('等待办理'), findsOneWidget);
+      await until(tester, () => find.textContaining(' $reason').evaluate().isNotEmpty, '下次时间');
+      expect(find.text('完成'), findsNothing, reason: '以后还要办');
       expect(find.text('完成'), findsNothing);
       await shot('1-waiting');
 
@@ -1285,31 +1289,100 @@ void main() {
       expect(woken.last.content, contains('原因：你上次定的，$reason'));
       expect((await tasks.get(task.id))!.next, isNull, reason: '用过就清掉');
       await until(tester, () => find.text('待查看').evaluate().isNotEmpty, '状态');
-      expect(find.textContaining('继续：'), findsNothing);
+      expect(find.textContaining(reason), findsNothing);
       expect(find.text('12月24日 08:05'), findsOneWidget, reason: '没有人说话的那次写时间');
       await shot('2-woken');
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('在自动任务的对话里改结果文件：改过的全文记进任务记录，下次接着改过的办', (tester) async {
+  for (final brightness in Brightness.values) {
+    testWidgets('从主对话打开任务列表：图标带件数，点开同一种任务页；名字点开是设置（${brightness.name}）', (tester) async {
+      Future<void> shot(String name) => _shot(tester, 'l-$name-${brightness.name}');
+      await met();
+      Future<void> put(
+        String id,
+        String name,
+        String text, {
+        TaskRunEnd end = TaskRunEnd.done,
+        List<TaskWake> wakes = const [],
+        String? reminder,
+        List<String> options = const [],
+        bool reviewed = false,
+      }) async {
+        final at = now.subtract(Duration(days: reviewed ? 2 : 0, minutes: 30));
+        final words = UserWords(text: '$name，按我之前说的办', at: at);
+        await tasks.put(AgentTask(
+          id: id, name: name, created: at, wakes: wakes, instruction: [words], reminder: reminder, spawned: reminder == null,
+          acts: TaskActs.notify, state: wakes.isEmpty ? TaskState.ended : TaskState.active,
+        ));
+        await tasks.append(id, TaskRunEntry(at, run: 1, headline: '已查看', steps: const [], text: text, end: end, options: options, said: words));
+        if (reviewed) await tasks.append(id, TaskReviewedEntry(at));
+      }
+
+      await put('1766452200000', '周日研讨室', '周日下午已约满，改到上午 9:00–11:00 吗？', end: TaskRunEnd.asking, options: ['改到上午', '不约了']);
+      await put('1766452201000', '比较两个选修方向', '数据库方向的课更集中，和现在的课表没有冲突；机器学习方向有一门与周三的实验课时间重叠。');
+      await put('1766452202000', '留意奖学金', '本周没有新的奖学金通知。', wakes: const [AtWake(at: Duration(hours: 8), weekdays: [1])]);
+      await put('1766452203000', '交数据结构作业', '今晚交数据结构作业', reminder: '今晚交数据结构作业', wakes: const [AtWake(at: Duration(hours: 20), weekdays: [3])]);
+      for (final (i, name) in ['整理报销材料', '周四的研讨室', '找组会的教室', '图书馆续借'].indexed) {
+        await put('176645221${i}000', name, '办好了。', reviewed: true);
+      }
+      await show(tester, brightness);
+      await until(tester, () => find.text('2').evaluate().isNotEmpty, '件数');
+      await settle(tester);
+      expect(find.bySemanticsLabel('任务，2 项待处理'), findsWidgets);
+      await shot('1-chat');
+
+      await tester.tap(find.byIcon(Icons.checklist_rounded));
+      await until(tester, () => find.text('以后办理').evaluate().isNotEmpty, '列表');
+      await settle(tester);
+      await shot('2-list');
+      await tester.tap(find.text('留意奖学金'));
+      await until(tester, () => find.textContaining('再次查询').evaluate().isNotEmpty, '任务页');
+      await settle(tester);
+      await shot('3-page');
+      await tester.tap(find.textContaining('再次查询').last);
+      await settle(tester);
+      expect(find.text('时间与要求'), findsOneWidget);
+      await shot('4-plan');
+      await tester.tap(find.text('取消任务'));
+      await settle(tester);
+      await shot('5-confirm');
+      await tester.tap(find.text('取消任务').last);
+      await until(tester, () => find.text('已取消任务').evaluate().isNotEmpty, '取消');
+      await settle(tester);
+      await shot('6-cancelled');
+      Navigator.of(tester.element(find.byType(SpawnedPage))).pop();
+      await settle(tester);
+      Navigator.of(tester.element(find.byType(TasksPage))).pop();
+      await settle(tester);
+      await tester.tap(find.bySemanticsLabel('Remi 设置').first);
+      await until(tester, () => find.text('每日后台模型调用上限').evaluate().isNotEmpty || find.byType(AssistantSettingsPage).evaluate().isNotEmpty, '设置');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('在定期任务的页面上改结果文件：改过的全文记进任务记录，下次接着改过的办', (tester) async {
     const id = '1766452200000';
     await met();
     await taskAgent();
     await tasks.put(task());
     await tasks.append(id, TaskResultEntry(now, path: '/work/list.md', text: '# 本周讲座\n\n一共 2 场。'));
     await tasks.append(id, TaskRunEntry(now, run: 1, headline: '已查看', steps: const [], text: '这周有 2 场。'));
+    now = now.add(const Duration(minutes: 3));
     await show(tester, Brightness.light);
-    unawaited(AssistantPage.openTask(
+    unawaited(SpawnedPage.open(
       tester.element(find.byType(Scaffold).first),
-      TodayNav(openCard: () {}, openTimetable: () {}),
       id,
+      nav: TodayNav(openCard: () {}, openTimetable: () {}),
     ));
     await until(tester, () => find.text('这周有 2 场。').evaluate().isNotEmpty, '任务对话');
-    models.chat.script.addAll([
+    models.task.script.addAll([
       [calls([('e1', 'edit', {'path': '/work/list.md', 'edits': [{'oldText': '一共 2 场。', 'newText': '一共 1 场。'}]})])],
-      [const TextDelta('已去掉周五的。'), done],
+      [calls([('s1', 'message_agent', {'message': '已去掉周五的。', 'to': 'main'})])],
+      [done],
     ]);
+    models.reports.script.add(tells(['已去掉周五的那一场。']));
     await tester.enterText(find.byType(TextField).last, '去掉周五的');
     await tester.pump();
     await tester.testTextInput.receiveAction(TextInputAction.send);
@@ -1352,7 +1425,7 @@ void main() {
     )));
     await until(tester, () => find.text('一共 3 位。').evaluate().isNotEmpty, '结果');
     expect(find.text('未完成'), findsOneWidget);
-    expect(find.text('完成'), findsNothing);
+    expect(find.text('完成'), findsOneWidget, reason: '不想再办的可以按掉');
     await _shot(tester, 'r-7-failed-dark');
     expect(find.textContaining('FileSystemException'), findsNothing);
     String? copied;

@@ -130,7 +130,6 @@ void main() {
       switch (t) {
         UserTurn(:final text) => text,
         ReplyTurn(:final text) => text,
-        _ => '',
       },
   ];
   String firstUser(List<ChatMessage> request) => request.firstWhere((m) => m.role == ChatRole.user).content;
