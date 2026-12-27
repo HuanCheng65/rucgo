@@ -4,6 +4,7 @@
 /// 就记下这个主机，以后不压。
 library;
 
+import 'dart:developer' show log;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,10 +17,23 @@ class PlainHosts {
 
   static const _key = 'net.plainHosts';
 
-  Future<Set<String>> read() async => {...?await SharedPreferencesAsync().getStringList(_key)};
+  /// 读不到、写不进都不耽误这次请求：按没记过算，大不了多发一次。
+  Future<Set<String>> read() async {
+    try {
+      return {...?await SharedPreferencesAsync().getStringList(_key)};
+    } on Exception catch (error) {
+      log('读不到不收压缩的主机：$error', name: 'net');
+      return const {};
+    }
+  }
 
-  Future<void> add(String host) async =>
-      SharedPreferencesAsync().setStringList(_key, [...{...await read(), host}]);
+  Future<void> add(String host) async {
+    try {
+      await SharedPreferencesAsync().setStringList(_key, [...{...await read(), host}]);
+    } on Exception catch (error) {
+      log('没记下不收压缩的主机：$error', name: 'net');
+    }
+  }
 }
 
 class ZippedRequests implements HttpClientAdapter {
