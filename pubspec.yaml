@@ -80,6 +80,11 @@ dependencies:
   # 少量偏好设置；JsonCache 是给大块接口数据的，不混用。
   shared_preferences: ^2.5.6
 
+  # 停在 2.5 之前：2.5.5 起经 JNI 取存储，靠引擎编号认自己那一份，而插件一侧拿不到编号（Flutter 3.47），
+  # 几个引擎同时开着时会认成最后开的那个的；那个一结束，这边再读写就报 unregistered-instance。
+  # 2026-12-27 早上的后台任务因此失败。上游修好再放开。
+  shared_preferences_android: ">=2.4.28 <2.5.0"
+
   # 「关于」页的版本号。版本写在构建产物里，Dart 代码读不到，只能问平台。
   package_info_plus: ^10.2.2
 
