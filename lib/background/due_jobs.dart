@@ -74,7 +74,16 @@ final dueScheduleProvider = Provider<DueSchedule>(
 
 /// 准时的另约一次平常的叫醒垫后：闹钟被系统清掉、服务没起来时由它补上。
 Future<void> scheduleDue(DueNext next, L10n l10n, ExactAlarm alarm) async {
-  if (next.exact case final exact?) {
+  try {
+    await _setExact(next.exact, l10n, alarm);
+  } finally {
+    // 闹钟没设成，平常的叫醒也要约上。
+    if (next.at case final at?) await _wake(at.add(at == next.exact?.at ? const Duration(minutes: 1) : Duration.zero));
+  }
+}
+
+Future<void> _setExact(DueWake? exact, L10n l10n, ExactAlarm alarm) async {
+  if (exact != null) {
     final id = exact.key.split('/');
     await alarm.set(
       exact.at,
@@ -85,20 +94,25 @@ Future<void> scheduleDue(DueNext next, L10n l10n, ExactAlarm alarm) async {
   } else {
     await alarm.cancel();
   }
-  if (next.at case final at?) await _wake(at.add(at == next.exact?.at ? const Duration(minutes: 1) : Duration.zero));
 }
 
 /// 平常的叫醒。不是精确的：系统静置时会推到下一个维护窗口，晚几分钟到几十分钟都可能。
-Future<void> _wake(DateTime at) {
+Future<void> _wake(DateTime at, {ExistingWorkPolicy policy = ExistingWorkPolicy.replace}) {
   final wait = at.difference(DateTime.now());
   return Workmanager().registerOneOffTask(
     'due-wake',
     dueTask,
     initialDelay: wait.isNegative ? Duration.zero : wait,
     constraints: Constraints(networkType: NetworkType.connected),
-    existingWorkPolicy: ExistingWorkPolicy.replace,
+    existingWorkPolicy: policy,
   );
 }
+
+/// 出了没预料到的错以后，隔多久再看有没有要做的。
+const _afterError = Duration(minutes: 30);
+
+/// 出了错、算不出下一次时，保证还有一次叫醒。已经约着、正在跑的不动。
+Future<void> ensureDueWake() => _wake(DateTime.now().add(_afterError), policy: ExistingWorkPolicy.keep);
 
 /// App 开着时重新约下一次。有人正在做就不约：做完的那一方会重新算，这时约会把它正占着的那次叫醒撤掉。
 Future<void> rescheduleDue(ProviderContainer c) async {
@@ -157,10 +171,10 @@ const _jobLimit = Duration(minutes: 9);
 /// 一次叫醒里过了这么久就不再开始下一件：一件可能要做几分钟，超过十分钟会被系统停掉。
 const _startWithin = Duration(minutes: 3);
 
-/// WorkManager 叫醒的一次。[woken] 是这次叫醒从什么时候开始的，前面可能已经做过别的。
-Future<void> runDueJob({DateTime? woken}) {
+/// WorkManager 叫醒的一次。[woken] 是这次叫醒从什么时候开始的，前面可能已经做过别的。[online] 见 [runDue]。
+Future<void> runDueJob({DateTime? woken, bool online = true}) {
   final from = woken ?? DateTime.now();
-  return _runJob('due', within: _jobLimit - DateTime.now().difference(from), woken: from);
+  return _runJob('due', within: _jobLimit - DateTime.now().difference(from), woken: from, online: online);
 }
 
 /// 做完 [run] 要不要接着做下一件：它也到点了，时间还够。
@@ -204,10 +218,11 @@ Future<void> dueMain() async {
 ProviderContainer? _own;
 
 /// [woken] 给了的，到点了的都做；没给只做一件。
-Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken}) async {
+Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken, bool online = true}) async {
   var started = DateTime.now();
   final until = started.add(within);
   DueNext? next;
+  var retry = const Duration(minutes: 5);
   var handed = await handOff(job, within: within);
   while (handed != null) {
     if (!handed.done || handed.result['error'] != null) {
@@ -230,7 +245,7 @@ Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken}
       final open = await inBackground((c, settle) async {
         _own = c;
         try {
-          next = await _runOwn(c, settle, job, woken: woken);
+          next = await _runOwn(c, settle, job, woken: woken, online: online);
         } finally {
           _own = null;
         }
@@ -240,6 +255,11 @@ Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken}
     } on TimeoutException catch (error) {
       // 别的后台任务占着登录信息。
       await _write(job, started, DueRun(DueEnd.failed, error: error));
+    } on Object catch (error) {
+      // 没预料到的错误：记下原文，下一次照样要约，不然到点的事再没有人叫。
+      next = null;
+      retry = _afterError;
+      await _write(job, started, DueRun(DueEnd.failed, error: error));
     }
   }
   // 放到最后才约：这一次可能正是上一个叫醒，同名替换会连正在跑的这一个一起撤掉。
@@ -247,7 +267,7 @@ Future<DueNext?> _runJob(String job, {required Duration within, DateTime? woken}
     await scheduleDue(next, await _l10n(), const PlatformExactAlarm());
   } else {
     // 不知道下一次什么时候：过一会儿再看，约好的闹钟不动。
-    await _wake(DateTime.now().add(const Duration(minutes: 5)));
+    await _wake(DateTime.now().add(retry));
   }
   return next;
 }
@@ -261,12 +281,12 @@ Future<L10n> _l10n() async => notificationL10n(switch ((await openPreferences())
 Future<DueNext> runDueAfterRefresh(ProviderContainer c, Future<void> Function() settle, DateTime woken) =>
     _runOwn(c, settle, 'due', woken: woken);
 
-Future<DueNext> _runOwn(ProviderContainer c, Future<void> Function() settle, String job, {DateTime? woken}) async {
+Future<DueNext> _runOwn(ProviderContainer c, Future<void> Function() settle, String job, {DateTime? woken, bool online = true}) async {
   final missing = await _classesFirst(c);
   late DueNext next;
   while (true) {
     final started = DateTime.now();
-    final run = await runDue(c, onlyExact: job == 'exact');
+    final run = await runDue(c, onlyExact: job == 'exact', online: online);
     if ([run.error, missing].whereType<SessionExpired>().firstOrNull case final expired?) {
       await c.read(reminderSchedulerProvider).noticeSignIn(secondFactor: expired is SecondFactorRequired);
       await WidgetSnapshot.markSignInNeeded();

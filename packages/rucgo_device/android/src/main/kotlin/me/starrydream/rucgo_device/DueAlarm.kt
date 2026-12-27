@@ -99,6 +99,7 @@ object DueAlarm {
                     cancel(context)
                     result.success(null)
                 }
+                "network" -> result.success(NetworkState.describe(context))
                 "access" -> result.success(
                     mapOf(
                         "unrestricted" to context.getSystemService(PowerManager::class.java)

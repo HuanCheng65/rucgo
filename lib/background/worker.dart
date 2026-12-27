@@ -43,6 +43,7 @@ import 'exact_alarm.dart';
 import 'foreground.dart';
 import 'isolate_lock.dart';
 import 'mail_watch.dart';
+import 'network.dart';
 import 'refresh.dart';
 import 'refresh_log.dart';
 
@@ -146,6 +147,8 @@ void backgroundDispatcher() {
         await pauseMailWatch(night);
         return true;
       }
+      // 手机没有网：什么也做不了，下一次再看。
+      if (!await _online()) return true;
       try {
         await _watchMail();
       } finally {
@@ -157,15 +160,21 @@ void backgroundDispatcher() {
       return true;
     }
     if (task == dueTask) {
-      await runDueJob();
+      await runDueJob(online: await _online());
       return true;
     }
     if (task != _task) throw ArgumentError('不认识的后台任务：$task');
     // 别的叫醒刚取过。
-    if (await _sinceRefresh() >= const Duration(hours: 1)) await _runRefresh();
+    if (await _sinceRefresh() >= const Duration(hours: 1)) await _runRefresh(online: night != null || await _online());
     if (night != null) await _registerRefresh(ExistingPeriodicWorkPolicy.replace, night);
     return true;
   });
+}
+
+/// 后台自己要联网时，等到能用。App 开着时活多半交给它，不等。
+Future<bool> _online() async {
+  DartPluginRegistrant.ensureInitialized();
+  return appOpen || await waitForNetwork();
 }
 
 Future<void> _watchMail() async {
@@ -207,7 +216,8 @@ final foregroundJobs = <String, ForegroundJob>{
   'due.stop': stopDueInApp,
 };
 
-Future<void> _runRefresh() async {
+/// [online] 为 false：手机这时没有网，只排本机的提醒，不算取过。
+Future<void> _runRefresh({bool online = true}) async {
   final started = DateTime.now();
   Future<void> write(RefreshOutcome outcome, [Object? error]) => backgroundLog.add(BackgroundRun(
     started,
@@ -219,7 +229,7 @@ Future<void> _runRefresh() async {
   // 0–6 点不取：这时发出的通知只会把人吵醒，而早上第一节课的提醒前一晚已经排好。
   if (started.hour < quietUntil) return write(RefreshOutcome.night);
   final mark = SharedPreferencesAsync();
-  await mark.setInt(_refreshedKey, started.millisecondsSinceEpoch);
+  if (online) await mark.setInt(_refreshedKey, started.millisecondsSinceEpoch);
   if (await handOff(_task, within: const Duration(minutes: 9)) case final handed?) {
     if (handed.result['outcome'] == RefreshOutcome.done.name) await runDueJob(woken: started);
     return;
@@ -247,6 +257,7 @@ Future<void> _runRefresh() async {
   } catch (e) {
     // 没预料到的错误：记下原文给调试页，再照原样抛给 WorkManager（它记为失败）。
     await write(RefreshOutcome.failed, e);
+    if (!appOpen) await ensureDueWake();
     rethrow;
   }
   // 有人正在做到点的事时不约：做完的那一方会约。
