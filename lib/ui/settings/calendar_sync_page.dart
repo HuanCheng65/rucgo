@@ -145,6 +145,7 @@ class _StatusTile extends ConsumerWidget {
       },
       trailing: RucSwitcher(
         fast: true,
+        alignment: Alignment.centerRight,
         child: failure != null && !sync.syncing
             ? switch (failure) {
                 // 要登录的，重试没有用。登录好了同步自己会再跑一遍。

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -81,17 +83,20 @@ class _TradesPageState extends ConsumerState<TradesPage> {
         },
         slivers: [
           SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
-          ..._days(context, trades),
+          // 换一种类型是另一份流水：取到了整份淡进来。往前接的月份直接接在后面。
+          if (trades.isNotEmpty)
+            _FadeInSliver(key: ValueKey(_kind), sliver: SliverMainAxisGroup(slivers: _days(context, trades))),
           SliverToBoxAdapter(
             // 上一个月还没回来、或者取失败了（要点重试）时不再往前要。
             child: RucNearEnd(
               onReach: pending == null && _months < _maxMonths
                   ? () => setState(() => _months++)
                   : null,
-              child: pending ??
-                  (_months < _maxMonths
-                      ? const SizedBox.shrink()
-                      : _end(context, trades.isEmpty)),
+              // 到了最后一个月才淡：前几个月 [RucNearEnd] 要量这一块的高度，留着淡出的旧内容会
+              // 量错。
+              child: _months < _maxMonths
+                  ? pending ?? const SizedBox.shrink()
+                  : RucSwitcher(child: pending ?? _end(context, trades.isEmpty)),
             ),
           ),
         ],
@@ -169,6 +174,31 @@ class _TradesPageState extends ConsumerState<TradesPage> {
   }
 }
 
+/// 一建出来就淡入的一段列表。淡完不留透明度那一层。
+class _FadeInSliver extends StatefulWidget {
+  const _FadeInSliver({super.key, required this.sliver});
+
+  final Widget sliver;
+
+  @override
+  State<_FadeInSliver> createState() => _FadeInSliverState();
+}
+
+class _FadeInSliverState extends State<_FadeInSliver> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter)..forward();
+  late final _opacity = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SliverFadeTransition(opacity: _opacity, sliver: widget.sliver);
+}
+
 class _KindFilter extends StatelessWidget {
   const _KindFilter({required this.selected, required this.onPick});
 
@@ -178,7 +208,6 @@ class _KindFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     String label(TradeKind kind) => switch (kind) {
           TradeKind.all => l10n.tradeKindAll,
           TradeKind.spending => l10n.tradeKindSpending,
@@ -195,22 +224,10 @@ class _KindFilter extends StatelessWidget {
           for (final kind in TradeKind.values)
             Padding(
               padding: const EdgeInsets.only(right: Gap.s),
-              child: Material(
-                color: kind == selected ? c.textPrimary : c.surface,
-                shape: const StadiumBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => onPick(kind),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: Gap.l, vertical: 10),
-                    child: Text(
-                      label(kind),
-                      style: context.type.button.copyWith(
-                          color: kind == selected ? c.surface : c.textPrimary),
-                    ),
-                  ),
-                ),
+              child: RucChip(
+                label: label(kind),
+                selected: kind == selected,
+                onPressed: () => onPick(kind),
               ),
             ),
         ],

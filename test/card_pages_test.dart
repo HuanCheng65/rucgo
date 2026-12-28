@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/components.dart';
+import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -347,6 +348,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.asked, 2);
     expect(find.text('类别 硕士生'), findsOneWidget);
+  });
+
+  testWidgets('卡面验证取消：抬起的卡直接落回，途中不缩到原大以下', (tester) async {
+    await _show(tester, const Scaffold(body: CardPage(active: true)),
+        card: _FakeCard(dorm: _myDorm()),
+        settings: MemorySettings.defaultSettings.copyWith(guarded: {AuthScope.cardFace}),
+        auth: FakeAuth()..answer = false);
+    double width() => tester.getRect(find.text('¥4.30')).width;
+    final rest = width();
+    await tester.tap(find.text('卡面'));
+    await tester.pump();
+    await tester.pump(Motion.enter);
+    expect(width(), greaterThan(rest));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(width(), greaterThanOrEqualTo(rest - 0.01));
+    }
+    await tester.pumpAndSettle();
+    expect(width(), closeTo(rest, 0.01));
+  });
+
+  testWidgets('减少动态效果：翻面只淡入淡出，大小不一路长过去', (tester) async {
+    await _show(
+        tester,
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: const Scaffold(body: CardPage(active: true)),
+          ),
+        ),
+        card: _FakeCard(dorm: _myDorm()));
+    double below() => tester.getRect(find.text('扫一扫')).top;
+    final rest = below();
+    await tester.tap(find.text('卡面'));
+    await tester.pump();
+    final seen = <double>{};
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      seen.add(below());
+    }
+    expect(seen, hasLength(2));
+    expect(seen.first, rest);
   });
 
   testWidgets('卡面翻开时切走标签页，回来已经翻回余额', (tester) async {

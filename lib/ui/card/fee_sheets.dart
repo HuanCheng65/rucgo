@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -227,11 +226,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
 
   void _redraw() => setState(() {});
 
-  void _preset(int yuan) {
-    HapticFeedback.selectionClick();
-    _amount.text = '$yuan';
-    setState(() {});
-  }
+  void _preset(int yuan) => setState(() => _amount.text = '$yuan');
 }
 
 /// 充值：从登记在校园卡上的工行或中行卡转入，要校园卡密码。
@@ -399,10 +394,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
                 selected: cents == yuan * 100,
                 onTap: paying
                     ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _amount.text = '$yuan');
-                      },
+                    : () => setState(() => _amount.text = '$yuan'),
               ),
           ],
         ),
@@ -734,12 +726,13 @@ class _AmountFigure extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: (cents ?? 0).toDouble()),
-      duration: Motion.of(context, Motion.enter),
-      curve: Motion.enterCurve,
-      builder: (context, value, _) => Text(
-        yuanSign(value.round()),
+    // 字放得很大时缩小而不是截断：要扣多少钱必须看得全。
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: RucNumberText(
+        yuanSign(cents ?? 0),
+        value: cents ?? 0,
         style: t.figureXL.copyWith(
           color: cents == null ? c.textTertiary : c.textPrimary,
         ),

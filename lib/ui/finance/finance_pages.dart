@@ -47,13 +47,14 @@ class _IncomePageState extends ConsumerState<IncomePage> {
         onRefresh: () => ref.read(financeProvider.notifier).load(),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          ?_RefreshFailure.of(view),
-          if (record == null)
-            _NoRecord(view: view)
-          else if (record.payouts.isEmpty)
-            RucMessage(text: l10n.incomeEmpty)
-          else
-            _income(l10n, record.payouts),
+          RucMaybe(child: _RefreshFailure.of(view)),
+          RucSwitcher(
+            child: record == null
+                ? _NoRecord(view: view)
+                : record.payouts.isEmpty
+                    ? RucMessage(text: l10n.incomeEmpty)
+                    : _income(l10n, record.payouts),
+          ),
         ],
       ),
     );
@@ -64,6 +65,7 @@ class _IncomePageState extends ConsumerState<IncomePage> {
       (m) => (m.year, m.month) == _selected,
       orElse: () => months.first,
     );
+    final month = (selected.year, selected.month);
     final t = context.type;
     final now = DateTime.now();
     // 当月申报的到月末才汇总发放，此前的数字学校说仅供参考。
@@ -78,17 +80,31 @@ class _IncomePageState extends ConsumerState<IncomePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n.incomeMonthNet(selected.year, selected.month),
-                    style: t.label),
+                RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.topLeft,
+                  child: Text(l10n.incomeMonthNet(selected.year, selected.month),
+                      key: ValueKey(month), style: t.label),
+                ),
                 const SizedBox(height: Gap.s),
-                Text(yuanSign(selected.net), style: t.figureXL),
+                // 换月时合计滚过去，看得出比刚才那个月多还是少。
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: RucNumberText(yuanSign(selected.net), value: selected.net, style: t.figureXL),
+                ),
                 const SizedBox(height: Gap.xs),
-                Text(
-                  selected.tax == 0
-                      ? l10n.incomeGross(yuanSign(selected.gross))
-                      : l10n.incomeGrossAndTax(
-                          yuanSign(selected.gross), yuanSign(selected.tax)),
-                  style: t.rowMeta,
+                RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.topLeft,
+                  child: Text(
+                    selected.tax == 0
+                        ? l10n.incomeGross(yuanSign(selected.gross))
+                        : l10n.incomeGrossAndTax(
+                            yuanSign(selected.gross), yuanSign(selected.tax)),
+                    key: ValueKey(month),
+                    style: t.rowMeta,
+                  ),
                 ),
                 if (months.length > 1) ...[
                   const SizedBox(height: Gap.xl),
@@ -104,25 +120,35 @@ class _IncomePageState extends ConsumerState<IncomePage> {
           ),
         ),
         const SizedBox(height: Gap.l),
-        for (final (i, payout) in selected.payouts.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == selected.payouts.length - 1,
-            // 一行只说三件事：为什么发、哪一类哪天录的、到手多少。应发、税额、
-            // 经费项目全名与摘要点开看。
-            child: RucListRow(
-              title: payout.name,
-              meta: l10n.incomeRowMeta(payout.category, payout.recordedOn),
-              trailing: Text(yuan(payout.net), style: t.figureS),
-              onTap: () => _showPayout(context, payout),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
-          child: Text(
-            provisional ? l10n.incomeProvisional : l10n.incomeNote,
-            style: t.rowMeta,
+        RucSwitcher(
+          fast: true,
+          resize: true,
+          child: Column(
+            key: ValueKey(month),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final (i, payout) in selected.payouts.indexed)
+                RucGroupedItem(
+                  first: i == 0,
+                  last: i == selected.payouts.length - 1,
+                  // 一行只说三件事：为什么发、哪一类哪天录的、到手多少。应发、税额、
+                  // 经费项目全名与摘要点开看。
+                  child: RucListRow(
+                    title: payout.name,
+                    meta: l10n.incomeRowMeta(payout.category, payout.recordedOn),
+                    trailing: Text(yuan(payout.net), style: t.figureS),
+                    onTap: () => _showPayout(context, payout),
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
+                child: Text(
+                  provisional ? l10n.incomeProvisional : l10n.incomeNote,
+                  style: t.rowMeta,
+                ),
+              ),
+            ],
           ),
         ),
       ],
@@ -197,13 +223,14 @@ class FeesPage extends ConsumerWidget {
         onRefresh: () => ref.read(financeProvider.notifier).load(),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          ?_RefreshFailure.of(view),
-          if (record == null)
-            _NoRecord(view: view)
-          else if (record.fees.isEmpty)
-            RucMessage(text: l10n.feesEmpty)
-          else
-            _Fees(fees: record.fees, now: DateTime.now()),
+          RucMaybe(child: _RefreshFailure.of(view)),
+          RucSwitcher(
+            child: record == null
+                ? _NoRecord(view: view)
+                : record.fees.isEmpty
+                    ? RucMessage(text: l10n.feesEmpty)
+                    : _Fees(fees: record.fees, now: DateTime.now()),
+          ),
         ],
       ),
     );
@@ -240,7 +267,11 @@ class _Fees extends StatelessWidget {
               children: [
                 Text(l10n.feesDueNow, style: t.label),
                 const SizedBox(height: Gap.s),
-                Text(yuanSign(dueNow), style: t.figureXL),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: RucNumberText(yuanSign(dueNow), value: dueNow, style: t.figureXL),
+                ),
                 // 学校账面上的欠费与上面的数不同时才说：那时差的就是以后学年的。
                 if (booked != dueNow) ...[
                   const SizedBox(height: Gap.xs),
@@ -297,16 +328,19 @@ class _StaleCaption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final record = view.record;
-    if (!view.stale || record == null) return const SizedBox.shrink();
+    if (!view.stale || record == null) return const RucMaybe(child: null);
     final l10n = L10n.of(context);
     final updated = formatUpdated(l10n, record.fetchedAt);
-    return Padding(
-      padding: const EdgeInsets.only(top: Gap.xs),
-      child: Text(
-        view.refresh?.error is CampusNetworkOnly
-            ? '${l10n.financeCampusOnly} · $updated'
-            : updated,
-        style: context.type.rowMeta,
+    return RucMaybe(
+      child: Container(
+        alignment: Alignment.topLeft,
+        padding: const EdgeInsets.only(top: Gap.xs),
+        child: Text(
+          view.refresh?.error is CampusNetworkOnly
+              ? '${l10n.financeCampusOnly} · $updated'
+              : updated,
+          style: context.type.rowMeta,
+        ),
       ),
     );
   }
@@ -335,11 +369,13 @@ class _NoRecord extends StatelessWidget {
   final FinanceView view;
 
   @override
-  Widget build(BuildContext context) => switch (view.refresh) {
-        AsyncError(:final error) when !view.refreshing =>
-          _FailureBlock(error: error),
-        _ => RucMessage.loading(),
-      };
+  Widget build(BuildContext context) => RucSwitcher(
+        child: switch (view.refresh) {
+          AsyncError(:final error) when !view.refreshing =>
+            _FailureBlock(error: error),
+          _ => RucMessage.loading(),
+        },
+      );
 }
 
 class _FailureBlock extends ConsumerWidget {
@@ -485,7 +521,7 @@ class _Bar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 5),
               // 月份少时一根柱子会被撑成一大块，宽度封顶。
               child: AnimatedContainer(
-                duration: Motion.enter,
+                duration: Motion.of(context, Motion.enter),
                 curve: Motion.enterCurve,
                 height: height,
                 constraints: const BoxConstraints(maxWidth: _maxWidth),
@@ -500,13 +536,17 @@ class _Bar extends StatelessWidget {
             const SizedBox(height: Gap.s),
             // 标签不受柱子两侧留白的挤占，且永远只占一行：放不下也不折行。折了行
             // 各列高度不一，柱子的底边就对不齐了。
-            Text(label,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.visible,
-                style: type.rowMeta.copyWith(
-                    color: strong,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500)),
+            AnimatedDefaultTextStyle(
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
+              style: type.rowMeta.copyWith(
+                  color: strong,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500),
+              child: Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.visible),
+            ),
           ],
         ),
       ),

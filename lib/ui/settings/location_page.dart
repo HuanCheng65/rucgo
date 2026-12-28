@@ -129,12 +129,14 @@ class _LocationPageState extends ConsumerState<LocationPage> {
             children: [
               for (final place in places)
                 SettingsCategoryRow(
+                  key: ValueKey(place.id),
                   icon: placeBadge(context, place),
                   title: place.label,
                   value: placeSummary(place),
                   onTap: () => unawaited(SavedPlacePage.open(context, initial: place, dormRoom: place.isDorm ? dormRoom : null)),
                 ),
               SettingsCategoryRow(
+                key: const ValueKey(#add),
                 icon: SettingsCategoryIcon(color: context.colors.surfaceMuted, child: Icon(Icons.add_rounded, size: 20, color: context.colors.textPrimary)),
                 title: l10n.savedPlaceAdd,
                 onTap: () => unawaited(SavedPlacePage.open(context)),

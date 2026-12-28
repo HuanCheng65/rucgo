@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -82,6 +83,7 @@ class StoragePage extends ConsumerWidget {
                       children: [
                         for (final p in parts)
                           SettingsTile(
+                            key: ValueKey(p),
                             leading: StorageSwatch(color: color(p)),
                             title: switch (p) {
                               StoragePart.python => l10n.pythonTitle,
@@ -131,24 +133,27 @@ class CachePage extends ConsumerWidget {
             data: (usage) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_sum(usage.values) == 0)
-                  Padding(padding: const EdgeInsets.only(top: Gap.xxl), child: RucMessage(text: l10n.storageCacheEmpty))
-                else
-                  SettingsGroup(
-                    first: true,
-                    footer: usage[LocalDataKind.offline]! > 0 ? l10n.storageFooter : null,
-                    children: [
-                      for (final MapEntry(key: kind, value: bytes)
-                          in usage.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value)))
-                        StorageRow(title: storageKindLabel(l10n, kind), bytes: bytes),
-                      if (usage[LocalDataKind.offline]! > 0)
-                        SettingsTile(
-                          title: l10n.storageOfflineClear,
-                          destructive: true,
-                          onTap: () => _clearOffline(context, ref),
+                RucSwitcher(
+                  resize: true,
+                  child: _sum(usage.values) == 0
+                      ? Padding(padding: const EdgeInsets.only(top: Gap.xxl), child: RucMessage(text: l10n.storageCacheEmpty))
+                      : SettingsGroup(
+                          first: true,
+                          footer: usage[LocalDataKind.offline]! > 0 ? l10n.storageFooter : null,
+                          children: [
+                            for (final MapEntry(key: kind, value: bytes)
+                                in usage.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value)))
+                              StorageRow(key: ValueKey(kind), title: storageKindLabel(l10n, kind), bytes: bytes),
+                            if (usage[LocalDataKind.offline]! > 0)
+                              SettingsTile(
+                                key: const ValueKey(#offlineClear),
+                                title: l10n.storageOfflineClear,
+                                destructive: true,
+                                onTap: () => _clearOffline(context, ref),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
+                ),
                 _ClearCacheButton(size: _sum(usage.values)),
               ],
             ),
@@ -182,15 +187,19 @@ class _ClearCacheButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // 没有可清的就不出现。
-    if (size == 0) return const SizedBox.shrink();
     final l10n = L10n.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-      child: SettingsHighlight(
-        searchKey: l10n.storageClear,
-        child: RucButton(label: l10n.storageClear, primary: true, onPressed: () => _clear(context, ref)),
-      ),
+    // 没有可清的就不出现，清完了收起。
+    return RucMaybe(
+      child: size == 0
+          ? null
+          : Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
+              child: SettingsHighlight(
+                searchKey: l10n.storageClear,
+                child: RucButton(label: l10n.storageClear, primary: true, onPressed: () => _clear(context, ref)),
+              ),
+            ),
     );
   }
 
@@ -255,7 +264,8 @@ class ChatStoragePage extends ConsumerWidget {
             onRetry: () => ref
               ..invalidate(chatStorageProvider)
               ..invalidate(chatListProvider),
-            data: (rows) => rows.isEmpty
+            data: (rows) => RucSwitcher(
+              child: rows.isEmpty
                 ? Padding(padding: const EdgeInsets.only(top: Gap.xxl), child: RucMessage(text: l10n.storageChatsEmpty))
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -265,6 +275,7 @@ class ChatStoragePage extends ConsumerWidget {
                         children: [
                           for (final row in rows)
                             StorageRow(
+                              key: ValueKey(row.ids.join(' ')),
                               title: _title(l10n, row, now),
                               bytes: row.bytes,
                               onTap: () => _delete(
@@ -302,6 +313,7 @@ class ChatStoragePage extends ConsumerWidget {
                       ),
                     ],
                   ),
+            ),
           ),
         ],
       ),
@@ -358,6 +370,7 @@ class AppStoragePage extends ConsumerWidget {
               children: [
                 for (final (:app, :bytes) in sizes)
                   SettingsTile(
+                    key: ValueKey(app.id),
                     title: app.name,
                     value: formatBytes(bytes),
                     onTap: () async {
@@ -393,7 +406,7 @@ class StorageCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(formatBytes(total), style: context.type.figureL),
+          RucNumberText(formatBytes(total), value: total, style: context.type.figureL),
           const SizedBox(height: Gap.m),
           StorageBar(parts: parts, total: total),
           if (legend case final legend?) ...[const SizedBox(height: Gap.m), legend],
@@ -403,7 +416,8 @@ class StorageCard extends StatelessWidget {
   }
 }
 
-/// 一条分色的横条，[parts] 加起来不到 [total] 的部分留空。
+/// 一条分色的横条，[parts] 加起来不到 [total] 的部分留空。各段变长变短时滑过去；段按颜色认，
+/// 一条里不能有两段同色。
 class StorageBar extends StatelessWidget {
   const StorageBar({super.key, required this.parts, required this.total});
 
@@ -424,8 +438,12 @@ class StorageBar extends StatelessWidget {
               // 至少给 1，太小的一项也看得见一道。
               for (final (:bytes, :color) in [...parts, (bytes: rest, color: Colors.transparent)])
                 if (bytes > 0)
-                  Expanded(
-                    flex: (bytes * 1000 ~/ total).clamp(1, 1000),
+                  TweenAnimationBuilder<double>(
+                    key: ValueKey(color),
+                    tween: Tween(end: (bytes * 1000 / total).clamp(1, 1000)),
+                    duration: Motion.of(context, Motion.enter),
+                    curve: Motion.enterCurve,
+                    builder: (context, share, part) => Expanded(flex: share.round(), child: part!),
                     child: SizedBox.expand(child: ColoredBox(color: color)),
                   ),
             ],

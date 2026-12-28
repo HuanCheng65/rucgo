@@ -265,8 +265,6 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
           ),
         );
 
-    Widget check() => Icon(Icons.check_rounded, size: 22, color: c.textPrimary);
-
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _keep();
@@ -305,7 +303,13 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
                   width: 56,
                   height: 56,
                   decoration: ShapeDecoration(color: hue, shape: rucShape(Radii.control)),
-                  child: Icon(placeIconData(_icon), size: 30, color: SettingsHues.glyph, fill: 1),
+                  child: RucSwitcher(
+                    fast: true,
+                    scale: true,
+                    alignment: Alignment.center,
+                    child: Icon(placeIconData(_icon),
+                        key: ValueKey(_icon), size: 30, color: SettingsHues.glyph, fill: 1),
+                  ),
                 ),
                 const SizedBox(width: Gap.m),
                 Expanded(
@@ -356,25 +360,37 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
                         child: Semantics(
                           selected: icon == _icon,
                           label: l10n.savedPlaceIcon,
-                          child: InkResponse(
-                            radius: 22,
-                            onTap: () => setState(() {
-                              _icon = icon;
-                              _picked = true;
-                            }),
-                            child: SizedBox(
-                              height: 44,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration: Motion.of(context, Motion.press),
-                                  curve: Motion.pressCurve,
-                                  width: 36,
-                                  height: 36,
-                                  decoration: ShapeDecoration(
-                                    color: icon == _icon ? c.surfaceMuted : Colors.transparent,
-                                    shape: rucShape(Radii.inner),
+                          child: RucPressScale(
+                            scale: 0.90,
+                            child: InkResponse(
+                              radius: 22,
+                              onTap: () {
+                                if (icon != _icon) HapticFeedback.selectionClick();
+                                setState(() {
+                                  _icon = icon;
+                                  _picked = true;
+                                });
+                              },
+                              child: SizedBox(
+                                height: 44,
+                                child: Center(
+                                  child: AnimatedContainer(
+                                    duration: Motion.press,
+                                    curve: Motion.pressCurve,
+                                    width: 36,
+                                    height: 36,
+                                    decoration: ShapeDecoration(
+                                      color: icon == _icon ? c.surfaceMuted : c.surfaceMuted.withValues(alpha: 0),
+                                      shape: rucShape(Radii.inner),
+                                    ),
+                                    child: TweenAnimationBuilder<Color?>(
+                                      tween: ColorTween(end: icon == _icon ? hue : c.textSecondary),
+                                      duration: Motion.press,
+                                      curve: Motion.pressCurve,
+                                      builder: (context, color, _) =>
+                                          Icon(placeIconData(icon), size: 22, color: color, fill: 1),
+                                    ),
                                   ),
-                                  child: Icon(placeIconData(icon), size: 22, color: icon == _icon ? hue : c.textSecondary, fill: 1),
                                 ),
                               ),
                             ),
@@ -444,42 +460,45 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
               label: l10n.savedPlaceWhere,
               footer: widget.dormRoom == null ? null : l10n.savedPlaceDormFrom(widget.dormRoom!),
               children: [
-                SettingsTile(title: widget.initial?.spot?.name ?? '', trailing: check()),
+                SettingsTile(title: widget.initial?.spot?.name ?? '', trailing: const RucCheck(shown: true)),
               ],
             )
           else ...[
-            SettingsGroup(
-              label: l10n.savedPlaceWhere,
-              children: [
-                field(
-                  _query,
-                  l10n.savedPlaceSearchHint,
-                  onChanged: _search,
-                  leading: Icon(Icons.search_rounded, size: 20, color: c.textTertiary),
-                ),
-                // 已选的那一个不在搜索结果里时，放在最上面。
-                if (_spot case final spot? when !_results.any((r) => r.spot.name == spot.name))
-                  SettingsTile(title: spot.name, trailing: check()),
-                for (final r in _results)
-                  SettingsTile(
-                    title: r.spot.name,
-                    subtitle: r.sub,
-                    trailing: _spot?.name == r.spot.name ? check() : const SizedBox(width: 20),
-                    onTap: () => setState(() => _spot = r.spot),
+            // 边打字边出结果：只让下面几组平滑让位，不逐行收放。
+            RucResize(
+              child: SettingsGroup(
+                label: l10n.savedPlaceWhere,
+                children: [
+                  field(
+                    _query,
+                    l10n.savedPlaceSearchHint,
+                    onChanged: _search,
+                    leading: Icon(Icons.search_rounded, size: 20, color: c.textTertiary),
                   ),
-                if (_none)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                    child: Text(l10n.savedPlaceNotFound, style: t.rowMeta),
-                  ),
-                if (!hasKey)
-                  SettingsTile(
-                    title: l10n.savedPlaceAddKey,
-                    subtitle: l10n.savedPlaceAddKeyNote,
-                    onTap: () => Navigator.of(context)
-                        .push(MaterialPageRoute<void>(builder: (_) => const AmapSettingsPage(initial: null))),
-                  ),
-              ],
+                  // 已选的那一个不在搜索结果里时，放在最上面。
+                  if (_spot case final spot? when !_results.any((r) => r.spot.name == spot.name))
+                    SettingsTile(title: spot.name, trailing: const RucCheck(shown: true)),
+                  for (final r in _results)
+                    SettingsTile(
+                      title: r.spot.name,
+                      subtitle: r.sub,
+                      trailing: RucCheck(shown: _spot?.name == r.spot.name),
+                      onTap: () => setState(() => _spot = r.spot),
+                    ),
+                  if (_none)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+                      child: Text(l10n.savedPlaceNotFound, style: t.rowMeta),
+                    ),
+                  if (!hasKey)
+                    SettingsTile(
+                      title: l10n.savedPlaceAddKey,
+                      subtitle: l10n.savedPlaceAddKeyNote,
+                      onTap: () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => const AmapSettingsPage(initial: null))),
+                    ),
+                ],
+              ),
             ),
             SettingsGroup(
               children: [field(_note, l10n.savedPlaceNoteHint, leading: Text(l10n.savedPlaceNote, style: t.rowTitle))],

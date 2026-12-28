@@ -16,11 +16,43 @@ Route<void> photoRoute(BuildContext context, WidgetBuilder builder) => PageRoute
   transitionDuration: Motion.page,
   reverseTransitionDuration: Motion.exit,
   pageBuilder: (context, _, _) => builder(context),
-  transitionsBuilder: (_, animation, _, child) => FadeTransition(
-    opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve),
-    child: child,
-  ),
+  transitionsBuilder: (_, animation, _, child) => _Fade(animation: animation, child: child),
 );
+
+/// 按 [Motion] 的曲线淡入淡出。曲线对象留着用，不在每次重建时另挂一条监听。
+class _Fade extends StatefulWidget {
+  const _Fade({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_Fade> createState() => _FadeState();
+}
+
+class _FadeState extends State<_Fade> {
+  late CurvedAnimation _opacity = _make();
+
+  CurvedAnimation _make() =>
+      CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
+
+  @override
+  void didUpdateWidget(_Fade old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _opacity.dispose();
+    _opacity = _make();
+  }
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: _opacity, child: widget.child);
+}
 
 /// 左上角的关闭。
 class PhotoClose extends StatelessWidget {

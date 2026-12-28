@@ -62,20 +62,22 @@ class ExchangeLogPage extends ConsumerWidget {
           RucAsync(
             value: log,
             onRetry: () => ref.invalidate(exchangeLogProvider),
-            data: (rows) => rows.isEmpty
-                ? RucMessage(text: l10n.exchangesEmpty)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, row) in rows.indexed) ...[
-                        if (i > 0) const Divider(height: Gap.xl),
-                        SelectableText(
-                          _render(row),
-                          style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                        ),
+            data: (rows) => RucSwitcher(
+              child: rows.isEmpty
+                  ? RucMessage(text: l10n.exchangesEmpty)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, row) in rows.indexed) ...[
+                          if (i > 0) const Divider(height: Gap.xl),
+                          SelectableText(
+                            _render(row),
+                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
+                    ),
+            ),
           ),
         ],
       ),

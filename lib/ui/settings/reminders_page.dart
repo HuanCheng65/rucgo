@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../background/refresh.dart' show planTaskNoticeBatch;
 import '../../design/menu.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -146,10 +147,17 @@ class RemindersPage extends ConsumerWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (below != null) ...[
-              Text(below, style: context.type.rowMeta.copyWith(color: c.textSecondary)),
-              const SizedBox(width: Gap.s),
-            ],
+            RucSwitcher(
+              fast: true,
+              alignment: Alignment.centerRight,
+              child: below == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: ValueKey(below),
+                      padding: const EdgeInsets.only(right: Gap.s),
+                      child: Text(below, style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+                    ),
+            ),
             RucSwitch(value: on, onChanged: (v) => toggleThreshold(kind, tile, option, below == null, v)),
           ],
         ),
@@ -203,18 +211,21 @@ class RemindersPage extends ConsumerWidget {
                       switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
                 ],
               ),
-              if (mailboxes.isNotEmpty)
-                SettingsGroup(
-                  label: l10n.reminderMail,
-                  children: [
-                    for (final a in mailboxes)
-                      SettingsSwitchTile(
-                        title: mailAccountName(l10n, a),
-                        value: mailPrefs.notifies(a),
-                        onChanged: (on) => toggleMail(a, on),
+              RucMaybe(
+                child: mailboxes.isEmpty
+                    ? null
+                    : SettingsGroup(
+                        label: l10n.reminderMail,
+                        children: [
+                          for (final a in mailboxes)
+                            SettingsSwitchTile(
+                              title: mailAccountName(l10n, a),
+                              value: mailPrefs.notifies(a),
+                              onChanged: (on) => toggleMail(a, on),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+              ),
               SettingsGroup(
                 children: [
                   if (graduate)
@@ -309,8 +320,10 @@ class _LeadMenu extends StatelessWidget {
         child: InkWell(
           onTap: enabled ? toggle : null,
           customBorder: rucShape(Radii.control),
-          child: Opacity(
+          child: AnimatedOpacity(
             opacity: enabled ? 1 : 0.4,
+            duration: Motion.press,
+            curve: Motion.pressCurve,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
               child: Padding(
@@ -318,7 +331,12 @@ class _LeadMenu extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: Text(reminderLeadText(l10n, value),
+                          key: ValueKey(value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    ),
                     const SizedBox(width: 2),
                     Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
                   ],

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -337,8 +338,9 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
         children: [
           Padding(
             padding: sheetTextInset,
-            child: Text(
+            child: RucNumberText(
               yuanSign(cents),
+              value: cents,
               style: t.figureL.copyWith(color: c.textPrimary),
             ),
           ),
@@ -405,17 +407,20 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
             ),
           ],
         ),
-        if (code) ...[
-          const SizedBox(height: Gap.s),
-          SheetField(
-            controller: _password,
-            hint: l10n.topUpPassword,
-            enabled: !busy,
-            obscure: true,
-            maxLength: 6,
-            onChanged: _redraw,
+        RucExpand(
+          open: code,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.only(top: Gap.s),
+            child: SheetField(
+              controller: _password,
+              hint: l10n.topUpPassword,
+              enabled: !busy,
+              obscure: true,
+              maxLength: 6,
+              onChanged: _redraw,
+            ),
           ),
-        ],
+        ),
       ],
     );
   }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -62,7 +63,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onPage: true,
             ),
           ),
-          if (query.isEmpty) const _Categories() else _Results(query: query),
+          RucSwitcher(
+            fast: true,
+            child: query.isEmpty ? const _Categories() : _Results(query: query),
+          ),
         ],
       ),
     );
@@ -79,20 +83,23 @@ class _Results extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final hits = [for (final e in settingsIndex(l10n, ref.watch)) if (e.matches(query)) e];
-    if (hits.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(top: Gap.xxl),
-        child: RucMessage(text: l10n.settingsSearchEmpty),
-      );
-    }
-    return SettingsGroup(children: [
-      for (final e in hits)
-        SettingsTile(
-          title: e.title,
-          subtitle: e.path.isEmpty ? null : e.path.join(' › '),
-          onTap: () => e.go(context),
-        ),
-    ]);
+    // 每打一个字结果就变，逐行增减太吵：只在有与没有之间过渡。
+    return RucSwitcher(
+      fast: true,
+      child: hits.isEmpty
+          ? Padding(
+              padding: const EdgeInsets.only(top: Gap.xxl),
+              child: RucMessage(text: l10n.settingsSearchEmpty),
+            )
+          : SettingsGroup(children: [
+              for (final e in hits)
+                SettingsTile(
+                  title: e.title,
+                  subtitle: e.path.isEmpty ? null : e.path.join(' › '),
+                  onTap: () => e.go(context),
+                ),
+            ]),
+    );
   }
 }
 

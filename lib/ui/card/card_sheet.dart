@@ -77,62 +77,71 @@ class CardSheetFrame extends StatelessWidget {
     final action = this.action;
     return PopScope(
       canPop: !busy,
-      child: AnimatedSize(
-        duration: Motion.of(context, Motion.page),
-        curve: Motion.pageCurve,
-        alignment: Alignment.topCenter,
-        child: RucSwitcher(
-          child: outcome != null
-              ? RucSheetFrame(
-                  key: const ValueKey('outcome'),
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                      child: outcome,
-                    ),
-                  ],
-                )
-              : RucSheetFrame(
-                  key: const ValueKey('form'),
-                  title: title,
-                  trailing: trailing,
-                  action: action == null && footnote == null
-                      ? null
-                      : Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            ?action,
-                            if (footnote != null)
-                              Padding(
-                                padding: EdgeInsets.only(top: action == null ? 0 : Gap.m),
-                                child: Text(
-                                  footnote,
-                                  textAlign: TextAlign.center,
-                                  style: t.rowMeta.copyWith(color: c.textTertiary),
-                                ),
-                              ),
-                          ],
-                        ),
-                  children: [
-                    if (subtitle != null)
-                      Padding(
-                        padding: sheetTextInset.copyWith(bottom: Gap.l),
-                        child: Text(
-                          subtitle,
-                          style: t.body.copyWith(color: c.textSecondary),
-                        ),
+      child: RucSwitcher(
+        resize: true,
+        child: outcome != null
+            ? RucSheetFrame(
+                key: const ValueKey('outcome'),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                    child: outcome,
+                  ),
+                ],
+              )
+            : RucSheetFrame(
+                key: const ValueKey('form'),
+                title: title,
+                trailing: trailing,
+                action: action == null && footnote == null
+                    ? null
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // 数据取到才有按钮，与下面的脚注之间那段空白跟着它。
+                          RucMaybe(
+                            child: action == null
+                                ? null
+                                : Padding(
+                                    padding: EdgeInsets.only(bottom: footnote == null ? 0 : Gap.m),
+                                    child: action,
+                                  ),
+                          ),
+                          if (footnote != null)
+                            Text(
+                              footnote,
+                              textAlign: TextAlign.center,
+                              style: t.rowMeta.copyWith(color: c.textTertiary),
+                            ),
+                        ],
                       ),
-                    ...children,
-                    const SizedBox(height: Gap.m),
-                  ],
-                ),
-        ),
+                children: [
+                  RucMaybe(
+                    child: subtitle == null
+                        ? null
+                        : Container(
+                            alignment: Alignment.topLeft,
+                            padding: sheetTextInset.copyWith(bottom: Gap.l),
+                            child: RucSwitcher(
+                              alignment: Alignment.topLeft,
+                              child: Text(
+                                subtitle,
+                                key: ValueKey(subtitle),
+                                style: t.body.copyWith(color: c.textSecondary),
+                              ),
+                            ),
+                          ),
+                  ),
+                  ...children,
+                  const SizedBox(height: Gap.m),
+                ],
+              ),
       ),
     );
   }
 }
 
-/// 主角下面一行小字，交代金额怎么来的。
+/// 主角下面一行小字，交代金额怎么来的。话换了，新旧交替。
 class SheetMeta extends StatelessWidget {
   const SheetMeta(this.text, {super.key});
 
@@ -141,9 +150,14 @@ class SheetMeta extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: sheetTextInset,
-    child: Text(
-      text,
-      style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+    child: RucSwitcher(
+      fast: true,
+      alignment: Alignment.topLeft,
+      child: Text(
+        text,
+        key: ValueKey(text),
+        style: context.type.rowMeta.copyWith(color: context.colors.textSecondary),
+      ),
     ),
   );
 }
@@ -200,33 +214,34 @@ class SheetFooter extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (line != null) ...[
-          // 主按钮离面板边 Gap.l，这行字再缩进一点，与标题左缘对齐。
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-            child: RucSwitcher(
-            fast: true,
-            child: Row(
-              key: ValueKey(line),
-              children: [
-                if (problem != null) ...[
-                  Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
-                  const SizedBox(width: Gap.xs),
-                ],
-                Expanded(
-                  child: Text(
-                    line,
-                    style: t.rowMeta.copyWith(
-                      color: problem == null ? c.textSecondary : c.warning,
+        RucMaybe(
+          child: line == null
+              ? null
+              // 主按钮离面板边 Gap.l，这行字再缩进一点，与标题左缘对齐。
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                  child: RucSwitcher(
+                    fast: true,
+                    child: Row(
+                      key: ValueKey(line),
+                      children: [
+                        if (problem != null) ...[
+                          Icon(Icons.info_outline_rounded, size: 16, color: c.warning),
+                          const SizedBox(width: Gap.xs),
+                        ],
+                        Expanded(
+                          child: Text(
+                            line,
+                            style: t.rowMeta.copyWith(
+                              color: problem == null ? c.textSecondary : c.warning,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-              ],
-            ),
-          ),
-          ),
-          const SizedBox(height: Gap.m),
-        ],
+        ),
         button,
       ],
     );
@@ -284,28 +299,33 @@ class SheetOption extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap == null
-              ? null
-              : () {
-                  HapticFeedback.selectionClick();
-                  onTap!();
-                },
-          customBorder: rucShape(Radii.control),
-          child: AnimatedContainer(
-            duration: Motion.press,
-            curve: Motion.pressCurve,
-            decoration: ShapeDecoration(
-              color: selected ? c.textPrimary : c.surfaceMuted,
-              shape: rucShape(Radii.control),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              label,
-              maxLines: 1,
-              style: t.figureS.copyWith(color: color),
+      child: RucPressScale(
+        enabled: onTap != null,
+        scale: 0.96,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    onTap!();
+                  },
+            customBorder: rucShape(Radii.control),
+            child: AnimatedContainer(
+              duration: Motion.press,
+              curve: Motion.pressCurve,
+              decoration: ShapeDecoration(
+                color: selected ? c.textPrimary : c.surfaceMuted,
+                shape: rucShape(Radii.control),
+              ),
+              alignment: Alignment.center,
+              child: AnimatedDefaultTextStyle(
+                duration: Motion.press,
+                curve: Motion.pressCurve,
+                style: t.figureS.copyWith(color: color),
+                child: Text(label, maxLines: 1),
+              ),
             ),
           ),
         ),

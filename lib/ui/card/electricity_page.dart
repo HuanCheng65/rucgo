@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -40,18 +42,22 @@ class ElectricityPage extends ConsumerWidget {
             child: RucAsync(
               value: ref.watch(dormPowerProvider),
               onRetry: () => ref.invalidate(dormPowerProvider),
-              data: (state) => state.dorm == null
-                  ? RucButton(
-                      label: l10n.dormChoose,
-                      primary: true,
-                      onPressed: () => _choose(context),
-                    )
-                  : _Power(
-                      state: state,
-                      onPay: () => ElectricityPaySheet.open(
-                          context, state.dorm!, state.power!),
-                      onChange: () => _choose(context),
-                    ),
+              // 换了一间宿舍，整块换过去；同一间只是电量变了，数字原地滚。
+              data: (state) => RucSwitcher(
+                child: state.dorm == null
+                    ? RucButton(
+                        label: l10n.dormChoose,
+                        primary: true,
+                        onPressed: () => _choose(context),
+                      )
+                    : _Power(
+                        key: ValueKey(dormLabel(state.dorm!)),
+                        state: state,
+                        onPay: () => ElectricityPaySheet.open(
+                            context, state.dorm!, state.power!),
+                        onChange: () => _choose(context),
+                      ),
+              ),
             ),
           ),
         ],
@@ -62,6 +68,7 @@ class ElectricityPage extends ConsumerWidget {
 
 class _Power extends StatelessWidget {
   const _Power({
+    super.key,
     required this.state,
     required this.onPay,
     required this.onChange,
@@ -101,11 +108,15 @@ class _Power extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: Gap.xxl),
-              FigureWithUnit(
-                figure: kwh(power.kwh),
-                unit: l10n.unitKwh,
-                style: t.figureXL,
-                color: c.onElectricity,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: FigureWithUnit(
+                  figure: kwh(power.kwh),
+                  unit: l10n.unitKwh,
+                  style: t.figureXL,
+                  color: c.onElectricity,
+                ),
               ),
               const SizedBox(height: Gap.s),
               Text(
@@ -241,54 +252,69 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(
-                          '${building.name} ${room.number}',
-                          style: t.rowTitle.copyWith(color: c.onElectricity),
+                        child: RucSwitcher(
+                          fast: true,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            '${building.name} ${room.number}',
+                            key: ValueKey((building, room)),
+                            style: t.rowTitle.copyWith(color: c.onElectricity),
+                          ),
                         ),
                       ),
-                      switch (preview) {
-                        AsyncValue(:final value?) => FigureWithUnit(
-                            figure: kwh(value.kwh),
-                            unit: l10n.unitKwh,
-                            style: t.figureM,
-                            color: c.onElectricity,
-                          ),
-                        AsyncValue(hasError: true) => Icon(
-                            Icons.error_outline_rounded,
-                            color: c.onElectricity),
-                        _ => RucSpinner(color: c.onElectricity),
-                      },
+                      RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.centerRight,
+                        child: switch (preview) {
+                          // 换了一间是另一个数，淡过去，不滚。
+                          AsyncValue(:final value?) => FigureWithUnit(
+                              key: ValueKey((building, room)),
+                              figure: kwh(value.kwh),
+                              unit: l10n.unitKwh,
+                              style: t.figureM,
+                              color: c.onElectricity,
+                            ),
+                          AsyncValue(hasError: true) => Icon(
+                              Icons.error_outline_rounded,
+                              color: c.onElectricity),
+                          _ => RucSpinner(color: c.onElectricity),
+                        },
+                      ),
                     ],
                   ),
                 ),
                 // 查不到这间的电量就没法确认是不是它，按钮是灰的：说清原因，给一个重试。
-                if (preview case AsyncValue(hasError: true, isLoading: false, hasValue: false, :final error?))
-                  Padding(
-                    padding: const EdgeInsets.only(top: Gap.s, left: Gap.xs),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(errorReason(l10n, error),
-                              style: t.rowMeta.copyWith(color: c.textSecondary)),
+                RucMaybe(
+                  child: switch (preview) {
+                    AsyncValue(hasError: true, isLoading: false, hasValue: false, :final error?) => Padding(
+                        padding: const EdgeInsets.only(top: Gap.s, left: Gap.xs),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(errorReason(l10n, error),
+                                  style: t.rowMeta.copyWith(color: c.textSecondary)),
+                            ),
+                            if (error case SessionExpired(:final system))
+                              RucTextButton(
+                                label: l10n.actionLogin,
+                                onPressed: () async {
+                                  if (await signIn(context, ref, system)) {
+                                    ref.invalidate(roomPowerProvider);
+                                  }
+                                },
+                              )
+                            else
+                              RucTextButton(
+                                label: l10n.actionRetry,
+                                onPressed: () => ref.invalidate(
+                                    roomPowerProvider((building, room))),
+                              ),
+                          ],
                         ),
-                        if (error case SessionExpired(:final system))
-                          RucTextButton(
-                            label: l10n.actionLogin,
-                            onPressed: () async {
-                              if (await signIn(context, ref, system)) {
-                                ref.invalidate(roomPowerProvider);
-                              }
-                            },
-                          )
-                        else
-                          RucTextButton(
-                            label: l10n.actionRetry,
-                            onPressed: () => ref.invalidate(
-                                roomPowerProvider((building, room))),
-                          ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    _ => null,
+                  },
+                ),
                 const SizedBox(height: Gap.m),
                 RucButton(
                   label: l10n.dormConfirm,
@@ -308,6 +334,7 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
           section(
             l10n.dormBuilding,
             RucAsync(
+              resize: true,
               value: ref.watch(dormBuildingsProvider),
               onRetry: () => ref.invalidate(dormBuildingsProvider),
               data: (buildings) => Wrap(
@@ -324,46 +351,55 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
               ),
             ),
           ),
-          if (building != null)
-            section(
-              l10n.dormFloor,
-              RucAsync(
-                value: ref.watch(dormFloorsProvider(building)),
-                onRetry: () =>
-                    ref.invalidate(dormFloorsProvider(building)),
-                data: (list) => _Grid(
-                  children: [
-                    for (final f in list)
-                      _Choice(
-                        label: f.replaceAll(RegExp(r'\D'), ''),
-                        selected: f == floor,
-                        onTap: () => _pickFloor(f),
-                        square: true,
+          // 选了楼才有层，选了层才有房间：下一步在这一步下面展开，改选时收起。
+          RucMaybe(
+            child: building == null
+                ? null
+                : section(
+                    l10n.dormFloor,
+                    RucAsync(
+                      resize: true,
+                      value: ref.watch(dormFloorsProvider(building)),
+                      onRetry: () =>
+                          ref.invalidate(dormFloorsProvider(building)),
+                      data: (list) => _Grid(
+                        children: [
+                          for (final f in list)
+                            _Choice(
+                              label: f.replaceAll(RegExp(r'\D'), ''),
+                              selected: f == floor,
+                              onTap: () => _pickFloor(f),
+                              square: true,
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
-            ),
-          if (building != null && floor != null)
-            section(
-              l10n.dormRoom,
-              RucAsync(
-                value: ref.watch(dormRoomsProvider((building, floor))),
-                onRetry: () => ref
-                    .invalidate(dormRoomsProvider((building, floor))),
-                data: (list) => _Grid(
-                  children: [
-                    for (final r in list)
-                      _Choice(
-                        label: r.number,
-                        selected: r == room,
-                        onTap: () => _pickRoom(r),
-                        square: true,
+                    ),
+                  ),
+          ),
+          RucMaybe(
+            child: building == null || floor == null
+                ? null
+                : section(
+                    l10n.dormRoom,
+                    RucAsync(
+                      resize: true,
+                      value: ref.watch(dormRoomsProvider((building, floor))),
+                      onRetry: () => ref
+                          .invalidate(dormRoomsProvider((building, floor))),
+                      data: (list) => _Grid(
+                        children: [
+                          for (final r in list)
+                            _Choice(
+                              label: r.number,
+                              selected: r == room,
+                              onTap: () => _pickRoom(r),
+                              square: true,
+                            ),
+                        ],
                       ),
-                  ],
-                ),
-              ),
-            ),
+                    ),
+                  ),
+          ),
         ],
       ),
     );
@@ -406,24 +442,33 @@ class _Choice extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return Material(
-      color: selected ? c.textPrimary : c.surface,
-      shape: square
-          ? rucShape(Radii.control)
-          : const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: square
-              ? EdgeInsets.zero
-              : const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-          child: Center(
-            widthFactor: square ? null : 1,
-            child: Text(
-              label,
-              style: (square ? t.figureS : t.button)
-                  .copyWith(color: selected ? c.surface : c.textPrimary),
+    // 底色与字色一起过渡，与 [RucChip] 同一档。
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: selected ? 1 : 0),
+      duration: Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, on, _) => Material(
+        color: Color.lerp(c.surface, c.textPrimary, on),
+        shape: square
+            ? rucShape(Radii.control)
+            : const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: square
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+            child: Center(
+              widthFactor: square ? null : 1,
+              child: Text(
+                label,
+                style: (square ? t.figureS : t.button)
+                    .copyWith(color: Color.lerp(c.textPrimary, c.surface, on)),
+              ),
             ),
           ),
         ),

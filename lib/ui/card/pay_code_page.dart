@@ -84,6 +84,9 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
   /// 登录过期时查不下去，但不弹登录：人可能正举着手机等扫，点了「登录」才去。
   Object? _pollError;
 
+  /// 换码那一刻进度条还剩多少。条从这里长回满格，不是一下子跳满。
+  double _left = 1;
+
   /// 点了「刷新」，新码还没回来。30 秒自动换码不算：按钮不必跟着转。
   bool _refreshing = false;
 
@@ -142,6 +145,8 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
         await AsyncValue.guard(ref.read(smartcardRepositoryProvider).payCode);
     if (!mounted || round != _round) return;
     setState(() {
+      // 从结果回来时整块重新淡入，条直接是满的。
+      _left = _outcome != null || Motion.reduced(context) ? 1 : 1 - _countdown.value;
       _code = next;
       _outcome = null;
       // 取得到码说明登录没问题了；网络造成的等查到一次再收起。
@@ -233,29 +238,33 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   _CodeCard(
-                                      code: code, countdown: _countdown, l10n: l10n),
-                                  if (_pollError case final error?)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: Gap.l),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(
-                                                error is SessionExpired
-                                                    ? l10n.payStatusExpired
-                                                    : l10n.payStatusLost,
-                                                style: t.rowMeta.copyWith(
-                                                    color: c.textSecondary)),
+                                      code: code, left: _left, countdown: _countdown, l10n: l10n),
+                                  RucMaybe(
+                                    child: switch (_pollError) {
+                                      null => null,
+                                      final error => Padding(
+                                          padding: const EdgeInsets.only(top: Gap.l),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                    error is SessionExpired
+                                                        ? l10n.payStatusExpired
+                                                        : l10n.payStatusLost,
+                                                    style: t.rowMeta.copyWith(
+                                                        color: c.textSecondary)),
+                                              ),
+                                              // 登录之后这一页自己换码重查，见 initState。
+                                              if (error case SessionExpired(:final system))
+                                                RucTextButton(
+                                                  label: l10n.actionLogin,
+                                                  onPressed: () => signIn(context, ref, system),
+                                                ),
+                                            ],
                                           ),
-                                          // 登录之后这一页自己换码重查，见 initState。
-                                          if (error case SessionExpired(:final system))
-                                            RucTextButton(
-                                              label: l10n.actionLogin,
-                                              onPressed: () => signIn(context, ref, system),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
+                                        ),
+                                    },
+                                  ),
                                 ],
                               ),
                             ),
@@ -336,13 +345,25 @@ class _Outcome extends StatelessWidget {
 class _CodeCard extends StatelessWidget {
   const _CodeCard({
     required this.code,
+    required this.left,
     required this.countdown,
     required this.l10n,
   });
 
   final PayCode code;
+
+  /// 换上这张码时条还剩多少，见 [_PayCodePageState._left]。
+  final double left;
   final Animation<double> countdown;
   final L10n l10n;
+
+  /// 此刻条有多长：照倒计时缩短，刚换码的那一小段从 [left] 长回来。
+  double get _bar {
+    final gone = _PayCodePageState._lifetime * countdown.value;
+    final grown = Motion.enterCurve.transform(
+        (gone.inMicroseconds / Motion.enter.inMicroseconds).clamp(0.0, 1.0));
+    return min(1 - countdown.value, left + (1 - left) * grown);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -364,7 +385,11 @@ class _CodeCard extends StatelessWidget {
                 child: Semantics(
                   label: l10n.cardPayCode,
                   image: true,
-                  child: CustomPaint(painter: _QrPainter(code.payload)),
+                  // 换码时新旧交替，看得出换过了；取最快那一档，不耽误扫。
+                  child: RucSwitcher(
+                    fast: true,
+                    child: CustomPaint(key: ValueKey(code.text), painter: _QrPainter(code.payload)),
+                  ),
                 ),
               ),
               const SizedBox(height: Gap.l + 2),
@@ -373,7 +398,7 @@ class _CodeCard extends StatelessWidget {
                 child: AnimatedBuilder(
                   animation: countdown,
                   builder: (context, _) => LinearProgressIndicator(
-                    value: 1 - countdown.value,
+                    value: _bar,
                     minHeight: 4,
                     backgroundColor: const Color(0xFFEEECE8),
                     color: const Color(0xFF161413),
@@ -384,7 +409,7 @@ class _CodeCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Gap.xl),
-        Text(yuanSign(code.balance), style: t.figureL),
+        RucNumberText(yuanSign(code.balance), value: code.balance, style: t.figureL),
         const SizedBox(height: Gap.xs),
         Text(l10n.cardBalance, style: t.body.copyWith(color: c.textSecondary)),
       ],

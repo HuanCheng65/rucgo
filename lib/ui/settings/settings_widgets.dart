@@ -10,6 +10,8 @@ import '../../design/tokens.dart';
 ///
 /// 说明写在组下面而不是挤进行里：行只说「这是什么、现在是什么」，「改了会怎样」
 /// 放在下面一句话里。iOS 与 Android 的设置都是这么排的。
+///
+/// 会增会减的几行（常用地点、对话记录）给每一行各不相同的 key，增减时逐行展开、收起。
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({
     super.key,
@@ -30,6 +32,15 @@ class SettingsGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = context.type;
     final c = context.colors;
+    final rows = [
+      for (final (i, row) in children.indexed)
+        RucGroupedItem(
+          key: _keyed ? row.key : null,
+          first: i == 0,
+          last: i == children.length - 1,
+          child: row,
+        ),
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -41,22 +52,32 @@ class SettingsGroup extends StatelessWidget {
           )
         else if (!first)
           const SizedBox(height: Gap.l),
-        for (final (i, row) in children.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == children.length - 1,
-            child: row,
-          ),
-        if (footer case final footer?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
-            child: Text(footer,
-                style: t.rowMeta.copyWith(color: c.textTertiary)),
-          ),
+        if (_keyed) RucColumnChanges(children: rows) else ...rows,
+        RucMaybe(
+          child: switch (footer) {
+            null => null,
+            final footer => Container(
+                alignment: Alignment.topLeft,
+                padding: const EdgeInsets.fromLTRB(
+                    pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
+                child: RucSwitcher(
+                  alignment: Alignment.topLeft,
+                  child: Text(footer,
+                      key: ValueKey(footer),
+                      style: t.rowMeta.copyWith(color: c.textTertiary)),
+                ),
+              ),
+          },
+        ),
       ],
     );
   }
+
+  /// 每一行都有自己的 key，且互不相同。
+  bool get _keyed =>
+      children.isNotEmpty &&
+      children.every((row) => row.key is ValueKey) &&
+      {for (final row in children) row.key}.length == children.length;
 }
 
 /// 设置二级页顶部的权限／状态提示卡（通知未开、日历无权限、设备未设锁屏等）。
@@ -410,12 +431,16 @@ class SettingsChoiceTile extends StatelessWidget {
           title: title,
           subtitle: subtitle,
           enabled: onTap != null,
-          trailing: busy
-              ? const SizedBox.square(
-                  dimension: 22,
-                  child: Center(child: RucSpinner(size: 16)),
-                )
-              : RucCheck(shown: selected),
+          trailing: RucSwitcher(
+            fast: true,
+            alignment: Alignment.center,
+            child: busy
+                ? const SizedBox.square(
+                    dimension: 22,
+                    child: Center(child: RucSpinner(size: 16)),
+                  )
+                : RucCheck(shown: selected),
+          ),
         ),
       );
 }
@@ -479,18 +504,25 @@ class _ValueChevron extends StatelessWidget {
           RucUnreadDot(color: c.brand, shown: true),
           const SizedBox(width: Gap.s - 2),
         ],
-        if (value case final value?)
-          // 取值可能很长（自己填的模型名）：多的省略，不挤掉名称。二级页的行里名称
-          // 可能很长，取值至多占半行。
-          Flexible(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: fill ? double.infinity : MediaQuery.sizeOf(context).width * 0.45),
-              child: Text(value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.type.rowMeta.copyWith(color: valueColor ?? c.textSecondary)),
+        // 取值可能很长（自己填的模型名）：多的省略，不挤掉名称。二级页的行里名称
+        // 可能很长，取值至多占半行。改完回来，新旧取值交替。
+        Flexible(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: fill ? double.infinity : MediaQuery.sizeOf(context).width * 0.45),
+            child: RucSwitcher(
+              fast: true,
+              alignment: Alignment.centerRight,
+              child: switch (value) {
+                null => const SizedBox.shrink(),
+                final value => Text(value,
+                    key: ValueKey(value),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.rowMeta.copyWith(color: valueColor ?? c.textSecondary)),
+              },
             ),
           ),
+        ),
         const SizedBox(width: Gap.xs),
         Icon(icon, size: icon == Icons.chevron_right_rounded ? 20 : 18, color: c.textTertiary),
       ],
@@ -531,8 +563,10 @@ class _Row extends StatelessWidget {
     final titleStyle = titleColor == null ? t.rowTitle : t.rowTitle.copyWith(color: titleColor);
     return SettingsHighlight(
       searchKey: searchKey ?? title,
-      child: Opacity(
+      child: AnimatedOpacity(
         opacity: enabled ? 1 : 0.4,
+        duration: Motion.press,
+        curve: Motion.pressCurve,
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
@@ -558,13 +592,18 @@ class _Row extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(title, style: titleStyle),
-                          if (subtitle case final subtitle?)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 2),
-                              child: Text(subtitle,
-                                  style:
-                                      t.rowMeta.copyWith(color: c.textTertiary)),
-                            ),
+                          RucMaybe(
+                            child: switch (subtitle) {
+                              null => null,
+                              final subtitle => Container(
+                                  alignment: Alignment.topLeft,
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(subtitle,
+                                      style:
+                                          t.rowMeta.copyWith(color: c.textTertiary)),
+                                ),
+                            },
+                          ),
                         ],
                       ),
                     ),

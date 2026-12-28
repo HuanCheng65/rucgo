@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart' show SessionExpired;
@@ -13,8 +15,8 @@ class BalanceCard extends StatelessWidget {
 
   final AsyncValue<CardAccount> account;
 
-  /// 显示这个数而不是账户里的余额。扫码付款时卡被拿起来，余额在卡上滚到新值，
-  /// 滚动途中的数从这里给。
+  /// 显示这个数而不是账户里的余额。扫码付款时卡被拿起来，付完这个数一换，余额就在卡上
+  /// 滚到新值。
   final int? shownBalance;
 
   @override
@@ -41,21 +43,44 @@ class BalanceCard extends StatelessWidget {
                 }, style: t.label.copyWith(color: fg)),
               ),
               // 告诉人这张能翻：没有这个记号，几乎没人会去点余额。
-              if (account.hasValue) FlipHint(color: fg),
+              // 一直占着位置，只改透明度：余额取到时「余额」两个字不被顶一下。
+              AnimatedOpacity(
+                opacity: account.hasValue ? 1 : 0,
+                duration: Motion.enter,
+                curve: Motion.enterCurve,
+                child: FlipHint(color: fg),
+              ),
             ],
           ),
-          switch (account) {
-            // 没登录不是故障，不画错误图标。登录在下面流水那一块里。
-            AsyncValue(error: SessionExpired(), isLoading: false) => Text(l10n.cardSignInToSee, style: t.heading.copyWith(color: fg)),
-            AsyncValue(hasError: true, isLoading: false) => Icon(Icons.error_outline_rounded, color: fg, size: 32),
-            // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
-            AsyncValue(:final value?) => FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(yuanSign(shownBalance ?? value.balance), maxLines: 1, style: t.figureXL.copyWith(color: fg)),
-            ),
-            _ => Text('—', style: t.figureXL.copyWith(color: fg)),
-          },
+          RucSwitcher(
+            alignment: Alignment.bottomLeft,
+            child: switch (account) {
+              // 没登录不是故障，不画错误图标。登录在下面流水那一块里。
+              AsyncValue(error: SessionExpired(), isLoading: false) => Text(
+                l10n.cardSignInToSee,
+                key: const ValueKey(#signIn),
+                style: t.heading.copyWith(color: fg),
+              ),
+              AsyncValue(hasError: true, isLoading: false) => Icon(
+                Icons.error_outline_rounded,
+                key: const ValueKey(#error),
+                color: fg,
+                size: 32,
+              ),
+              // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
+              AsyncValue(:final value?) => FittedBox(
+                key: const ValueKey(#value),
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: RucNumberText(
+                  yuanSign(shownBalance ?? value.balance),
+                  value: shownBalance ?? value.balance,
+                  style: t.figureXL.copyWith(color: fg),
+                ),
+              ),
+              _ => Text('—', key: const ValueKey(#loading), style: t.figureXL.copyWith(color: fg)),
+            },
+          ),
         ],
       ),
     );

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -101,7 +102,12 @@ class _SportsPageState extends ConsumerState<SportsPage> {
           child: Row(
             children: [
               Expanded(child: Text(text, style: t.label)),
-              if (trailing != null) Text(trailing, style: t.rowMeta.copyWith(color: c.textTertiary)),
+              RucSwitcher(
+                alignment: Alignment.centerRight,
+                child: trailing == null
+                    ? const SizedBox.shrink()
+                    : Text(trailing, key: ValueKey(trailing), style: t.rowMeta.copyWith(color: c.textTertiary)),
+              ),
             ],
           ),
         );
@@ -114,6 +120,7 @@ class _SportsPageState extends ConsumerState<SportsPage> {
         children: [
           label(l10n.sportsTrafficLabel, updated == null ? null : l10n.sportsUpdatedAt(_clock(updated))),
           RucAsync(
+            resize: true,
             value: ref.watch(venueTrafficProvider),
             onRetry: () => ref.invalidate(venueTrafficProvider),
             data: (list) => Column(
@@ -213,7 +220,12 @@ class _TrafficRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(inside == null ? '—' : '$inside', style: t.figureM),
+                  RucSwitcher(
+                    alignment: Alignment.centerRight,
+                    child: inside == null
+                        ? Text('—', style: t.figureM)
+                        : RucNumberText('$inside', value: inside, textAlign: TextAlign.end, style: t.figureM),
+                  ),
                   Text(l10n.sportsInside, style: t.cellMeta),
                 ],
               ),

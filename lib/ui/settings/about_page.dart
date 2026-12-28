@@ -104,9 +104,12 @@ class AboutPage extends ConsumerWidget {
           const SizedBox(height: Gap.xs),
           Center(
             child: _VersionLabel(
-              child: Text(
-                version ?? '',
-                style: t.rowMeta.copyWith(color: c.textSecondary),
+              child: RucSwitcher(
+                child: Text(
+                  version ?? '',
+                  key: ValueKey(version),
+                  style: t.rowMeta.copyWith(color: c.textSecondary),
+                ),
               ),
             ),
           ),
@@ -120,10 +123,12 @@ class AboutPage extends ConsumerWidget {
             children: [
               if ((notes.isNotEmpty || whatsNew != null) && info != null)
                 SettingsTile(
+                  key: const ValueKey(#notes),
                   title: l10n.aboutReleaseNotes,
                   onTap: () => _openNotes(context, version: info.version.split('+').first, notes: notes, whatsNew: whatsNew),
                 ),
               SettingsTile(
+                key: const ValueKey(#data),
                 title: l10n.aboutDataNotes,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -132,6 +137,7 @@ class AboutPage extends ConsumerWidget {
                 ),
               ),
               SettingsTile(
+                key: const ValueKey(#licenses),
                 title: l10n.aboutLicenses,
                 onTap: () => showLicensePage(
                   context: context,
@@ -148,8 +154,10 @@ class AboutPage extends ConsumerWidget {
               ),
             ],
           ),
-          if (ref.watch(developerModeProvider))
-            SettingsGroup(
+          // 连点版本号开启的那一下，这一组在眼前展开。
+          RucExpand(
+            open: ref.watch(developerModeProvider),
+            builder: (_) => SettingsGroup(
               children: [
                 SettingsTile(
                   title: l10n.settingsDebug,
@@ -159,6 +167,7 @@ class AboutPage extends ConsumerWidget {
                 ),
               ],
             ),
+          ),
         ],
       ),
     );

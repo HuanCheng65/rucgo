@@ -11,6 +11,7 @@ import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
 import '../design/components.dart';
+import '../design/motion_kit.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
@@ -208,8 +209,23 @@ class _LoginPageState extends State<LoginPage> {
           padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, _failed ? Gap.xs : pageInset, _failed ? 0 : Gap.s),
           child: Row(
             children: [
-              Expanded(child: Text(_status ?? l10n.loginWaiting, style: context.type.rowMeta)),
-              if (_failed) RucTextButton(label: l10n.actionRetry, onPressed: () => unawaited(_checkAfterLoad())),
+              // 走到哪一步，新旧两句交替。只淡入淡出，不让高度一帧帧地变：下面是网页，跟着
+              // 改大小要一遍遍重排。
+              Expanded(
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.centerLeft,
+                  child: Text(_status ?? l10n.loginWaiting,
+                      key: ValueKey(_status), style: context.type.rowMeta),
+                ),
+              ),
+              RucSwitcher(
+                fast: true,
+                alignment: Alignment.centerRight,
+                child: _failed
+                    ? RucTextButton(label: l10n.actionRetry, onPressed: () => unawaited(_checkAfterLoad()))
+                    : const SizedBox.shrink(),
+              ),
             ],
           ),
         ),

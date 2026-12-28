@@ -42,11 +42,15 @@ class RucAsync<T> extends ConsumerWidget {
     required this.data,
     required this.onRetry,
     this.loading,
+    this.resize = false,
   });
 
   final AsyncValue<T> value;
   final Widget Function(T value) data;
   final VoidCallback onRetry;
+
+  /// 下面还有别的东西时打开：几种状态不一样高，换的时候高度跟着过渡，见 [RucSwitcher.resize]。
+  final bool resize;
 
   /// 没有旧数据时加载中显示什么。默认是居中的转圈。
   final Widget? loading;
@@ -55,7 +59,7 @@ class RucAsync<T> extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) =>
       // 加载中、出错、数据三者之间淡入淡出，不硬切。同是数据、只是数值变了，原地
       // 更新：key 只分是哪一种状态。
-      RucSwitcher(child: KeyedSubtree(key: ValueKey(_kind), child: _body(context, ref)));
+      RucSwitcher(resize: resize, child: KeyedSubtree(key: ValueKey(_kind), child: _body(context, ref)));
 
   /// 此刻画的是哪一种。
   Object get _kind {
