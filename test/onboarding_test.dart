@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/brand_mark.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -215,10 +216,26 @@ void main() {
       expect(prefs.values[OnboardingKeys.welcomeSeen], isTrue);
     });
 
+    testWidgets('横屏、平板：文案不压在磁贴上，按钮不拉成长条', (tester) async {
+      for (final size in const [Size(1200, 750), Size(750, 1200), Size(800, 360), Size(320, 640)]) {
+        tester.view
+          ..physicalSize = size
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_app(_welcomeDeps(MemoryPrefs()), WelcomePage(key: ValueKey(size))));
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: '$size');
+        final button = tester.getRect(find.byType(RucButton));
+        expect(button.width, lessThanOrEqualTo(480));
+        expect(button.right, lessThanOrEqualTo(size.width > size.height ? size.width / 2 : size.width));
+        expect(tester.getRect(find.byType(BrandMark)).top, greaterThanOrEqualTo(0), reason: '$size');
+      }
+    });
+
     testWidgets('减少动态效果时不动位置，整页一次淡入', (tester) async {
       _phone(tester);
       await tester.pumpWidget(MediaQuery(
-        data: const MediaQueryData(disableAnimations: true),
+        data: MediaQueryData(size: tester.view.physicalSize / tester.view.devicePixelRatio, disableAnimations: true),
         child: _app(_welcomeDeps(MemoryPrefs()), const WelcomePage(opening: true)),
       ));
       await tester.pump();
