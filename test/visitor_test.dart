@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -395,7 +396,8 @@ void main() {
       PastVisitor(name: '王思远', phone: '13811112071', identityNumber: '11010119900101123X', identityType: IdentityType.idCard);
 
   /// 表单从别的一页推上来，返回之后还能再进。中关村两处校门、两位审批人，通州各一。
-  Future<void> open(WidgetTester tester, MemoryPrefs prefs, _Visitors repo, {VisitorBooking? again}) async {
+  Future<void> open(WidgetTester tester, MemoryPrefs prefs, _Visitors repo,
+      {VisitorBooking? again, Future<void> Function(VisitorCampus campus)? beforeRules}) async {
     await tester.binding.setSurfaceSize(const Size(400, 1800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(ProviderScope(
@@ -403,14 +405,17 @@ void main() {
       overrides: [
         preferencesProvider.overrideWithValue(prefs),
         visitorCampusesProvider.overrideWith((ref) async => const [_campus, tongzhou]),
-        campusRulesProvider.overrideWith((ref, campus) async => CampusRules(
-              gates: campus.id == 'tz'
-                  ? const [VisitorGate(id: 't1', name: '通州所有校门')]
-                  : const [VisitorGate(id: 'g1', name: '东门'), VisitorGate(id: 'g2', name: '西门')],
-              needsApprover: true,
-              days: 7,
-              notice: '',
-            )),
+        campusRulesProvider.overrideWith((ref, campus) async {
+          await beforeRules?.call(campus);
+          return CampusRules(
+            gates: campus.id == 'tz'
+                ? const [VisitorGate(id: 't1', name: '通州所有校门')]
+                : const [VisitorGate(id: 'g1', name: '东门'), VisitorGate(id: 'g2', name: '西门')],
+            needsApprover: true,
+            days: 7,
+            notice: '',
+          );
+        }),
         visitorApproversProvider.overrideWith((ref) async => const [
               VisitorApprover(id: 'a1', name: '审批人甲'),
               VisitorApprover(id: 'a2', name: '审批人乙'),
@@ -501,19 +506,38 @@ void main() {
     expect(find.widgetWithText(TextField, '11010119900101123X'), findsOneWidget);
   });
 
-  testWidgets('换校区：旧表单还没淡完，新的已经到了，两份并存不出错；填的还在', (tester) async {
-    await open(tester, MemoryPrefs(), _Visitors());
+  testWidgets('换校区：只有校门一栏在等，表单不重来；没等到前不能提交，取不到时就地重试', (tester) async {
+    final repo = _Visitors();
+    var arrived = Completer<void>();
+    await open(tester, MemoryPrefs(), repo, beforeRules: (campus) async {
+      if (campus.id == 'tz') await arrived.future;
+    });
     await tap(tester, find.widgetWithText(InkWell, '王思远').first);
+    await tap(tester, find.text('今天'));
+    await tap(tester, find.text('东门'));
+    await tap(tester, find.text('参访游玩'));
+    await tap(tester, find.text('审批人甲'));
+    final form = tester.element(find.widgetWithText(TextField, '13811112071'));
+
     await tester.tap(find.text('通州校区'));
-    // 规则马上就到：转圈只闪过一下，淡出的旧表单还在。
-    for (var i = 0; i < 6; i++) {
-      await tester.pump(const Duration(milliseconds: 10));
-    }
-    expect(find.widgetWithText(TextField, '13811112071'), findsAtLeast(2));
-    expect(tester.takeException(), isNull);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('东门'), findsNothing);
+    expect(tester.element(find.widgetWithText(TextField, '13811112071')), same(form));
+    await tester.tap(find.text('提交预约'));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('请至少选择一个校门'), findsOneWidget);
+    expect(repo.sent, isEmpty);
+
+    arrived.completeError(const FormatException());
     await tester.pumpAndSettle();
+    expect(tester.element(find.widgetWithText(TextField, '13811112071')), same(form));
+    arrived = Completer()..complete();
+    await tap(tester, find.text('重试'));
     expect(find.text('通州所有校门'), findsOneWidget);
-    expect(find.widgetWithText(TextField, '13811112071'), findsOneWidget);
+    expect(find.text('请至少选择一个校门'), findsNothing);
+    expect(tester.element(find.widgetWithText(TextField, '13811112071')), same(form));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('常用访客再点一下就移除，可以撤销；改动后说明跟着变', (tester) async {

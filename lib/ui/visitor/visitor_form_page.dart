@@ -136,8 +136,12 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
   /// 各栏的键，提交时滚过去。访客按各自的 [_VisitorDraft]，其余按 [_Spot]。
   final _keys = <Object, GlobalKey>{};
 
-  /// 眼下画的是不是表单，与第几次画出来。换到还没取过规则的校区时，表单先换成转圈、取到了
-  /// 再回来，那时旧的可能还没淡完：各用各的键。
+  /// 最近一次取到的校区规则。换了校区、新的还没到时表单照它画，只有校门那一栏在等：别的栏
+  /// 不看校区，整张换成转圈会丢了正看着的位置。
+  CampusRules? _rules;
+
+  /// 眼下画的是不是表单，与第几次画出来。校区清单重取失败时表单会换成错误说明，重试成了再
+  /// 回来，那时旧的可能还没淡完：各用各的键。
   bool _formShown = false;
   int _formTurn = 0;
 
@@ -303,7 +307,10 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
   }
 
   /// 按网页的规则检查，照页面从上到下列出不对的几处，每处一句。
-  List<({Object at, String text})> _check(L10n l10n, CampusRules rules, List<String> purposes) {
+  ///
+  /// [waiting] 是这个校区的校门还没取到，见 [_rules]：之前选的不作数。
+  List<({Object at, String text})> _check(L10n l10n, CampusRules rules, List<String> purposes,
+      {required bool waiting}) {
     String? visitor(_VisitorDraft v, int n) {
       if (!RegExp(r'''^[^'/:*?"<>\\|]{1,32}$''').hasMatch(v.name.text.trim())) return l10n.visitorNeedName(n);
       if (!RegExp(r'^1\d{10}$').hasMatch(v.phone.text.trim())) return l10n.visitorNeedPhone(n);
@@ -329,7 +336,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
 
     return [
       if (_days.isEmpty) (at: _Spot.days, text: l10n.visitorNeedDay),
-      if (_gates.isEmpty) (at: _Spot.gates, text: l10n.visitorNeedGate),
+      if (waiting || _gates.isEmpty) (at: _Spot.gates, text: l10n.visitorNeedGate),
       for (final (i, v) in _visitors.indexed)
         if (visitor(v, i + 1) case final text?) (at: v, text: text),
       if (purpose() case final text?) (at: _Spot.purpose, text: text),
@@ -337,9 +344,10 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
     ];
   }
 
-  Future<void> _submit(CampusRules rules, List<VisitorApprover> approvers, List<String> purposes) async {
+  Future<void> _submit(CampusRules rules, List<VisitorApprover> approvers, List<String> purposes,
+      {required bool waiting}) async {
     final l10n = L10n.of(context);
-    final problems = _check(l10n, rules, purposes);
+    final problems = _check(l10n, rules, purposes, waiting: waiting);
     setState(() => _asked = problems.isNotEmpty);
     if (problems.isNotEmpty) {
       FocusScope.of(context).unfocus();
@@ -422,7 +430,9 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
       final list = campuses.showsValue ? campuses.requireValue : null;
       final campus = list == null ? null : _campus ??= _defaultCampus(list);
       final rules = campus == null ? null : ref.watch(campusRulesProvider(campus));
-      if (list != null && campus != null && rules != null && rules.showsValue) {
+      if (rules != null && rules.showsValue) _rules = rules.requireValue;
+      final shown = _rules;
+      if (list != null && campus != null && rules != null && shown != null) {
         if (!_formShown) {
           _formShown = true;
           _formTurn++;
@@ -430,7 +440,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
         }
         return KeyedSubtree(
           key: ValueKey(_formTurn),
-          child: _form(context, l10n, list, campus, rules.requireValue),
+          child: _form(context, l10n, list, campus, shown, rules),
         );
       }
       _formShown = false;
@@ -463,7 +473,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
   }
 
   Widget _form(BuildContext context, L10n l10n, List<VisitorCampus> campuses, VisitorCampus campus,
-      CampusRules rules) {
+      CampusRules rules, AsyncValue<CampusRules> fetched) {
     final t = context.type;
     final c = context.colors;
     final purposes = ref.watch(visitorPurposesProvider);
@@ -473,8 +483,12 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _fillAgain(past));
     }
 
-    _fillChoices(campus, rules, approvers != null && approvers.showsValue ? approvers.requireValue : null);
-    final gaps = _check(l10n, rules, purposes.value ?? const []);
+    // [rules] 还是上一个校区的：校门没得选，也就不能提交。
+    final waiting = !fetched.showsValue;
+    if (!waiting) {
+      _fillChoices(campus, rules, approvers != null && approvers.showsValue ? approvers.requireValue : null);
+    }
+    final gaps = _check(l10n, rules, purposes.value ?? const [], waiting: waiting);
     // 按过提交才标出来。
     final problems = _asked ? gaps : const <({Object at, String text})>[];
     final flagged = {for (final p in problems) p.at};
@@ -514,7 +528,8 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
               primary: true,
               incomplete: gaps.isNotEmpty,
               busy: _submitting,
-              onPressed: () => _submit(rules, approvers?.value ?? const [], purposes.value ?? const []),
+              onPressed: () =>
+                  _submit(rules, approvers?.value ?? const [], purposes.value ?? const [], waiting: waiting),
             ),
           ],
         ),
@@ -527,7 +542,14 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
               label: option.name,
               selected: option.id == campus.id,
               // 校门是按校区的，换了校区由 [_fillChoices] 重填。
-              onPressed: () => _edit(() => _campus = option),
+              onPressed: () {
+                if (option.id == campus.id) return;
+                _edit(() {
+                  _campus = option;
+                  _gatesFor = null;
+                  _gates.clear();
+                });
+              },
             ),
         ]),
         label(l10n.visitorDate, _Spot.days),
@@ -549,10 +571,15 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
           child: SizedBox(
             key: ValueKey(campus.id),
             width: double.infinity,
-            child: chips([
-              for (final g in rules.gates)
-                RucChip(label: g.name, selected: _gates.contains(g.id), onPressed: () => toggle(_gates, g.id)),
-            ]),
+            child: RucAsync(
+              value: fetched,
+              resize: true,
+              onRetry: () => ref.invalidate(campusRulesProvider(campus)),
+              data: (rules) => chips([
+                for (final g in rules.gates)
+                  RucChip(label: g.name, selected: _gates.contains(g.id), onPressed: () => toggle(_gates, g.id)),
+              ]),
+            ),
           ),
         ),
         label(l10n.visitorVisitors),
