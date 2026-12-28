@@ -575,6 +575,22 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
               value: fetched,
               resize: true,
               onRetry: () => ref.invalidate(campusRulesProvider(campus)),
+              // 与一行选项一样高（字号放大时也是），等的时候下面不沉下去又浮上来。
+              loading: chips([
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Visibility(
+                      visible: false,
+                      maintainState: true,
+                      maintainAnimation: true,
+                      maintainSize: true,
+                      child: RucChip(label: '', selected: false, onPressed: () {}),
+                    ),
+                    const RucSpinner(),
+                  ],
+                ),
+              ]),
               data: (rules) => chips([
                 for (final g in rules.gates)
                   RucChip(label: g.name, selected: _gates.contains(g.id), onPressed: () => toggle(_gates, g.id)),

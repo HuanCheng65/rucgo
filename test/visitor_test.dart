@@ -519,9 +519,11 @@ void main() {
     await tap(tester, find.text('审批人甲'));
     final form = tester.element(find.widgetWithText(TextField, '13811112071'));
 
+    final below = tester.getTopLeft(find.text('访客').last);
     await tester.tap(find.text('通州校区'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
+    expect(tester.getTopLeft(find.text('访客').last), below);
     expect(find.text('东门'), findsNothing);
     expect(tester.element(find.widgetWithText(TextField, '13811112071')), same(form));
     await tester.tap(find.text('提交预约'));
