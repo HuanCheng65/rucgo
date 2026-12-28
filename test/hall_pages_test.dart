@@ -674,7 +674,8 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), '13800000000');
     await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
-    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('确认'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
@@ -744,9 +745,9 @@ void main() {
     expect(find.text('添加一行'), findsNothing);
     expect(find.byIcon(Icons.remove_circle_outline_rounded), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.check_box_outline_blank_rounded));
+    await tester.tap(find.byType(RucTick));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+    expect(tester.widget<RucTick>(find.byType(RucTick)).on, isTrue);
     await tester.tap(find.text('提交').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交').last);
@@ -1061,6 +1062,10 @@ void main() {
     await tester.tap(find.text('添加一行'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.remove_circle_outline_rounded).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // 收起的是点了删除的那一行，不是最后一行。
+    expect(find.text('第一行的内容'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(find.text('第一行的内容'), findsNothing);
     await tester.tap(find.text('撤销'));
@@ -1164,7 +1169,8 @@ void main() {
     expect(hall.dataSourceRequests.single.formFields()['params[id]'], '777');
     await tester.enterText(find.byType(TextField).at(0), '13800000000');
     await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
-    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('确认'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('正式提交'));

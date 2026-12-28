@@ -17,6 +17,7 @@ import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../failure.dart';
 import '../school_action.dart';
 import '../format.dart';
@@ -43,22 +44,26 @@ class VisitorPage extends ConsumerWidget {
           child: Text(text, style: t.label),
         );
 
-    Widget group(List<VisitorBooking> list) => Column(
-          children: [
-            for (final (i, b) in list.indexed)
-              RucGroupedItem(
-                first: i == 0,
-                last: i == list.length - 1,
-                child: PluginWrap.item(
-                  point: visitorItem,
-                  rowInset: Gap.l,
-                  data: b,
-                  onOpen: () => _BookingSheet.open(context, b),
-                  builder: (_, item) => _BookingRow(item: item, booking: b, onTap: () => _BookingSheet.open(context, b)),
-                ),
-              ),
-          ],
-        );
+    // 一段：小标题与各行。取消了一条，它从「即将来访」收起、在「以往」展开。
+    List<Widget> group(String name, List<VisitorBooking> list) {
+      final keys = distinctKeys(list.map((b) => (name, b.orderId)));
+      return [
+        if (list.isNotEmpty) KeyedSubtree(key: ValueKey(name), child: label(name)),
+        for (final (i, b) in list.indexed)
+          RucGroupedItem(
+            key: keys[i],
+            first: i == 0,
+            last: i == list.length - 1,
+            child: PluginWrap.item(
+              point: visitorItem,
+              rowInset: Gap.l,
+              data: b,
+              onOpen: () => _BookingSheet.open(context, b),
+              builder: (_, item) => _BookingRow(item: item, booking: b, onTap: () => _BookingSheet.open(context, b)),
+            ),
+          ),
+      ];
+    }
 
     return Scaffold(
       body: RucPage(
@@ -86,15 +91,15 @@ class VisitorPage extends ConsumerWidget {
                   if (b.status.upcoming && b.end.isAfter(now)) b,
               ]..sort((a, b) => a.start.compareTo(b.start));
               final past = [for (final b in all) if (!upcoming.contains(b)) b];
-              if (all.isEmpty) {
-                return RucMessage(text: l10n.visitorEmpty);
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (upcoming.isNotEmpty) ...[label(l10n.visitorUpcoming), group(upcoming)],
-                  if (past.isNotEmpty) ...[label(l10n.visitorPast), group(past)],
-                ],
+              return RucSwitcher(
+                child: all.isEmpty
+                    ? RucMessage(text: l10n.visitorEmpty)
+                    : RucColumnChanges(
+                        children: [
+                          ...group(l10n.visitorUpcoming, upcoming),
+                          ...group(l10n.visitorPast, past),
+                        ],
+                      ),
               );
             },
           ),

@@ -20,6 +20,7 @@ import '../../state/today_settings.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../failure.dart';
 import '../school_action.dart';
 import 'visitor_page.dart';
@@ -134,6 +135,11 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
 
   /// 各栏的键，提交时滚过去。访客按各自的 [_VisitorDraft]，其余按 [_Spot]。
   final _keys = <Object, GlobalKey>{};
+
+  /// 眼下画的是不是表单，与第几次画出来。换到还没取过规则的校区时，表单先换成转圈、取到了
+  /// 再回来，那时旧的可能还没淡完：各用各的键。
+  bool _formShown = false;
+  int _formTurn = 0;
 
   /// 「再约一次」的访客还等着从常用访客里补全手机号与证件号。
   bool _againPending = false;
@@ -411,28 +417,39 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final campuses = ref.watch(visitorCampusesProvider);
-    // 还没取到、取不到时也要有页面的框（标题、返回），不能只剩一句「加载失败」。
-    Widget frame(Widget child) => RucPage(title: l10n.visitorNew, large: false, children: [child]);
     Widget body() {
       // 登录回来会重取：重取期间接着用手上的，表单不闪没。
-      if (!campuses.showsValue) {
-        return frame(RucAsync(
-          value: campuses,
-          onRetry: () => ref.invalidate(visitorCampusesProvider),
-          data: (_) => const SizedBox.shrink(),
-        ));
+      final list = campuses.showsValue ? campuses.requireValue : null;
+      final campus = list == null ? null : _campus ??= _defaultCampus(list);
+      final rules = campus == null ? null : ref.watch(campusRulesProvider(campus));
+      if (list != null && campus != null && rules != null && rules.showsValue) {
+        if (!_formShown) {
+          _formShown = true;
+          _formTurn++;
+          _keys.clear();
+        }
+        return KeyedSubtree(
+          key: ValueKey(_formTurn),
+          child: _form(context, l10n, list, campus, rules.requireValue),
+        );
       }
-      final list = campuses.requireValue;
-      final campus = _campus ??= _defaultCampus(list);
-      final rules = ref.watch(campusRulesProvider(campus));
-      if (!rules.showsValue) {
-        return frame(RucAsync(
-          value: rules,
-          onRetry: () => ref.invalidate(campusRulesProvider(campus)),
-          data: (_) => const SizedBox.shrink(),
-        ));
-      }
-      return _form(context, l10n, list, campus, rules.requireValue);
+      _formShown = false;
+      // 还没取到、取不到时也要有页面的框（标题、返回），不能只剩一句「加载失败」。校区与它的
+      // 规则接连取，转圈是同一个。
+      return RucPage(
+        key: const ValueKey(#waiting),
+        title: l10n.visitorNew,
+        large: false,
+        children: [
+          RucAsync<Object?>(
+            value: rules ?? campuses,
+            onRetry: () => campus == null
+                ? ref.invalidate(visitorCampusesProvider)
+                : ref.invalidate(campusRulesProvider(campus)),
+            data: (_) => const SizedBox.shrink(),
+          ),
+        ],
+      );
     }
 
     return PopScope(
@@ -441,7 +458,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _leave();
       },
-      child: Scaffold(body: body()),
+      child: Scaffold(body: RucSwitcher(child: body())),
     );
   }
 
@@ -466,7 +483,12 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
     Widget label(String text, [_Spot? spot]) => Padding(
           key: spot == null ? null : _keys.putIfAbsent(spot, GlobalKey.new),
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.m - 2),
-          child: Text(text, style: flagged.contains(spot) ? t.label.copyWith(color: c.brand) : t.label),
+          child: AnimatedDefaultTextStyle(
+            style: flagged.contains(spot) ? t.label.copyWith(color: c.brand) : t.label,
+            duration: Motion.press,
+            curve: Motion.pressCurve,
+            child: Text(text),
+          ),
         );
     Widget chips(List<Widget> children) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -486,11 +508,7 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (problems.firstOrNull case final problem?)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Gap.s),
-                child: Text(problem.text, style: t.rowMeta.copyWith(color: c.brand), textAlign: TextAlign.center),
-              ),
+            FormHint(problems.firstOrNull?.text),
             RucButton(
               label: l10n.visitorSubmit,
               primary: true,
@@ -526,47 +544,73 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
             ),
         ]),
         label(l10n.visitorGates, _Spot.gates),
-        chips([
-          for (final g in rules.gates)
-            RucChip(label: g.name, selected: _gates.contains(g.id), onPressed: () => toggle(_gates, g.id)),
-        ]),
-        label(l10n.visitorVisitors),
-        if (past.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: Gap.s),
+        RucSwitcher(
+          resize: true,
+          child: SizedBox(
+            key: ValueKey(campus.id),
+            width: double.infinity,
             child: chips([
-              for (final v in past.take(6))
-                RucChip(
-                  label: v.name,
-                  selected: _visitors.any((d) => d.matches(v)),
-                  onPressed: () => _togglePast(v),
-                ),
+              for (final g in rules.gates)
+                RucChip(label: g.name, selected: _gates.contains(g.id), onPressed: () => toggle(_gates, g.id)),
             ]),
           ),
-        for (final (i, v) in _visitors.indexed) ...[
-          if (_visitors.length > 1)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, Gap.xs),
-              child: Row(
+        ),
+        label(l10n.visitorVisitors),
+        RucMaybe(
+          child: past.isEmpty
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(bottom: Gap.s),
+                  child: chips([
+                    for (final v in past.take(6))
+                      RucChip(
+                        label: v.name,
+                        selected: _visitors.any((d) => d.matches(v)),
+                        onPressed: () => _togglePast(v),
+                      ),
+                  ]),
+                ),
+        ),
+        RucColumnChanges(
+          children: [
+            for (final (i, v) in _visitors.indexed)
+              Column(
+                key: ObjectKey(v),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: Text(l10n.visitorNth(i + 1), style: t.rowMeta.copyWith(color: c.textSecondary))),
-                  RucTextButton(
-                    label: l10n.visitorRemove,
-                    onPressed: () => _remove(v),
+                  RucMaybe(
+                    child: _visitors.length < 2
+                        ? null
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, Gap.xs),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(l10n.visitorNth(i + 1),
+                                      style: t.rowMeta.copyWith(color: c.textSecondary)),
+                                ),
+                                RucTextButton(
+                                  label: l10n.visitorRemove,
+                                  onPressed: () => _remove(v),
+                                ),
+                              ],
+                            ),
+                          ),
                   ),
+                  _VisitorFields(
+                    key: _keys.putIfAbsent(v, GlobalKey.new),
+                    draft: v,
+                    flagged: flagged.contains(v),
+                    onEdited: () => _edit(() {}),
+                    onType: (type) => _edit(() => v.type = type),
+                    onPlateColor: (color) => _edit(() => v.plateColor = color),
+                  ),
+                  const SizedBox(height: Gap.s),
                 ],
               ),
-            ),
-          _VisitorFields(
-            key: _keys.putIfAbsent(v, GlobalKey.new),
-            draft: v,
-            flagged: flagged.contains(v),
-            onEdited: () => _edit(() {}),
-            onType: (type) => _edit(() => v.type = type),
-            onPlateColor: (color) => _edit(() => v.plateColor = color),
-          ),
-          const SizedBox(height: Gap.s),
-        ],
+          ],
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: Align(
@@ -590,8 +634,9 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
               ),
           ]),
         ),
-        if (_purpose == otherPurpose)
-          _Group(flagged: flagged.contains(_Spot.purpose), children: [
+        RucExpand(
+          open: _purpose == otherPurpose,
+          builder: (_) => _Group(flagged: flagged.contains(_Spot.purpose), children: [
             _Input(
               label: l10n.visitorPurposeDetail,
               controller: _detail,
@@ -599,40 +644,57 @@ class _VisitorFormPageState extends ConsumerState<VisitorFormPage> {
               onEdited: () => _edit(() {}),
             ),
           ]),
-        if (approvers != null) ...[
-          label(l10n.visitorApprover, _Spot.approvers),
-          RucAsync(
-            value: approvers,
-            onRetry: () => ref.invalidate(visitorApproversProvider),
-            data: (list) => chips([
-              for (final a in list)
-                RucChip(label: a.name, selected: _approvers.contains(a.id), onPressed: () => toggle(_approvers, a.id)),
-            ]),
-          ),
-        ],
-        if (rules.notice.isNotEmpty) ...[
-          const SizedBox(height: Gap.l),
-          RucGroupedItem(
-            first: true,
-            last: true,
-            child: RucListRow(
-              title: l10n.visitorNotice,
-              trailing: Icon(Icons.chevron_right_rounded, color: c.textTertiary),
-              onTap: () => showRucSheet<void>(
-                context: context,
-                builder: (_) => RucSheetFrame(
-                  title: l10n.visitorNotice,
+        ),
+        // 要不要审批人看校区：换了校区，整段展开或收起。
+        RucMaybe(
+          child: approvers == null
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.l),
-                      child: Text(rules.notice, style: t.body),
+                    label(l10n.visitorApprover, _Spot.approvers),
+                    RucAsync(
+                      value: approvers,
+                      onRetry: () => ref.invalidate(visitorApproversProvider),
+                      data: (list) => chips([
+                        for (final a in list)
+                          RucChip(
+                            label: a.name,
+                            selected: _approvers.contains(a.id),
+                            onPressed: () => toggle(_approvers, a.id),
+                          ),
+                      ]),
                     ),
                   ],
                 ),
-              ),
-            ),
-          ),
-        ],
+        ),
+        RucMaybe(
+          child: rules.notice.isEmpty
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: Gap.l),
+                  child: RucGroupedItem(
+                    first: true,
+                    last: true,
+                    child: RucListRow(
+                      title: l10n.visitorNotice,
+                      trailing: Icon(Icons.chevron_right_rounded, color: c.textTertiary),
+                      onTap: () => showRucSheet<void>(
+                        context: context,
+                        builder: (_) => RucSheetFrame(
+                          title: l10n.visitorNotice,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.l),
+                              child: Text(rules.notice, style: t.body),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        ),
       ],
     );
   }
@@ -776,36 +838,46 @@ class _VisitorFields extends StatelessWidget {
         keyboard: TextInputType.visiblePassword,
         formatters: [LengthLimitingTextInputFormatter(20)],
       ),
-      _Input(label: l10n.visitorPlate, controller: draft.plate, onEdited: onEdited, hint: l10n.visitorOptional),
       // 有车牌才问颜色：学校要求车牌号存在时颜色必填。
-      ValueListenableBuilder(
-        valueListenable: draft.plate,
-        builder: (context, plate, _) => plate.text.trim().isEmpty
-            ? const SizedBox.shrink()
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
-                child: Row(
-                  children: [
-                    SizedBox(width: 84, child: Text(l10n.visitorPlateColor, style: t.rowTitle)),
-                    Expanded(
-                      child: Wrap(spacing: Gap.s, runSpacing: Gap.s, children: [
-                        for (final color in PlateColor.values)
-                          RucChip(
-                            label: switch (color) {
-                              PlateColor.blue => l10n.visitorPlateBlue,
-                              PlateColor.yellow => l10n.visitorPlateYellow,
-                              PlateColor.white => l10n.visitorPlateWhite,
-                              PlateColor.black => l10n.visitorPlateBlack,
-                              PlateColor.green => l10n.visitorPlateGreen,
-                            },
-                            selected: draft.plateColor == color,
-                            onPressed: () => onPlateColor(color),
-                          ),
-                      ]),
+      Column(
+        children: [
+          _Input(label: l10n.visitorPlate, controller: draft.plate, onEdited: onEdited, hint: l10n.visitorOptional),
+          ValueListenableBuilder(
+            valueListenable: draft.plate,
+            builder: (context, plate, _) => RucExpand(
+              open: plate.text.trim().isNotEmpty,
+              builder: (_) => Column(
+                children: [
+                  const Divider(indent: Gap.l, endIndent: Gap.l),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, Gap.s),
+                    child: Row(
+                      children: [
+                        SizedBox(width: 84, child: Text(l10n.visitorPlateColor, style: t.rowTitle)),
+                        Expanded(
+                          child: Wrap(spacing: Gap.s, runSpacing: Gap.s, children: [
+                            for (final color in PlateColor.values)
+                              RucChip(
+                                label: switch (color) {
+                                  PlateColor.blue => l10n.visitorPlateBlue,
+                                  PlateColor.yellow => l10n.visitorPlateYellow,
+                                  PlateColor.white => l10n.visitorPlateWhite,
+                                  PlateColor.black => l10n.visitorPlateBlack,
+                                  PlateColor.green => l10n.visitorPlateGreen,
+                                },
+                                selected: draft.plateColor == color,
+                                onPressed: () => onPlateColor(color),
+                              ),
+                          ]),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
+            ),
+          ),
+        ],
       ),
       _Input(label: l10n.visitorUnit, controller: draft.unit, onEdited: onEdited, hint: l10n.visitorOptional),
     ]);

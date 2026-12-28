@@ -196,6 +196,7 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
     final days = _days(_schedule);
     final open = days.any((d) => HospitalHalf.values.any((h) => d.of(h)?.open ?? false));
     // 换号别时面板不跟着一高一矮。
+    final kind = _kind;
     final rows = schedules.map((s) => _days(s).length).fold(0, math.max);
     // 正在挂号时拖不走：走掉了就看不到结果。
     return PopScope(
@@ -233,40 +234,49 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
                         ],
                       ),
                     ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: rows * (_DayRow.height + Gap.s)),
-                    child: days.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 36),
-                            child: Text(
-                              l10n.hospitalNoSchedule,
-                              textAlign: TextAlign.center,
-                              style: t.body.copyWith(color: context.colors.textSecondary),
+                  // 换一种号是换了一组时段，淡入淡出，不硬切。
+                  RucSwitcher(
+                    child: ConstrainedBox(
+                      key: ValueKey(kind),
+                      constraints: BoxConstraints(minHeight: rows * (_DayRow.height + Gap.s)),
+                      child: days.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 36),
+                              child: Text(
+                                l10n.hospitalNoSchedule,
+                                textAlign: TextAlign.center,
+                                style: t.body.copyWith(color: context.colors.textSecondary),
+                              ),
+                            )
+                          : Column(
+                              children: [
+                                for (final d in days)
+                                  _DayRow(
+                                    day: d,
+                                    picked: _pick,
+                                    onPick: _booking
+                                        ? null
+                                        : (s) {
+                                            // 正在淡出的那一组不再接点击。
+                                            if (kind != _kind) return;
+                                            HapticFeedback.selectionClick();
+                                            setState(() {
+                                              _pick = s;
+                                              _time = null;
+                                            });
+                                          },
+                                  ),
+                              ],
                             ),
-                          )
-                        : Column(
-                            children: [
-                              for (final d in days)
-                                _DayRow(
-                                  day: d,
-                                  picked: _pick,
-                                  onPick: _booking
-                                      ? null
-                                      : (s) {
-                                          HapticFeedback.selectionClick();
-                                          setState(() {
-                                            _pick = s;
-                                            _time = null;
-                                          });
-                                        },
-                                ),
-                            ],
-                          ),
+                    ),
                   ),
                 ],
               ),
             ),
-            if (open) _bookBar(l10n) else _remindBar(l10n),
+            RucSwitcher(
+              alignment: Alignment.bottomCenter,
+              child: KeyedSubtree(key: ValueKey(open), child: open ? _bookBar(l10n) : _remindBar(l10n)),
+            ),
           ],
         ),
       ),
@@ -282,10 +292,7 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        RucExpand(
-          open: pick != null,
-          builder: (context) => form == null ? const SizedBox(height: _Times.height) : _times(l10n, form, time),
-        ),
+        RucMaybe(child: form == null ? null : _times(l10n, form, time)),
         _Bottom(
           // 按过才说差什么；平时空着。
           problem: pick == null && _asked,
@@ -321,11 +328,14 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
                 child: Text(l10n.hospitalNoTimes, style: context.type.body.copyWith(color: context.colors.textSecondary)),
               ),
             )
-          : _Times(
-              key: ValueKey(f.session),
-              times: f.times,
-              selected: time,
-              onPick: _booking ? null : (v) => setState(() => _time = v),
+          // 换了半天，取过的也淡入淡出，不硬切。
+          : RucSwitcher(
+              child: _Times(
+                key: ValueKey(f.session),
+                times: f.times,
+                selected: time,
+                onPick: _booking ? null : (v) => setState(() => _time = v),
+              ),
             ),
     );
   }
@@ -340,11 +350,16 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
           : alarm.at.day == now.day
               ? l10n.hospitalRemindToday
               : l10n.hospitalRemindTomorrow,
-      button: RucButton(
-        label: on ? l10n.hospitalRemindOff : l10n.hospitalRemind,
-        primary: !on,
-        muted: on,
-        onPressed: _remind,
+      // 黑键变成灰键：整个键交替，底色不会一下子跳过去。
+      button: RucSwitcher(
+        fast: true,
+        child: RucButton(
+          key: ValueKey(on),
+          label: on ? l10n.hospitalRemindOff : l10n.hospitalRemind,
+          primary: !on,
+          muted: on,
+          onPressed: _remind,
+        ),
       ),
     );
   }
@@ -370,10 +385,16 @@ class _Bottom extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
               child: Center(
-                child: Text(
-                  tip,
-                  textAlign: TextAlign.center,
-                  style: context.type.body.copyWith(color: problem ? context.colors.brand : context.colors.textSecondary),
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: Text(
+                    tip,
+                    key: ValueKey(tip),
+                    textAlign: TextAlign.center,
+                    style:
+                        context.type.body.copyWith(color: problem ? context.colors.brand : context.colors.textSecondary),
+                  ),
                 ),
               ),
             ),
@@ -447,11 +468,6 @@ class _Slot extends StatelessWidget {
     final t = context.type;
     final open = session.open;
     final half = halfName(l10n, session.half);
-    final ink = !open
-        ? c.textTertiary
-        : selected
-            ? c.available
-            : c.onAvailable;
     return Semantics(
       button: true,
       enabled: open,
@@ -462,35 +478,39 @@ class _Slot extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: open && onTap != null ? () => onTap!(session) : null,
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
-            constraints: const BoxConstraints(minHeight: _DayRow.height),
-            alignment: Alignment.center,
-            decoration: ShapeDecoration(
-              color: !open
-                  ? c.available.withValues(alpha: 0)
-                  : selected
-                      ? c.onAvailable
-                      : c.available,
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(Radii.control),
-                side: open ? BorderSide.none : BorderSide(color: c.border, width: 1.5),
-              ),
-            ),
-            child: Text.rich(
-              TextSpan(
-                text: open ? half : l10n.hospitalFull(half),
-                children: [
-                  if (open && session.left <= _few)
-                    TextSpan(
-                      text: '  ${l10n.hospitalLeft(session.left)}',
-                      style: t.rowMeta.copyWith(color: ink),
-                    ),
-                ],
-              ),
-              maxLines: 1,
-              style: open ? t.button.copyWith(color: ink) : t.rowTitle.copyWith(color: ink),
-            ),
+          // 底色与字色一起变过去。
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: selected ? 1 : 0),
+            duration: Motion.press,
+            curve: Motion.pressCurve,
+            builder: (context, on, _) {
+              final ink = open ? Color.lerp(c.onAvailable, c.available, on)! : c.textTertiary;
+              return Container(
+                constraints: const BoxConstraints(minHeight: _DayRow.height),
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(
+                  color: open ? Color.lerp(c.available, c.onAvailable, on) : null,
+                  shape: RoundedSuperellipseBorder(
+                    borderRadius: BorderRadius.circular(Radii.control),
+                    side: open ? BorderSide.none : BorderSide(color: c.border, width: 1.5),
+                  ),
+                ),
+                child: Text.rich(
+                  TextSpan(
+                    text: open ? half : l10n.hospitalFull(half),
+                    children: [
+                      if (open && session.left <= _few)
+                        TextSpan(
+                          text: '  ${l10n.hospitalLeft(session.left)}',
+                          style: t.rowMeta.copyWith(color: ink),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  style: open ? t.button.copyWith(color: ink) : t.rowTitle.copyWith(color: ink),
+                ),
+              );
+            },
           ),
         ),
       ),
@@ -534,12 +554,26 @@ class _Times extends StatelessWidget {
                       unawaited(Scrollable.ensureVisible(context,
                           alignment: 0.5, duration: Motion.of(context, Motion.enter), curve: Motion.enterCurve));
                     },
-              child: AnimatedContainer(
-                duration: Motion.of(context, Motion.press),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                alignment: Alignment.center,
-                decoration: ShapeDecoration(color: on ? c.onAvailable : c.surfaceMuted, shape: rucShape(Radii.control)),
-                child: Text(clockText(time.start), style: t.figureS.copyWith(color: on ? c.available : null)),
+              child: RucPressScale(
+                enabled: onPick != null,
+                scale: 0.97,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: on ? 1 : 0),
+                  duration: Motion.press,
+                  curve: Motion.pressCurve,
+                  builder: (context, f, _) => Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(
+                      color: Color.lerp(c.surfaceMuted, c.onAvailable, f),
+                      shape: rucShape(Radii.control),
+                    ),
+                    child: Text(
+                      clockText(time.start),
+                      style: t.figureS.copyWith(color: Color.lerp(t.figureS.color ?? c.textPrimary, c.available, f)),
+                    ),
+                  ),
+                ),
               ),
             ),
           );

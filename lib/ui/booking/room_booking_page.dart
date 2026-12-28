@@ -23,6 +23,7 @@ import '../failure.dart';
 import '../school_action.dart';
 import '../format.dart';
 import '../browser/browser.dart';
+import 'change_parts.dart';
 import 'my_reservations_page.dart';
 import 'room_timeline.dart';
 import 'slot_picker.dart';
@@ -133,32 +134,30 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
 
-    final form = _form;
     return PopScope(
       // 下单到一半离开，就不知道约没约上。
       canPop: !_submitting,
       child: Scaffold(
-        body: form.showsValue &&
-                !form.requireValue.extraFields
-                    .any((f) => f.kind == ExtraFieldKind.unsupported)
-            ? _body(context, form.requireValue)
-            : RucPage(
-                title: widget.room.name,
-                children: [
-                  RucAsync(
-                    value: form,
-                    onRetry: _load,
-                    // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。
-                    // 直接说清楚并指去网页，而不是让人选完时段才在提交时撞上一个
-                    // 看不懂的错。
-                    data: (_) => RucMessage(
+        body: RucAsyncPage(
+          title: widget.room.name,
+          value: _form,
+          onRetry: _load,
+          data: (form) => form.extraFields.any((f) => f.kind == ExtraFieldKind.unsupported)
+              // 这间房要填的东西里有本客户端渲染不了的（下拉、多选之类）。
+              // 直接说清楚并指去网页，而不是让人选完时段才在提交时撞上一个
+              // 看不懂的错。
+              ? RucPage(
+                  title: widget.room.name,
+                  children: [
+                    RucMessage(
                       text: l10n.bookingNeedsWeb,
                       actionLabel: l10n.bookingOpenInWeb,
                       onAction: _openWeb,
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                )
+              : _body(context, form),
+        ),
       ),
     );
   }
@@ -220,10 +219,14 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
                 selection: selection,
                 onChanged: (range) => setState(() => _selection = range),
               ),
-              if (problem != null) ...[
-                const SizedBox(height: Gap.m),
-                Text(problem, style: t.body.copyWith(color: c.warning)),
-              ],
+              RucMaybe(
+                child: problem == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(top: Gap.m),
+                        child: Text(problem, style: t.body.copyWith(color: c.warning)),
+                      ),
+              ),
             ],
           ),
         )),
@@ -335,34 +338,50 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         if (policy.minUsers > 1)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-            child: Text(
-              l10n.bookingHeadcount(
-                  headcount, policy.minUsers, policy.maxUsers),
-              style: t.rowMeta.copyWith(
-                color: headcount < policy.minUsers ? c.warning : c.textTertiary,
+            child: RucSwitcher(
+              fast: true,
+              alignment: Alignment.topLeft,
+              child: Text(
+                l10n.bookingHeadcount(
+                    headcount, policy.minUsers, policy.maxUsers),
+                key: ValueKey(headcount),
+                style: t.rowMeta.copyWith(
+                  color: headcount < policy.minUsers ? c.warning : c.textTertiary,
+                ),
               ),
             ),
           ),
-        if (invited.isNotEmpty || _people.adding.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-            child: Wrap(
-              spacing: Gap.s,
-              runSpacing: Gap.s,
-              children: [
-                for (final user in invited)
-                  RucChip(
-                    label: '${user.fullName} ×',
-                    selected: true,
-                    onPressed: () => _people.remove(user),
+        RucMaybe(
+          child: invited.isEmpty && _people.adding.isEmpty
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                  child: WrapChanges(
+                    children: [
+                      for (final user in invited) _companion(user, adding: false),
+                      for (final user in _people.adding) _companion(user, adding: true),
+                    ],
                   ),
-                for (final user in _people.adding) _AddingChip(name: user.fullName),
-              ],
-            ),
-          ),
+                ),
+        ),
       ],
     );
   }
+
+  /// 同行的一位。换到标识以后，转圈的那块原地变成可以去掉的。
+  Widget _companion(BookingUser user, {required bool adding}) => RucSwitcher(
+        key: ValueKey(user.username),
+        fast: true,
+        resize: true,
+        alignment: Alignment.centerLeft,
+        child: KeyedSubtree(
+          key: ValueKey(adding),
+          child: adding
+              ? _AddingChip(name: user.fullName)
+              : RucChip(label: '${user.fullName} ×', selected: true, onPressed: () => _people.remove(user)),
+        ),
+      );
 
   /// 选人的面板。点一个加一个，面板不关：约一间房常常要加好几位。
   Future<void> _pickInvitees() => showRucSheet<void>(
@@ -428,15 +447,7 @@ class _RoomBookingPageState extends ConsumerState<RoomBookingPage> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (gap != null && _asked)
-            Padding(
-              padding: const EdgeInsets.only(bottom: Gap.s),
-              child: Text(
-                gap.text,
-                style: context.type.rowMeta.copyWith(color: context.colors.brand),
-                textAlign: TextAlign.center,
-              ),
-            ),
+          FormHint(_asked ? gap?.text : null),
           RucButton(
             label: l10n.bookingSubmit,
             primary: true,
@@ -666,7 +677,7 @@ class _InviteSheetState extends ConsumerState<_InviteSheet> {
         label: user.fullName,
         meta: user.username,
         selected: widget.people.isInvited(user),
-        trailing: widget.people.isAdding(user) ? const RucSpinner(size: 18) : null,
+        trailing: widget.people.isAdding(user) ? const RucDelayedSpinner(delay: Duration.zero) : null,
         onTap: () => widget.onToggle(user),
       );
 
@@ -699,35 +710,41 @@ class _InviteSheetState extends ConsumerState<_InviteSheet> {
           ),
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 320),
-            child: sent.isEmpty
-                ? recent.isEmpty
-                    ? RucMessage(text: l10n.bookingInvitePrompt)
-                    : ListView(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                        children: [
-                          RucSheetGroup(
-                            label: l10n.bookingRecentCompanions,
-                            children: [for (final user in recent) _person(user)],
-                          ),
-                        ],
-                      )
-                : RucAsync(
-                    value: ref.watch(userSearchProvider((widget.site, sent))),
-                    onRetry: () => ref.invalidate(userSearchProvider((widget.site, sent))),
-                    data: (users) => users.isEmpty
-                        ? RucMessage(text: l10n.bookingInviteEmpty)
-                        : ListView.builder(
+            // 最近同行人与搜索结果之间淡入淡出；面板跟着变高变矮由 [RucSheetFrame] 管。
+            child: RucSwitcher(
+              child: KeyedSubtree(
+                key: ValueKey(sent.isEmpty),
+                child: sent.isEmpty
+                    ? recent.isEmpty
+                        ? RucMessage(text: l10n.bookingInvitePrompt)
+                        : ListView(
                             shrinkWrap: true,
-                            padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
-                            itemCount: users.length,
-                            itemBuilder: (context, i) => RucSheetGroupItem(
-                              first: i == 0,
-                              last: i == users.length - 1,
-                              child: _person(users[i]),
-                            ),
-                          ),
-                  ),
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                            children: [
+                              RucSheetGroup(
+                                label: l10n.bookingRecentCompanions,
+                                children: [for (final user in recent) _person(user)],
+                              ),
+                            ],
+                          )
+                    : RucAsync(
+                        value: ref.watch(userSearchProvider((widget.site, sent))),
+                        onRetry: () => ref.invalidate(userSearchProvider((widget.site, sent))),
+                        data: (users) => users.isEmpty
+                            ? RucMessage(text: l10n.bookingInviteEmpty)
+                            : ListView.builder(
+                                shrinkWrap: true,
+                                padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.m),
+                                itemCount: users.length,
+                                itemBuilder: (context, i) => RucSheetGroupItem(
+                                  first: i == 0,
+                                  last: i == users.length - 1,
+                                  child: _person(users[i]),
+                                ),
+                              ),
+                      ),
+              ),
+            ),
           ),
         ],
       ),

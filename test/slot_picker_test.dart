@@ -176,4 +176,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(host().selection, r(10, 11));
   });
+
+  testWidgets('拖动时深色块跟着手指，松手滑到选中的整格上', (tester) async {
+    await _show(tester, _Host(_day(const [(8, 9), (12, 14), (19, 22)]), _policy()));
+    await tester.pumpAndSettle();
+    final bar = tester.getRect(find.byType(FreeBlock).first);
+    await tester.tapAt(Offset((14.2 - 8) / 14 * 700, bar.center.dy));
+    await tester.pumpAndSettle();
+    final pill = find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Pill');
+    // 放大到 13:30–19:30，一小时 116.7。末端拖到 17:10，选中的是 17:00。
+    const hour = 700 / 6;
+    final from = Offset((14.95 - 13.5) * hour, bar.center.dy);
+    final start = tester.getRect(pill).right;
+    final drag = await tester.startGesture(from);
+    await drag.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await drag.moveTo(from + const Offset(2 * hour + hour / 6, 0));
+    await tester.pump();
+    expect((tester.state(find.byType(_Host)) as _HostState).selection, r(14, 17));
+    expect(tester.getRect(pill).right, closeTo(start + 2 * hour + hour / 6, 0.5));
+
+    await drag.up();
+    await tester.pump();
+    expect(tester.getRect(pill).right, greaterThan(start + 2 * hour + 1));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(pill).right, closeTo(start + 2 * hour, 0.5));
+  });
 }

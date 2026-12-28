@@ -14,6 +14,7 @@ import '../../plugins/points.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import '../format.dart';
 import 'repair_common.dart';
@@ -57,12 +58,17 @@ class RepairPage extends ConsumerWidget {
         onRefresh: () => ref.refresh(repairTicketsProvider.future),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          RucExpand(
-            open: open.isNotEmpty,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(bottom: Gap.xs),
-              child: _OpenTickets(tickets: open),
-            ),
+          RucMaybe(
+            child: open.isEmpty
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.xs),
+                    // 从几单变成一单（或反过来）换了版式，淡入淡出，下面的跟着让位。
+                    child: RucSwitcher(
+                      resize: true,
+                      child: _OpenTickets(key: ValueKey(open.length == 1), tickets: open),
+                    ),
+                  ),
           ),
           _Label(l10n.repairOnline),
           const _Kinds(),
@@ -99,7 +105,7 @@ class _Label extends StatelessWidget {
 
 /// 没办完的报修，一单一张。不止一单时横滑，右边露出下一张的边，下面有页点。
 class _OpenTickets extends StatefulWidget {
-  const _OpenTickets({required this.tickets});
+  const _OpenTickets({super.key, required this.tickets});
 
   final List<RepairTicket> tickets;
 
@@ -177,7 +183,7 @@ class _Dots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: Motion.enter,
+            duration: Motion.of(context, Motion.enter),
             curve: Motion.enterCurve,
             margin: const EdgeInsets.symmetric(horizontal: 3),
             width: i == current ? 16 : 6,
@@ -223,6 +229,7 @@ class _OpenCard extends ConsumerWidget {
     final headline = ref.watch(repairDetailProvider(ticket)).value?.headline;
     final returned = ticket.state == RepairState.returned;
     return RucPressScale(
+      scale: 0.97,
       child: Material(
         color: c.surface,
         shape: rucShape(Radii.card),
@@ -239,6 +246,7 @@ class _OpenCard extends ConsumerWidget {
                 item.withAfterTitle(
                   RucSwitcher(
                     fast: true,
+                    alignment: Alignment.topLeft,
                     child: Text(
                       headline ?? repairFormTitle(l10n, ticket.kind),
                       key: ValueKey(headline),
@@ -251,12 +259,18 @@ class _OpenCard extends ConsumerWidget {
                 const SizedBox(height: Gap.m),
                 Row(
                   children: [
-                    if (returned)
-                      Icon(Icons.undo_rounded, size: 16, color: c.textSecondary)
-                    else
-                      const RepairPulse(),
+                    RucSwitcher(
+                      fast: true,
+                      child: returned
+                          ? Icon(key: const ValueKey(true), Icons.undo_rounded, size: 16, color: c.textSecondary)
+                          : const RepairPulse(key: ValueKey(false)),
+                    ),
                     const SizedBox(width: Gap.xs + 2),
-                    Text(repairStateLabel(l10n, ticket.state), style: t.button),
+                    RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerLeft,
+                      child: Text(repairStateLabel(l10n, ticket.state), key: ValueKey(ticket.state), style: t.button),
+                    ),
                     // 卡片高度是定死的，应用加的和这一行并排，超出的裁掉。
                     Expanded(
                       child: !item.added.containsKey(ItemPlace.belowInfo)
@@ -301,6 +315,7 @@ class _Kinds extends StatelessWidget {
             if (i > 0) const SizedBox(width: Gap.s + 2),
             Expanded(
               child: RucPressScale(
+                scale: 0.97,
                 child: Material(
                   color: c.surface,
                   shape: rucShape(Radii.card),
@@ -423,14 +438,18 @@ class _Mine extends StatelessWidget {
       for (final MapEntry(key: kind, value: values) in drafts.entries) _DraftRow(kind: kind, values: values),
       for (final t in tickets) _TicketRow(ticket: t),
     ];
-    if (rows.isEmpty) return RucMessage(text: l10n.repairMineEmpty);
-    return RucMenuFocus(
-      child: Column(
-        children: [
-          for (final (i, row) in rows.indexed)
-            RucGroupedItem(first: i == 0, last: i == rows.length - 1, child: row),
-        ],
-      ),
+    final keys = distinctKeys([...drafts.keys, for (final t in tickets) t.processId]);
+    return RucSwitcher(
+      child: rows.isEmpty
+          ? RucMessage(text: l10n.repairMineEmpty)
+          : RucMenuFocus(
+              child: RucColumnChanges(
+                children: [
+                  for (final (i, row) in rows.indexed)
+                    RucGroupedItem(key: keys[i], first: i == 0, last: i == rows.length - 1, child: row),
+                ],
+              ),
+            ),
     );
   }
 }
@@ -471,11 +490,17 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (Text(
-                    title,
-                    style: item?.title(t.rowTitle) ?? t.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // 先写表名，取到报修的内容再换成那一句。
+                  if (RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.topLeft,
+                    child: Text(
+                      title,
+                      key: ValueKey(title),
+                      style: item?.title(t.rowTitle) ?? t.rowTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ) case final name)
                     item?.withAfterTitle(name) ?? name,
                   const SizedBox(height: 2),

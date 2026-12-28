@@ -14,6 +14,7 @@ import '../../l10n/l10n.dart';
 import '../../state/hospital.dart';
 import '../../systems/hospital/hospital.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import '../format.dart';
 import 'booking_sheet.dart';
@@ -109,7 +110,8 @@ class _HospitalPageState extends ConsumerState<HospitalPage> {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            child: _Tabs(
+            child: RucSegmented(
+              expanded: true,
               labels: [l10n.hospitalRegister, l10n.hospitalRecords],
               selected: _records ? 1 : 0,
               onChanged: (i) => setState(() => _records = i == 1),
@@ -160,55 +162,6 @@ class NoPatientMessage extends StatelessWidget {
   }
 }
 
-/// 整行的两段切换，与预约页的日期条是同一种样子。
-class _Tabs extends StatelessWidget {
-  const _Tabs({required this.labels, required this.selected, required this.onChanged});
-
-  final List<String> labels;
-  final int selected;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    return Container(
-      padding: const EdgeInsets.all(Gap.xs),
-      decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
-      child: Row(
-        children: [
-          for (final (i, label) in labels.indexed)
-            Expanded(
-              child: Semantics(
-                selected: i == selected,
-                button: true,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: i == selected ? null : () => onChanged(i),
-                  child: AnimatedContainer(
-                    duration: Motion.of(context, Motion.press),
-                    height: 44,
-                    alignment: Alignment.center,
-                    decoration: ShapeDecoration(
-                      color: i == selected ? c.textPrimary : c.textPrimary.withValues(alpha: 0),
-                      shape: rucShape(Radii.concentric(Radii.card, Gap.xs)),
-                    ),
-                    child: Text(
-                      label,
-                      style: i == selected
-                          ? t.button.copyWith(color: c.surface)
-                          : t.rowTitle.copyWith(color: c.textSecondary),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// 还没就诊的号：最近的一条是反色的主角卡，再有的排成普通行。没有就不占地方。
 class _MyBookings extends ConsumerStatefulWidget {
   const _MyBookings();
@@ -224,18 +177,26 @@ class _MyBookingsState extends ConsumerState<_MyBookings> {
   @override
   Widget build(BuildContext context) {
     final value = ref.watch(hospitalBookingsProvider);
-    if (value.hasError && !value.isLoading && !value.showsValue) {
-      return value.error is HospitalNoPatient
-          ? const NoPatientMessage()
-          // 号源也没取到时只说一遍，由下面的总表说。
-          : ref.watch(hospitalBoardProvider).showsValue
-              ? RucAsync(
-                  value: value,
-                  onRetry: () => ref.invalidate(hospitalBookingsProvider),
-                  data: (_) => const SizedBox.shrink(),
-                )
-              : const SizedBox.shrink();
-    }
+    final failed = value.hasError && !value.isLoading && !value.showsValue;
+    // 取不到与取到了之间淡入淡出，下面的总表滑过去让位。
+    return RucSwitcher(
+      resize: true,
+      child: KeyedSubtree(key: ValueKey(failed), child: failed ? _failure(value) : _coming(value)),
+    );
+  }
+
+  Widget _failure(AsyncValue<List<HospitalBooking>> value) => value.error is HospitalNoPatient
+      ? const NoPatientMessage()
+      // 号源也没取到时只说一遍，由下面的总表说。
+      : ref.watch(hospitalBoardProvider).showsValue
+          ? RucAsync(
+              value: value,
+              onRetry: () => ref.invalidate(hospitalBookingsProvider),
+              data: (_) => const SizedBox.shrink(),
+            )
+          : const SizedBox.shrink();
+
+  Widget _coming(AsyncValue<List<HospitalBooking>> value) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final coming = [
@@ -243,6 +204,9 @@ class _MyBookingsState extends ConsumerState<_MyBookings> {
         if (b.active && !b.day.isBefore(today)) b,
     ]..sort((a, b) => a.start.compareTo(b.start));
     if (coming.isNotEmpty) _shown = coming;
+    final first = _shown.firstOrNull;
+    final rest = _shown.skip(1).toList();
+    final keys = distinctKeys(rest.map(_idOf));
     return RucExpand(
       open: coming.isNotEmpty,
       builder: (context) => Padding(
@@ -250,26 +214,35 @@ class _MyBookingsState extends ConsumerState<_MyBookings> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _NextBooking(booking: _shown.first, today: today),
-            if (_shown.length > 1) ...[
-              const SizedBox(height: Gap.m - 2),
-              Material(
-                color: context.colors.surface,
-                shape: rucShape(Radii.card),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  children: [
-                    for (final b in _shown.skip(1))
-                      RucListRow(
-                        title: b.department,
-                        meta: L10n.of(context).agendaDayTime(
-                            formatDate(L10n.of(context), b.start), DateFormat.Hm().format(b.start)),
-                        onTap: () => BookingSheet.open(context, b),
+            // 最近的那个取消了，下一个顶上来：大卡里换一条，不是整块消失再出现。
+            RucSwitcher(
+              resize: true,
+              child: _NextBooking(key: ValueKey(_idOf(first!)), booking: first, today: today),
+            ),
+            RucMaybe(
+              child: rest.isEmpty
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(top: Gap.m - 2),
+                      child: Material(
+                        color: context.colors.surface,
+                        shape: rucShape(Radii.card),
+                        clipBehavior: Clip.antiAlias,
+                        child: RucColumnChanges(
+                          children: [
+                            for (final (i, b) in rest.indexed)
+                              RucListRow(
+                                key: keys[i],
+                                title: b.department,
+                                meta: L10n.of(context).agendaDayTime(
+                                    formatDate(L10n.of(context), b.start), DateFormat.Hm().format(b.start)),
+                                onTap: () => BookingSheet.open(context, b),
+                              ),
+                          ],
+                        ),
                       ),
-                  ],
-                ),
-              ),
-            ],
+                    ),
+            ),
           ],
         ),
       ),
@@ -277,8 +250,11 @@ class _MyBookingsState extends ConsumerState<_MyBookings> {
   }
 }
 
+/// 一个号是哪一个：学校没给编号，科室加时间就分得开。
+Object _idOf(HospitalBooking b) => (b.department, b.start);
+
 class _NextBooking extends StatelessWidget {
-  const _NextBooking({required this.booking, required this.today});
+  const _NextBooking({super.key, required this.booking, required this.today});
 
   final HospitalBooking booking;
   final DateTime today;

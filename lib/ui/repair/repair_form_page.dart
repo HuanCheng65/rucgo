@@ -17,6 +17,7 @@ import '../../state/repair.dart';
 import '../../state/smartcard.dart';
 import '../../systems/repair/repair.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import '../card/electricity_page.dart' show dormLabel;
 import '../failure.dart';
@@ -190,6 +191,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     final uploading = _uploading.values.any((n) => n > 0);
     final complete = missingFields(form, _values).isEmpty && !uploading;
     final problem = _missing ?? (_submittedEarly && uploading ? l10n.repairPhotosUploading : null);
+    final note = problem ?? (form.department.isEmpty ? null : l10n.repairOfficeHours(form.department));
 
     return RucPage(
       title: repairFormTitle(l10n, widget.kind),
@@ -202,20 +204,23 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 平时写受理时间；按过提交、还有没填的，换成还差哪几项。
-            if (problem != null || form.department.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: Gap.s + 2),
-                child: RucSwitcher(
-                  fast: true,
-                  alignment: Alignment.center,
-                  child: Text(
-                    problem ?? l10n.repairOfficeHours(form.department),
-                    key: ValueKey(problem),
-                    style: t.rowMeta.copyWith(color: problem == null ? c.textTertiary : c.brand),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
+            RucMaybe(
+              child: note == null
+                  ? null
+                  : Padding(
+                      padding: const EdgeInsets.only(bottom: Gap.s + 2),
+                      child: RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: Text(
+                          note,
+                          key: ValueKey(problem),
+                          style: t.rowMeta.copyWith(color: problem == null ? c.textTertiary : c.brand),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+            ),
             // 没填完也能按：按了才知道还差什么。所以不交 null 给按钮。
             RucButton(
               label: l10n.repairSubmit,
@@ -297,11 +302,10 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
   Widget _suggestions(List<String> items, void Function(String) onTap) => Container(
         width: double.infinity,
         padding: const EdgeInsets.only(top: Gap.s),
-        child: Wrap(
-          spacing: Gap.s,
-          runSpacing: Gap.s,
+        child: WrapChanges(
           children: [
-            for (final item in items) RucChip(label: item, muted: true, selected: false, onPressed: () => onTap(item)),
+            for (final item in items)
+              RucChip(key: ValueKey(item), label: item, muted: true, selected: false, onPressed: () => onTap(item)),
           ],
         ),
       );
@@ -322,7 +326,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         input,
-        if (places.isNotEmpty) _suggestions(places.toList(), (p) => _fill(field, p)),
+        RucMaybe(child: places.isEmpty ? null : _suggestions(places.toList(), (p) => _fill(field, p))),
       ],
     );
   }
@@ -341,13 +345,20 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           maxLines: null,
           keyboardType: TextInputType.multiline,
         ),
-        RucExpand(
-          open: phrases.isNotEmpty,
-          builder: (_) => _suggestions(phrases, (p) {
-            // 接在已写的后面，用逗号隔开。
-            final before = _values.textOf(field).replaceAll(RegExp(r'[，。,.\s]+$'), '');
-            _fill(field, before.isEmpty ? p : '$before，$p');
-          }),
+        RucMaybe(
+          child: phrases.isEmpty
+              ? null
+              // 换了类型是换了一组说法，淡入淡出，不逐个收放。
+              : RucSwitcher(
+                  child: KeyedSubtree(
+                    key: ValueKey(_values.textOf(choice!)),
+                    child: _suggestions(phrases.toSet().toList(), (p) {
+                      // 接在已写的后面，用逗号隔开。
+                      final before = _values.textOf(field).replaceAll(RegExp(r'[，。,.\s]+$'), '');
+                      _fill(field, before.isEmpty ? p : '$before，$p');
+                    }),
+                  ),
+                ),
         ),
       ],
     );
@@ -400,16 +411,21 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
               onTap: pick,
             ),
             // 多半是刚坏就来报：不用选两次。
-            if (value == null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-                child: RucChip(
-                  label: l10n.repairNow,
-                  muted: true,
-                  selected: false,
-                  onPressed: () => _fill(field, formatRepairTime(DateTime.now())),
-                ),
-              ),
+            RucMaybe(
+              child: value != null
+                  ? null
+                  : Container(
+                      width: double.infinity,
+                      alignment: Alignment.centerLeft,
+                      padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                      child: RucChip(
+                        label: l10n.repairNow,
+                        muted: true,
+                        selected: false,
+                        onPressed: () => _fill(field, formatRepairTime(DateTime.now())),
+                      ),
+                    ),
+            ),
           ],
         ),
       ),
@@ -470,10 +486,11 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
             AnimatedContainer(
               key: _key(f),
               duration: Motion.enter,
+              curve: Motion.enterCurve,
               decoration: ShapeDecoration(
                 shape: RoundedSuperellipseBorder(
                   borderRadius: BorderRadius.circular(Radii.card),
-                  side: BorderSide(color: _flagged.contains(f.name) ? c.brand : Colors.transparent, width: 2),
+                  side: BorderSide(color: c.brand.withValues(alpha: _flagged.contains(f.name) ? 1 : 0), width: 2),
                 ),
               ),
               padding: const EdgeInsets.symmetric(horizontal: Gap.l),
@@ -506,7 +523,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     final target = _keys[name]?.currentContext;
     if (target == null) return;
     Scrollable.ensureVisible(target,
-        alignment: 0.2, duration: Motion.reduced(context) ? Duration.zero : Motion.page, curve: Motion.pageCurve);
+        alignment: 0.2, duration: Motion.of(context, Motion.page), curve: Motion.pageCurve);
   }
 
   Future<void> _submit(RepairSetup setup) async {

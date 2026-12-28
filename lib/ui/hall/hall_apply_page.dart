@@ -28,6 +28,7 @@ import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../failure.dart';
 import '../school_action.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import 'guide_view.dart';
 import 'hall_applications_page.dart';
@@ -54,48 +55,55 @@ class HallApplyPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = hallLaunchProvider((matter: matter, reserveId: reserveId));
     final value = ref.watch(provider);
-    // 分步骤的事项，这一步交上去了、下一步没取到：如实说，重试只取下一步。
-    if (value.error case HallNextStepFailed(:final cause) when !value.isLoading) {
-      return Scaffold(
-        body: _Unsupported(
-          matter: matter,
-          note: L10n.of(context).hallNextStepFailed,
-          failure: cause,
-          onRetry: ref.read(provider.notifier).loadNext,
-          // 登录好了自己接着取，见 HallLaunchState.build。
-          onSignIn: cause is SessionExpired ? () => signIn(context, ref, cause.system) : null,
-        ),
-      );
-    }
     // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
     // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
-    if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
-      return Scaffold(
-        body: _Unsupported(matter: matter, failure: value.error, onRetry: () => ref.invalidate(provider)),
-      );
-    }
-    return Scaffold(
-      body: RucAsyncPage(
-        title: matter.name,
-        longTitle: true,
-        value: value,
-        onRetry: () => ref.invalidate(provider),
-        data: (launch) {
-          final blockers = _blockers(launch);
-          if (blockers.isNotEmpty) {
-            debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
-            return _Unsupported(matter: matter);
-          }
-          return _DraftGate(
-            // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
-            // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
-            key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
+    final failed = value.hasError && !value.isLoading;
+    final (Object kind, Widget body) = switch (value.error) {
+      // 分步骤的事项，这一步交上去了、下一步没取到：如实说，重试只取下一步。
+      HallNextStepFailed(:final cause) when failed => (
+          #next,
+          _Unsupported(
             matter: matter,
-            launch: launch,
-            prefill: prefill,
-          );
-        },
-      ),
+            note: L10n.of(context).hallNextStepFailed,
+            failure: cause,
+            onRetry: ref.read(provider.notifier).loadNext,
+            // 登录好了自己接着取，见 HallLaunchState.build。
+            onSignIn: cause is SessionExpired ? () => signIn(context, ref, cause.system) : null,
+          ),
+        ),
+      final Object error when failed && error is! SessionExpired => (
+          #failed,
+          _Unsupported(matter: matter, failure: error, onRetry: () => ref.invalidate(provider)),
+        ),
+      _ => (
+          #form,
+          RucAsyncPage(
+            title: matter.name,
+            longTitle: true,
+            value: value,
+            onRetry: () => ref.invalidate(provider),
+            data: _launched,
+          ),
+        ),
+    };
+    return Scaffold(body: RucSwitcher(child: KeyedSubtree(key: ValueKey(kind), child: body)));
+  }
+
+  Widget _launched(HallLaunch launch) {
+    final blockers = _blockers(launch);
+    if (blockers.isNotEmpty) debugPrint('办事大厅 ${matter.id} 转网页：$blockers');
+    // 交了一步换到下一步，也是整页淡入淡出。
+    return RucSwitcher(
+      child: blockers.isNotEmpty
+          ? _Unsupported(matter: matter)
+          : _DraftGate(
+              // 换了一步就是另一组表：草稿、引擎、须知都重新来。键要按值相等：列表按
+              // 身份比较，放进键里会让每次重建都当成换了表，须知重弹、已填的丢掉。
+              key: ValueKey('${launch.step}:${[for (final f in launch.forms) (f.form as HallForm).id].join(',')}'),
+              matter: matter,
+              launch: launch,
+              prefill: prefill,
+            ),
     );
   }
 
@@ -110,7 +118,7 @@ class HallApplyPage extends ConsumerWidget {
 }
 
 class _Unsupported extends StatelessWidget {
-  const _Unsupported({required this.matter, this.failure, this.onRetry, this.note, this.onSignIn});
+  const _Unsupported({super.key, required this.matter, this.failure, this.onRetry, this.note, this.onSignIn});
 
   final HallFormMatter matter;
 
@@ -206,19 +214,31 @@ class _DraftGate extends ConsumerWidget {
   final Map<String, Object?> prefill;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => switch (ref.watch(hallDraftProvider(launch))) {
-        // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
-        AsyncValue(:final error?) =>
-          RucPage(title: matter.name, longTitle: true, children: [RucFailure(error: error)]),
-        AsyncValue(value: final slot?) => _Filling(
-            matter: matter,
-            launch: launch,
-            forms: [for (final f in launch.forms) f.form as HallForm],
-            slot: slot,
-            prefill: prefill,
-          ),
-        _ => RucPage(title: matter.name, longTitle: true, children: [RucMessage.loading()]),
-      };
+  Widget build(BuildContext context, WidgetRef ref) => RucSwitcher(
+        child: switch (ref.watch(hallDraftProvider(launch))) {
+          // 引擎脚本读不出来是打包出了错，不是用户能处理的，照常报错。
+          AsyncValue(:final error?) => RucPage(
+              key: const ValueKey(#error),
+              title: matter.name,
+              longTitle: true,
+              children: [RucFailure(error: error)],
+            ),
+          AsyncValue(value: final slot?) => _Filling(
+              key: const ValueKey(#form),
+              matter: matter,
+              launch: launch,
+              forms: [for (final f in launch.forms) f.form as HallForm],
+              slot: slot,
+              prefill: prefill,
+            ),
+          _ => RucPage(
+              key: const ValueKey(#loading),
+              title: matter.name,
+              longTitle: true,
+              children: [RucMessage.loading()],
+            ),
+        },
+      );
 }
 
 /// 流水号被占用，换新号没换成：这次没交上去。
@@ -229,7 +249,7 @@ class _SerialRenewFailed implements Exception {
 }
 
 class _Filling extends ConsumerStatefulWidget {
-  const _Filling({required this.matter, required this.launch, required this.forms, required this.slot, required this.prefill});
+  const _Filling({super.key, required this.matter, required this.launch, required this.forms, required this.slot, required this.prefill});
 
   final HallFormMatter matter;
   final HallLaunch launch;
@@ -273,7 +293,7 @@ class _FillingState extends ConsumerState<_Filling> {
   /// 附件还没传完就按了提交：提交键上方说明在等什么，传完自己消失。
   bool _submittedEarly = false;
 
-  /// 已经交上去：离开时不再存草稿。
+  /// 这一步已经交上去、存过了：离开时不再存草稿。换到另一步时这一页还在淡出，也不存。
   bool _done = false;
 
   /// 草稿里有内容填回去了：表单顶上写一句。不用提示条，那会盖住提交键。
@@ -597,6 +617,7 @@ class _FillingState extends ConsumerState<_Filling> {
       // 刚才的改动引出了数据源：等它填回来再存，不存半截的表。
       if (_fetching || _unfetched.isNotEmpty) return;
       await launch.back(payload);
+      _done = true;
     });
     if (!mounted) return;
     setState(() => _submitting = false);
@@ -690,7 +711,9 @@ class _FillingState extends ConsumerState<_Filling> {
 
     switch (result) {
       // 换成了下一步（或说明下一步没取到）：本页随之换掉。
-      case AsyncData(value: (HallSubmitOutcome.nextStep, _)) || AsyncError(error: ActionDeclined()):
+      case AsyncData(value: (HallSubmitOutcome.nextStep, _)):
+        _done = true;
+      case AsyncError(error: ActionDeclined()):
         break;
       case AsyncData(value: (HallSubmitOutcome.done, final record)):
         // 已经交上去了，记不下不能说提交失败：不等它，出错交给 Zone 的错误处理报出来。
@@ -752,22 +775,26 @@ class _FillingState extends ConsumerState<_Filling> {
     final l10n = L10n.of(context);
     if (_engineFailure case final Object failure) return _Unsupported(matter: widget.matter, failure: failure);
     // 规则碰到了替身之外的东西：照网页算不出一样的结果，整个事项交给网页。
-    if (_draft.violations.isNotEmpty) {
-      // 原因不给用户看（那是实现细节），写进系统日志，排查时 `adb logcat -s flutter`。
-      if (!_loggedViolations) {
-        _loggedViolations = true;
-        debugPrint('办事大厅 ${widget.launch.appId} 转网页：规则违规 ${_draft.violations}');
-      }
-      return _Unsupported(matter: widget.matter);
+    final broken = _draft.violations.isNotEmpty;
+    // 原因不给用户看（那是实现细节），写进系统日志，排查时 `adb logcat -s flutter`。
+    if (broken && !_loggedViolations) {
+      _loggedViolations = true;
+      debugPrint('办事大厅 ${widget.launch.appId} 转网页：规则违规 ${_draft.violations}');
     }
 
-    return PopScope(
-      // 提交到一半离开，就不知道交没交上。
-      canPop: !_submitting,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) _leave();
-      },
-      child: _page(context, l10n),
+    return RucSwitcher(
+      child: broken
+          ? _Unsupported(key: const ValueKey(#web), matter: widget.matter)
+          : PopScope(
+              key: const ValueKey(#form),
+              // 提交到一半离开，就不知道交没交上。
+              canPop: !_submitting,
+              onPopInvokedWithResult: (didPop, _) {
+                // 正在淡出、已经交给网页的，不存。
+                if (didPop && _draft.violations.isEmpty) _leave();
+              },
+              child: _page(context, l10n),
+            ),
     );
   }
 
@@ -784,17 +811,20 @@ class _FillingState extends ConsumerState<_Filling> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_fetchError case final Object error)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
-              child: Text(l10n.hallDataSourceFailed(errorReason(l10n, error)), style: t.body.copyWith(color: c.brand)),
-            ),
-          if (_submittedEarly)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-              child: Text(l10n.hallUploading,
-                  style: t.rowMeta.copyWith(color: c.brand), textAlign: TextAlign.center),
-            ),
+          RucMaybe(
+            child: switch (_fetchError) {
+              final Object error => Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
+                  child:
+                      Text(l10n.hallDataSourceFailed(errorReason(l10n, error)), style: t.body.copyWith(color: c.brand)),
+                ),
+              null => null,
+            },
+          ),
+          FormHint(
+            _submittedEarly ? l10n.hallUploading : null,
+            padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
             child: Row(
@@ -828,87 +858,110 @@ class _FillingState extends ConsumerState<_Filling> {
       ),
       children: [
         if (widget.launch.stepNames.length > 1) _Steps(launch: widget.launch),
-        if (_restored)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-            child: Text(l10n.hallDraftRestored, style: t.rowMeta),
-          ),
-        if (_formProblems.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-            child: Text(_formProblems.join('\n'), style: t.body.copyWith(color: c.brand)),
-          ),
-        for (final form in widget.forms) ..._form(form),
+        RucMaybe(
+          child: !_restored
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+                  child: Text(l10n.hallDraftRestored, style: t.rowMeta),
+                ),
+        ),
+        RucMaybe(
+          child: _formProblems.isEmpty
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+                  child: Text(_formProblems.join('\n'), style: t.body.copyWith(color: c.brand)),
+                ),
+        ),
+        // 选了一项，规则会让几栏出现或消失：在原位展开、收起。
+        RucColumnChanges(children: [for (final form in widget.forms) ..._form(form)]),
       ],
     );
   }
 
-  /// 一张表：说明、连着的栏合成一块白底，重复表单独一块。
+  /// 一张表：说明、连着的栏合成一块白底，重复表单独一块。每一项的 key 是它在表里排第几，
+  /// 与眼下显示着哪几栏无关。
   List<Widget> _form(HallForm form) {
     final t = context.type;
     final out = <Widget>[
       if (widget.forms.length > 1)
         Padding(
+          key: ValueKey((form.id, #name)),
           padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
           child: Text(form.name, style: t.label),
         ),
     ];
-    var run = <Widget>[];
-    void flush() {
-      for (final (i, w) in run.indexed) {
-        out.add(RucGroupedItem(first: i == 0, last: i == run.length - 1, child: w));
+    var run = <(int, Widget)>[];
+    void flush(int before) {
+      for (final (i, (at, w)) in run.indexed) {
+        out.add(RucGroupedItem(key: ValueKey((form.id, at)), first: i == 0, last: i == run.length - 1, child: w));
       }
-      if (run.isNotEmpty) out.add(const SizedBox(height: Gap.m));
+      if (run.isNotEmpty) out.add(SizedBox(key: ValueKey((form.id, #gap, before)), height: Gap.m));
       run = [];
     }
 
-    for (final block in form.blocks) {
+    // 收起的途中还在的那一栏，改动不再作数。
+    void set(String key, Object? value) {
+      if (_draft.visible(form, key)) _set(form, key, value);
+    }
+
+    for (final (at, block) in form.blocks.indexed) {
       switch (block) {
         case FormNote(blocks: final note, :final key):
           if (key != null && !_draft.visible(form, key)) continue;
-          flush();
+          flush(at);
           out.add(Padding(
+            key: ValueKey((form.id, at)),
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
             child: GuideView(blocks: note, card: false, style: t.rowMeta),
           ));
         case HallFormField():
           if (!_draft.visible(form, block.key)) continue;
-          run.add(_FieldRow(
-            key: _anchors.putIfAbsent(block.key, GlobalKey.new),
-            field: block.copyWith(
-              access: _draft.readonly(form, block.key) ? FieldAccess.readonly : null,
-              options: _draft.optionsOf(form, block.key),
-              placeholder: _draft.placeholderOf(form, block.key),
+          run.add((
+            at,
+            _FieldRow(
+              key: _anchors.putIfAbsent(block.key, GlobalKey.new),
+              field: block.copyWith(
+                access: _draft.readonly(form, block.key) ? FieldAccess.readonly : null,
+                options: _draft.optionsOf(form, block.key),
+                placeholder: _draft.placeholderOf(form, block.key),
+              ),
+              required: _draft.required(form, block.key),
+              value: _draft.valueOf(form, block.key),
+              problem: _fieldProblems[block.key],
+              onChanged: (v) => set(block.key, v),
+              onUploading: (started) => _onUploading(block.key, started),
+              searchPeople: (keyword) =>
+                  ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, block.key, keyword),
+              earliest: switch (block.date) {
+                DatePick(isEnd: true, :final String bindKey) => _dateOf(form, bindKey),
+                _ => null,
+              },
             ),
-            required: _draft.required(form, block.key),
-            value: _draft.valueOf(form, block.key),
-            problem: _fieldProblems[block.key],
-            onChanged: (v) => _set(form, block.key, v),
-            onUploading: (started) => _onUploading(block.key, started),
-            searchPeople: (keyword) =>
-                ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, block.key, keyword),
-            earliest: switch (block.date) {
-              DatePick(isEnd: true, :final String bindKey) => _dateOf(form, bindKey),
-              _ => null,
-            },
           ));
         case FormRepeat():
           if (!_draft.visible(form, block.key)) continue;
-          flush();
-          out.add(_RepeatEditor(
-            key: _anchors.putIfAbsent(block.key, GlobalKey.new),
-            repeat: block,
-            rows: _rowsOf(form, block.key),
-            problem: _fieldProblems[block.key],
-            onChanged: (rows) => _set(form, block.key, rows),
-            onRemove: (index) => _removeRow(form, block, index),
-            onUploading: (started) => _onUploading(block.key, started),
-            searchPeople: (column) => (keyword) =>
-                ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, column, keyword),
+          flush(at);
+          out.add(KeyedSubtree(
+            key: ValueKey((form.id, at)),
+            child: _RepeatEditor(
+              key: _anchors.putIfAbsent(block.key, GlobalKey.new),
+              repeat: block,
+              rows: _rowsOf(form, block.key),
+              problem: _fieldProblems[block.key],
+              onChanged: (rows) => set(block.key, rows),
+              onRemove: (index) => _removeRow(form, block, index),
+              onUploading: (started) => _onUploading(block.key, started),
+              searchPeople: (column) => (keyword) =>
+                  ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, column, keyword),
+            ),
           ));
       }
     }
-    flush();
+    flush(form.blocks.length);
     return out;
   }
 }
@@ -961,20 +1014,31 @@ class _FieldRow extends StatelessWidget {
               style: t.rowMeta,
             ),
           const SizedBox(height: Gap.xs),
-          editable
-              ? _Editor(
-                  field: field,
-                  value: value,
-                  onChanged: onChanged,
-                  onUploading: onUploading,
-                  searchPeople: searchPeople,
-                  earliest: earliest,
-                )
-              : _ReadOnly(field: field, value: value),
-          if (problem case final String message) ...[
-            const SizedBox(height: Gap.xs),
-            Text(message, style: t.rowMeta.copyWith(color: c.brand)),
-          ],
+          RucSwitcher(
+            child: KeyedSubtree(
+              key: ValueKey(editable),
+              child: editable
+                  ? _Editor(
+                      field: field,
+                      value: value,
+                      onChanged: onChanged,
+                      onUploading: onUploading,
+                      searchPeople: searchPeople,
+                      earliest: earliest,
+                    )
+                  : _ReadOnly(field: field, value: value),
+            ),
+          ),
+          RucMaybe(
+            child: switch (problem) {
+              final String message => Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(top: Gap.xs),
+                  child: Text(message, style: t.rowMeta.copyWith(color: c.brand)),
+                ),
+              null => null,
+            },
+          ),
         ],
       ),
     );
@@ -999,7 +1063,16 @@ class _ReadOnly extends StatelessWidget {
       text = errorReason(l10n, error);
     }
     final fallback = field.kind == FieldKind.serial ? l10n.hallSerialPending : '—';
-    return Text(text ?? fallback, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textSecondary));
+    // 规则算出来、取回来的值换了：旧的淡出、新的淡入。
+    return RucSwitcher(
+      fast: true,
+      alignment: Alignment.topLeft,
+      child: Text(
+        text ?? fallback,
+        key: ValueKey(text),
+        style: t.body.copyWith(color: text == null ? c.textTertiary : c.textSecondary),
+      ),
+    );
   }
 }
 
@@ -1115,7 +1188,6 @@ class _Choices extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     // 只有一个没有名字的选项（545「课程信息勾选」）：网页画成一个方框，这里也
     // 画成勾选框，不画一个空白的胶囊。
     if (multiple && field.options.length == 1 && field.options.single.name.trim().isEmpty) {
@@ -1125,8 +1197,7 @@ class _Choices extends StatelessWidget {
         alignment: Alignment.centerLeft,
         child: IconButton(
           tooltip: field.label,
-          icon: Icon(on ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded,
-              color: on ? c.textPrimary : c.textTertiary),
+          icon: Semantics(checked: on, child: RucTick(on: on, square: true)),
           onPressed: () {
             HapticFeedback.selectionClick();
             onChanged(on ? const <Object?>[] : [_optionValue(only)]);
@@ -1183,7 +1254,6 @@ class _SelectEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final c = context.colors;
     final names = [for (final o in field.options) if (_pickedValues(value).contains(o.value)) o.name];
     return InkWell(
@@ -1191,9 +1261,9 @@ class _SelectEditor extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              names.isEmpty ? (field.placeholder ?? l10n.hallChoose) : names.join('、'),
-              style: t.body.copyWith(color: names.isEmpty ? c.textTertiary : c.textPrimary),
+            child: PickedText(
+              text: names.isEmpty ? null : names.join('、'),
+              hint: field.placeholder ?? l10n.hallChoose,
             ),
           ),
           Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
@@ -1264,7 +1334,7 @@ class _OptionSheetState extends State<_OptionSheet> {
 }
 
 /// 重复表：一行一块，行首是第几行与删除，末尾「添加一行」。
-class _RepeatEditor extends StatelessWidget {
+class _RepeatEditor extends StatefulWidget {
   const _RepeatEditor({
     super.key,
     required this.repeat,
@@ -1289,31 +1359,63 @@ class _RepeatEditor extends StatelessWidget {
   final HallPeopleSearch Function(String key) searchPeople;
 
   @override
+  State<_RepeatEditor> createState() => _RepeatEditorState();
+}
+
+class _RepeatEditorState extends State<_RepeatEditor> {
+  late final _ids = RowIds(widget.rows.length);
+
+  /// 刚点了删除的是第几行。
+  int? _removing;
+
+  @override
+  void initState() {
+    super.initState();
+    // 先建好：等到有一行变了再建，就数不到原来有几行了。
+    _ids;
+  }
+
+  @override
+  void didUpdateWidget(_RepeatEditor old) {
+    super.didUpdateWidget(old);
+    _ids.update(old.rows, widget.rows, removed: _removing);
+    _removing = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
+    final repeat = widget.repeat;
+    final rows = widget.rows;
     // 表只读只是不能增删行；各列能不能改看列自己的权限。网页 `isShowAddButton`
     // 只拿表的只读管增删按钮，545「课程信息」表只读而「课程信息勾选」列可勾。
     final editable = repeat.access != FieldAccess.readonly;
 
-    void update(int index, String key, Object? value) {
-      final next = [for (final r in rows) {...r}];
+    // 按编号找是第几行：正在收起的那一行已经不在表里，它的改动不作数。
+    void update(int id, String key, Object? value) {
+      final index = _ids.indexOf(id);
+      if (index < 0) return;
+      final next = [for (final r in widget.rows) {...r}];
       next[index][key] = value;
-      onChanged(next);
+      widget.onChanged(next);
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (repeat.label case final String label)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
-            child: Text(label, style: t.label),
-          ),
-        for (final (i, row) in rows.indexed) ...[
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: pageInset),
+    void remove(int id) {
+      final index = _ids.indexOf(id);
+      if (index < 0) return;
+      _removing = index;
+      widget.onRemove(index);
+    }
+
+    // 到了最少行数就不能再删，与网页一样。
+    final canDelete = editable && repeat.canDelete && rows.length > (repeat.minRows ?? 0);
+
+    Widget rowCard(int i, Map<String, Object?> row, int id) => Padding(
+          key: ValueKey(id),
+          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+          child: Container(
             padding: const EdgeInsets.only(bottom: Gap.s),
             decoration: ShapeDecoration(color: c.surface, shape: rucShape(Radii.card)),
             child: Column(
@@ -1323,14 +1425,29 @@ class _RepeatEditor extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.xs, 0),
                   child: Row(
                     children: [
-                      Expanded(child: Text(l10n.hallRepeatRow(i + 1), style: t.label)),
-                      // 到了最少行数就不能再删，与网页一样。
-                      if (editable && repeat.canDelete && rows.length > (repeat.minRows ?? 0))
-                        IconButton(
-                          tooltip: l10n.hallRemoveRow,
-                          icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
-                          onPressed: () => onRemove(i),
+                      Expanded(
+                        child: RucSwitcher(
+                          fast: true,
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            key: ValueKey(i),
+                            width: double.infinity,
+                            child: Text(l10n.hallRepeatRow(i + 1), style: t.label),
+                          ),
                         ),
+                      ),
+                      RucSwitcher(
+                        fast: true,
+                        resize: true,
+                        child: canDelete
+                            ? IconButton(
+                                key: const ValueKey(true),
+                                tooltip: l10n.hallRemoveRow,
+                                icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
+                                onPressed: () => remove(id),
+                              )
+                            : const SizedBox.shrink(key: ValueKey(false)),
+                      ),
                     ],
                   ),
                 ),
@@ -1340,15 +1457,24 @@ class _RepeatEditor extends StatelessWidget {
                     required: column.access == FieldAccess.required,
                     value: row[column.key],
                     problem: null,
-                    onChanged: (v) => update(i, column.key, v),
-                    onUploading: onUploading,
-                    searchPeople: searchPeople(column.key),
+                    onChanged: (v) => update(id, column.key, v),
+                    onUploading: widget.onUploading,
+                    searchPeople: widget.searchPeople(column.key),
                   ),
               ],
             ),
           ),
-          const SizedBox(height: Gap.s),
-        ],
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (repeat.label case final String label)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+            child: Text(label, style: t.label),
+          ),
+        RucColumnChanges(children: [for (final (i, row) in rows.indexed) rowCard(i, row, _ids[i])]),
         if (editable && repeat.canAdd)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -1358,14 +1484,19 @@ class _RepeatEditor extends StatelessWidget {
               // 满了就不能再加，与网页的 `maxline` 一样。
               onPressed: rows.length >= (repeat.maxRows ?? double.infinity)
                   ? null
-                  : () => onChanged([...rows, {...repeat.blankRow}]),
+                  : () => widget.onChanged([...rows, {...repeat.blankRow}]),
             ),
           ),
-        if (problem case final String message)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xs, pageInset, 0),
-            child: Text(message, style: t.rowMeta.copyWith(color: c.brand)),
-          ),
+        RucMaybe(
+          child: switch (widget.problem) {
+            final String message => Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xs, pageInset, 0),
+                child: Text(message, style: t.rowMeta.copyWith(color: c.brand)),
+              ),
+            null => null,
+          },
+        ),
         const SizedBox(height: Gap.m),
       ],
     );
@@ -1461,8 +1592,14 @@ class _FilesEditor extends ConsumerStatefulWidget {
 /// 附件栏与图片栏：两者传的接口、存的值不同（附件存 `{name, url, id}`，图片只存
 /// 下载地址），选文件、查限制、列出、删掉的写法一样。
 class _FilesEditorState extends ConsumerState<_FilesEditor> {
-  /// 正在上传的文件名。
-  final _uploading = <String>[];
+  /// 正在上传的几个，各带一个编号。
+  final _uploading = <({int slot, String name})>[];
+  int _nextSlot = 0;
+
+  /// 这一次传上去的，沿用上传时的编号：传完在原位从转圈换成删除，不是收起一行又长出一行。
+  final _slots = <Object, int>{};
+
+  static Object _idOf(Object? item) => item is Map ? '${item['url'] ?? item['id'] ?? item['name']}' : '$item';
 
   bool get _images => widget.field.kind == FieldKind.images;
 
@@ -1512,12 +1649,18 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
     final l10n = L10n.of(context);
     // 传完时这一栏可能已经不在了（被规则藏起、所在的行被删掉），照样要告诉表单传完了。
     final report = widget.onUploading;
-    setState(() => _uploading.add(name));
+    final slot = _nextSlot++;
+    setState(() => _uploading.add((slot: slot, name: name)));
     report(true);
     final repo = ref.read(hallRepositoryProvider);
     final result = await guardSignedIn<Object>(context, ref,
         () async => _images ? await repo.uploadImage(path, name) : await repo.uploadAttachment(path, name));
-    if (mounted) setState(() => _uploading.remove(name));
+    if (mounted) {
+      setState(() {
+        _uploading.removeWhere((u) => u.slot == slot);
+        if (result case AsyncData(:final value)) _slots[_idOf(value)] = slot;
+      });
+    }
     report(false);
     if (!mounted) return;
     switch (result) {
@@ -1539,32 +1682,46 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
-    Widget row(String name, Widget trailing) => Padding(
+    Widget row(Key key, String name, {VoidCallback? onRemove}) => Padding(
+          key: key,
           padding: const EdgeInsets.symmetric(vertical: Gap.xs),
           child: Row(
             children: [
               Icon(_images ? Icons.image_outlined : Icons.description_outlined, size: 18, color: c.textTertiary),
               const SizedBox(width: Gap.s),
               Expanded(child: Text(name, style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis)),
-              trailing,
+              RucSwitcher(
+                fast: true,
+                alignment: Alignment.center,
+                child: onRemove == null
+                    // 与删除钮一样大，换过去时行高不变。
+                    ? const SizedBox.square(key: ValueKey(false), dimension: 40, child: Center(child: RucSpinner()))
+                    : IconButton(
+                        key: const ValueKey(true),
+                        tooltip: l10n.hallFileRemove,
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                        onPressed: onRemove,
+                      ),
+              ),
             ],
           ),
         );
+    final files = _files;
+    final keys = distinctKeys([
+      for (final f in files) _slots[_idOf(f)] ?? _idOf(f),
+      for (final u in _uploading) u.slot,
+    ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final (i, f) in _files.indexed)
-          row(
-            _nameOf(f, i),
-            IconButton(
-              tooltip: l10n.hallFileRemove,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
-              onPressed: () => widget.onChanged([..._files]..removeAt(i)),
-            ),
-          ),
-        for (final name in _uploading)
-          row(name, const RucSpinner()),
+        RucColumnChanges(
+          children: [
+            for (final (i, f) in files.indexed)
+              row(keys[i], _nameOf(f, i), onRemove: () => widget.onChanged([..._files]..removeAt(i))),
+            for (final (i, u) in _uploading.indexed) row(keys[files.length + i], u.name),
+          ],
+        ),
         Align(
           alignment: Alignment.centerLeft,
           child: RucTextButton(label: l10n.hallFileAdd, onPressed: _add),

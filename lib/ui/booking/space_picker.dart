@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -66,7 +67,15 @@ class _SpacePickerSheetState extends ConsumerState<SpacePickerSheet> {
       child: RucSheetFrame(
         title: venue?.name ?? l10n.bookingPickSpace,
         back: (shown: venue != null, onTap: _back),
-        children: venue == null ? _venueList(context) : [_typeList(context, venue)],
+        // 场馆与它底下的空间类型之间淡入淡出，面板的高度跟着滑过去。退回来时停在原来那一段。
+        body: RucSwitcher(
+          child: ListView(
+            key: PageStorageKey((#space, venue?.id)),
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+            children: venue == null ? _venueList(context) : [_typeList(context, venue)],
+          ),
+        ),
       ),
     );
   }

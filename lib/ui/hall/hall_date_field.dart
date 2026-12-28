@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/hall/form.dart';
+import '../booking/change_parts.dart';
 
 /// 时间栏：按日期、按月或按年选。
 ///
@@ -110,7 +112,6 @@ class HallDateEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
     final c = context.colors;
     String? text;
     try {
@@ -123,10 +124,7 @@ class HallDateEditor extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              text ?? field.placeholder ?? l10n.hallChoose,
-              style: t.body.copyWith(color: text == null ? c.textTertiary : c.textPrimary),
-            ),
+            child: PickedText(text: text, hint: field.placeholder ?? l10n.hallChoose),
           ),
           Icon(Icons.calendar_today_outlined, size: 18, color: c.textTertiary),
         ],
@@ -189,7 +187,13 @@ class _PeriodSheetState extends State<_PeriodSheet> {
               onPressed: () => setState(() => _pageStart -= _span),
               icon: Icon(Icons.chevron_left_rounded, color: c.textPrimary),
             ),
-            Expanded(child: Text(heading, textAlign: TextAlign.center, style: t.rowTitle)),
+            Expanded(
+              child: RucSwitcher(
+                fast: true,
+                alignment: Alignment.center,
+                child: Text(heading, key: ValueKey(_pageStart), textAlign: TextAlign.center, style: t.rowTitle),
+              ),
+            ),
             IconButton(
               tooltip: l10n.hallPeriodNext,
               onPressed: () => setState(() => _pageStart += _span),
@@ -198,29 +202,33 @@ class _PeriodSheetState extends State<_PeriodSheet> {
           ],
         ),
         const SizedBox(height: Gap.s),
-        GridView(
-          shrinkWrap: true,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            mainAxisExtent: 44,
-            mainAxisSpacing: Gap.s,
-            crossAxisSpacing: Gap.s,
+        RucSwitcher(
+          fast: true,
+          child: GridView(
+            key: ValueKey(_pageStart),
+            shrinkWrap: true,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 4,
+              mainAxisExtent: 44,
+              mainAxisSpacing: Gap.s,
+              crossAxisSpacing: Gap.s,
+            ),
+            physics: const NeverScrollableScrollPhysics(),
+            children: [
+              for (final cell in cells)
+                _PeriodCell(
+                  label: cell.label,
+                  selected: widget.monthly
+                      ? cell.at.year == widget.initial.year && cell.at.month == widget.initial.month
+                      : cell.at.year == _year,
+                  enabled: _enabled(cell.at.year, widget.monthly ? cell.at.month : 1),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.of(context).pop(cell.at);
+                  },
+                ),
+            ],
           ),
-          physics: const NeverScrollableScrollPhysics(),
-          children: [
-            for (final cell in cells)
-              _PeriodCell(
-                label: cell.label,
-                selected: widget.monthly
-                    ? cell.at.year == widget.initial.year && cell.at.month == widget.initial.month
-                    : cell.at.year == _year,
-                enabled: _enabled(cell.at.year, widget.monthly ? cell.at.month : 1),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  Navigator.of(context).pop(cell.at);
-                },
-              ),
-          ],
         ),
         const SizedBox(height: Gap.m),
       ],

@@ -501,6 +501,21 @@ void main() {
     expect(find.widgetWithText(TextField, '11010119900101123X'), findsOneWidget);
   });
 
+  testWidgets('换校区：旧表单还没淡完，新的已经到了，两份并存不出错；填的还在', (tester) async {
+    await open(tester, MemoryPrefs(), _Visitors());
+    await tap(tester, find.widgetWithText(InkWell, '王思远').first);
+    await tester.tap(find.text('通州校区'));
+    // 规则马上就到：转圈只闪过一下，淡出的旧表单还在。
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(find.widgetWithText(TextField, '13811112071'), findsAtLeast(2));
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.text('通州所有校门'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '13811112071'), findsOneWidget);
+  });
+
   testWidgets('常用访客再点一下就移除，可以撤销；改动后说明跟着变', (tester) async {
     await open(tester, MemoryPrefs(), _Visitors());
     final chip = find.widgetWithText(InkWell, '王思远').first;

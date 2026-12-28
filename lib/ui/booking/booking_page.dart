@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -38,6 +41,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   /// 用户挑的日期。没挑过、或换了类型后不在新清单里，就是可约的第一天——换个
   /// 空间类型不该把日期也换掉，但也不能沿用上一个类型才有的那天。
   DateTime? _date;
+
+  /// 最近一次取到的日期。换了空间类型、新的还在取时，日期条照旧留着，不收起又展开。
+  List<DateTime> _days = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -110,38 +116,47 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     final dates = chosen == null ? null : ref.watch(openDatesProvider(chosen));
     final days = dates?.value ?? const <DateTime>[];
     final date = days.contains(_date) ? _date : days.firstOrNull;
+    if (days.isNotEmpty || !(dates?.isLoading ?? type.isLoading)) _days = days;
 
-    Widget pending(AsyncValue<Object?> value, VoidCallback retry) => RucAsync(
-        value: value, onRetry: retry, data: (_) => const SizedBox.shrink());
-
-    final Widget rooms;
-    if (!type.showsValue) {
-      rooms = pending(type, () => ref.invalidate(roomTypesProvider(venue!)));
-    } else if (chosen == null) {
-      // 这处场馆一种空间也没有。
-      rooms = RucMessage(text: l10n.bookingRoomsEmpty);
-    } else if (!dates!.showsValue) {
-      rooms = pending(dates, () => ref.invalidate(openDatesProvider(chosen)));
-    } else if (date == null) {
-      rooms = RucMessage(text: l10n.bookingRoomsEmpty);
-    } else {
-      rooms = RucAsync(
-        value: ref.watch(roomsProvider((chosen, date))),
-        onRetry: () => ref.invalidate(roomsProvider((chosen, date))),
-        data: (list) => list.isEmpty
-            ? RucMessage(text: l10n.bookingRoomsEmpty)
-            : _roomList(context, list, date),
-      );
-    }
+    // 三环交给同一个 RucAsync：一环接一环地取，转圈一直是那一个，不重新来过。
+    final (AsyncValue<Object?> value, VoidCallback retry) = !type.showsValue
+        ? (type, () => ref.invalidate(roomTypesProvider(venue!)))
+        // 这处场馆一种空间也没有。
+        : chosen == null
+            ? (const AsyncData(<Room>[]), () {})
+            : !dates!.showsValue
+                ? (dates, () => ref.invalidate(openDatesProvider(chosen)))
+                : date == null
+                    ? (const AsyncData(<Room>[]), () {})
+                    : (
+                        ref.watch(roomsProvider((chosen, date))),
+                        () => ref.invalidate(roomsProvider((chosen, date))),
+                      );
+    final rooms = RucAsync<Object?>(
+      value: value,
+      onRetry: retry,
+      data: (list) {
+        final rooms = list! as List<Room>;
+        // 换了一天、换了一种空间是换了一份清单：取过的也淡入淡出，不硬切。
+        return RucSwitcher(
+          child: KeyedSubtree(
+            key: ValueKey((chosen, date)),
+            child: rooms.isEmpty ? RucMessage(text: l10n.bookingRoomsEmpty) : _roomList(context, rooms, date!),
+          ),
+        );
+      },
+    );
 
     return [
       RucGroupedItem(
         first: true,
         last: true,
-        child: _spacePicker(context, catalog, chosen),
+        child: RucSwitcher(
+          child: KeyedSubtree(key: ValueKey(chosen), child: _spacePicker(context, catalog, chosen)),
+        ),
       ),
       const SizedBox(height: Gap.m - 2),
-      _dates(context, days, date),
+      RucMaybe(child: _days.isEmpty ? null : _dates(context, _days, days.isEmpty ? _date : date)),
       rooms,
     ];
   }
@@ -173,30 +188,15 @@ class _BookingPageState extends ConsumerState<BookingPage> {
   }
 
   /// 日期。接口只放三天，铺满一行的分段控件正好，不必是一本日历，也不该滚动。
-  Widget _dates(BuildContext context, List<DateTime> days, DateTime? selected) {
-    final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: pageInset),
-      child: DecoratedBox(
-        decoration: ShapeDecoration(
-          color: c.surface,
-          shape: rucShape(Radii.card),
+  Widget _dates(BuildContext context, List<DateTime> days, DateTime? selected) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: pageInset),
+        child: RucSegmented(
+          expanded: true,
+          labels: [for (final (index, date) in days.indexed) _dateLabel(context, date, index)],
+          selected: math.max(0, selected == null ? 0 : days.indexOf(selected)),
+          onChanged: (i) => setState(() => _date = days[i]),
         ),
-        child: Row(
-          children: [
-            for (final (index, date) in days.indexed)
-              Expanded(
-                child: _DateTab(
-                  label: _dateLabel(context, date, index),
-                  selected: date == selected,
-                  onTap: () => setState(() => _date = date),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+      );
 
   /// 日期的写法按它离今天多远来定，而不是一律写成日期。
   ///
@@ -318,49 +318,6 @@ class _RoomRow extends StatelessWidget {
               TimelineScale(window: window),
             ],
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 日期分段控件里的一格。
-class _DateTab extends StatelessWidget {
-  const _DateTab({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final t = context.type;
-    // 选中的一格实心深色，与课表的星期条、校园卡的类别筛选是同一种写法。字重不
-    // 在这里改：选中项用按钮样式（600），其余用行标题（500），见排版规则。
-    return Padding(
-      padding: const EdgeInsets.all(4),
-      child: Material(
-        color: selected ? c.textPrimary : Colors.transparent,
-        // 选中块离外框 4，与外框同心。
-        shape: rucShape(Radii.concentric(Radii.card, 4)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Gap.m - 2),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: selected
-                  ? t.button.copyWith(color: c.surface)
-                  : t.rowTitle.copyWith(color: c.textSecondary),
-            ),
-          ),
         ),
       ),
     );

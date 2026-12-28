@@ -14,6 +14,7 @@ import '../async_view.dart';
 import '../browser/browser.dart';
 import '../format.dart';
 import 'repair_common.dart';
+import 'repair_photos.dart';
 
 /// 一单报修：大标题是状态，下面两步进度（提交、处理），然后是填写的内容与照片。
 ///
@@ -288,7 +289,7 @@ class _PhotoFact extends ConsumerWidget {
                       child: ColoredBox(
                         color: c.surfaceMuted,
                         child: switch (ref.watch(repairPhotoProvider(stored))) {
-                          AsyncData(:final value) => Image.file(value, fit: BoxFit.cover, cacheWidth: 168),
+                          AsyncData(:final value) => Image.file(value, fit: BoxFit.cover, cacheWidth: 168, frameBuilder: repairPhotoFrame),
                           AsyncError() => Icon(Icons.broken_image_outlined, size: 20, color: c.textTertiary),
                           _ => const SizedBox.shrink(),
                         },

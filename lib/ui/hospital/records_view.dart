@@ -65,29 +65,39 @@ class _HospitalRecordsViewState extends ConsumerState<HospitalRecordsView> {
             ],
           ),
         ),
-        if (_filter == _Filter.lab)
-          RucMessage(
-            text: l10n.hospitalLabOnWeb,
-            actionLabel: l10n.hospitalOpenWeb,
-            onAction: () => unawaited(openInApp(context, hospitalWeb('/inspectresult.php'), l10n.hospitalLab)),
-          )
-        else if (value.hasError && !value.isLoading && value.error is HospitalNoPatient)
-          const NoPatientMessage()
-        else
-          RucAsync(
-            value: value,
-            onRetry: () => ref.invalidate(hospitalRecordsProvider),
-            data: (all) => _list(l10n, [
-              for (final r in all)
-                if (switch (_filter) {
-                  _Filter.outpatient => r is OutpatientRecord,
-                  _Filter.checkup => r is CheckupRecord,
-                  _ => true,
-                })
-                  r,
-            ]),
-          ),
+        // 换一类是换了一组记录，淡入淡出，不硬切。
+        RucSwitcher(
+          child: KeyedSubtree(key: ValueKey(_filter), child: _records(l10n, value)),
+        ),
       ],
+    );
+  }
+
+  Widget _records(L10n l10n, AsyncValue<List<HospitalRecord>> value) {
+    if (_filter == _Filter.lab) {
+      return RucMessage(
+        text: l10n.hospitalLabOnWeb,
+        actionLabel: l10n.hospitalOpenWeb,
+        onAction: () => unawaited(openInApp(context, hospitalWeb('/inspectresult.php'), l10n.hospitalLab)),
+      );
+    }
+    final missing = value.hasError && !value.isLoading && value.error is HospitalNoPatient;
+    return RucSwitcher(
+      child: missing
+          ? const NoPatientMessage()
+          : RucAsync(
+              value: value,
+              onRetry: () => ref.invalidate(hospitalRecordsProvider),
+              data: (all) => _list(l10n, [
+                for (final r in all)
+                  if (switch (_filter) {
+                    _Filter.outpatient => r is OutpatientRecord,
+                    _Filter.checkup => r is CheckupRecord,
+                    _ => true,
+                  })
+                    r,
+              ]),
+            ),
     );
   }
 
@@ -282,10 +292,7 @@ class _Paper extends StatelessWidget {
               transitionDuration: Motion.page,
               reverseTransitionDuration: Motion.exit,
               pageBuilder: (_, _, _) => _PaperViewer(image: image, label: label),
-              transitionsBuilder: (_, animation, _, child) => FadeTransition(
-                opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve),
-                child: child,
-              ),
+              transitionsBuilder: (_, animation, _, child) => _PaperFade(animation: animation, child: child),
             )),
             child: AspectRatio(
               aspectRatio: image.width / image.height,
@@ -307,6 +314,31 @@ class _Paper extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// 全屏看的那一页淡入淡出。曲线对象留着，还没打开完就关掉时从半路接着淡回去。
+class _PaperFade extends StatefulWidget {
+  const _PaperFade({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_PaperFade> createState() => _PaperFadeState();
+}
+
+class _PaperFadeState extends State<_PaperFade> {
+  late final _opacity =
+      CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: _opacity, child: widget.child);
 }
 
 class _PaperViewer extends StatelessWidget {

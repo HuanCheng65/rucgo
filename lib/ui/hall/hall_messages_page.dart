@@ -56,28 +56,28 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
             value: ref.watch(hallMessagesProvider),
             onRetry: () => ref.invalidate(hallMessagesProvider),
             data: (page) {
-              if (page.messages.isEmpty) return RucMessage(text: l10n.hallMessagesEmpty);
               final messages = page.messages;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, m) in messages.indexed)
-                    RucGroupedItem(
-                      first: i == 0,
-                      last: i == messages.length - 1,
-                      child: _MessageRow(message: m, busy: _opening == m.id, onTap: () => _open(m)),
-                    ),
-                  if (messages.length < page.total)
-                    RucNearEnd(
-                      onReach: _loadingMore || _moreFailed ? null : _more,
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: Gap.m),
-                        child: _loadingMore
-                            ? RucMessage.loading()
-                            : RucTextButton(label: _moreFailed ? l10n.actionRetry : l10n.hallLoadMore, onPressed: _more),
+              final hasMore = messages.length < page.total;
+              return RucSwitcher(
+                child: messages.isEmpty
+                    ? RucMessage(text: l10n.hallMessagesEmpty)
+                    : RucNearEnd(
+                        onReach: !hasMore || _loadingMore || _moreFailed ? null : _more,
+                        child: RucLoadMore(
+                          hasMore: hasMore,
+                          busy: _loadingMore,
+                          label: _moreFailed ? l10n.actionRetry : l10n.hallLoadMore,
+                          onLoadMore: _more,
+                          children: [
+                            for (final (i, m) in messages.indexed)
+                              RucGroupedItem(
+                                first: i == 0,
+                                last: i == messages.length - 1,
+                                child: _MessageRow(message: m, busy: _opening == m.id, onTap: () => _open(m)),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
               );
             },
           ),
@@ -174,14 +174,21 @@ class _MessageRow extends StatelessWidget {
                 RucBadge(label: message.kind),
                 const SizedBox(width: Gap.s),
                 Expanded(child: Text(formatMoment(l10n, message.at), style: t.rowMeta)),
-                if (busy)
-                  const RucSpinner(size: 14)
-                else if (!message.read)
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: c.brand),
-                  ),
+                RucSwitcher(
+                  fast: true,
+                  scale: true,
+                  alignment: Alignment.centerRight,
+                  child: busy
+                      ? const RucSpinner(key: ValueKey(#busy), size: 14)
+                      : message.read
+                          ? const SizedBox.shrink(key: ValueKey(#read))
+                          : Container(
+                              key: const ValueKey(#unread),
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(shape: BoxShape.circle, color: c.brand),
+                            ),
+                ),
               ],
             ),
             const SizedBox(height: Gap.xs),

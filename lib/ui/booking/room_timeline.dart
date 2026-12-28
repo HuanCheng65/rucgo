@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
@@ -132,23 +133,39 @@ class FullyBookedLine extends StatelessWidget {
 
 /// 一段可预约的绿块，[label] 放得进块里时写在中间。
 class FreeBlock extends StatelessWidget {
-  const FreeBlock({super.key, required this.label, required this.style});
+  const FreeBlock({super.key, required this.label, required this.style, this.live = false});
 
   final BlockLabel? label;
   final BlockLabelStyle style;
+
+  /// 时间轴会放大缩小（选时段）：时刻换了写法、写不下了，淡入淡出。
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final label = this.label;
+    final text = label == null || !label.inside
+        ? null
+        : Align(
+            key: ValueKey(label.lines.join('\n')),
+            widthFactor: 1,
+            child: style.build(label, c.onAvailable),
+          );
     return DecoratedBox(
       decoration: ShapeDecoration(color: c.available, shape: rucShape(Radii.inner)),
-      child: label == null || !label.inside
+      child: text == null && !live
           ? null
           : ClipRect(
               child: OverflowBox(
                 maxWidth: double.infinity,
-                child: Align(widthFactor: 1, child: style.build(label, c.onAvailable)),
+                child: live
+                    ? RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: text ?? const SizedBox.shrink(key: ValueKey(null)),
+                      )
+                    : text,
               ),
             ),
     );
@@ -286,9 +303,12 @@ List<BlockLabel>? placeLabels(
 ///
 /// 每个时刻的左缘就是它在时间轴上的位置，所以左右留白要与时间轴相同。
 class TimelineScale extends StatelessWidget {
-  const TimelineScale({super.key, required this.window});
+  const TimelineScale({super.key, required this.window, this.step});
 
   final TimeRange window;
+
+  /// 隔多久标一个。不给就按 [window] 有多长定；放大的途中长短一直在变，由外面定死。
+  final Duration? step;
 
   /// 步长选到刻度数在四个上下，时间轴放大后可以密一些。用整点而不是等分点——
   /// `12:40` 这种数字没人拿来想时间。
@@ -312,7 +332,7 @@ class TimelineScale extends StatelessWidget {
     final size = label.size;
     label.dispose();
 
-    final unit = stepFor(window).inMinutes;
+    final unit = (step ?? stepFor(window)).inMinutes;
     return ExcludeSemantics(
       child: LayoutBuilder(builder: (context, box) {
         double x(Duration at) => positionIn(window, at) * box.maxWidth;
