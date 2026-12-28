@@ -22,6 +22,9 @@ export 'motion_sliver.dart';
 ///
 /// [fast] 用于即时反馈那一档（按钮里的字换成转圈、清除键出现）：用户刚点完，
 /// 等不起一个进出动画。
+///
+/// 放在按基线对齐的一行里时，空的那一边给 `Text('')`，不给空盒子：空盒子没有基线，外面要量高
+/// 时会报错。
 class RucSwitcher extends StatelessWidget {
   const RucSwitcher({
     super.key,
@@ -253,6 +256,8 @@ class _FadeWhileMovingState extends State<FadeWhileMoving> {
 /// 收起的时候内容留到动画结束才拆掉——先拆再缩，看到的是一个空框往回收。减少动态
 /// 效果时不改高度，只淡入淡出。
 /// 内容用 [builder] 给，收着的时候不建。
+///
+/// 内容拿到的是放松的宽度、居中摆：窄的要靠左、要撑满，自己给宽度。
 class RucExpand extends StatefulWidget {
   const RucExpand({super.key, required this.open, required this.builder});
 
@@ -331,7 +336,8 @@ class _RucExpandState extends State<RucExpand>
         if (Motion.reduced(context)) {
           return Opacity(
             opacity: _curve.value,
-            child: built,
+            // 与下面同样排：开了这个设置，版式不能跟着变。
+            child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: built),
           );
         }
         return ClipRect(
