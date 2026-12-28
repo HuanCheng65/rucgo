@@ -60,7 +60,6 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
   /// 从右往左的每一位。没在滚时为空。
   List<_Reel>? _reels;
 
-  /// 滚动开始时那段字（从右往左）各位的左缘，离右缘多远；与现在的位置之间过渡。
   static List<String> _split(String s) => s.characters.toList().reversed.toList();
 
   static final _number = RegExp(r'-?\d[\d,]*(\.\d+)?');
@@ -178,18 +177,32 @@ class _ReelPainter extends CustomPainter {
         maxLines: 1,
       )..layout();
 
+  /// 滚动期间不变的只排一次：整行的位置、不动的那几位。每帧只排正在淡入淡出的字。
+  late final TextPainter _whole = _glyph(text, suffix);
+  late final List<double> _x = [
+    for (final (at, _) in _offsets(text)) _whole.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dx,
+  ];
+  final _still = <String, TextPainter>{};
+
+  static Iterable<(int, String)> _offsets(String s) sync* {
+    var at = 0;
+    for (final c in s.characters) {
+      yield (at, c);
+      at += c.length;
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final t = Motion.enterCurve.transform(turn.value);
-    final whole = _glyph(text, suffix);
     // 排不下、要省略号的极窄处不逐位滚。
-    if (whole.width > size.width + 0.5) {
-      whole.layout(maxWidth: size.width);
-      whole.paint(canvas, Offset.zero);
-      whole.dispose();
+    if (_whole.width > size.width + 0.5) {
+      final cut = _glyph(text, suffix)..layout(maxWidth: size.width);
+      cut.paint(canvas, Offset.zero);
+      cut.dispose();
       return;
     }
-    final free = size.width - whole.width;
+    final free = size.width - _whole.width;
     final left = switch (align) {
       TextAlign.center => free / 2,
       TextAlign.right => free,
@@ -197,30 +210,24 @@ class _ReelPainter extends CustomPainter {
       TextAlign.start when direction == TextDirection.rtl => free,
       _ => 0.0,
     };
-    // 每一位在终点的左缘。多出来、正在退场的几位接着往左排。
-    final chars = text.characters.toList();
-    final x = <double>[];
-    var at = 0;
-    for (final c in chars) {
-      x.add(left + whole.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dx);
-      at += c.length;
-    }
-    final height = whole.height;
-    final base = whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
-    whole.dispose();
+    final height = _whole.height;
+    final base = _whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    // 多出来、正在退场的几位接着往左排。
     var edge = left;
     for (final (i, reel) in reels.indexed) {
       final pos = reel.at(t);
-      double? dx = i < chars.length ? x[chars.length - 1 - i] : null;
+      double? dx = i < _x.length ? left + _x[_x.length - 1 - i] : null;
       for (final MapEntry(key: k, value: char) in reel.chars.entries) {
         final away = k - pos;
         final alpha = (1 - away.abs()).clamp(0.0, 1.0);
         if (char.isEmpty || alpha == 0) continue;
-        final p = _glyph(char, null, alpha);
+        final p = alpha == 1 ? _still[char] ??= _glyph(char) : _glyph(char, null, alpha);
         dx ??= edge -= p.width;
-        final where = Offset(dx, base - p.computeDistanceToActualBaseline(TextBaseline.alphabetic) + away * height * _step);
-        p.paint(canvas, where);
-        p.dispose();
+        p.paint(
+          canvas,
+          Offset(dx, base - p.computeDistanceToActualBaseline(TextBaseline.alphabetic) + away * height * _step),
+        );
+        if (alpha < 1) p.dispose();
       }
     }
   }
