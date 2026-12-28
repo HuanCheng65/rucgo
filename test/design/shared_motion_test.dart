@@ -347,4 +347,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('收起'), findsNothing);
   });
+
+  testWidgets('数字后面的单位不跟着数字收紧字距', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Material(
+        child: RucNumberText(
+          '2',
+          style: TextStyle(fontSize: 48, letterSpacing: -2),
+          suffix: ' 门未提交',
+          suffixStyle: TextStyle(fontSize: 16),
+        ),
+      ),
+    ));
+    final spans = <TextSpan>[];
+    tester.widget<RichText>(find.byType(RichText)).text.visitChildren((s) {
+      spans.add(s as TextSpan);
+      return true;
+    });
+    expect(spans.lastWhere((s) => s.text == ' 门未提交').style!.letterSpacing, greaterThanOrEqualTo(0));
+  });
 }

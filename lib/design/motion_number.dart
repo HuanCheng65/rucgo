@@ -108,7 +108,16 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
   @override
   Widget build(BuildContext context) {
     final reels = _reels;
-    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    final inherited = DefaultTextStyle.of(context).style;
+    final style = inherited.merge(widget.style);
+    // 单位不随数字：大号数字收紧了字距，单位的字小，跟着收会挤在一起。
+    final own = widget.suffixStyle;
+    final suffixStyle = own == null
+        ? style
+        : inherited.merge(own).copyWith(
+              letterSpacing: own.letterSpacing ?? inherited.letterSpacing ?? 0,
+              fontFeatures: own.fontFeatures ?? inherited.fontFeatures ?? const [],
+            );
     // 滚的时候这一行字还在，只是不画出来：大小、基线、读屏都照它。
     return CustomPaint(
       foregroundPainter: reels == null
@@ -117,7 +126,7 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
               reels: reels,
               turn: _controller,
               text: widget.text,
-              suffix: widget.suffix == null ? null : TextSpan(text: widget.suffix, style: style.merge(widget.suffixStyle)),
+              suffix: widget.suffix == null ? null : TextSpan(text: widget.suffix, style: suffixStyle),
               style: style,
               scaler: MediaQuery.textScalerOf(context),
               direction: Directionality.of(context),
@@ -129,7 +138,7 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
             text: widget.text,
             style: reels == null ? widget.style : style.copyWith(color: Colors.transparent),
           ),
-          if (widget.suffix case final suffix?) TextSpan(text: suffix, style: widget.suffixStyle),
+          if (widget.suffix case final suffix?) TextSpan(text: suffix, style: suffixStyle),
         ]),
         maxLines: 1,
         softWrap: false,
