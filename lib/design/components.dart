@@ -1229,9 +1229,51 @@ class RucGroupedItem extends StatelessWidget {
   }
 }
 
+/// 多选的勾选框：没选是一圈描边，选中填成深色、白勾从小长出来。待办、批量选择、清单都用它。
+///
+/// 只画样子；点击、触感与读屏由外面整行给。[square] 是小圆角方块，给「以后都允许」这类附带
+/// 的选项。
+class RucTick extends StatelessWidget {
+  const RucTick({super.key, required this.on, this.size = 22, this.square = false});
+
+  final bool on;
+  final double size;
+  final bool square;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final reduced = Motion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: on ? 1 : 0),
+      duration: Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, t, check) {
+        final side = BorderSide(color: Color.lerp(c.textTertiary, c.textPrimary, t)!, width: 1.6);
+        return Container(
+          width: size,
+          height: size,
+          decoration: ShapeDecoration(
+            color: c.textPrimary.withValues(alpha: t),
+            shape: square ? rucShape(Radii.mark).copyWith(side: side) : CircleBorder(side: side),
+          ),
+          child: t == 0
+              ? null
+              : Opacity(
+                  opacity: t,
+                  child: Transform.scale(scale: reduced ? 1 : 0.6 + 0.4 * t, child: check),
+                ),
+        );
+      },
+      child: Icon(Icons.check_rounded, size: size * 0.68, color: c.surface),
+    );
+  }
+}
+
 /// 分段控件：同一样东西的几种看法之间切换（制作页顶栏的「对话 / 预览」、迷你应用的
 /// Segmented）。胶囊里几段，选中的一段 `textPrimary` 底、背景色字，换一段时深色块滑过去。[dots] 给了就在对应那段
 /// 字的右上角挂一个红点（那一边有没看到的新东西）；[onSurface] 放在白色卡片里时用浅灰底。
+/// [expanded] 占满整行、几段等宽，用卡片的圆角：日期条、整页的两种看法。
 class RucSegmented extends StatelessWidget {
   const RucSegmented({
     super.key,
@@ -1240,6 +1282,7 @@ class RucSegmented extends StatelessWidget {
     required this.onChanged,
     this.dots,
     this.onSurface = false,
+    this.expanded = false,
   });
 
   final List<String> labels;
@@ -1247,18 +1290,28 @@ class RucSegmented extends StatelessWidget {
   final ValueChanged<int> onChanged;
   final List<bool>? dots;
   final bool onSurface;
+  final bool expanded;
 
   /// 一段左右的留白。
   static const _inset = Gap.l;
 
+  /// 深色块离外框多远。
+  double get _gap => expanded ? Gap.xs : 3;
+
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
+  Widget build(BuildContext context) => expanded
+      ? LayoutBuilder(
+          builder: (context, box) =>
+              _bar(context, List.filled(labels.length, (box.maxWidth - 2 * _gap) / labels.length)),
+        )
+      : _bar(context, _natural(context));
+
+  /// 每段按自己的字宽。深色块要知道从哪滑到哪，所以先量。
+  List<double> _natural(BuildContext context) {
     final t = context.type;
     final scaler = MediaQuery.textScalerOf(context);
     final base = DefaultTextStyle.of(context).style;
-    // 每段按自己的字宽，深色块要知道从哪滑到哪，所以先量。
-    final widths = [
+    return [
       for (final label in labels)
         () {
           final p = TextPainter(
@@ -1272,6 +1325,12 @@ class RucSegmented extends StatelessWidget {
           return w;
         }(),
     ];
+  }
+
+  Widget _bar(BuildContext context, List<double> widths) {
+    final c = context.colors;
+    final t = context.type;
+    final track = onSurface ? c.surfaceMuted : c.surface;
     final starts = [0.0];
     for (final w in widths) {
       starts.add(starts.last + w);
@@ -1288,10 +1347,13 @@ class RucSegmented extends StatelessWidget {
             if (selected != i) HapticFeedback.selectionClick();
             onChanged(i);
           },
-          child: SizedBox(
+          child: Container(
             width: widths[i],
-            height: 36,
+            constraints: BoxConstraints(minHeight: expanded ? 44 : 36),
+            padding: EdgeInsets.symmetric(horizontal: expanded ? Gap.xs : 0),
             child: Center(
+              // 不给就会撑满父级的高（顶栏里那一行）。
+              heightFactor: 1,
               // 红点挂在字的右上角、不占位置，字才居中。
               child: Stack(
                 clipBehavior: Clip.none,
@@ -1299,6 +1361,7 @@ class RucSegmented extends StatelessWidget {
                   Text(labels[i],
                       maxLines: 1,
                       softWrap: false,
+                      overflow: TextOverflow.ellipsis,
                       style: t.button.copyWith(color: Color.lerp(c.textPrimary, c.surface, on))),
                   Positioned(
                     top: 0,
@@ -1323,8 +1386,11 @@ class RucSegmented extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: ShapeDecoration(color: onSurface ? c.surfaceMuted : c.surface, shape: const StadiumBorder()),
+      padding: EdgeInsets.all(_gap),
+      decoration: ShapeDecoration(
+        color: track,
+        shape: expanded ? rucShape(Radii.card) : const StadiumBorder(),
+      ),
       // 深色块从原来那段滑到新的一段，经过的字跟着变色。滑到一半又点了别的，从半路接着走。
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: selected.toDouble()),
@@ -1341,7 +1407,12 @@ class RucSegmented extends StatelessWidget {
                 top: 0,
                 bottom: 0,
                 width: widths[from] + (widths[to] - widths[from]) * f,
-                child: DecoratedBox(decoration: ShapeDecoration(color: c.textPrimary, shape: const StadiumBorder())),
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: c.textPrimary,
+                    shape: expanded ? rucShape(Radii.concentric(Radii.card, _gap)) : const StadiumBorder(),
+                  ),
+                ),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
