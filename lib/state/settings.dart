@@ -15,7 +15,8 @@ import 'model_usage.dart' show ModelUsageKeys;
 import 'dependencies.dart';
 import 'developer_mode.dart' show DeveloperKeys;
 import 'grade_watch.dart' show gradeWatchKeys;
-import 'hall.dart' show hallWatchKeys;
+import 'booking.dart' show BookingKeys;
+import 'hall.dart' show hallDraftsKey, hallWatchKeys;
 import 'mailbox.dart' show MailboxKeys;
 import 'location.dart' show LocationKeys;
 import 'repair.dart' show RepairKeys;
@@ -29,13 +30,14 @@ import 'today_settings.dart' show TodaySettingsKeys;
 import 'usage_log.dart' show UsageKeys;
 import 'library.dart' show LibraryKeys;
 import 'hospital.dart' show HospitalKeys;
-import 'visitor.dart' show visitorUsedKey;
+import 'visitor.dart' show visitorLastKey, visitorUsedKey;
 import 'voice.dart' show VoiceKeys;
 import 'web_access.dart' show WebKeys;
 import 'today_tiles.dart'
     show todayStacksKey, todayTileConfigKey, todayTilesKey;
 import 'app_theme.dart' show appColorsKey;
 import 'shell_tabs.dart' show shellTabsKey;
+import 'smartcard.dart' show LastFee;
 
 /// 要先验证身份才能做的几件事。
 enum AuthScope {
@@ -130,10 +132,13 @@ abstract final class SettingKeys {
     todayTileConfigKey,
     ...gradeWatchKeys,
     ...hallWatchKeys,
+    ...BookingKeys.all,
+    hallDraftsKey,
     ...newsKeys,
     ...ReminderKeys.all,
     ...CalendarKeys.all,
     activityCampusKey,
+    ...LastFee.keys,
     ...AssistantKeys.all,
     ...ChatHistoryKeys.all,
     ...AuthKeys.all,
@@ -146,6 +151,7 @@ abstract final class SettingKeys {
     ...BackgroundKeys.all,
     ...ModelUsageKeys.all,
     visitorUsedKey,
+    visitorLastKey,
     ...LibraryKeys.all,
     ...HospitalKeys.all,
     ...UsageKeys.all,

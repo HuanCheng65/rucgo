@@ -320,11 +320,8 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   void _quote(QuotedMessage message, BuildContext bubble) {
     // 引用条、键盘占了地方：回复的那一条一直看得见。
     scroll.keep(bubble);
-    setState(() {
-      _quoted = message;
-      if (_draft != null) input.text.clear();
-      _draft = null;
-    });
+    if (_draft != null) _cancelEdit();
+    setState(() => _quoted = message);
     input.focus.requestFocus();
   }
 
@@ -340,6 +337,13 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
   void _cancelEdit() {
     input.write(_draft!);
     setState(() => _draft = null);
+  }
+
+  /// 正在改刚才那句时，先退出来：接在改的那句后面，一发出去就成了改它。
+  @override
+  void append(String text) {
+    if (_draft != null) _cancelEdit();
+    super.append(text);
   }
 
   /// 点了 👎 的简报、变化提醒：告诉用户以后会怎样。
@@ -415,12 +419,14 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
       ..keep(null)
       ..follow();
     final quoted = about ?? _quoted;
-    final edits = _draft != null;
+    final draft = _draft;
     setState(() {
       _quoted = null;
       _draft = null;
     });
-    ask(text, quoted: quoted, edits: edits);
+    ask(text, quoted: quoted, edits: draft != null);
+    // 改之前写到一半的还给输入框。
+    if (draft != null && draft.isNotEmpty) input.write(draft);
   }
 
   Widget _remi(GlobalKey key, double size, int greetings) =>
@@ -466,7 +472,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
     return ChildOpen(
       nav: widget.nav,
       child: TaskEditScope(
-        onEdit: (task) => input.write(l10n.taskEditPrefill(task.name)),
+        onEdit: (task) => append(l10n.taskEditPrefill(task.name)),
         child: RucMenuFocus(child: ChatFrame(
           scroll: scroll,
           input: input,
@@ -541,6 +547,7 @@ class _AllyChatPageState extends ConsumerState<AllyChatPage> with TickerProvider
                 nav: widget.nav,
                 onAnswer: _send,
                 onOther: input.focus.requestFocus,
+                onAskAgain: askAgain,
                 anchor: _pinned,
                 style: ChatItemStyle(
                   gap: (i) => itemGap(turns, i, before: above, breaks: breaks.keys.toSet()),

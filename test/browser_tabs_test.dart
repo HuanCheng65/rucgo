@@ -1,5 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/ui/browser/browser.dart';
+import 'package:rucgo/ui/browser/browser_pill.dart';
 import 'package:rucgo/ui/browser/tabs.dart';
 
 void main() {
@@ -134,6 +140,91 @@ void main() {
     expect(tab.loading, isTrue);
     tab.update(progress: 1);
     expect(tab.loading, isFalse);
+  });
+
+  test('closing undoably keeps the pages until released, and restore puts them back as they were', () {
+    final a = openAlive(1);
+    final b = openAlive(2);
+    final c = openAlive(3);
+    tabs.activate(b);
+    final keepAlives = [a.keepAlive, b.keepAlive, c.keepAlive];
+    final closed = tabs.closeUndoably(tabs.tabs);
+    expect(tabs.isEmpty, isTrue);
+    expect(tabs.active, isNull);
+    expect(released, isEmpty, reason: '还能撤销，网页不能放掉');
+    closed.restore();
+    expect(tabs.tabs, [a, b, c]);
+    expect(tabs.active, same(b));
+    expect([for (final t in tabs.tabs) t.keepAlive], keepAlives, reason: '还是原来那几个原生页面');
+    closed.release();
+    expect(released, isEmpty, reason: '撤销以后提示条才收走，不能再放掉');
+
+    final again = tabs.closeUndoably(tabs.tabs)..release();
+    expect(released, unorderedEquals(keepAlives));
+    expect(a.disposed, isTrue);
+    again.restore();
+    expect(tabs.isEmpty, isTrue);
+  });
+
+  test('restoring one tab leaves the one being viewed alone', () {
+    final a = openAlive(1);
+    final b = openAlive(2);
+    final c = openAlive(3);
+    final closed = tabs.closeUndoably([a]);
+    expect(tabs.active, same(c));
+    closed.restore();
+    expect(tabs.tabs, [a, b, c]);
+    expect(tabs.active, same(c));
+  });
+
+  test('restoring past the cap closes the least recently used', () {
+    for (var i = 0; i < BrowserTabs.maxTabs; i++) {
+      tabs.open(page(i), '$i');
+    }
+    final closed = tabs.closeUndoably(tabs.tabs);
+    final opened = tabs.open(page(100), 'new');
+    closed.restore();
+    expect(tabs.tabs, hasLength(BrowserTabs.maxTabs));
+    expect(tabs.active, same(opened));
+  });
+
+  test('disposing the browser also releases pages waiting for undo', () {
+    final tab = openAlive(1);
+    tabs.closeUndoably([tab]);
+    tabs.dispose();
+    expect(released, [tab.keepAlive]);
+  });
+
+  testWidgets('浮窗上的 ×：说一声关了几个，能撤销；提示条收走才放掉网页', (tester) async {
+    openAlive(1);
+    openAlive(2);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [browserProvider.overrideWithValue(tabs)],
+      child: MaterialApp(
+        theme: rucTheme(Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        home: const Scaffold(body: Center(child: BrowserPill())),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('已关闭 2 个标签页'), findsOneWidget);
+    expect(tabs.isEmpty, isTrue);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(tabs.tabs, hasLength(2));
+    expect(released, isEmpty);
+
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pump();
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(released, hasLength(2));
+    await tester.pumpWidget(const SizedBox());
   });
 
   test('disposing the browser releases every live page', () {

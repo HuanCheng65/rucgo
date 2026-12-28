@@ -267,7 +267,10 @@ class AllyItem extends ConsumerWidget {
           key: const ValueKey('status'),
           status ?? l10n.assistantStepsMissing(missing),
           onTap: reply.process.isEmpty ? null : () => trace(sources),
+          // 出错的原因要看得全。
+          lines: reply.status == ReplyStatus.failed ? 4 : 1,
         ),
+      if (item.onAskAgain case final again?) _aside('again', AskAgain(onTap: again)),
     ]);
   }
 
@@ -688,9 +691,10 @@ class _Resume extends ConsumerWidget {
 
 /// 末尾的一行状态：停下了、出错的原因、有几项没查到。点了看过程。
 class _Status extends StatelessWidget {
-  const _Status(this.text, {super.key, this.onTap});
+  const _Status(this.text, {super.key, this.onTap, this.lines = 1});
 
   final String text;
+  final int lines;
   final VoidCallback? onTap;
 
   @override
@@ -698,7 +702,7 @@ class _Status extends StatelessWidget {
         padding: remiInset.add(const EdgeInsets.symmetric(horizontal: Gap.l)),
         child: Align(
           alignment: AlignmentDirectional.centerStart,
-          child: BubbleLink(text, onTap: onTap),
+          child: BubbleLink(text, onTap: onTap, lines: lines),
         ),
       );
 }

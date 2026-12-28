@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../entries.dart';
 import '../../design/components.dart';
-import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -40,13 +39,16 @@ import 'tiles/tile_specs.dart';
 /// 见 [defaultTodayTiles]。长按任一块或点页面底部的「编辑」进入编辑。每块磁贴自己取数、自己失败、自己重试：整页共用一次加载
 /// 会让任意一个系统的故障拖垮其他磁贴，而学校这几个系统的可用性彼此独立。
 class TodayPage extends ConsumerStatefulWidget {
-  const TodayPage({super.key, required this.nav, this.controller});
+  const TodayPage({super.key, required this.nav, this.controller, this.onEditing});
 
   /// 切到「课表」「校园卡」标签。
   final TodayNav nav;
 
   /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
   final ScrollController? controller;
+
+  /// 进入、退出编辑磁贴时告诉外壳：正排着的时候不弹面板。
+  final ValueChanged<bool>? onEditing;
 
   @override
   ConsumerState<TodayPage> createState() => _TodayPageState();
@@ -94,7 +96,10 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   }
 
   void _setEditing(bool on) {
-    if (on != _editing) setState(() => _editing = on);
+    if (on != _editing) {
+      setState(() => _editing = on);
+      widget.onEditing?.call(on);
+    }
     // 长按过磁贴，就知道怎么改了。
     if (on) ref.read(tileTipProvider.notifier).dismiss();
   }
@@ -142,16 +147,13 @@ class _TodayPageState extends ConsumerState<TodayPage> {
 
   Future<void> _reset() async {
     final l10n = L10n.of(context);
-    final ok = await showRucConfirm(
-      context,
-      title: l10n.tileResetTitle,
-      body: l10n.tileResetBody,
-      confirm: l10n.tileReset,
-      dismiss: l10n.actionCancel,
-      destructive: true,
+    final messenger = ScaffoldMessenger.of(context);
+    final undo = await ref.read(todayTilesProvider.notifier).reset();
+    messenger.showRucSnackBar(
+      l10n.tileResetDone,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: () => unawaited(undo())),
     );
-    if (!ok || !mounted) return;
-    await ref.read(todayTilesProvider.notifier).reset();
   }
 
   @override

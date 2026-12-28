@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:developer' show log;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -8,10 +10,12 @@ import '../auth/credentials.dart';
 import '../auth/session_manager.dart';
 import '../auth/session_store.dart';
 import '../auth/topology.dart';
+import '../design/components.dart';
 import '../design/page.dart';
 import '../design/tokens.dart';
 import '../l10n/l10n.dart';
 import '../net/http_client.dart';
+import 'failure.dart';
 import 'webvpn_pass.dart';
 
 /// 真人登录界面。
@@ -49,6 +53,9 @@ class _LoginPageState extends State<LoginPage> {
   InAppWebViewController? _controller;
   bool _steered = false;
   String? _status;
+
+  /// 上一次验证本身没跑成（断网、超时），状态行后面给「重试」。
+  bool _failed = false;
   bool _checking = false;
   bool _againAfterCurrent = false;
 
@@ -64,6 +71,7 @@ class _LoginPageState extends State<LoginPage> {
       return;
     }
     _checking = true;
+    if (_failed) setState(() => _failed = false);
     try {
       do {
         _againAfterCurrent = false;
@@ -111,11 +119,20 @@ class _LoginPageState extends State<LoginPage> {
       }
       await _steerTo(expired.system);
       return false;
-    } on Object catch (error) {
+    } on Object catch (error, stack) {
       // 探针本身出了别的错（断网、超时）。以前这里不接，错误落进没人管的 Future，
-      // 状态停在「已采集」，之后没有新的加载事件，登录页看上去就卡住了。照实写出来，
-      // 下一次加载还会再查。
-      if (mounted) setState(() => _status = '${L10n.of(context).loginNotYet}（$error）');
+      // 状态停在「已采集」，之后没有新的加载事件，登录页看上去就卡住了。说清原因、给
+      // 「重试」；下一次加载也还会再查。原始报错只进开发日志。
+      log('验证登录时出错', name: 'login', error: error, stackTrace: stack);
+      if (mounted) {
+        final l10n = L10n.of(context);
+        setState(() {
+          final reason = errorReason(l10n, error);
+          // 认不出的错，errorReason 照给原文；这里只说「出错了」一类的话。
+          _status = l10n.loginCheckFailed(reason == '$error' ? l10n.reasonOther : reason);
+          _failed = true;
+        });
+      }
       return false;
     }
 
@@ -180,9 +197,21 @@ class _LoginPageState extends State<LoginPage> {
     return Scaffold(
       body: RucFixedPage(
         title: widget.provider.label(l10n),
+        actions: [
+          RucBarAction(
+            icon: Icons.refresh,
+            tooltip: l10n.actionRefresh,
+            onPressed: () => unawaited(_controller?.reload()),
+          ),
+        ],
         pinned: Padding(
-          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
-          child: Text(_status ?? l10n.loginWaiting, style: context.type.rowMeta),
+          padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, _failed ? Gap.xs : pageInset, _failed ? 0 : Gap.s),
+          child: Row(
+            children: [
+              Expanded(child: Text(_status ?? l10n.loginWaiting, style: context.type.rowMeta)),
+              if (_failed) RucTextButton(label: l10n.actionRetry, onPressed: () => unawaited(_checkAfterLoad())),
+            ],
+          ),
         ),
         body: InAppWebView(
           initialUrlRequest: URLRequest(

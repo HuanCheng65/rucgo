@@ -126,7 +126,7 @@ class BulkSaveResult {
   /// 已按默认答案保存的。
   final List<EvaluationCourse> saved;
 
-  /// 问卷里有默认答案给不出的题（见 [defaultBlocker]），要本人逐门填的。
+  /// 问卷里有默认答案给不出的题（见 [defaultBlocker]）、自己也还没答的，要本人逐门填。
   final List<EvaluationCourse> skipped;
 
   /// 学校没给配问卷的（见 [EmptyQuestionnaire]），现在评不了。
@@ -134,6 +134,8 @@ class BulkSaveResult {
 }
 
 /// 一门一门地按默认答案保存 [courses]，不并发：学校系统对频繁请求会限流。
+///
+/// 自己答过的一律留着，只补没答的：先看本机改过没保存的，再看学校那边存着的。
 ///
 /// 学校没配问卷的那几门记在 [BulkSaveResult.empty]，照常往下走。其余情况
 /// 中途哪一门保存失败就停在那里、把错误抛出去；已经保存的不撤回，列表刷新后看
@@ -155,17 +157,22 @@ Future<BulkSaveResult> saveAllWithDefaults(
         empty.add(course);
         continue;
       }
-      if (defaultBlocker(batch, form) != null) {
+      final defaults = defaultAnswers(form);
+      // 本机那份是从学校存着的开始改的，有它就不用再叠学校的：叠了反而把改掉的带回来。
+      final mine = ref.read(evaluationDraftsProvider)[EvaluationDrafts.key(batch, course)] ?? draft;
+      final answers = mine?.over(defaults) ?? defaults;
+      // 自己答过的可能正好补上了默认答案给不出的那几题，按合起来的算。
+      final blocked =
+          mine == null ? defaultBlocker(batch, form) != null : checkAnswers(batch, form, answers).isNotEmpty;
+      if (blocked) {
         skipped.add(course);
         continue;
       }
-      // 在网页上填了一半的留着，只补没答的。
-      final defaults = defaultAnswers(form);
       // 每存一门就重取清单会撞上限流，全部存完再取一次。
       await ref
           .read(campusActionsProvider)
-          .saveEvaluation(batch, course, form, draft?.over(defaults) ?? defaults, refresh: false);
-      // 之前点进去改过、没保存的，已经被这次保存盖过了。
+          .saveEvaluation(batch, course, form, answers, refresh: false);
+      // 之前点进去改过、没保存的，这次一起存上了。
       ref.read(evaluationDraftsProvider.notifier).drop(EvaluationDrafts.key(batch, course));
       saved.add(course);
     }

@@ -43,10 +43,13 @@ abstract final class VoiceKeys {
   static const baseUrl = 'assistant.voice.baseUrl';
   static const model = 'assistant.voice.model';
 
+  /// 单独选过的各服务上次填的，见 [ServiceBook]。
+  static const services = 'assistant.voice.services';
+
   /// 安全存储里的键。
   static const apiKey = 'assistant.voice.apiKey';
 
-  static const all = {service, baseUrl, model};
+  static const all = {service, baseUrl, model, services};
 }
 
 /// 语音输入的设置。选「与对话相同」时 [baseUrl]、[apiKey] 不用，取对话的。
@@ -93,16 +96,27 @@ class VoiceConfigNotifier extends AsyncNotifier<VoiceConfig> {
     );
   }
 
+  ServiceBook get _book => ServiceBook(ref.read(preferencesProvider), ref.read(secretStoreProvider),
+      table: VoiceKeys.services, secret: VoiceKeys.apiKey);
+
+  /// 这个服务上次单独填的，没填过为空。
+  Future<ServiceEntry?> lastFor(VoiceService service) => _book.read(service.name);
+
   Future<void> save(VoiceConfig config) async {
     final prefs = ref.read(preferencesProvider);
+    final secrets = ref.read(secretStoreProvider);
+    final book = _book;
     await prefs.setString(VoiceKeys.service, config.service.name);
     await prefs.setString(VoiceKeys.baseUrl, config.baseUrl.trim());
     await switch (config.model) {
       null => prefs.remove(VoiceKeys.model),
       final model => prefs.setString(VoiceKeys.model, model.trim()),
     };
-    await ref.read(secretStoreProvider).write(VoiceKeys.apiKey, config.apiKey.trim());
+    await secrets.write(VoiceKeys.apiKey, config.apiKey.trim());
     state = AsyncData(config);
+    // 与对话相同时这几项不是它自己的，不记。
+    if (config.service == VoiceService.same) return;
+    await book.write(config.service.name, (baseUrl: config.baseUrl, apiKey: config.apiKey, model: config.model));
   }
 }
 

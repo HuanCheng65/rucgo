@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -38,6 +39,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _more = <LibraryQuery, _More>{};
   bool _loadingMore = false;
 
+  /// 上一次往后取失败了：不再自动取，留着按钮由人点。
+  bool _moreFailed = false;
+
   LibraryQuery get _query => (keyword: _keyword, campus: _campus);
 
   @override
@@ -49,7 +53,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   void _search(String keyword) {
     final trimmed = keyword.trim();
     if (trimmed.isNotEmpty) ref.read(librarySearchesProvider.notifier).remember(trimmed);
-    setState(() => _keyword = trimmed);
+    setState(() {
+      _keyword = trimmed;
+      _moreFailed = false;
+    });
   }
 
   Future<void> _loadMore(int page) async {
@@ -60,13 +67,15 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     if (!mounted) return;
     setState(() {
       _loadingMore = false;
+      // 等的时候换了词或校区：失败的是刚才那次，不算到现在这次头上。
+      if (query == _query) _moreFailed = result.hasError;
       if (result case AsyncData(:final value)) {
         (_more[query] ??= _More())
           ..books.addAll(value.books)
           ..next = value.next;
       }
     });
-    if (result case AsyncError(:final error)) {
+    if (result case AsyncError(:final error) when query == _query) {
       final l10n = L10n.of(context);
       ScaffoldMessenger.of(context).showRucSnackBar(l10n.loadMoreFailed(errorReason(l10n, error)));
     }
@@ -97,6 +106,17 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
     );
   }
 
+  void _clearRecent(List<String> recent) {
+    final l10n = L10n.of(context);
+    final searches = ref.read(librarySearchesProvider.notifier);
+    searches.clear();
+    ScaffoldMessenger.of(context).showRucSnackBar(
+      l10n.libraryRecentCleared,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: () => searches.restore(recent)),
+    );
+  }
+
   List<Widget> _recent(L10n l10n) {
     final recent = ref.watch(librarySearchesProvider);
     if (recent.isEmpty) return const [];
@@ -107,7 +127,7 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
         trailing: RucTextButton(
           label: l10n.mailClear,
           color: context.colors.textSecondary,
-          onPressed: ref.read(librarySearchesProvider.notifier).clear,
+          onPressed: () => _clearRecent(recent),
         ),
       ),
       for (final (i, s) in recent.indexed)
@@ -148,7 +168,10 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
               RucChip(
                 label: campusLabel(l10n, campus),
                 selected: _campus == campus,
-                onPressed: () => setState(() => _campus = campus),
+                onPressed: () => setState(() {
+                  _campus = campus;
+                  _moreFailed = false;
+                }),
               ),
           ],
         ),
@@ -163,19 +186,22 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           final books = [...first.books, ...?more?.books];
           final next = more == null ? first.next : more.next;
           if (books.isEmpty && next == null) return RucMessage(text: l10n.libraryNoResults);
-          return RucLoadMore(
-            hasMore: next != null,
-            busy: _loadingMore,
-            label: l10n.libraryHistoryMore,
-            onLoadMore: () => _loadMore(next!),
-            children: [
-              for (final (i, book) in books.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == books.length - 1,
-                  child: _BookRow(book: book, campus: query.campus),
-                ),
-            ],
+          return RucNearEnd(
+            onReach: next != null && !_loadingMore && !_moreFailed ? () => _loadMore(next) : null,
+            child: RucLoadMore(
+              hasMore: next != null,
+              busy: _loadingMore,
+              label: _moreFailed ? l10n.actionRetry : l10n.libraryHistoryMore,
+              onLoadMore: () => _loadMore(next!),
+              children: [
+                for (final (i, book) in books.indexed)
+                  RucGroupedItem(
+                    first: i == 0,
+                    last: i == books.length - 1,
+                    child: _BookRow(book: book, campus: query.campus),
+                  ),
+              ],
+            ),
           );
         },
       ),

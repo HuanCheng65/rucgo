@@ -27,6 +27,7 @@ import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
 import '../browser/browser.dart';
 import '../browser/web_scroller.dart';
+import '../failure.dart' show errorReason;
 import '../format.dart';
 import '../settings/storage_page.dart' show formatBytes;
 import 'mail_file.dart';
@@ -195,7 +196,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
     } on MailFailure catch (failure) {
       messenger.showRucSnackBar(l10n.attachmentFailed(mailFailureText(l10n, failure)));
     } on Object catch (error) {
-      messenger.showRucSnackBar(l10n.attachmentFailed('$error'));
+      messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
     } finally {
       state.busy = false;
       if (mounted) setState(() {});

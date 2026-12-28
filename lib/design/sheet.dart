@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
@@ -24,9 +23,6 @@ import 'tokens.dart';
 /// [enableDrag] 为假的（交费中途、要逐条确认的须知）不能拖下去关，也就不画把手。
 /// [isDismissible] 为假时点遮罩不关。
 ///
-/// [locked] 给中途一段时间关不得的面板（下载更新中）：为真时拖不走、点遮罩与返回都
-/// 不关，把手淡去；变回假又照常。
-///
 /// 安全区、键盘都由这里让出，[builder] 建的内容不必再包 SafeArea、不必再垫键盘高度：
 /// 交到内容手里的 MediaQuery 已经去掉了这两样。
 Future<T?> showRucSheet<T>({
@@ -34,14 +30,12 @@ Future<T?> showRucSheet<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
-  ValueListenable<bool>? locked,
 }) =>
     Navigator.of(context).push(rucSheetRoute<T>(
       context: context,
       builder: builder,
       isDismissible: isDismissible,
       enableDrag: enableDrag,
-      locked: locked,
     ));
 
 /// [showRucSheet] 压的那条路由。要自己拿着路由（照状态收起面板）的用它。
@@ -50,7 +44,6 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
-  ValueListenable<bool>? locked,
 }) {
   final localizations = MaterialLocalizations.of(context);
   return ModalBottomSheetRoute<T>(
@@ -74,7 +67,6 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
           ),
     builder: (sheet) => _FloatingSheet(
       handle: enableDrag,
-      locked: locked ?? const _Unlocked(),
       child: builder(sheet),
     ),
   );
@@ -83,24 +75,10 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
 /// 面板最高占屏高多少。
 const _maxHeightFactor = 0.9;
 
-class _Unlocked implements ValueListenable<bool> {
-  const _Unlocked();
-
-  @override
-  bool get value => false;
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
-}
-
 class _FloatingSheet extends StatelessWidget {
-  const _FloatingSheet({required this.handle, required this.locked, required this.child});
+  const _FloatingSheet({required this.handle, required this.child});
 
   final bool handle;
-  final ValueListenable<bool> locked;
   final Widget child;
 
   @override
@@ -129,34 +107,13 @@ class _FloatingSheet extends StatelessWidget {
                 data: media
                     .removePadding(removeTop: true, removeBottom: true)
                     .removeViewInsets(removeBottom: true),
-                child: ValueListenableBuilder(
-                  valueListenable: locked,
-                  builder: (context, locked, column) => PopScope(
-                    canPop: !locked,
-                    // 面板的拖动手势在外面一层，这里抢先接住竖直拖动，它就拖不走。
-                    child: GestureDetector(
-                      onVerticalDragStart: locked ? (_) {} : null,
-                      child: column,
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (handle)
-                        ValueListenableBuilder(
-                          valueListenable: locked,
-                          builder: (context, locked, handle) => AnimatedOpacity(
-                            opacity: locked ? 0 : 1,
-                            duration: locked ? Motion.exit : Motion.enter,
-                            curve: locked ? Motion.exitCurve : Motion.enterCurve,
-                            child: handle,
-                          ),
-                          child: const _Handle(),
-                        ),
-                      Flexible(child: child),
-                    ],
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (handle) const _Handle(),
+                    Flexible(child: child),
+                  ],
                 ),
               ),
             ),

@@ -18,8 +18,8 @@ import 'open_notice.dart';
 ///
 /// 两万多条，只能翻页取，每页是 [noticePageProvider] 的一份。快划到底部前一屏
 /// 就自动多要一页；只有前面各页都到齐了才会再要，所以同一时刻只有一个请求在飞。
-/// 某一页失败时停在那里让用户按重试——否则一旦服务端出问题，滚到底就会变成不停地
-/// 重发同一个失败请求。
+/// 某一页失败时停在那里，不因为滚到底而重发；连不上的由 `ref.source` 退避着自己恢复，
+/// 别的错让用户按重试。
 class NoticeListPage extends ConsumerStatefulWidget {
   const NoticeListPage({super.key});
 
@@ -45,6 +45,25 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
         _query = query;
         _pages = 1;
       });
+
+  void _clear() {
+    _keyword.clear();
+    _apply(const NoticeQuery());
+  }
+
+  /// 下拉刷新：从第一页重来，后面几页滚到时再取。
+  Future<void> _refresh() async {
+    final query = _query;
+    for (var page = 1; page <= _pages; page++) {
+      ref.invalidate(noticePageProvider((page, query)));
+    }
+    setState(() => _pages = 1);
+    try {
+      await ref.read(noticePageProvider((1, query)).future);
+    } on Object {
+      // 没取到的原因由列表自己说。
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +99,7 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
               ),
           ],
           pinned: _header(context, filters),
+          onRefresh: _refresh,
           // [_loaded] 要 watch 后面几页，直接在 build 里调用，订阅记在这一页上。
           slivers: [
             if (!first.showsValue)
@@ -92,7 +112,16 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
                 ),
               )
             else if (loaded == null)
-              SliverToBoxAdapter(child: RucMessage(text: l10n.noticesEmpty))
+              SliverToBoxAdapter(
+                child: _query.isEmpty
+                    ? RucMessage(text: l10n.noticesEmpty)
+                    : RucMessage(
+                        icon: Icons.search_off_rounded,
+                        text: l10n.noticesNoMatch,
+                        actionLabel: l10n.filterClear,
+                        onAction: _clear,
+                      ),
+              )
             else
               _list(context, first.requireValue, loaded),
           ],
@@ -155,14 +184,19 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
   /// 第二页起接在后面；没到的那一页停在底部显示它的状态。
   _Loaded _loaded(NoticePage first) {
     final items = [..._items(first)];
+    // 各页不是同一刻取的，中间发了新通知，上一页末尾的会在下一页开头再出现一次。
+    final seen = {for (final n in items) n.id};
+    var fetched = items.length;
     for (var page = 2; page <= _pages; page++) {
       final next = ref.watch(noticePageProvider((page, _query)));
       if (!next.showsValue) {
-        return (items: items, pending: next, pendingPage: page, shown: _pages);
+        return (items: items, fetched: fetched, pending: next, pendingPage: page, shown: _pages);
       }
-      items.addAll(_items(next.requireValue));
+      final more = _items(next.requireValue);
+      fetched += more.length;
+      items.addAll([for (final n in more) if (seen.add(n.id)) n]);
     }
-    return (items: items, pending: null, pendingPage: 0, shown: _pages);
+    return (items: items, fetched: fetched, pending: null, pendingPage: 0, shown: _pages);
   }
 
   /// 照这台手机上看过的，把取来的这一页标成已读。
@@ -175,14 +209,14 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     if (notification.metrics.extentAfter < 800 &&
         loaded.pending == null &&
         _pages == loaded.shown &&
-        loaded.items.length < first.total) {
+        loaded.fetched < first.total) {
       setState(() => _pages = loaded.shown + 1);
     }
   }
 
   Widget _list(BuildContext context, NoticePage first, _Loaded loaded) {
     final l10n = L10n.of(context);
-    final (:items, :pending, :pendingPage, shown: _) = loaded;
+    final (:items, :fetched, :pending, :pendingPage, shown: _) = loaded;
     return SliverPadding(
       padding: const EdgeInsets.only(bottom: Gap.xxl),
       sliver: SliverList.builder(
@@ -193,7 +227,7 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
             // 已经取到的连成一组白底；后面还有页时，底边先不收圆角。
             return RucGroupedItem(
               first: index == 0,
-              last: index == items.length - 1 && items.length >= first.total,
+              last: index == items.length - 1 && fetched >= first.total,
               child: PluginWrap.item(
                 point: noticeItem,
                 rowInset: Gap.l,
@@ -221,7 +255,7 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
               data: (_) => const SizedBox.shrink(),
             );
           }
-          if (items.length >= first.total) {
+          if (fetched >= first.total) {
             return Padding(
               padding: const EdgeInsets.all(Gap.l),
               child: Text(l10n.noticesAllLoaded(first.total),
@@ -238,6 +272,9 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
 
 typedef _Loaded = ({
   List<Notice> items,
+
+  /// 各页一共给了几条，算上重复的：还有没有下一页看它。
+  int fetched,
   AsyncValue<NoticePage>? pending,
   int pendingPage,
   int shown,

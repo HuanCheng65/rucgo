@@ -152,7 +152,7 @@ void main() {
     expect(find.textContaining('2027年电子信息博士'), findsOneWidget);
   });
 
-  testWidgets('订阅页点「订阅」就挪进已订阅，并记到本机', (tester) async {
+  testWidgets('订阅页点「订阅」只有按钮变，那一行不动，并记到本机', (tester) async {
     final semantics = tester.ensureSemantics();
     final prefs = await _show(tester, const NewsSourcesPage());
     expect(find.text('已订阅'), findsNothing);
@@ -164,11 +164,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.bySemanticsLabel('订阅心理学系 · 通知公告'), findsOneWidget,
         reason: '读屏要读得出订的是哪一个');
+    final before = tester.getTopLeft(row);
     await tester.tap(find.descendant(of: row, matching: find.text('订阅')));
     await tester.pumpAndSettle();
-    expect(find.text('已订阅'), findsWidgets);
+    expect(find.descendant(of: row, matching: find.text('已订阅')), findsOneWidget);
+    expect(find.text('已订阅'), findsOneWidget, reason: '没有多出一组「已订阅」');
+    expect(tester.getTopLeft(row), before, reason: '按错了在同一个地方再按一次');
     final saved = prefs.values[newsSubscriptionsKey]! as List<String>;
     expect(saved.single, contains('psy.tzgg'));
     semantics.dispose();
   });
+
+  testWidgets('订阅过的在打开时排在前面，搜索词变了重新排', (tester) async {
+    await _show(tester, const NewsSourcesPage(), subscribed: [_site('psy.tzgg', '心理学系', '通知公告')]);
+    expect(find.text('已订阅'), findsNWidgets(2), reason: '小标题与按钮各一个');
+    final row = find.ancestor(of: find.text('心理学系'), matching: find.byType(RucListRow)).first;
+    await tester.tap(find.descendant(of: row, matching: find.text('已订阅')));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: row, matching: find.text('订阅')), findsOneWidget, reason: '退了也留在原处');
+    await tester.enterText(find.byType(TextField), '心理');
+    await tester.pumpAndSettle();
+    expect(find.text('已订阅'), findsNothing, reason: '重新排过，已经没有订阅的了');
+  });
+
+  testWidgets('搜索来源：不分大小写，三类一起找，各成一组', (tester) async {
+    await _show(tester, const NewsSourcesPage(), news: _Sources());
+    await tester.enterText(find.byType(TextField), 'RUC');
+    await tester.pumpAndSettle();
+    expect(find.text('ruc 青年'), findsOneWidget);
+    expect(find.text('Ruc 要闻'), findsOneWidget);
+    expect(find.text('公众号'), findsOneWidget);
+    expect(find.text('新闻栏目'), findsOneWidget);
+    expect(find.text('别的号'), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('ruc 青年'), findsNothing, reason: '不搜了回到选着的那一类');
+  });
+}
+
+class _Sources extends _News {
+  @override
+  Future<List<NewsSource>> wechatAccounts() async => const [
+        NewsSource(kind: NewsSourceKind.wechat, id: 'w1', unit: 'ruc 青年', name: 'ruc 青年'),
+        NewsSource(kind: NewsSourceKind.wechat, id: 'w2', unit: '别的号', name: '别的号'),
+      ];
+
+  @override
+  Future<List<NewsSource>> portalColumns() async =>
+      const [NewsSource(kind: NewsSourceKind.column, id: 'c1', unit: 'Ruc 要闻', name: '头条')];
 }

@@ -34,6 +34,11 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
   /// 这次打开以后见过的，勾掉了也留在原处。
   final _seen = <String>{};
 
+  bool _sending = false;
+
+  /// 上一次没存下来的原因。面板挡着提示条，写在输入框下面。
+  String? _error;
+
   @override
   void dispose() {
     _text.dispose();
@@ -53,10 +58,27 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
 
   Future<void> _add() async {
     final text = _text.text.trim();
-    if (text.isEmpty) return;
-    // 写了截止的照写的，没写的用默认的。
-    final done = await addTodoText(context, ref, text, about: widget.link, due: _defaultDue(), quiet: true);
-    if (done && mounted) setState(_text.clear);
+    if (text.isEmpty || _sending) return;
+    _sending = true;
+    if (_error != null) setState(() => _error = null);
+    try {
+      // 写了截止的照写的，没写的用默认的。
+      final done = await addTodoText(
+        context,
+        ref,
+        text,
+        about: widget.link,
+        due: _defaultDue(),
+        quiet: true,
+        onFailed: (reason) {
+          if (mounted) setState(() => _error = reason);
+        },
+      );
+      // 存的这会儿又接着写了的不清。
+      if (done && mounted && _text.text.trim() == text) setState(_text.clear);
+    } finally {
+      _sending = false;
+    }
   }
 
   @override
@@ -108,6 +130,11 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
               const SizedBox(width: Gap.l),
           ],
         ),
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+            child: Text(error, style: context.type.rowMeta.copyWith(color: c.brand)),
+          ),
       ],
     ));
   }

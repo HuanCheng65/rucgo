@@ -140,14 +140,13 @@ class CachePage extends ConsumerWidget {
                     children: [
                       for (final MapEntry(key: kind, value: bytes)
                           in usage.entries.where((e) => e.value > 0).toList()..sort((a, b) => b.value.compareTo(a.value)))
-                        if (kind == LocalDataKind.offline)
-                          SettingsTile(
-                            title: storageKindLabel(l10n, kind),
-                            value: formatBytes(bytes),
-                            onTap: () => _clearOffline(context, ref),
-                          )
-                        else
-                          StorageRow(title: storageKindLabel(l10n, kind), bytes: bytes),
+                        StorageRow(title: storageKindLabel(l10n, kind), bytes: bytes),
+                      if (usage[LocalDataKind.offline]! > 0)
+                        SettingsTile(
+                          title: l10n.storageOfflineClear,
+                          destructive: true,
+                          onTap: () => _clearOffline(context, ref),
+                        ),
                     ],
                   ),
                 _ClearCacheButton(size: _sum(usage.values)),
@@ -162,6 +161,15 @@ class CachePage extends ConsumerWidget {
   Future<void> _clearOffline(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.of(context);
     final l10n = L10n.of(context);
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.storageOfflineClear,
+      body: l10n.storageOfflineClearBody,
+      confirm: l10n.storageClearConfirm,
+      dismiss: l10n.actionCancel,
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
     await clearOfflineData(ref);
     messenger.showRucSnackBar(l10n.storageOfflineCleared);
   }
@@ -174,12 +182,14 @@ class _ClearCacheButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // 没有可清的就不出现。
+    if (size == 0) return const SizedBox.shrink();
     final l10n = L10n.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
       child: SettingsHighlight(
         searchKey: l10n.storageClear,
-        child: RucButton(label: l10n.storageClear, primary: true, onPressed: size == 0 ? null : () => _clear(context, ref)),
+        child: RucButton(label: l10n.storageClear, primary: true, onPressed: () => _clear(context, ref)),
       ),
     );
   }

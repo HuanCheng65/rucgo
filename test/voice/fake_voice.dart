@@ -23,7 +23,7 @@ class FixedVoiceConfig extends VoiceConfigNotifier {
   }
 }
 
-/// 默认：与对话相同，DeepSeek 不用模型。
+/// 默认：与 Remi 相同，DeepSeek 不用模型。
 const sameAsChat = VoiceConfig(service: VoiceService.same, baseUrl: '', apiKey: '');
 
 /// 内存里的安全存储。

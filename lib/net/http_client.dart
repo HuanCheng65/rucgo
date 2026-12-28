@@ -139,6 +139,15 @@ bool isConnectionDropped(Object error) {
       const {103, 53, 104, 54, 32}.contains(code);
 }
 
+/// 请求发出去了、没等到回应：学校可能已经办了，也可能没有。
+///
+/// 提交一类的请求遇到它，不能说「没交上」，也不能自动重发，要指去清单里核对。根本没连上的
+/// （[isOffline]：没网、连接超时）不算，那时学校一定没收到。
+bool outcomeUnknown(Object error) =>
+    error is TimeoutException ||
+    error is DioException && error.type == DioExceptionType.receiveTimeout ||
+    isConnectionDropped(error);
+
 /// 连不上的具体原因，一个短语：域名解析失败、连接超时、对方拒绝连接……认不出的给
 /// 底层的原话。只对 [isOffline] 认的错误有意义。
 String connectFailure(Object error) {

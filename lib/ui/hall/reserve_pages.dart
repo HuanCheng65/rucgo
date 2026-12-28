@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/page.dart';
@@ -19,6 +20,7 @@ import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../browser/browser.dart';
 import 'hall_apply_page.dart';
 
@@ -51,16 +53,16 @@ class ReserveHallPage extends ConsumerWidget {
             title: title,
             longTitle: true,
             padding: const EdgeInsets.only(bottom: Gap.xxl),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-                child: RucButton(
-                  label: l10n.reserveMine,
-                  icon: Icons.event_note_rounded,
-                  onPressed: () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage())),
-                ),
+            // 与空间预约页同一个位置、同一个图标。
+            actions: [
+              RucBarAction(
+                icon: Icons.event_note_rounded,
+                tooltip: l10n.reserveMine,
+                onPressed: () => Navigator.of(context)
+                    .push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage())),
               ),
+            ],
+            children: [
               if (resources.isEmpty) RucMessage(text: l10n.reserveEmpty),
               for (final MapEntry(key: building, value: rows) in groups.entries) ...[
                 Padding(
@@ -139,6 +141,9 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
   bool _noticeRead = false;
   bool _submitting = false;
 
+  /// 没选时段就按了「预约」：按钮上方说明，选上就消失。
+  bool _asked = false;
+
   static DateTime _today() {
     final now = DateTime.now();
     return DateTime(now.year, now.month, now.day);
@@ -182,10 +187,14 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
       confirm: l10n.reserveBook,
       dismiss: l10n.hallCancel,
     );
-    if (!confirmed || !mounted) return;
+    if (confirmed && mounted) await _send(detail, slots);
+  }
 
+  Future<void> _send(ReserveResourceDetail detail, List<ReserveSlot> slots) async {
+    final l10n = L10n.of(context);
     setState(() => _submitting = true);
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).bookCommunity(detail.id, slots, name: detail.name));
+    final result = await guardSignedIn(
+        context, ref, () => ref.read(campusActionsProvider).bookCommunity(detail.id, slots, name: detail.name));
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (result) {
@@ -219,14 +228,20 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
         }
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(error: final ReserveRejected rejected):
         // 时间冲突（e 为 2）等，服务端的话原样示人。
         await _tell(rejected.code == '2' ? l10n.reserveConflict : null, errorReason(l10n, rejected));
+      case AsyncError(:final error) when outcomeUnknown(error):
+        // 时段也重取：约上了的话，那几格已经被自己占掉。
+        ref.invalidate(reserveSlotsProvider);
+        await showOutcomeUnknown(
+          context,
+          place: l10n.reserveMine,
+          onCheck: () =>
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReserveOrdersPage())),
+        );
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.reserveFailed(errorReason(l10n, error)));
+        await _tell(l10n.reserveFailedTitle, errorReason(l10n, error));
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -241,117 +256,139 @@ class _ReserveResourcePageState extends ConsumerState<ReserveResourcePage> {
     final t = context.type;
     final c = context.colors;
     final detail = ref.watch(reserveResourceProvider(widget.resourceId));
-    return Scaffold(
-      body: RucAsyncPage(
-        title: widget.title,
-        longTitle: true,
-        value: detail,
-        onRetry: () => ref.invalidate(reserveResourceProvider(widget.resourceId)),
-        data: (d) {
-          final web = Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=${d.id}');
-          if (d.webOnlyReasons.isNotEmpty) {
-            debugPrint('预约 ${d.id} 转网页：${d.webOnlyReasons}');
+    // 下单到一半离开，就不知道约没约上。
+    return PopScope(
+      canPop: !_submitting,
+      child: Scaffold(
+        body: RucAsyncPage(
+          title: widget.title,
+          longTitle: true,
+          value: detail,
+          onRetry: () => ref.invalidate(reserveResourceProvider(widget.resourceId)),
+          data: (d) {
+            final web = Uri.parse('https://service.ruc.edu.cn/v2/reserve/m_reserveDetail?id=${d.id}');
+            if (d.webOnlyReasons.isNotEmpty) {
+              debugPrint('预约 ${d.id} 转网页：${d.webOnlyReasons}');
+              return RucPage(
+                title: d.name,
+                longTitle: true,
+                children: [
+                  RucMessage(
+                    text: l10n.reserveWebOnly,
+                    actionLabel: l10n.hallApplyWeb,
+                    onAction: () => openInApp(context, web, d.name, refresh: [reserveOrdersProvider]),
+                  ),
+                ],
+              );
+            }
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _readNotice(d);
+            });
+            final today = _today();
+            final first = today.add(Duration(days: d.daysAhead.$1));
+            final last = today.add(Duration(days: d.daysAhead.$2));
+            final days = [for (var day = first; !day.isAfter(last); day = day.add(const Duration(days: 1))) day];
+            final date = days.contains(_date) ? _date! : first;
+            final slots = ref.watch(reserveSlotsProvider((resource: d.id, from: first, to: last)));
+            final place = [d.building, d.address].where((s) => s.isNotEmpty).join(' · ');
             return RucPage(
               title: d.name,
               longTitle: true,
-              children: [
-                RucMessage(
-                  text: l10n.reserveWebOnly,
-                  actionLabel: l10n.hallApplyWeb,
-                  onAction: () => openInApp(context, web, d.name, refresh: [reserveOrdersProvider]),
-                ),
-              ],
-            );
-          }
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _readNotice(d);
-          });
-          final today = _today();
-          final first = today.add(Duration(days: d.daysAhead.$1));
-          final last = today.add(Duration(days: d.daysAhead.$2));
-          final days = [for (var day = first; !day.isAfter(last); day = day.add(const Duration(days: 1))) day];
-          final date = days.contains(_date) ? _date! : first;
-          final slots = ref.watch(reserveSlotsProvider((resource: d.id, from: first, to: last)));
-          final place = [d.building, d.address].where((s) => s.isNotEmpty).join(' · ');
-          return RucPage(
-            title: d.name,
-            longTitle: true,
-            padding: const EdgeInsets.only(bottom: Gap.xl),
-            bottomBar: Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
-              child: RucButton(
-                label: _picked.isEmpty ? l10n.reserveBook : l10n.reserveBookCount(_picked.length),
-                primary: true,
-                busy: _submitting,
-                onPressed: _picked.isEmpty ? null : () => _book(d),
-              ),
-            ),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
-                child: Text(
-                  [if (place.isNotEmpty) place, l10n.reserveCapacity(d.capacity)].join(' · '),
-                  style: t.rowMeta.copyWith(color: c.textSecondary),
-                ),
-              ),
-              SizedBox(
-                height: 76,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: pageInset),
+              padding: const EdgeInsets.only(bottom: Gap.xl),
+              bottomBar: Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (final day in days)
-                      _DayChip(
-                        weekday: _weekday(l10n, day),
-                        day: '${day.month}/${day.day}',
-                        selected: day == date,
-                        marked: _picked.keys.any((k) => k.$1 == day),
-                        onTap: () => setState(() => _date = day),
+                    if (_asked && _picked.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Gap.s),
+                        child: Text(l10n.reservePickFirst,
+                            style: t.rowMeta.copyWith(color: c.brand), textAlign: TextAlign.center),
                       ),
+                    // 没选时段也能按：按了才说差什么。所以不交 null 给按钮，自己淡下去。
+                    AnimatedOpacity(
+                      opacity: _picked.isEmpty ? 0.4 : 1,
+                      duration: Motion.press,
+                      curve: Motion.pressCurve,
+                      child: RucButton(
+                        label: _picked.isEmpty ? l10n.reserveBook : l10n.reserveBookCount(_picked.length),
+                        primary: true,
+                        busy: _submitting,
+                        onPressed: () => _picked.isEmpty ? setState(() => _asked = true) : _book(d),
+                      ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: Gap.m),
-              RucAsync(
-                value: slots,
-                onRetry: () => ref.invalidate(reserveSlotsProvider),
-                data: (byDate) {
-                  final list = [for (final s in byDate[date] ?? const <ReserveSlot>[]) if (s.status != 4) s];
-                  if (list.isEmpty) return RucMessage(text: l10n.reserveSlotsEmpty);
-                  return Padding(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+                  child: Text(
+                    [if (place.isNotEmpty) place, l10n.reserveCapacity(d.capacity)].join(' · '),
+                    style: t.rowMeta.copyWith(color: c.textSecondary),
+                  ),
+                ),
+                SizedBox(
+                  height: 76,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
                     padding: const EdgeInsets.symmetric(horizontal: pageInset),
-                    child: GridView(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        mainAxisExtent: 64,
-                        mainAxisSpacing: Gap.s,
-                        crossAxisSpacing: Gap.s,
+                    children: [
+                      for (final day in days)
+                        _DayChip(
+                          weekday: _weekday(l10n, day),
+                          day: '${day.month}/${day.day}',
+                          selected: day == date,
+                          marked: _picked.keys.any((k) => k.$1 == day),
+                          onTap: () => setState(() => _date = day),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: Gap.m),
+                RucAsync(
+                  value: slots,
+                  onRetry: () => ref.invalidate(reserveSlotsProvider),
+                  data: (byDate) {
+                    final list = [for (final s in byDate[date] ?? const <ReserveSlot>[]) if (s.status != 4) s];
+                    if (list.isEmpty) return RucMessage(text: l10n.reserveSlotsEmpty);
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                      child: GridView(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          mainAxisExtent: 64,
+                          mainAxisSpacing: Gap.s,
+                          crossAxisSpacing: Gap.s,
+                        ),
+                        children: [
+                          for (final s in list)
+                            _SlotCell(
+                              slot: s,
+                              selected: _picked.containsKey((s.date, s.timeId)),
+                              onTap: s.bookable
+                                  ? () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() {
+                                        final key = (s.date, s.timeId);
+                                        if (_picked.remove(key) == null) _picked[key] = s;
+                                      });
+                                    }
+                                  : null,
+                            ),
+                        ],
                       ),
-                      children: [
-                        for (final s in list)
-                          _SlotCell(
-                            slot: s,
-                            selected: _picked.containsKey((s.date, s.timeId)),
-                            onTap: s.bookable
-                                ? () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() {
-                                      final key = (s.date, s.timeId);
-                                      if (_picked.remove(key) == null) _picked[key] = s;
-                                    });
-                                  }
-                                : null,
-                          ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-          );
-        },
+                    );
+                  },
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -474,39 +511,51 @@ class _SlotCell extends StatelessWidget {
 }
 
 /// 自己在预约大厅里的预约：资源、时段、状态，能取消的可取消。
-class ReserveOrdersPage extends ConsumerWidget {
+class ReserveOrdersPage extends ConsumerStatefulWidget {
   const ReserveOrdersPage({super.key});
 
-  Future<void> _cancel(BuildContext context, WidgetRef ref, ReserveOrder order) async {
+  @override
+  ConsumerState<ReserveOrdersPage> createState() => _ReserveOrdersPageState();
+}
+
+class _ReserveOrdersPageState extends ConsumerState<ReserveOrdersPage> {
+  /// 正在取消的那一条，在它那一行转圈。
+  int? _cancelling;
+
+  Future<void> _confirmCancel(ReserveOrder order) async {
     final l10n = L10n.of(context);
     final ok = await showRucConfirm(
       context,
       title: l10n.reserveCancelTitle,
-      body: l10n.reserveCancelBody,
+      body: l10n.reserveCancelWhich(order.resourceName, order.periodText),
       confirm: l10n.reserveCancel,
       dismiss: l10n.reserveCancelKeep,
       destructive: true,
     );
-    if (!ok || !context.mounted) return;
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelCommunity(order));
-    if (!context.mounted) return;
+    if (ok && mounted) await _cancel(order);
+  }
+
+  Future<void> _cancel(ReserveOrder order) async {
+    final l10n = L10n.of(context);
+    setState(() => _cancelling = order.id);
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).cancelCommunity(order));
+    if (!mounted) return;
+    setState(() => _cancelling = null);
     switch (result) {
       case AsyncData():
-        break;
+        ScaffoldMessenger.of(context).showRucSnackBar(l10n.reserveCancelled);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.reserveCancelFailed(errorReason(l10n, error)));
+        await showRucNotice(context,
+            title: l10n.reserveCancelFailedTitle, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
     final c = context.colors;
@@ -554,7 +603,12 @@ class ReserveOrdersPage extends ConsumerWidget {
                           ),
                         ),
                         if (o.cancellable)
-                          RucTextButton(label: l10n.reserveCancel, onPressed: () => _cancel(context, ref, o)),
+                          _cancelling == o.id
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: Gap.m),
+                                  child: RucSpinner(size: 16),
+                                )
+                              : RucTextButton(label: l10n.reserveCancel, onPressed: () => _confirmCancel(o)),
                       ],
                     ),
                   ),

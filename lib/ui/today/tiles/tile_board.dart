@@ -816,9 +816,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
               child: _RemoveBadge(
                 onTap: stacked
                     ? openStack
-                    : () => ref
-                        .read(todayTilesProvider.notifier)
-                        .remove(slot.key, slot.members.first),
+                    : () => unawaited(removeTile(context, ref, slot.key, slot.members.first)),
               ),
             ),
           ),

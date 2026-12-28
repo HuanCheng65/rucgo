@@ -1,5 +1,3 @@
-import 'package:dio/dio.dart';
-
 import '../../agent/actions.dart';
 import '../../agent/authorization.dart';
 import '../../agent/campus/session.dart';
@@ -347,9 +345,8 @@ String chatFailure(L10n l10n, Object error) => switch (error) {
 String replyFailure(L10n l10n, Object error) => switch (error) {
       LlmError(:final message) => l10n.assistantFailedService(message),
       _ when isOffline(error) => l10n.assistantFailedOffline,
-      DioException(:final message?) => l10n.assistantFailedOther(message),
       ChatCancelled() => l10n.assistantStopped,
-      _ => l10n.assistantFailedOther('$error'),
+      _ => l10n.assistantFailedOther(errorReason(l10n, error)),
     };
 
 /// 出行方式的说法：步行、骑行、公交、驾车。

@@ -16,6 +16,7 @@ import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
 import 'package:rucgo/ui/card/card_page.dart';
 import 'package:rucgo/ui/card/scan_flow.dart';
+import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/scan_session.dart';
 
 import 'support/auth.dart';
@@ -184,6 +185,12 @@ void main() {
     await _settle(tester);
     expect(find.text('未收到结果'), findsOneWidget);
     expect(find.text('请先在流水中确认是否已扣款，再决定是否重新付款。'), findsOneWidget);
+    expect(card.scanned, hasLength(1));
+
+    // 就地给流水，不让人自己去找。
+    await tester.tap(find.text('查看流水'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TradesPage), findsOneWidget);
     expect(card.scanned, hasLength(1));
   });
 

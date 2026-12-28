@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -46,6 +47,9 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
   final _more = <(String, String), List<CoursePage>>{};
   bool _loadingMore = false;
 
+  /// 接着取下一页失败过：不再自动取，留着「加载更多」让人自己点。
+  bool _moreFailed = false;
+
   @override
   void dispose() {
     _keyword.dispose();
@@ -62,7 +66,11 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
       () => container.readSettled(courseSearchProvider((term, key.$2, page)).future),
     );
     if (!mounted) return;
-    setState(() => _loadingMore = false);
+    setState(() {
+      _loadingMore = false;
+      // 途中换了词，旧的那次失败不算到新的头上。
+      if (key.$2 == _query) _moreFailed = result.hasError;
+    });
     switch (result) {
       case AsyncData(:final value):
         setState(() => (_more[key] ??= []).add(value));
@@ -92,7 +100,11 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
         ],
       ),
     );
-    if (picked != null) setState(() => _term = picked);
+    if (picked == null) return;
+    setState(() {
+      _term = picked;
+      _moreFailed = false;
+    });
   }
 
   @override
@@ -117,7 +129,10 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                   RucSearchField(
                     controller: _keyword,
                     hint: (catalog?.keywordMatchesTeacher ?? true) ? l10n.courseSearchHint : l10n.courseSearchHintName,
-                    onSubmitted: (value) => setState(() => _query = value.trim()),
+                    onSubmitted: (value) => setState(() {
+                      _query = value.trim();
+                      _moreFailed = false;
+                    }),
                     onPage: true,
                   ),
                   const SizedBox(height: Gap.s),
@@ -134,6 +149,7 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                   final pages = [first, ...?_more[(term.code, _query)]];
                   final all = [for (final p in pages) ...p.courses];
                   if (all.isEmpty) return RucMessage(text: l10n.courseSearchEmpty);
+                  final hasMore = pages.length * coursePageSize < first.total;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -141,20 +157,23 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                         padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
                         child: Text(l10n.courseSearchCount(first.total), style: context.type.label),
                       ),
-                      RucLoadMore(
-                        key: ValueKey((term.code, _query)),
-                        hasMore: pages.length * coursePageSize < first.total,
-                        busy: _loadingMore,
-                        label: l10n.activitiesLoadMore,
-                        onLoadMore: () => _loadMore(term),
-                        buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-                        children: [
-                          for (final c in all)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
-                              child: _CourseCard(course: c),
-                            ),
-                        ],
+                      RucNearEnd(
+                        onReach: hasMore && !_loadingMore && !_moreFailed ? () => _loadMore(term) : null,
+                        child: RucLoadMore(
+                          key: ValueKey((term.code, _query)),
+                          hasMore: hasMore,
+                          busy: _loadingMore,
+                          label: l10n.activitiesLoadMore,
+                          onLoadMore: () => _loadMore(term),
+                          buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                          children: [
+                            for (final c in all)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                                child: _CourseCard(course: c),
+                              ),
+                          ],
+                        ),
                       ),
                     ],
                   );

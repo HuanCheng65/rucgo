@@ -299,12 +299,18 @@ final noticePageProvider =
   (ref, key) => ref.plugged(
     noticesData,
     (keyword: key.$2.keyword, page: key.$1),
-    _repo(ref).notices(page: key.$1, rows: noticePageSize, query: key.$2),
+    ref.source(
+      Sources.noticePage,
+      () => _repo(ref).notices(page: key.$1, rows: noticePageSize, query: key.$2),
+      argument: key,
+      plugs: const [noticesData],
+    ),
   ),
-  name: 'noticePage',
+  name: Sources.noticePage.name,
 );
 
-/// 查通知：Remi 与应用用，一次要多少条由它们定。
+/// 查通知：Remi 与应用用，一次要多少条由它们定。每问一次现取一次：没有页面看着它，答的又要是
+/// 此刻的，不经 [SourceRef.source]。
 final noticeSearchProvider = FutureProvider.autoDispose.family<NoticePage, ({int rows, NoticeQuery query})>(
   (ref, key) => ref.plugged(
     noticesData,
@@ -315,19 +321,28 @@ final noticeSearchProvider = FutureProvider.autoDispose.family<NoticePage, ({int
 );
 
 final noticeFiltersProvider = FutureProvider<NoticeFilters>(
-  (ref) => _repo(ref).noticeFilters(),
-  name: 'noticeFilters',
+  (ref) => ref.source(Sources.noticeFilters, () => _repo(ref).noticeFilters()),
+  name: Sources.noticeFilters.name,
 );
 
 /// 一条通知的详情。取的同时就在门户里标成已读了，取到之后记进 [readNoticesProvider]，
 /// 列表上的未读标记跟着消掉。
 final noticeDetailProvider = FutureProvider.autoDispose.family<NoticeDetail, int>(
   (ref, id) async {
-    final detail = await ref.plugged(noticeDetailData, id, _repo(ref).noticeDetail(id));
+    final detail = await ref.plugged(
+      noticeDetailData,
+      id,
+      ref.source(
+        Sources.noticeDetail,
+        () => _repo(ref).noticeDetail(id),
+        argument: id,
+        plugs: const [noticeDetailData],
+      ),
+    );
     if (ref.mounted) ref.read(readNoticesProvider.notifier).add(id);
     return detail;
   },
-  name: 'noticeDetail',
+  name: Sources.noticeDetail.name,
 );
 
 final serviceAppsProvider = FutureProvider<List<ServiceApp>>(

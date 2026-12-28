@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart' show SessionExpired;
 import '../../state/term_calendar.dart';
 
 /// 日期下面那一行：星期，加上学期进度（「星期一 · 第 13 周」，考试周、放假时写
@@ -32,6 +33,9 @@ class TodayGlance extends ConsumerWidget {
             : week != null
                 ? l10n.glanceWeek(weekday, week)
                 : weekday;
+      // 没登录不是加载失败：下面的磁贴各自会给登录，这里只写星期。
+      case AsyncValue(error: SessionExpired(), isLoading: false):
+        text = weekday;
       case AsyncValue(hasError: true, isLoading: false):
         // 校历没取到：星期照写，后面说一声，点一下重取。
         text = '$weekday · ${l10n.tileFailed}';

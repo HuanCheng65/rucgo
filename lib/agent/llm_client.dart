@@ -181,6 +181,13 @@ class LlmConfig {
   }
 }
 
+/// 把人贴来的接口地址理成 [LlmConfig.baseUrl] 要的样子：没写协议的补上 https://，从文档里
+/// 连着具体接口一起复制来的，去掉末尾那一段。
+String tidyBaseUrl(String text) {
+  final url = text.trim().replaceFirst(RegExp(r'/+(chat/completions|audio/transcriptions)/*$'), '');
+  return url.isEmpty || url.contains('://') ? url : 'https://$url';
+}
+
 /// 对话循环只认这一个口子，测试里换成假的。
 abstract interface class ChatModel {
   /// 发一轮对话，流式取回。[cancelled] 完成时中止请求，流随即以 [ChatCancelled] 结束。

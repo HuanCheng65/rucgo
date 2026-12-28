@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../plugins/switches.dart';
 import '../../ui/settings/settings_widgets.dart';
@@ -111,17 +112,24 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
           SettingsGroup(
             first: failure == null && !AppPermissions.reclaimed(app.caller),
             children: [
-              SettingsSwitchTile(
-                title: '启用',
-                value: on,
-                onChanged: (v) => unawaited(setMiniAppEnabled(container, app, v)),
+              // 停用时「设置」收起。两行放在一起：收起以后分组末尾的圆角还在。
+              Column(
+                children: [
+                  SettingsSwitchTile(
+                    title: '启用',
+                    value: on,
+                    onChanged: (v) => unawaited(setMiniAppEnabled(container, app, v)),
+                  ),
+                  if (hasSettings(manifest))
+                    RucExpand(
+                      open: on,
+                      builder: (context) => SettingsTile(
+                        title: '设置',
+                        onTap: () => unawaited(openMiniAppSettings(context, app)),
+                      ),
+                    ),
+                ],
               ),
-              if (hasSettings(manifest))
-                SettingsTile(
-                  title: '设置',
-                  enabled: on,
-                  onTap: () => unawaited(openMiniAppSettings(context, app)),
-                ),
             ],
           ),
           if (needs.isNotEmpty)

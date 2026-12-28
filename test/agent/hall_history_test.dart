@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/hall_history.dart';
+import 'package:rucgo/auth/session_cipher.dart';
 import 'package:rucgo/systems/hall/form.dart';
 import 'package:rucgo/systems/hall/form_draft.dart';
 import 'package:rucgo/systems/json.dart';
@@ -52,14 +53,15 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('hall_history');
     addTearDown(() => dir.delete(recursive: true));
     final file = File('${dir.path}/assistant/hall_history.json');
-    final history = FileHallHistory(file);
+    final cipher = SessionCipher(SessionCipher.randomBytes(32));
+    final history = FileHallHistory(file, cipher: () async => cipher);
     expect(await history.of(543), isEmpty);
     await history.record(_record(546, DateTime(2026, 11, 1), '13900000000'));
     for (var day = 1; day <= 12; day++) {
       await history.record(_record(543, DateTime(2026, 11, day), '1380000${day.toString().padLeft(4, '0')}'));
     }
     // 另起一份读同一个文件：记录在盘上。
-    final again = FileHallHistory(file);
+    final again = FileHallHistory(file, cipher: () async => cipher);
     final kept = await again.of(543);
     expect([for (final r in kept) r.at.day], [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
     expect([for (final r in await again.of(546)) r.fields['联系电话']], ['13900000000']);

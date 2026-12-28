@@ -14,8 +14,11 @@ import '../async_view.dart';
 /// 管理订阅：学院官网、公众号、新闻栏目三类来源，各列一份，点按钮订阅或退订。
 ///
 /// 订阅的在前，其余照来源自己的顺序（官网按目录，公众号按粉丝数，新闻栏目按
-/// 门户的站点顺序）。搜索在本地筛名字与单位，逐字生效：清单都已在手里，不必等
-/// 提交。
+/// 门户的站点顺序）。哪些排在前面在打开这一页、换一类、改搜索词时定下：点了「订阅」
+/// 只有按钮变，那一行留在原处，按错了在同一个地方再按一次就行。
+///
+/// 搜索在本地筛名字与单位，不分大小写，逐字生效。写了词就三类一起找，各成一组：人知道
+/// 的是名字，不一定知道它算哪一类。
 class NewsSourcesPage extends ConsumerStatefulWidget {
   const NewsSourcesPage({super.key});
 
@@ -27,10 +30,22 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
   final _query = TextEditingController();
   NewsSourceKind _kind = NewsSourceKind.site;
 
+  /// 排在前面的那几个，见类注释。
+  late List<NewsSource> _mine;
+  String _searched = '';
+
   @override
   void initState() {
     super.initState();
-    _query.addListener(() => setState(() {}));
+    _mine = ref.read(newsSubscriptionsProvider);
+    _query.addListener(() {
+      final query = _query.text.trim().toLowerCase();
+      if (query == _searched) return;
+      setState(() {
+        _searched = query;
+        _mine = ref.read(newsSubscriptionsProvider);
+      });
+    });
   }
 
   @override
@@ -42,12 +57,8 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final AsyncValue<List<NewsSource>> sources = switch (_kind) {
-      NewsSourceKind.site => ref.watch(siteCatalogProvider).whenData(
-          (catalog) => [for (final c in catalog.channels) c.source]),
-      NewsSourceKind.wechat => ref.watch(wechatAccountsProvider),
-      NewsSourceKind.column => ref.watch(portalColumnsProvider),
-    };
+    final kinds = _searched.isEmpty ? [_kind] : NewsSourceKind.values;
+    final sources = {for (final kind in kinds) kind: _sources(kind)};
 
     return Scaffold(
       body: RucPage(
@@ -55,24 +66,43 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         pinned: _header(context),
         slivers: [
-          if (!sources.hasValue)
-            SliverToBoxAdapter(
-              child: RucAsync(
-                value: sources,
-                onRetry: () => switch (_kind) {
-                  NewsSourceKind.site => ref.invalidate(siteCatalogProvider),
-                  NewsSourceKind.wechat => ref.invalidate(wechatAccountsProvider),
-                  NewsSourceKind.column => ref.invalidate(portalColumnsProvider),
-                },
-                data: (_) => const SizedBox.shrink(),
+          ..._list(context, {
+            for (final MapEntry(:key, :value) in sources.entries)
+              key: ?value.value,
+          }, settled: sources.values.every((s) => s.hasValue)),
+          // 一类取不到，不耽误别的几类先列出来。
+          for (final MapEntry(key: kind, value: source) in sources.entries)
+            if (!source.hasValue)
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (kinds.length > 1) _title(_kindLabel(l10n, kind)),
+                    RucAsync(
+                      value: source,
+                      onRetry: () => switch (kind) {
+                        NewsSourceKind.site => ref.invalidate(siteCatalogProvider),
+                        NewsSourceKind.wechat => ref.invalidate(wechatAccountsProvider),
+                        NewsSourceKind.column => ref.invalidate(portalColumnsProvider),
+                      },
+                      data: (_) => const SizedBox.shrink(),
+                    ),
+                  ],
+                ),
               ),
-            )
-          else
-            ..._list(context, sources.requireValue),
+          const SliverToBoxAdapter(child: SizedBox(height: Gap.xxl)),
         ],
       ),
     );
   }
+
+  AsyncValue<List<NewsSource>> _sources(NewsSourceKind kind) => switch (kind) {
+        NewsSourceKind.site => ref
+            .watch(siteCatalogProvider)
+            .whenData((catalog) => [for (final c in catalog.channels) c.source]),
+        NewsSourceKind.wechat => ref.watch(wechatAccountsProvider),
+        NewsSourceKind.column => ref.watch(portalColumnsProvider),
+      };
 
   Widget _header(BuildContext context) {
     final l10n = L10n.of(context);
@@ -87,60 +117,66 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
             onPage: true,
           ),
         ),
-        SizedBox(
-          height: 44 + Gap.m,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-            children: [
-              for (final (i, kind) in NewsSourceKind.values.indexed) ...[
-                if (i > 0) const SizedBox(width: Gap.s),
-                RucChip(
-                  label: _kindLabel(l10n, kind),
-                  selected: _kind == kind,
-                  onPressed: () => setState(() => _kind = kind),
-                ),
+        // 写了词就三类一起找，这时分类没有用。
+        if (_searched.isEmpty)
+          SizedBox(
+            height: 44 + Gap.m,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+              children: [
+                for (final (i, kind) in NewsSourceKind.values.indexed) ...[
+                  if (i > 0) const SizedBox(width: Gap.s),
+                  RucChip(
+                    label: _kindLabel(l10n, kind),
+                    selected: _kind == kind,
+                    onPressed: () => setState(() {
+                      _kind = kind;
+                      _mine = ref.read(newsSubscriptionsProvider);
+                    }),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
       ],
     );
   }
 
-  List<Widget> _list(BuildContext context, List<NewsSource> all) {
+  /// [settled] 是要列的几类都取到了：没到齐时不急着说没有。
+  List<Widget> _list(BuildContext context, Map<NewsSourceKind, List<NewsSource>> all, {required bool settled}) {
     final l10n = L10n.of(context);
-    final subscribed = ref.watch(newsSubscriptionsProvider);
-    final keys = {for (final s in subscribed) s.key};
-    final query = _query.text.trim();
+    final searching = _searched.isNotEmpty;
+    final keys = {for (final s in _mine) s.key};
     bool matches(NewsSource s) =>
-        query.isEmpty || s.unit.contains(query) || s.name.contains(query);
+        !searching || s.unit.toLowerCase().contains(_searched) || s.name.toLowerCase().contains(_searched);
 
-    final mine = [for (final s in subscribed) if (s.kind == _kind && matches(s)) s];
-    final rest = [for (final s in all) if (!keys.contains(s.key) && matches(s)) s];
+    final mine = [for (final s in _mine) if ((searching || s.kind == _kind) && matches(s)) s];
+    final rest = {
+      for (final MapEntry(:key, :value) in all.entries)
+        key: [for (final s in value) if (!keys.contains(s.key) && matches(s)) s],
+    }..removeWhere((_, sources) => sources.isEmpty);
 
     if (mine.isEmpty && rest.isEmpty) {
-      return [SliverToBoxAdapter(child: RucMessage(text: l10n.newsNoMatch))];
+      return [if (settled) SliverToBoxAdapter(child: RucMessage(text: l10n.newsNoMatch))];
     }
     return [
-      if (mine.isNotEmpty) ..._group(context, l10n.newsSubscribed, mine, true),
-      // 没有订阅时只有这一组，它是什么上面的胶囊已经说了，不再加小标题。
-      if (rest.isNotEmpty)
-        ..._group(context, mine.isEmpty ? null : _kindLabel(l10n, _kind), rest, false),
-      const SliverToBoxAdapter(child: SizedBox(height: Gap.xxl)),
+      if (mine.isNotEmpty) ..._group(context, l10n.newsSubscribed, mine),
+      // 不在搜索、又没有订阅时只有这一组，它是什么上面的胶囊已经说了，不再加小标题。
+      for (final MapEntry(:key, :value) in rest.entries)
+        ..._group(context, mine.isEmpty && !searching ? null : _kindLabel(l10n, key), value),
     ];
   }
 
-  List<Widget> _group(
-      BuildContext context, String? title, List<NewsSource> sources, bool on) {
+  Widget _title(String? title) => Padding(
+        padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, title == null ? Gap.s : Gap.xl, pageInset, Gap.s),
+        child: title == null ? null : Text(title, style: context.type.label),
+      );
+
+  List<Widget> _group(BuildContext context, String? title, List<NewsSource> sources) {
+    final on = {for (final s in ref.watch(newsSubscriptionsProvider)) s.key};
     return [
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-              pageInset + Gap.xs, title == null ? Gap.s : Gap.xl, pageInset, Gap.s),
-          child: title == null ? null : Text(title, style: context.type.label),
-        ),
-      ),
+      SliverToBoxAdapter(child: _title(title)),
       SliverList.builder(
         itemCount: sources.length,
         itemBuilder: (context, index) {
@@ -155,7 +191,7 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
               meta: source.unit == source.name ? null : source.name,
               trailing: _SubscribeButton(
                 name: source.label,
-                subscribed: on,
+                subscribed: on.contains(source.key),
                 onPressed: () =>
                     ref.read(newsSubscriptionsProvider.notifier).toggle(source),
               ),

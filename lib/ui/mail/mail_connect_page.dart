@@ -41,6 +41,14 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
   final _code = TextEditingController();
   late final _imap = TextEditingController(text: widget.account?.imapHost ?? '');
   late final _smtp = TextEditingController(text: widget.account?.smtpHost ?? '');
+
+  /// 用户自己填过服务器地址，不再跟着邮箱地址改。清空了又接着跟。
+  late bool _imapOwn = _imap.text.isNotEmpty;
+  late bool _smtpOwn = _smtp.text.isNotEmpty;
+  // 一行里除了输入框还有能点的地方，默认的「下一个」会停在那上面，所以指明去哪一格。
+  final _codeFocus = FocusNode();
+  final _imapFocus = FocusNode();
+  final _smtpFocus = FocusNode();
   bool _showCode = false;
   bool _busy = false;
   _Problem? _problem;
@@ -52,10 +60,23 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
     for (final c in [_address, _code, _imap, _smtp]) {
       c.dispose();
     }
+    for (final f in [_codeFocus, _imapFocus, _smtpFocus]) {
+      f.dispose();
+    }
     super.dispose();
   }
 
   void _edited() => setState(() => _problem = null);
+
+  /// 服务器地址多半能从邮箱地址看出来，先替用户填上，仍然可以改。
+  void _addressEdited() {
+    if (_other) {
+      final hosts = guessMailHosts(_address.text);
+      if (!_imapOwn) _imap.text = hosts?.imap ?? '';
+      if (!_smtpOwn) _smtp.text = hosts?.smtp ?? '';
+    }
+    _edited();
+  }
 
   void _warn(String text) => setState(() => _problem = (text: text, wrong: false));
 
@@ -78,6 +99,7 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
   }
 
   Future<void> _connect() async {
+    if (_busy) return;
     final l10n = L10n.of(context);
     final code = _code.text.trim();
     if (_address.text.trim().isEmpty) return _warn(l10n.mailNoAddress);
@@ -187,16 +209,21 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
                   final String domain when !_address.text.contains('@') => '@$domain',
                   _ => null,
                 },
-                onChanged: _edited,
+                onChanged: _addressEdited,
                 onDone: () {},
+                action: TextInputAction.next,
+                onSubmitted: _codeFocus.requestFocus,
               ),
               SettingsInputRow(
                 label: l10n.mailCode,
                 labelWidth: label,
                 controller: _code,
+                focusNode: _codeFocus,
                 obscure: !_showCode,
                 onChanged: _edited,
                 onDone: () {},
+                action: _other ? TextInputAction.next : TextInputAction.done,
+                onSubmitted: _other ? _imapFocus.requestFocus : _connect,
                 trailing: _code.text.isEmpty
                     ? RucTextButton(label: l10n.mailPaste, onPressed: _paste)
                     : IconButton(
@@ -219,19 +246,31 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
                   label: l10n.mailImap,
                   labelWidth: label,
                   controller: _imap,
+                  focusNode: _imapFocus,
                   keyboard: TextInputType.url,
                   hint: 'imap.example.com',
-                  onChanged: _edited,
+                  onChanged: () {
+                    _imapOwn = _imap.text.isNotEmpty;
+                    _edited();
+                  },
                   onDone: () {},
+                  action: TextInputAction.next,
+                  onSubmitted: _smtpFocus.requestFocus,
                 ),
                 SettingsInputRow(
                   label: l10n.mailSmtp,
                   labelWidth: label,
                   controller: _smtp,
+                  focusNode: _smtpFocus,
                   keyboard: TextInputType.url,
                   hint: 'smtp.example.com',
-                  onChanged: _edited,
+                  onChanged: () {
+                    _smtpOwn = _smtp.text.isNotEmpty;
+                    _edited();
+                  },
                   onDone: () {},
+                  action: TextInputAction.done,
+                  onSubmitted: _connect,
                 ),
               ],
             ],

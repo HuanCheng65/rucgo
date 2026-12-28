@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +21,7 @@ import 'package:rucgo/systems/hospital/hospital_repository.dart';
 import 'package:rucgo/ui/hospital/barcode.dart';
 import 'package:rucgo/ui/hospital/hospital_page.dart';
 
+import 'support/sign_in.dart';
 import 'support/fills.dart';
 import 'support/reminders.dart';
 
@@ -85,16 +88,24 @@ HospitalBooking _booking({int day = 4, String department = '口腔科'}) => Hosp
     );
 
 class _Repo implements HospitalRepository {
-  _Repo({this.booked = const []});
+  _Repo({this.booked = const [], this.only});
+
+  /// 给了就只有这一个科室。
+  final HospitalDepartment? only;
 
   List<HospitalBooking> booked;
   final orders = <HospitalOrder>[];
   int forms = 0;
   Object? bookError;
+  int attempts = 0;
+  final signIn = SignInDone();
   Object? patientError;
 
   @override
-  Future<HospitalBoard> board() async => _board();
+  Future<HospitalBoard> board() async => switch (only) {
+        final department? => HospitalBoard(dates: _board().dates, departments: [department]),
+        null => _board(),
+      };
 
   @override
   Future<List<HospitalBooking>> bookings() async => patientError == null ? booked : throw patientError!;
@@ -114,7 +125,11 @@ class _Repo implements HospitalRepository {
 
   @override
   Future<void> book(HospitalOrder order) async {
-    if (bookError case final e?) throw e;
+    if (bookError case final e?) {
+      attempts++;
+      if (e is SessionExpired) signIn.expect = signIn.count == 0;
+      throw e;
+    }
     orders.add(order);
     booked = [_booking()];
   }
@@ -190,6 +205,7 @@ Future<ProviderContainer> _show(
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
         builder: fillsHost,
+        navigatorObservers: [repo.signIn],
         locale: locale,
         theme: rucTheme(brightness),
         home: page,
@@ -227,7 +243,10 @@ void main() {
 
     await tester.tap(find.text('口腔科'));
     await tester.pumpAndSettle();
-    expect(_enabled(tester, '挂号'), isFalse);
+    await tester.tap(find.widgetWithText(RucButton, '挂号'));
+    await tester.pumpAndSettle();
+    expect(find.text('请先选择就诊时段'), findsOneWidget);
+    expect(repo.orders, isEmpty);
     expect(repo.forms, 0, reason: '没选之前不去开确认页');
     await tester.tap(find.textContaining('上午').hitTestable().first);
     await tester.pumpAndSettle();
@@ -255,6 +274,31 @@ void main() {
     await _shot(tester, '3-已挂号');
   });
 
+  testWidgets('只有一个半天有号就直接选上；当天的号先确认，可以不挂', (tester) async {
+    final repo = _Repo(
+      only: HospitalDepartment('眼科', [
+        (clinic: const HospitalClinic(department: '眼科', code: '眼科', name: '眼科'), days: [_open(0, 3, 0), _open(1, 0, null)]),
+      ]),
+    );
+    await _show(tester, repo);
+    await tester.tap(find.text('眼科'));
+    await tester.pumpAndSettle();
+    expect(repo.forms, 1);
+    await tester.tap(find.widgetWithText(RucButton, '挂号'));
+    await tester.pumpAndSettle();
+    expect(find.text('挂今天的号'), findsOneWidget);
+    await tester.tap(find.text('暂不挂号'));
+    await tester.pumpAndSettle();
+    expect(repo.orders, isEmpty);
+
+    await tester.tap(find.widgetWithText(RucButton, '挂号'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('挂号').last);
+    await tester.pumpAndSettle();
+    expect(repo.orders, hasLength(1));
+    expect(find.text('已挂号'), findsOneWidget);
+  });
+
   testWidgets('学校拒绝：说原因，面板留着，时间重新取一遍', (tester) async {
     final repo = _Repo()..bookError = const HospitalRefused('repeat');
     await _show(tester, repo);
@@ -270,6 +314,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(repo.forms, 2);
     expect(find.text('09:20'), findsOneWidget);
+  });
+
+  testWidgets('登录一直过期：重取确认页后只重来一次；没等到回应：收起面板去核对', (tester) async {
+    final repo = _Repo()..bookError = SessionExpired(portalSystem, Uri(), Uri());
+    await _show(tester, repo);
+    await tester.tap(find.text('口腔科'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('上午').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RucButton, '挂号'));
+    await tester.pumpAndSettle();
+    expect((repo.signIn.count, repo.attempts), (1, 2));
+    expect(repo.forms, greaterThanOrEqualTo(2));
+    expect(find.text('挂号失败'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    repo.bookError = noReply();
+    await tester.tap(find.widgetWithText(RucButton, '挂号'));
+    await tester.pumpAndSettle();
+    expect(find.text('未收到提交结果'), findsOneWidget);
+    await tester.tap(find.text('查看校医院'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(RucButton, '挂号'), findsNothing);
   });
 
   testWidgets('详情里有条码；取消要确认，取消后最上面收起', (tester) async {
@@ -306,9 +374,9 @@ void main() {
       ..grant = false;
     await tester.tap(find.text('6:10 提醒我'));
     await tester.pumpAndSettle();
-    expect(find.text('通知未开启，无法提醒'), findsOneWidget);
+    expect(find.text('通知未开启'), findsOneWidget);
     expect(_port.pending, isEmpty);
-    await tester.tap(find.text('关闭'));
+    await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
     _port.allowed = true;

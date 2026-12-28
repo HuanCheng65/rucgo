@@ -12,6 +12,8 @@ import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/ui/settings/reminders_page.dart';
 
 import 'package:rucgo/state/obe.dart';
+import 'package:rucgo/state/today_tiles.dart';
+import 'package:rucgo/ui/today/tiles/tile_options.dart';
 import 'package:rucgo/systems/obe/obe.dart';
 import 'package:rucgo/ui/settings/settings_widgets.dart';
 
@@ -150,5 +152,25 @@ void main() {
     await tester.pumpAndSettle();
     // 菜单没有弹出来：只有那一个「30 分钟」。
     expect(find.text('30 分钟'), findsOneWidget);
+  });
+
+  testWidgets('磁贴里把阈值设成「不提醒」：开关跟着是关的；在这里打开，回到默认的阈值', (tester) async {
+    await show(tester, FakeNotifications(), MemoryPrefs());
+    final container = ProviderScope.containerOf(tester.element(find.byType(RemindersPage)));
+    bool on() => tester
+        .widget<Switch>(find.descendant(
+            of: find.ancestor(of: find.text('宿舍电量低于'), matching: find.byType(SettingsTile)).first, matching: find.byType(Switch)))
+        .value;
+    expect(on(), isTrue);
+    final slot = container.read(todayTilesProvider).firstWhere((s) => s.members.contains('power'));
+    await container.read(tileConfigProvider.notifier).set(slot.key, 'power', powerAlertOption.id, 'off');
+    await tester.pumpAndSettle();
+    expect(on(), isFalse);
+    expect(find.text('10 kWh'), findsNothing);
+
+    await tester.tap(find.text('宿舍电量低于'));
+    await tester.pumpAndSettle();
+    expect(on(), isTrue);
+    expect(find.text('10 kWh'), findsOneWidget);
   });
 }

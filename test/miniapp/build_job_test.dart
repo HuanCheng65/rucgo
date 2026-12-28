@@ -176,7 +176,12 @@ void main() {
     expect(second.version, 2);
     expect(await File(second.bundlePath!).readAsString(), contains('记一次'));
 
+    expect(await job.project.unsaved, isFalse);
+    await job.project.write('App.tsx', '$_app\n// 改到一半');
+    expect(await job.project.unsaved, isTrue, reason: '哪一版都没有这份');
     await job.restore(1);
+    expect(await job.project.unsaved, isFalse, reason: '草稿就是第 1 版');
+    expect(await job.project.dirty, isTrue);
     expect(UserApps.byId('counter')!.version, 1);
     expect(await File(second.bundlePath!).readAsString(), isNot(contains('记一次')));
     expect((await job.project.draft())['App.tsx'], contains('>加一<'));
@@ -250,7 +255,9 @@ void main() {
 
     final model = _Script([('好的', const [])]);
     final job = await jobs(model).open(first.projectName);
+    expect(first.halted, isTrue, reason: '给一颗「继续」');
     await job.send('继续');
+    expect(job.halted, isFalse);
     final said = [for (final m in model.requests.single) if (m.role == ChatRole.user) m.content];
     expect(said.first, startsWith('做一个计数器'));
     expect(said.last, endsWith('继续'));

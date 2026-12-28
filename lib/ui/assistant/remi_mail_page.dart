@@ -218,7 +218,9 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
                   last: i == items.length - 1,
                   child: RucSheetOption(
                     label: widget.label(item),
-                    meta: widget.meta?.call(item),
+                    meta: widget.atLeastOne && _chosen.length == 1 && _chosen.contains(item)
+                        ? l10n.settingsKeepOne
+                        : widget.meta?.call(item),
                     selected: _chosen.contains(item),
                     onTap: () => _toggle(item),
                   ),

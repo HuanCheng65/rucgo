@@ -4,10 +4,10 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../design/components.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../plugins/switches.dart';
+import '../../ui/async_view.dart';
 import '../../ui/settings/settings_widgets.dart';
 import '../apps.dart';
 import '../builder/app_look.dart';
@@ -39,7 +39,7 @@ class ManagePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final manifests = ref.watch(miniAppManifestsProvider).value;
+    final manifests = ref.watch(miniAppManifestsProvider);
     return Scaffold(
       body: ListenableBuilder(
         listenable: _manageChanges,
@@ -48,7 +48,15 @@ class ManagePage extends ConsumerWidget {
           largeTitle: largeTitle,
           header: header,
           padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: manifests == null ? [RucMessage.loading()] : builder(context, manifests),
+          children: manifests.showsValue
+              ? builder(context, manifests.requireValue)
+              : [
+                  RucAsync(
+                    value: manifests,
+                    onRetry: () => ref.invalidate(miniAppManifestsProvider),
+                    data: (_) => const SizedBox.shrink(),
+                  ),
+                ],
         ),
       ),
     );

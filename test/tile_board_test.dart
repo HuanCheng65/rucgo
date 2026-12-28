@@ -298,11 +298,18 @@ void main() {
 
   testWidgets('点左上角移除', (tester) async {
     final container = await _show(tester, editing: true);
+    final before = _rect(container, 'grades');
 
     await tester.tap(find.bySemanticsLabel('移除').first);
     await tester.pumpAndSettle();
 
     expect(container.read(todayTilesProvider).map((s) => s.key), ['booking', 'scan']);
+
+    // 按错了能收回，回到原来的位置。
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(container.read(todayTilesProvider).map((s) => s.key), unorderedEquals(['grades', 'booking', 'scan']));
+    expect(_rect(container, 'grades'), before);
   });
 
   testWidgets('看的时候长按进入编辑，没有移除与拖柄', (tester) async {

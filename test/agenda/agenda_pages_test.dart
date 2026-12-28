@@ -21,6 +21,7 @@ import 'package:rucgo/state/page_trial.dart';
 import 'package:rucgo/miniapp/hosts.dart';
 import 'package:rucgo/plugins/miniapp_plugin.dart';
 import 'package:rucgo/agenda/agenda.dart';
+import 'package:rucgo/auth/topology.dart' show portalSystem;
 import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/results.dart';
 import 'package:rucgo/agent/views.dart';
@@ -46,6 +47,7 @@ import 'package:rucgo/design/sheet.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
+import 'package:rucgo/net/http_client.dart' show SessionExpired;
 import 'package:rucgo/plugins/agenda_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/academic.dart';
@@ -79,6 +81,7 @@ import 'package:rucgo/systems/undergraduate/exams.dart';
 import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/agenda/event_editor.dart';
 import 'package:rucgo/ui/agenda/event_sheet.dart';
+import 'package:rucgo/ui/agenda/source_notes.dart';
 import 'package:rucgo/ui/agenda/todo_row.dart';
 import 'package:rucgo/ui/agenda/todos_page.dart';
 import 'package:rucgo/ui/handin/handin_page.dart';
@@ -468,6 +471,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('修改网络报修'), findsNothing);
     expect(store.book.hidden, contains('repair:p1'));
+
+    // 藏错了：最下面「已隐藏」里能找回来。
+    await tester.scrollUntilVisible(find.text('已隐藏 1 项'), 200, scrollable: find.byType(Scrollable).first);
+    // 等提示条收了，再拖到底。
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已隐藏 1 项'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('恢复显示'));
+    await tester.pumpAndSettle();
+    expect(store.book.hidden, isEmpty);
+    expect(find.text('已隐藏 1 项'), findsNothing);
+  });
+
+  testWidgets('没登录：要登录的合成一行，不写加载失败；真出错的才写失败与重试', (tester) async {
+    SourceState failed(String id, Object error) => SourceState(source: id, status: SourceStatus.failed, error: error);
+    final url = Uri.parse('https://example.invalid/');
+    final expired = SessionExpired(portalSystem, url, url);
+    await _show(tester, AgendaSourceNotes(sources: [
+      failed(AgendaSource.exams, expired),
+      failed(AgendaSource.evaluation, expired),
+      failed(AgendaSource.obe, expired),
+      failed(AgendaSource.bookings, const FormatException('预约不是数组')),
+    ]));
+    expect(find.text('登录后可见：考试、评教、作业'), findsOneWidget);
+    expect(find.text('登录'), findsOneWidget);
+    expect(find.textContaining('加载失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
   });
 
   testWidgets('待办页：输入条添加；详情里改截止、删除', (tester) async {
@@ -775,8 +810,17 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
     await _shot(tester, 'course');
     await tester.enterText(find.byType(TextField).last, '交第三次作业');
     await tester.pump();
+    // 没存下来：原因写在面板里，写的还在。
+    store.failSaves = 1;
     await tester.tap(find.byTooltip('添加待办'));
     await tester.pumpAndSettle();
+    expect(store.book.todos, isEmpty);
+    expect(find.textContaining('未能保存'), findsOneWidget);
+    // 连点两下只加一条。
+    await tester.tap(find.byTooltip('添加待办'));
+    await tester.tap(find.byTooltip('添加待办'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('未能保存'), findsNothing);
     final todo = store.book.todos.values.single;
     expect(todo.about.single.to, courseId('数据库系统01班'));
     expect(todo.due!.anchor!.to, courseId('数据库系统01班'));
@@ -796,6 +840,91 @@ wrap('agenda.todo@1', (t, Original) => h(Original, { title: '改了：' + t.titl
     await tester.pump();
     await _shot(tester, 'add-event');
     await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(store.book.events, hasLength(1));
+  });
+
+  testWidgets('日程写到一半关掉：再打开还在；存好以后不留', (tester) async {
+    final store = await _show(tester, Builder(
+      builder: (context) => Center(
+        child: TextButton(onPressed: () => EventEditor.add(context, _today), child: const Text('开')),
+      ),
+    ), book: const AgendaBook());
+    Future<void> open() async {
+      await tester.tap(find.text('开'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tester.enterText(find.byType(TextField).first, '小组讨论');
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(store.book.events, isEmpty);
+
+    await open();
+    expect(find.text('小组讨论'), findsOneWidget);
+    // 没存下来：原因写在面板里，写的还在。
+    store.failSaves = 1;
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(store.book.events, isEmpty);
+    expect(find.text('小组讨论'), findsOneWidget);
+    expect(find.descendant(of: find.byType(EventEditor), matching: find.textContaining('未能保存')), findsOneWidget);
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(store.book.events, hasLength(1));
+
+    await open();
+    expect(find.text('小组讨论'), findsNothing);
+  });
+
+  testWidgets('日程草稿：换一天再添加，标题接着用，日子照这次点的；「继续编辑」才照上次的', (tester) async {
+    var day = _today;
+    final other = _today.add(const Duration(days: 7));
+    final store = await _show(tester, Builder(
+      builder: (context) => Center(
+        child: TextButton(onPressed: () => EventEditor.add(context, day), child: const Text('开')),
+      ),
+    ), book: const AgendaBook());
+    Future<void> write() async {
+      await tester.tap(find.text('开'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, '小组讨论');
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle(const Duration(milliseconds: 50));
+    }
+
+    await write();
+    day = other;
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(dateOf(store.book.events.values.single.single!.start), dateOf(_today));
+
+    day = _today;
+    await write();
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    day = other;
+    await tester.tap(find.text('开'));
+    await tester.pumpAndSettle();
+    expect(find.text('小组讨论'), findsOneWidget);
+    await tester.tap(find.text('添加'));
+    await tester.pumpAndSettle();
+    expect(dateOf(store.book.events.values.last.single!.start), dateOf(other));
+  });
+
+  testWidgets('自己加的单次日程：点「删除」直接删，能撤销', (tester) async {
+    final store = await _show(tester, const TimetablePage());
+    await _revealAndTap(tester, find.text('小组讨论'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('删除'));
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(store.book.events, isEmpty);
+    await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(store.book.events, hasLength(1));
   });

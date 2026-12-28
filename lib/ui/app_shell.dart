@@ -154,6 +154,12 @@ class _AppShellState extends ConsumerState<AppShell>
 
   late final ValueNotifier<bool> _promptDue;
 
+  /// 查到了没被「稍后」过的新版本，还没弹面板。
+  bool _updateDue = false;
+
+  /// 「今天」页正在排磁贴。
+  bool _editingTiles = false;
+
   /// 后台到点时把那一次取数交到这里，见 [ForegroundJobs]。
   late final ForegroundJobs _foregroundJobs;
   late final TaskChanges _taskChanges;
@@ -214,6 +220,7 @@ class _AppShellState extends ConsumerState<AppShell>
     openRemiTab = _openAssistant;
     _lifecycle = AppLifecycleListener(
         onResume: () {
+          _checkIdleSoon();
           ref.read(sourceLedgerProvider.notifier).revalidate();
           // App 没开着时后台跑过的迷你应用可能交了新磁贴。
           ref.invalidate(miniAppTileProvider);
@@ -250,18 +257,19 @@ class _AppShellState extends ConsumerState<AppShell>
     _voice.addListener(_onVoice);
     _taskChanges = ref.read(taskChangesProvider)..addListener(_onTaskChanged);
     _promptDue = ref.read(reminderSchedulerProvider).permissionPromptDue
-      ..addListener(_maybePrompt);
+      ..addListener(_whenIdle);
     // 每天第一次进前台时静默检查更新（见 UpdateNotifier）；查到没被「稍后」过的新版本
-    // 就弹面板。
+    // 就弹面板，正忙着就等闲下来（见 [_whenIdle]）。
     // 邮箱增减、等新邮件的迷你应用变了时，后台查新邮件跟着登记或撤掉。
     ref.listenManual(mailAccountsProvider, fireImmediately: true, (_, _) => _scheduleMailWatch());
     _mailApps.addListener(_scheduleMailWatch);
-    ref.listenManual(updateProvider, (_, next) {
-      // 上面压着别的页面或面板（正填着表、正在问通知权限）时不打断；明天再查到再说。
-      if (next case UpdateAvailable(announce: true)
-          when mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
-        unawaited(showUpdateSheet(context));
+    ref.listenManual(updateProvider, (previous, next) {
+      if (!mounted) return;
+      if (next case UpdateAvailable(announce: true)) {
+        _updateDue = true;
+        _whenIdle();
       }
+      sayDownloaded(context, ref, previous, next);
     });
     // 应用替用户检查一件要办的事时，权限弹窗开在最外层。
     MiniAppHosts.rootContext = () => ref.read(rootNavigatorProvider).currentContext;
@@ -296,7 +304,7 @@ class _AppShellState extends ConsumerState<AppShell>
               .catchError((Object _) {}),
         );
       }
-      _maybePrompt();
+      _whenIdle();
       // 冷启动时把「此刻」替没放的磁贴说话要用的几样取一遍，放在第一帧之后：「今天」
       // 页先按自己要的去取，这一遍遇到正在取的就等它，不另起请求。
       warmUp(ProviderScope.containerOf(context, listen: false));
@@ -351,7 +359,7 @@ class _AppShellState extends ConsumerState<AppShell>
     _voice.removeListener(_onVoice);
     _pillHeld.dispose();
     _listenRequests.dispose();
-    _promptDue.removeListener(_maybePrompt);
+    _promptDue.removeListener(_whenIdle);
     for (final c in _controllers.values) {
       c.dispose();
     }
@@ -431,8 +439,36 @@ class _AppShellState extends ConsumerState<AppShell>
     }
   }
 
-  void _maybePrompt() {
-    if (_promptDue.value && mounted) askNotificationsOnce(context, ref);
+  /// 手上没有别的事：没压着页面或面板，没在打字、录音、排磁贴，也不在 Remi 页。
+  bool get _idle =>
+      (ModalRoute.isCurrentOf(context) ?? true) &&
+      View.of(context).viewInsets.bottom == 0 &&
+      !_voice.active &&
+      !_editingTiles &&
+      !_onRemi;
+
+  /// 要主动弹的面板（新版本、通知权限）只在闲着时弹，一次一张。正忙着就先记着，回到外壳、
+  /// 换标签、排完磁贴、回到前台时再看一次。
+  void _whenIdle() {
+    if (!mounted || !(_updateDue || _promptDue.value) || !_idle) return;
+    if (_updateDue) {
+      _updateDue = false;
+      // 等着的这会儿在关于页点过了「稍后」、已经在下载的，不再弹。
+      if (ref.read(updateProvider) case UpdateAvailable(announce: true)) {
+        unawaited(showUpdateSheet(context));
+        return;
+      }
+    }
+    if (_promptDue.value) unawaited(askNotificationsOnce(context, ref));
+  }
+
+  void _checkIdleSoon() => WidgetsBinding.instance.addPostFrameCallback((_) => _whenIdle());
+
+  /// 上面的页面、面板关掉，外壳重新在最上面时也会走到这里。
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (ModalRoute.isCurrentOf(context) ?? true) _checkIdleSoon();
   }
 
   /// 别的应用分享来的，放进 Remi 的输入条。
@@ -570,6 +606,7 @@ class _AppShellState extends ConsumerState<AppShell>
       _visited.add(index);
       if (index != _remi) _lastTab = index;
     });
+    _checkIdleSoon();
     // 换到别的标签，底栏一定在：刚点完它就消失，等于没给反馈。
     _bar.show();
   }
@@ -615,11 +652,16 @@ class _AppShellState extends ConsumerState<AppShell>
 
   ShellTabChoice? _choice(String tab) => ref.read(shellTabChoicesProvider).named(tab);
 
+  void _onEditing(bool on) {
+    _editingTiles = on;
+    if (!on) _checkIdleSoon();
+  }
+
   /// 外壳里的一页。
   Widget _page(String tab, MediaQueryData media) => switch (tab) {
         // 应用的一格，或代替了自带的一格。
         _ when _choice(tab)?.app != null => _appPage(_choice(tab)!.app!),
-        'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav), controller: _controller(tab)),
+        'today' => AppPages.today(TodayPage(controller: _controller(tab), nav: _nav, onEditing: _onEditing), controller: _controller(tab)),
         'timetable' => AppPages.agenda(TimetablePage(controller: _controller(tab)), controller: _controller(tab)),
         'card' => AppPages.card(CardPage(active: _tab == tab, controller: _controller(tab)), controller: _controller(tab)),
         'news' => AppPages.news(const NewsFeedPage()),

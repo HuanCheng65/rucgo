@@ -226,12 +226,19 @@ class BrowserTabs extends ChangeNotifier {
     notifyListeners();
   }
 
-  void closeAll() {
-    for (final tab in [..._tabs]) {
-      _remove(tab);
-    }
+  /// 用户按 × 关掉的：先从浏览器里拿掉，原生页面留到 [ClosedTabs.release] 才交还平台，这之间
+  /// [ClosedTabs.restore] 能原样放回来，表单里填的也还在。
+  ClosedTabs closeUndoably(Iterable<BrowserTab> closing) {
+    final at = {for (final tab in closing) tab: _tabs.indexOf(tab)};
+    final closed = ClosedTabs._(this, at, _active);
+    _closed.add(closed);
+    at.keys.forEach(_detach);
     notifyListeners();
+    return closed;
   }
+
+  /// 关掉了、还能放回来的。
+  final _closed = <ClosedTabs>{};
 
   /// 当前标签页左右相邻的那个，[step] 为 -1 或 1。没有就是 null。
   BrowserTab? neighbor(int step) {
@@ -242,11 +249,16 @@ class BrowserTabs extends ChangeNotifier {
   }
 
   void _remove(BrowserTab tab) {
+    _detach(tab);
+    if (tab.alive) _evict(tab);
+    tab.dispose();
+  }
+
+  void _detach(BrowserTab tab) {
     final index = _tabs.indexOf(tab);
     assert(index >= 0, '关掉一个不在浏览器里的标签页');
     _tabs.removeAt(index);
     _recent.remove(tab);
-    if (tab.alive) _evict(tab);
     if (_active == tab) {
       _active = _tabs.isEmpty ? null : _tabs[index.clamp(0, _tabs.length - 1)];
       if (_active case final next?) {
@@ -255,7 +267,6 @@ class BrowserTabs extends ChangeNotifier {
           ..insert(0, next);
       }
     }
-    tab.dispose();
   }
 
   void _evict(BrowserTab tab) {
@@ -275,12 +286,51 @@ class BrowserTabs extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    for (final tab in _tabs) {
+    for (final tab in [..._tabs, for (final c in _closed) ...c._at.keys]) {
       if (tab.alive) release(tab.keepAlive);
       tab.dispose();
     }
     _tabs.clear();
     _recent.clear();
+    _closed.clear();
     super.dispose();
+  }
+}
+
+/// 刚关掉、还能反悔的几个标签页。
+class ClosedTabs {
+  ClosedTabs._(this._browser, this._at, this._wasActive);
+
+  final BrowserTabs _browser;
+
+  /// 各自原来排在第几个。
+  final Map<BrowserTab, int> _at;
+  final BrowserTab? _wasActive;
+
+  int get count => _at.length;
+
+  /// 放回原处。这几秒里又打开了别的网页的，照样看着那一个。
+  void restore() {
+    if (!_browser._closed.remove(this)) return;
+    final wasEmpty = _browser._tabs.isEmpty;
+    for (final MapEntry(key: tab, value: index) in _at.entries.toList()..sort((a, b) => a.value.compareTo(b.value))) {
+      _browser._tabs.insert(index.clamp(0, _browser._tabs.length), tab);
+      _browser._recent.add(tab);
+    }
+    while (_browser._tabs.length > BrowserTabs.maxTabs) {
+      _browser._remove(_browser._recent.last);
+    }
+    // 切过去的同时，超出保活名额的照常交还。
+    final active = wasEmpty && _browser._tabs.contains(_wasActive) ? _wasActive : _browser._active;
+    _browser.activate(active ?? _browser._tabs.first);
+  }
+
+  /// 不再反悔，把原生页面交还平台。
+  void release() {
+    if (!_browser._closed.remove(this)) return;
+    for (final tab in _at.keys) {
+      if (tab.alive) _browser._evict(tab);
+      tab.dispose();
+    }
   }
 }

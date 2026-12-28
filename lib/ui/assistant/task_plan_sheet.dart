@@ -50,10 +50,16 @@ String dayTime(L10n l10n, DateTime at) {
 
 /// 「时间与要求」。按了「修改」为真：改任务是对 Remi 说一句，由页面把输入框打开。
 Future<bool> showTaskPlan(BuildContext context, WidgetRef ref, AgentTask task) async {
-  final l10n = L10n.of(context);
   final edit = await showRucSheet<bool>(context: context, builder: (_) => _Plan(task));
   if (edit != false || !context.mounted) return edit ?? false;
-  final sure = await showRucConfirm(
+  if (await confirmTaskCancel(context, task) && context.mounted) await cancelTask(ref, task.id);
+  return false;
+}
+
+/// 取消任务前的确认，任务卡与「时间与要求」共用。
+Future<bool> confirmTaskCancel(BuildContext context, AgentTask task) {
+  final l10n = L10n.of(context);
+  return showRucConfirm(
     context,
     title: l10n.taskDelete,
     body: task.isReminder
@@ -65,8 +71,6 @@ Future<bool> showTaskPlan(BuildContext context, WidgetRef ref, AgentTask task) a
     dismiss: l10n.taskKeep,
     destructive: true,
   );
-  if (sure && context.mounted) await cancelTask(ref, task.id);
-  return false;
 }
 
 class _Plan extends StatelessWidget {

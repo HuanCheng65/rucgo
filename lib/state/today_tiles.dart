@@ -124,8 +124,46 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return key;
   }
 
-  /// 去掉一块；它是叠放时去掉其中一层。
-  Future<void> remove(String key, String member) async {
+  /// 去掉一块；它是叠放时去掉其中一层。交回的函数把它连同自己的设置放回原处。
+  Future<Future<void> Function()> remove(String key, String member) async {
+    final before = state;
+    final values = ref.read(tileConfigProvider.notifier).valuesOf(key, member);
+    await _remove(key, member);
+    final after = state;
+    return () => _putBack(key, member, values, before: before, after: after);
+  }
+
+  /// 移除以后没再动过布局就整个退回；动过的只把这一块放回最近的空当，不冲掉后来的改动。
+  Future<void> _putBack(
+    String key,
+    String member,
+    Map<String, Object> values, {
+    required List<TileSlot> before,
+    required List<TileSlot> after,
+  }) async {
+    if (identical(state, after)) {
+      await _save(before);
+    } else {
+      final was = before.firstWhere((s) => s.key == key);
+      final at = state.indexWhere((s) => s.key == key);
+      if (at >= 0) {
+        await _save([
+          for (final s in state)
+            if (s.key == key)
+              s.copyWith(members: [...s.members]..insert(was.members.indexOf(member).clamp(0, s.members.length), member))
+            else
+              s,
+        ]);
+      } else {
+        final spot = firstFit([for (final s in state) s.rect], key, was.rect.w, was.rect.h, fromY: was.rect.y);
+        final slots = [...state, TileSlot(key: key, members: [member], rect: spot)];
+        await _arranged(slots, compact([for (final s in slots) s.rect]));
+      }
+    }
+    await ref.read(tileConfigProvider.notifier).restore(key, member, values);
+  }
+
+  Future<void> _remove(String key, String member) async {
     await ref.read(tileConfigProvider.notifier).drop(key, member);
     final slot = state.firstWhere((s) => s.key == key);
     if (slot.members.length > 1) {
@@ -198,10 +236,13 @@ class TodayTilesNotifier extends Notifier<List<TileSlot>> {
     return _save([for (final s in slots) s.copyWith(rect: byKey[s.key]!)]);
   }
 
-  /// 恢复默认布局。
-  Future<void> reset() async {
+  /// 恢复默认布局。交回的函数换回恢复之前的那一份：按「撤销」要的
+  /// 就是原来那份，恢复默认之后又挪过几下也照样换回。
+  Future<Future<void> Function()> reset() async {
+    final before = state;
     await _prefs.remove(todayTilesKey);
     state = defaultTodayTiles;
+    return () => _save(before);
   }
 }
 
@@ -322,6 +363,10 @@ class TileConfigNotifier extends Notifier<Map<String, Map<String, Object>>> {
         if (key != tileInstance(slotKey, member)) key: value,
     });
   }
+
+  /// 撤销移除：设置放回来。
+  Future<void> restore(String slotKey, String member, Map<String, Object> values) =>
+      values.isEmpty ? Future.value() : _save({...state, tileInstance(slotKey, member): values});
 
   Future<void> _save(Map<String, Map<String, Object>> next) async {
     state = next;

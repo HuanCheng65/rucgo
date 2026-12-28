@@ -127,8 +127,22 @@ final _obe = [
   ),
 ];
 
+/// 登录着的 OBE，只记退出了几次。
+class _Obe extends ObeAccountNotifier {
+  int signOuts = 0;
+
+  @override
+  Future<ObeAccount?> build() async => const ObeAccount(number: '2026000000');
+
+  @override
+  Future<void> signOut() async {
+    signOuts++;
+    state = const AsyncData(null);
+  }
+}
+
 Future<void> _show(WidgetTester tester,
-    {List<Handin>? works, FakeMailClient? mail, Brightness brightness = Brightness.light, ObeAccount? account, Object? obeError}) async {
+    {List<Handin>? works, FakeMailClient? mail, Brightness brightness = Brightness.light, ObeAccount? account, Object? obeError, _Obe? obe}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -146,7 +160,9 @@ Future<void> _show(WidgetTester tester,
       storedTermProvider.overrideWith((ref) async => (timetable: timetable, notes: null)),
       handinStoreProvider.overrideWithValue(
           MemoryHandinStore(HandinBook(handins: {for (final h in works ?? _works) h.id: h}))),
-      obeAccountProvider.overrideWithBuild((ref, _) async => account),
+      obe != null
+          ? obeAccountProvider.overrideWith(() => obe)
+          : obeAccountProvider.overrideWithBuild((ref, _) async => account),
       obeContentProvider.overrideWith((ref) async {
         if (obeError != null) throw obeError;
         return account == null ? const [] : _obe;
@@ -393,6 +409,51 @@ wrap('courses.homework.detail@1', (x, Original) => h(Original, null, h('Row', { 
     await tester.tap(find.text('登录'));
     await tester.pumpAndSettle();
     expect(find.text('请填写密码'), findsOneWidget);
+  });
+
+  testWidgets('登录 OBE：键盘上「下一步」到密码，按「完成」才登录；离开输入框不算', (tester) async {
+    await _show(tester);
+    await tester.tap(find.text('未登录'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '2026000000');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField).last).focusNode!.hasFocus, isTrue);
+    expect(find.text('请填写密码'), findsNothing);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(find.text('请填写密码'), findsNothing);
+
+    await tester.showKeyboard(find.byType(TextField).last);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('请填写密码'), findsOneWidget);
+  });
+
+  testWidgets('退出 OBE：先确认，退出后说一声', (tester) async {
+    final obe = _Obe();
+    await _show(tester, obe: obe);
+    Future<void> open() async {
+      final context = tester.element(find.byType(MyCoursesPage));
+      unawaited(openObeAccount(context, const ObeAccount(number: '2026000000')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('退出登录'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('将清除 OBE 的登录状态与已保存的密码，再次使用需重新登录。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(obe.signOuts, 0);
+
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出登录').last);
+    await tester.pumpAndSettle();
+    expect(obe.signOuts, 1);
+    expect(find.text('已退出 OBE'), findsOneWidget);
   });
 
   testWidgets('OBE 要重新登录、取不到，各有各的说法', (tester) async {

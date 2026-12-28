@@ -16,6 +16,7 @@ import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../net/request_log.dart';
 import '../../plugins/data_services.dart' show timetableData;
 import '../../plugins/agenda_services.dart' show AgendaRange;
 import '../../plugins/points.dart' show LessonProps;
@@ -195,7 +196,13 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     _load(null);
     // 在别处登录完成后，课表与校历一起重取。
     ref.listenManual(
-        signInEpochProvider, (_, _) => _load(_shown?.timetable.term, restart: true, force: true));
+        signInEpochProvider, (_, _) => _load(_wanted, restart: true, force: true));
+    // 课表不经 SourceLedger，网络回来、回到前台要自己接着取。
+    _answers = requestLog.answers.listen(_networkBack);
+    _lifecycle = AppLifecycleListener(onResume: () {
+      // 要登录的，再取也是一样；登录以后上面会重取。
+      if (_refresh?.error is! SessionExpired) unawaited(_load(_wanted));
+    });
     // 改课表的插件装上、撤掉、改了主意：照存着的原样重画，不联网，也不翻页。
     ref.listenManual(serviceRevisionProvider(timetableData), (_, _) => unawaited(_replug()));
     if (widget.controller case final TabScrollController tab) tab.home = _goHome;
@@ -210,6 +217,34 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     });
   }
 
+  late final StreamSubscription<HostAnswer> _answers;
+  late final AppLifecycleListener _lifecycle;
+
+  /// 在别处选过的学期，没选过是 null（默认学期）。没取到时屏幕上没有课表，重试靠它才知道要
+  /// 的是哪个学期。
+  Term? _picked;
+
+  /// 重取时要哪个学期：屏幕上这个，屏幕上没有就是刚才选的那个。
+  Term? get _wanted => _shown?.timetable.term ?? _picked;
+
+  /// 上一次因为没网失败时一共发出过多少个请求，以及那以后有没有因为别的主机有回应试过一次。
+  /// 规则与 `SourceLedger.networkBack` 一样：学校自己坏了时，别的主机一直好好的也不反复敲它。
+  int _failedAfter = 0;
+  bool _nudged = false;
+
+  void _networkBack(HostAnswer answer) {
+    final error = _refresh?.error;
+    if (_refreshing || error == null || !isOffline(error) || answer.sent <= _failedAfter) return;
+    if (!answer.recovered) {
+      if (_nudged) return;
+      _nudged = true;
+    }
+    // 回应是同步报来的，可能正在画这一帧。
+    scheduleMicrotask(() {
+      if (mounted) unawaited(_load(_wanted));
+    });
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -219,6 +254,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   @override
   void dispose() {
     if (widget.controller case final TabScrollController tab when tab.home == _goHome) tab.home = null;
+    unawaited(_answers.cancel());
+    _lifecycle.dispose();
     _clock.dispose();
     _ownController?.dispose();
     _topWeek.dispose();
@@ -317,6 +354,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       return running;
     }
     final generation = ++_generation;
+    if (term != null) _picked = term;
     _inFlightTerm = term?.code;
     _online = false;
     final future = _loadOnce(term, generation, force).catchError((Object error, StackTrace stack) {
@@ -417,8 +455,10 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
           _week = _weekFor(shown.timetable);
           _shown = shown;
           _refresh = const AsyncData(null);
+          _nudged = false;
         case AsyncError(:final error, :final stackTrace):
           _refresh = AsyncError(error, stackTrace);
+          _failedAfter = requestLog.sent;
         case AsyncLoading():
           throw StateError('AsyncValue.guard 不会返回加载中');
       }
@@ -519,7 +559,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
     }
     ref.invalidate(examsProvider);
     ref.invalidate(myReservationsProvider);
-    await _pull(_shown?.timetable.term);
+    await _pull(_wanted);
   }
 
   @override
@@ -661,7 +701,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         AsyncData() => RucMessage(text: l10n.timetableEmpty),
         AsyncError(error: SessionExpired(:final system)) => RucNeedsLogin(
             system: system, onSignIn: () => _signIn(system)),
-        AsyncError(:final error) => RucFailure(error: error, onRetry: () => _load(null, force: true)),
+        AsyncError(:final error) => RucFailure(error: error, onRetry: () => _load(_wanted, force: true)),
       };
   }
 
@@ -704,16 +744,12 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   ///
   /// 没网不进这里，与 [_failureNote] 同一个理由。
   Widget? _notesFailure(L10n l10n, Timetable timetable) {
-    final (label, onPressed) = switch (_notesRefresh) {
-      null || AsyncLoading() || AsyncData() => (null, null),
-      AsyncError(:final error) when isOffline(error) => (null, null),
-      AsyncError(error: SessionExpired(:final system)) => (
-          l10n.actionLogin,
-          () => _signIn(system)
-        ),
-      AsyncError() => (l10n.actionRetry, () => _loadNotes(timetable, force: true)),
+    // 要登录的由 [AgendaSourceNotes] 与别的来源合成一行说。
+    final failed = switch (_notesRefresh) {
+      AsyncError(:final error) => !isOffline(error) && error is! SessionExpired,
+      _ => false,
     };
-    if (label == null) return null;
+    if (!failed) return null;
 
     return Padding(
       padding: const EdgeInsets.only(top: Gap.s),
@@ -729,7 +765,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
               style: context.type.rowMeta,
             ),
           ),
-          RucTextButton(label: label, onPressed: onPressed!),
+          RucTextButton(label: l10n.actionRetry, onPressed: () => _loadNotes(timetable, force: true)),
         ],
       ),
     );
@@ -747,7 +783,16 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final line in lines) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.xs), child: line),
-        if (timetable.firstMonday != _nowhere) AgendaSourceNotes(sources: ref.watch(agendaOthersProvider(_range(timetable))).sources),
+        if (timetable.firstMonday != _nowhere)
+          AgendaSourceNotes(
+            sources: ref.watch(agendaOthersProvider(_range(timetable))).sources,
+            // 同一个认证方只给一个「登录」：课表自己已经在要的不再写。
+            asked: {if (_refresh?.error case SessionExpired(:final system)) system.provider},
+            also: [
+              if (_notesRefresh?.error case SessionExpired(:final system))
+                (system: system, name: l10n.agendaNameCalendar),
+            ],
+          ),
       ],
     );
   }

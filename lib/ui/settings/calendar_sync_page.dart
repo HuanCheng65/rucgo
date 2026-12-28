@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +14,7 @@ import '../../net/http_client.dart';
 import '../../state/calendar_sync.dart';
 import '../../state/dependencies.dart';
 import '../../plugins/calendar_services.dart' show calendarPluginPrefix;
+import '../async_view.dart';
 import 'plugin_settings.dart';
 import 'settings_widgets.dart';
 
@@ -114,15 +117,15 @@ class _CalendarSyncPageState extends ConsumerState<CalendarSyncPage> {
   }
 }
 
-/// 「上次同步」：时刻、正在同步，或者失败的原因加一个重试。
-class _StatusTile extends StatelessWidget {
+/// 「上次同步」：时刻、正在同步，或者失败的原因加一个重试；要登录的是登录。
+class _StatusTile extends ConsumerWidget {
   const _StatusTile({required this.sync, required this.onRetry});
 
   final CalendarSyncState sync;
   final VoidCallback onRetry;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final failure = sync.failure;
@@ -143,7 +146,15 @@ class _StatusTile extends StatelessWidget {
       trailing: RucSwitcher(
         fast: true,
         child: failure != null && !sync.syncing
-            ? RucTextButton(key: const ValueKey('retry'), label: l10n.actionRetry, onPressed: onRetry)
+            ? switch (failure) {
+                // 要登录的，重试没有用。登录好了同步自己会再跑一遍。
+                SessionExpired(:final system) => RucTextButton(
+                    key: const ValueKey('login'),
+                    label: l10n.actionLogin,
+                    onPressed: () => unawaited(signIn(context, ref, system)),
+                  ),
+                _ => RucTextButton(key: const ValueKey('retry'), label: l10n.actionRetry, onPressed: onRetry),
+              }
             : Text(value, key: ValueKey(value), style: context.type.rowMeta.copyWith(color: c.textSecondary)),
       ),
     );

@@ -21,6 +21,7 @@ import '../../systems/open_file.dart';
 import '../../systems/portal/notice.dart';
 import '../../systems/public_downloads.dart';
 import '../async_view.dart';
+import '../failure.dart' show errorReason;
 import '../format.dart';
 import '../browser/browser.dart';
 import '../browser/web_scroller.dart';
@@ -155,7 +156,7 @@ class _ArticleState extends ConsumerState<_Article> {
         messenger.showRucSnackBar(l10n.attachmentCannotOpen(attachment.name));
       }
     } on Object catch (error) {
-      messenger.showRucSnackBar(l10n.attachmentFailed('$error'));
+      messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
     } finally {
       _busy.remove(index);
       if (mounted) _mark(index, busy: false);

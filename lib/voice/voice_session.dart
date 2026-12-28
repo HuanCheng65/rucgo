@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 
+import '../net/http_client.dart' show isConnectionDropped, isOffline;
 import 'speech_client.dart';
 import 'voice_recorder.dart';
 import 'wav.dart';
@@ -76,7 +77,7 @@ class VoiceNotHeardHint extends VoiceHint {
   const VoiceNotHeardHint();
 }
 
-/// 识别失败，带服务端的原话；可以用同一段录音重试。
+/// 识别失败，带服务端的原话；可以用同一段录音重试，所以不自己消失。
 class VoiceFailedHint extends VoiceHint {
   const VoiceFailedHint(this.error);
   final Object error;
@@ -404,11 +405,26 @@ class VoiceSession extends ChangeNotifier {
     await _recognize(token);
   }
 
+  /// 网络不稳自己再试之前等多久。
+  static const retryAfter = Duration(seconds: 1);
+
+  /// 识别留着的那一段。连不上、中途断开的自己再试一次，还不行才说。
+  Future<String> _transcribeTwice(Uint8List wav, CancelToken token) async {
+    try {
+      return await _transcribe(await _config(), wav, token);
+    } catch (error) {
+      if (!isOffline(error) && !isConnectionDropped(error)) rethrow;
+      await Future<void>.delayed(retryAfter);
+      if (_recognition != token) throw const SpeechCancelled();
+      return _transcribe(await _config(), wav, token);
+    }
+  }
+
   Future<void> _recognize(CancelToken token) async {
     final wav = _wav!;
     final String text;
     try {
-      text = await _transcribe(await _config(), wav, token);
+      text = await _transcribeTwice(wav, token);
     } on SpeechCancelled {
       return;
     } catch (error) {
@@ -532,7 +548,6 @@ class VoiceSession extends ChangeNotifier {
     final ttl = switch (hint) {
       VoiceTooShortHint() => const Duration(milliseconds: 2200),
       VoiceNotHeardHint() => const Duration(seconds: 3),
-      VoiceFailedHint() => const Duration(seconds: 8),
       VoicePermissionHint() || VoiceNotConfiguredHint() || VoiceRecordFailedHint() => const Duration(seconds: 6),
       _ => null,
     };

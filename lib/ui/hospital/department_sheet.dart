@@ -21,6 +21,7 @@ import '../../state/reminders.dart';
 import '../../systems/hospital/hospital.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
 import 'booking_sheet.dart';
 import 'hospital_page.dart';
@@ -43,41 +44,109 @@ class DepartmentSheet extends ConsumerStatefulWidget {
 
 class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
   int _kind = 0;
-  HospitalSession? _pick;
+  late HospitalSession? _pick = _onlyOpen(_schedule);
 
   /// 点过的时间，没点过就是最早的一个。
   HospitalTime? _time;
   bool _booking = false;
+
+  /// 没选时段就按了「挂号」：按钮上方说明，选上就消失。
+  bool _asked = false;
+
+  /// 去系统设置开通知了：回来时开了就接着定提醒，不用再按一次。
+  bool _awaitingSettings = false;
+  late final _lifecycle = AppLifecycleListener(onResume: _onResume);
+
+  static const _system = MethodChannel('rucgo/system');
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   HospitalSchedule get _schedule => widget.department.schedules[_kind];
 
   static List<HospitalDay> _days(HospitalSchedule s) =>
       [for (final d in s.days) if (d.morning != null || d.afternoon != null) d];
 
+  /// 全周只有一个半天有号时就是它，没什么可挑的。
+  static HospitalSession? _onlyOpen(HospitalSchedule s) {
+    final open = [
+      for (final d in s.days)
+        for (final h in HospitalHalf.values)
+          if (d.of(h) case final session? when session.open) session,
+    ];
+    return open.length == 1 ? open.single : null;
+  }
+
+  static bool _isToday(DateTime day) => DateUtils.isSameDay(day, DateTime.now());
+
+  /// 以后几天的号挂错了能取消，直接挂；当天的在线上取消不了，先问一次。
+  Future<void> _confirm(HospitalForm form, HospitalTime time) async {
+    if (_isToday(form.session.date)) {
+      final l10n = L10n.of(context);
+      final ok = await showRucConfirm(
+        context,
+        title: l10n.hospitalTodayTitle,
+        body: l10n.hospitalTodayBody(widget.department.name, clockText(time.start)),
+        confirm: l10n.hospitalBook,
+        dismiss: l10n.hospitalTodayKeep,
+      );
+      if (!ok || !mounted) return;
+    }
+    await _book(form, time);
+  }
+
   Future<void> _book(HospitalForm form, HospitalTime time) async {
     final l10n = L10n.of(context);
     setState(() => _booking = true);
-    final order = HospitalOrder(clinic: _schedule.clinic, form: form, time: time);
-    final result = await AsyncValue.guard(() async {
-      await ref.read(campusActionsProvider).bookHospital(order);
+    final clinic = _schedule.clinic;
+    Future<void> send(HospitalForm form, HospitalTime time) async {
+      await ref.read(campusActionsProvider).bookHospital(HospitalOrder(clinic: clinic, form: form, time: time));
       // 等新的记录到了再收面板，露出来的就是刚挂上的号。取不到不要紧，那一块自己会说。
       try {
         await ref.read(hospitalBookingsProvider.future);
       } on Exception {
         // 号已经挂上了。
       }
-    });
+    }
+
+    final result = await guardSignedIn(
+      context,
+      ref,
+      () => send(form, time),
+      // 登录回来接着挂。确认页的签名只认一次，要重新取；刚才选的时间没了，让人重选。
+      again: () async {
+        final fresh = await ref.refresh(hospitalFormProvider(form.session).future);
+        final same = fresh.times.where((t) => t.value == time.value).firstOrNull;
+        if (same == null) throw StateError(l10n.hospitalTimeGone);
+        await send(fresh, same);
+      },
+    );
     if (!mounted) return;
     setState(() => _booking = false);
     switch (result) {
       case AsyncData():
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop(true);
-        messenger.showRucSnackBar(l10n.hospitalBooked);
+        messenger.showRucSnackBar(_isToday(form.session.date) ? l10n.hospitalBookedToday : l10n.hospitalBooked);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+      case AsyncError(:final error) when outcomeUnknown(error):
+        ref.invalidate(hospitalFormProvider(form.session));
+        await showOutcomeUnknown(
+          context,
+          place: l10n.hospitalTitle,
+          // 校医院页就在面板底下，挂上的号在它最上面。
+          onCheck: () => Navigator.of(context).pop(),
+        );
       case AsyncError(:final error):
         // 选的时间可能刚被别人挂走，签名也只认一次：重新取一遍。
         ref.invalidate(hospitalFormProvider(form.session));
@@ -99,7 +168,24 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
     }
     final done = await ref.read(hospitalAlarmProvider.notifier).toggle(widget.department.name);
     if (done || !mounted) return;
-    await showRucNotice(context, title: l10n.hospitalRemindBlocked, close: l10n.actionClose);
+    final open = await showRucConfirm(
+      context,
+      title: l10n.hospitalRemindBlocked,
+      body: l10n.hospitalRemindBlockedBody,
+      confirm: l10n.reminderOpenSystemSettings,
+      dismiss: l10n.actionCancel,
+    );
+    if (!open || !mounted) return;
+    _awaitingSettings = true;
+    await _system.invokeMethod<void>('openAppSettings');
+  }
+
+  Future<void> _onResume() async {
+    if (!_awaitingSettings) return;
+    _awaitingSettings = false;
+    if (!await ref.read(reminderSchedulerProvider).port.enabled() || !mounted) return;
+    ref.invalidate(notificationsAllowedProvider);
+    await ref.read(hospitalAlarmProvider.notifier).toggle(widget.department.name);
   }
 
   @override
@@ -111,72 +197,78 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
     final open = days.any((d) => HospitalHalf.values.any((h) => d.of(h)?.open ?? false));
     // 换号别时面板不跟着一高一矮。
     final rows = schedules.map((s) => _days(s).length).fold(0, math.max);
-    return RucSheetFrame(
-      title: widget.department.name,
-      // 时间那一排要滑到面板边缘，所以下半截自己排，不放进有边距的 action。
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-              children: [
-                if (schedules.length > 1)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-                    child: Wrap(
-                      spacing: Gap.s,
-                      children: [
-                        for (final (i, s) in schedules.indexed)
-                          RucChip(
-                            label: s.clinic.rank ?? l10n.hospitalOrdinary,
-                            selected: i == _kind,
-                            muted: true,
-                            onPressed: () => setState(() {
-                              _kind = i;
-                              _pick = _time = null;
-                            }),
-                          ),
-                      ],
+    // 正在挂号时拖不走：走掉了就看不到结果。
+    return PopScope(
+      canPop: !_booking,
+      child: RucSheetFrame(
+        title: widget.department.name,
+        // 时间那一排要滑到面板边缘，所以下半截自己排，不放进有边距的 action。
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                children: [
+                  if (schedules.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                      child: Wrap(
+                        spacing: Gap.s,
+                        children: [
+                          for (final (i, s) in schedules.indexed)
+                            RucChip(
+                              label: s.clinic.rank ?? l10n.hospitalOrdinary,
+                              selected: i == _kind,
+                              muted: true,
+                              onPressed: () => setState(() {
+                                _kind = i;
+                                _pick = _onlyOpen(_schedule);
+                                _time = null;
+                                _asked = false;
+                              }),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: rows * (_DayRow.height + Gap.s)),
-                  child: days.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 36),
-                          child: Text(
-                            l10n.hospitalNoSchedule,
-                            textAlign: TextAlign.center,
-                            style: t.body.copyWith(color: context.colors.textSecondary),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: rows * (_DayRow.height + Gap.s)),
+                    child: days.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 36),
+                            child: Text(
+                              l10n.hospitalNoSchedule,
+                              textAlign: TextAlign.center,
+                              style: t.body.copyWith(color: context.colors.textSecondary),
+                            ),
+                          )
+                        : Column(
+                            children: [
+                              for (final d in days)
+                                _DayRow(
+                                  day: d,
+                                  picked: _pick,
+                                  onPick: _booking
+                                      ? null
+                                      : (s) {
+                                          HapticFeedback.selectionClick();
+                                          setState(() {
+                                            _pick = s;
+                                            _time = null;
+                                          });
+                                        },
+                                ),
+                            ],
                           ),
-                        )
-                      : Column(
-                          children: [
-                            for (final d in days)
-                              _DayRow(
-                                day: d,
-                                picked: _pick,
-                                onPick: _booking
-                                    ? null
-                                    : (s) {
-                                        HapticFeedback.selectionClick();
-                                        setState(() {
-                                          _pick = s;
-                                          _time = null;
-                                        });
-                                      },
-                              ),
-                          ],
-                        ),
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          if (open) _bookBar(l10n) else _remindBar(l10n),
-        ],
+            if (open) _bookBar(l10n) else _remindBar(l10n),
+          ],
+        ),
       ),
     );
   }
@@ -195,12 +287,21 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
           builder: (context) => form == null ? const SizedBox(height: _Times.height) : _times(l10n, form, time),
         ),
         _Bottom(
-          tip: pick == null ? '' : l10n.hospitalBringId(formatDate(l10n, pick.date), clockText(pick.half.pickUpBy)),
+          // 按过才说差什么；平时空着。
+          problem: pick == null && _asked,
+          tip: pick == null
+              ? (_asked ? l10n.hospitalPickFirst : '')
+              : l10n.hospitalBringId(formatDate(l10n, pick.date), clockText(pick.half.pickUpBy)),
           button: RucButton(
             label: l10n.hospitalBook,
             primary: true,
+            incomplete: pick == null,
             busy: _booking,
-            onPressed: time == null ? null : () => _book(ready!, time),
+            onPressed: pick == null
+                ? () => setState(() => _asked = true)
+                : time == null
+                    ? null
+                    : () => _confirm(ready!, time),
           ),
         ),
       ],
@@ -251,9 +352,12 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
 
 /// 面板最下面：一句话和一个键。没有话时也占着地方，选中前后键不动。
 class _Bottom extends StatelessWidget {
-  const _Bottom({required this.tip, required this.button});
+  const _Bottom({required this.tip, required this.button, this.problem = false});
 
   final String tip;
+
+  /// [tip] 说的是还差什么。
+  final bool problem;
   final Widget button;
 
   @override
@@ -269,7 +373,7 @@ class _Bottom extends StatelessWidget {
                 child: Text(
                   tip,
                   textAlign: TextAlign.center,
-                  style: context.type.body.copyWith(color: context.colors.textSecondary),
+                  style: context.type.body.copyWith(color: problem ? context.colors.brand : context.colors.textSecondary),
                 ),
               ),
             ),

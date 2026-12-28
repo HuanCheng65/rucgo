@@ -70,6 +70,13 @@ class _GradesPageState extends ConsumerState<GradesPage> {
           ref
             ..invalidate(gradesProvider)
             ..invalidate(undergradTranscriptProvider);
+          // 只等本人看得到的那一份：另一份归别的培养层次，去取反而报错。
+          final Future<Object?>? shown = switch (ref.read(accountProvider).value?.current.level) {
+            StudyLevel.graduate => ref.read(gradesProvider.future),
+            StudyLevel.undergraduate => ref.read(undergradTranscriptProvider.future),
+            _ => null,
+          };
+          await shown?.then((_) {}, onError: (Object _) {});
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [

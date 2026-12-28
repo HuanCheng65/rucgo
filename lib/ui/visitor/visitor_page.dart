@@ -13,12 +13,12 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
-import '../../net/http_client.dart';
 import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
 import 'visitor_form_page.dart';
 
@@ -217,9 +217,14 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
       dismiss: l10n.visitorKeep,
       destructive: true,
     );
-    if (!ok || !mounted) return;
+    if (ok && mounted) await _send();
+  }
+
+  Future<void> _send() async {
+    final l10n = L10n.of(context);
+    final b = widget.booking;
     setState(() => _cancelling = true);
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelVisitor(b));
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).cancelVisitor(b));
     if (!mounted) return;
     setState(() => _cancelling = false);
     switch (result) {
@@ -229,8 +234,6 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
         messenger.showRucSnackBar(l10n.visitorCancelled);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
         await showRucNotice(context,
             title: l10n.visitorCancelFailed, body: errorReason(l10n, error), close: l10n.actionClose);

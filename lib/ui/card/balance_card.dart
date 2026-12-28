@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart' show SessionExpired;
 import '../../systems/smartcard/smartcard.dart';
 import 'card_format.dart';
 
@@ -44,6 +45,8 @@ class BalanceCard extends StatelessWidget {
             ],
           ),
           switch (account) {
+            // 没登录不是故障，不画错误图标。登录在下面流水那一块里。
+            AsyncValue(error: SessionExpired(), isLoading: false) => Text(l10n.cardSignInToSee, style: t.heading.copyWith(color: fg)),
             AsyncValue(hasError: true, isLoading: false) => Icon(Icons.error_outline_rounded, color: fg, size: 32),
             // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
             AsyncValue(:final value?) => FittedBox(

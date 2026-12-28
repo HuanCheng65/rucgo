@@ -306,6 +306,13 @@ void main() {
     expect(find.text('¥4.30'), findsNothing);
     expect(find.text('2 门未提交'), findsOneWidget);
     expect(find.text('此刻不再显示「余额和电量」'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥4.30'), findsOneWidget);
+    await tester.longPress(find.text('¥4.30'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不再显示「余额和电量」'));
+    await tester.pumpAndSettle();
 
     await tester.longPress(find.text('2 门未提交'));
     await tester.pumpAndSettle();

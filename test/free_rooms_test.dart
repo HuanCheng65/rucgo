@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/free_rooms_page.dart';
 
 import 'support/fills.dart';
+import 'support/reminders.dart' show MemoryPrefs;
 
 /// 2026-11-28 从本科教务「自习教室查询」取的真实回包：作息时间、某时段各楼空闲数、
 /// 求是楼的空教室。只有公共信息；作息记录里的工号已抹掉。
@@ -31,13 +33,23 @@ class _FakeRepo implements UndergraduateRepository {
   Future<List<BuildingVacancy>> vacancies(
       RoomTerm term, DateTime day, RoomPeriod period) async {
     asked.add('${term.slotOf(day)} ${period.smallPeriods}');
-    return parseBuildings(asJsonObject(_fixture()['buildings']));
+    if (hold case final hold?) await hold.future;
+    return [?first, ...parseBuildings(asJsonObject(_fixture()['buildings']))];
   }
+
+  Completer<void>? hold;
 
   @override
   Future<List<FreeRoom>> freeRooms(RoomTerm term, BuildingVacancy building,
-          DateTime day, RoomPeriod period) async =>
-      parseFreeRooms(asJsonObject(_fixture()['rooms']));
+          DateTime day, RoomPeriod period) async {
+    roomsAsked++;
+    return parseFreeRooms(asJsonObject(_fixture()['rooms']));
+  }
+
+  int roomsAsked = 0;
+
+  /// 排在最前面的一栋楼，用来看校区的次序。
+  BuildingVacancy? first;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -87,7 +99,7 @@ void main() {
     expect(term.slotOf(term.lastDay.add(const Duration(days: 1))), isNull);
   });
 
-  Future<_FakeRepo> show(WidgetTester tester) async {
+  Future<_FakeRepo> show(WidgetTester tester, {MemoryPrefs? prefs}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -102,7 +114,10 @@ void main() {
     ));
     await tester.pumpWidget(ProviderScope(
       retry: (_, _) => null,
-      overrides: [undergraduateRepositoryProvider.overrideWithValue(repo)],
+      overrides: [
+        undergraduateRepositoryProvider.overrideWithValue(repo),
+        preferencesProvider.overrideWithValue(prefs ?? MemoryPrefs()),
+      ],
       child: MaterialApp(
         localizationsDelegates: L10n.localizationsDelegates,
         supportedLocales: L10n.supportedLocales,
@@ -135,6 +150,44 @@ void main() {
 
     await tester.tap(find.text('求是楼'));
     await tester.pumpAndSettle();
+    expect(find.text('求是0120'), findsOneWidget);
+  });
+
+  testWidgets('自己所在的校区排在最前，不管哪边空得多', (tester) async {
+    final repo = await show(tester);
+    repo.first = const BuildingVacancy(id: 'x', name: '通州一号楼', campus: '通州校区', free: 99, total: 99);
+    double top(String campus) => tester.getTopLeft(find.text(campus)).dy;
+    Future<void> refresh() async {
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+    }
+
+    await refresh();
+    expect(top('中关村校区'), lessThan(top('通州校区')));
+
+    await tester.pumpWidget(const SizedBox());
+    final other = await show(tester, prefs: MemoryPrefs({'today.campus': 'tongzhou'}));
+    other.first = repo.first;
+    await refresh();
+    expect(top('通州校区'), lessThan(top('中关村校区')));
+  });
+
+  testWidgets('下拉刷新等到真正取完；展开着的楼，教室清单一起重取', (tester) async {
+    final repo = await show(tester);
+    await tester.tap(find.text('求是楼'));
+    await tester.pumpAndSettle();
+    expect(repo.roomsAsked, 1);
+
+    final hold = repo.hold = Completer<void>();
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1000);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
+    expect(repo.roomsAsked, 2);
     expect(find.text('求是0120'), findsOneWidget);
   });
 }

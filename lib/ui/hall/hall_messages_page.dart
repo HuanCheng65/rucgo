@@ -1,24 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../state/campus_actions.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
 import '../browser/browser.dart';
 import 'hall_applications_page.dart';
 
 /// 办事大厅的通知消息：审批结果、预约通过、评价邀请这类。
 ///
-/// 点一条：标为已读，再去它说的地方——说的是自己的某条申请就进原生的申请详情，
-/// 否则打开消息里给的网页。
+/// 点一条：去它说的地方——说的是自己的某条申请就进原生的申请详情，否则打开消息里给的
+/// 网页；同时在后台标为已读，不让人等它。
 class HallMessagesPage extends ConsumerStatefulWidget {
   const HallMessagesPage({super.key});
 
@@ -28,6 +33,12 @@ class HallMessagesPage extends ConsumerStatefulWidget {
 
 class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
   bool _loadingMore = false;
+
+  /// 上一次往后取失败了：不再自动取，留着按钮由人点。
+  bool _moreFailed = false;
+
+  /// 点开了、还在取申请清单的那一条：它转圈，这时再点别的不作数。
+  int? _opening;
 
   @override
   Widget build(BuildContext context) {
@@ -54,14 +65,17 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
                     RucGroupedItem(
                       first: i == 0,
                       last: i == messages.length - 1,
-                      child: _MessageRow(message: m, onTap: () => _open(m)),
+                      child: _MessageRow(message: m, busy: _opening == m.id, onTap: () => _open(m)),
                     ),
                   if (messages.length < page.total)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Gap.m),
-                      child: _loadingMore
-                          ? RucMessage.loading()
-                          : RucTextButton(label: l10n.hallLoadMore, onPressed: _more),
+                    RucNearEnd(
+                      onReach: _loadingMore || _moreFailed ? null : _more,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: Gap.m),
+                        child: _loadingMore
+                            ? RucMessage.loading()
+                            : RucTextButton(label: _moreFailed ? l10n.actionRetry : l10n.hallLoadMore, onPressed: _more),
+                      ),
                     ),
                 ],
               );
@@ -74,27 +88,44 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
 
   Future<void> _more() async {
     setState(() => _loadingMore = true);
-    final result = await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).more());
+    final result = await guardSignedIn(context, ref, () => ref.read(hallMessagesProvider.notifier).more());
     if (!mounted) return;
-    setState(() => _loadingMore = false);
+    setState(() {
+      _loadingMore = false;
+      _moreFailed = result.hasError;
+    });
     if (result case AsyncError(:final error)) _report(error, L10n.of(context).loadMoreFailed);
   }
 
-  Future<void> _open(HallMessage message) async {
-    if (!message.read) {
-      final result =
-          await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).markRead(message));
-      if (!mounted) return;
-      // 标已读失败不拦着去看内容：读到内容才是用户要的，圆点留着下次再标。
-      if (result case AsyncError(:final error)) _report(error, L10n.of(context).hallMarkReadFailed);
+  /// 标为已读，与打开互不等待。
+  Future<void> _markRead(HallMessage message) async {
+    final result = await AsyncValue.guard(() => ref.read(hallMessagesProvider.notifier).markRead(message));
+    if (!mounted) return;
+    // 登录过期不在这里唤起登录：打开的那一页自己会要。圆点留着，下次点开再标。
+    if (result case AsyncError(:final error) when error is! SessionExpired) {
+      _report(error, L10n.of(context).hallMarkReadFailed);
     }
+  }
+
+  Future<void> _open(HallMessage message) async {
+    if (_opening != null) return;
+    if (!message.read) unawaited(_markRead(message));
 
     final instId = message.instId;
     if (instId != null) {
-      final result = await AsyncValue.guard(() => ref.read(hallApplicationsProvider.future));
+      setState(() => _opening = message.id);
+      final result = await guardSignedIn(
+        context,
+        ref,
+        () => ref.read(hallApplicationsProvider.future),
+        again: () => ref.refresh(hallApplicationsProvider.future),
+      );
       if (!mounted) return;
+      setState(() => _opening = null);
       // 取不到申请清单就说出来，不退而打开网页：网页那边多半也一样打不开。
-      if (result case AsyncError(:final error)) return _report(error, L10n.of(context).hallMessageOpenFailed);
+      if (result case AsyncError(:final error)) {
+        return _report(error, L10n.of(context).hallMessageOpenFailed);
+      }
       final application = result.requireValue.where((a) => a.instId == instId).firstOrNull;
       if (application != null && !application.thirdParty) {
         await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -106,12 +137,9 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
     if (link != null) await openInApp(context, link, L10n.of(context).hallMessages);
   }
 
-  /// [failed] 把失败原因写成「哪个操作失败」的一句。
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。用户自己没登录的不用说。
   void _report(Object error, String Function(String reason) failed) {
-    if (error is SessionExpired) {
-      signIn(context, ref, error.system);
-      return;
-    }
+    if (error is ActionDeclined) return;
     ScaffoldMessenger.of(context).showRucSnackBar(failed(errorReason(L10n.of(context), error)));
   }
 }
@@ -121,9 +149,12 @@ class _HallMessagesPageState extends ConsumerState<HallMessagesPage> {
 /// 不用 [RucListRow]：那个把标题截在两行，而消息点开后去的是申请详情或网页，
 /// 那里不再有这段话，截掉的部分就再也看不到了。消息本身都不长，全文照排。
 class _MessageRow extends StatelessWidget {
-  const _MessageRow({required this.message, required this.onTap});
+  const _MessageRow({required this.message, required this.busy, required this.onTap});
 
   final HallMessage message;
+
+  /// 正在打开。
+  final bool busy;
   final VoidCallback onTap;
 
   @override
@@ -143,7 +174,9 @@ class _MessageRow extends StatelessWidget {
                 RucBadge(label: message.kind),
                 const SizedBox(width: Gap.s),
                 Expanded(child: Text(formatMoment(l10n, message.at), style: t.rowMeta)),
-                if (!message.read)
+                if (busy)
+                  const RucSpinner(size: 14)
+                else if (!message.read)
                   Container(
                     width: 6,
                     height: 6,

@@ -172,9 +172,12 @@ class _HallPageState extends ConsumerState<HallPage> {
   /// 搜全部事项。事项不到一百项，一次建完，不必按需建行。
   Widget _search(BuildContext context, List<HallMatter> all) {
     final l10n = L10n.of(context);
+    // 不分大小写：事项名里有 VPN、IT 这类。
+    final query = _query.toLowerCase();
+    bool hit(String text) => text.toLowerCase().contains(query);
     final hits = [
       for (final m in all)
-        if (m.name.contains(_query) || m.departments.any((d) => d.contains(_query))) m,
+        if (hit(m.name) || m.departments.any(hit)) m,
     ];
     if (hits.isEmpty) return RucMessage(text: l10n.hallNoMatch(_query));
     return HallMatterGroup(matters: hits);

@@ -58,6 +58,15 @@ class _BillPageState extends ConsumerState<BillPage> {
 
     return RucPage(
       title: l10n.billMonth(DateTime.parse('$month-01')),
+      onRefresh: () async {
+        ref
+          ..invalidate(billOverviewProvider)
+          ..invalidate(monthlyBillProvider(month));
+        await Future.wait<void>([
+          ref.read(billOverviewProvider.future).then((_) {}, onError: (Object _) {}),
+          ref.read(monthlyBillProvider(month).future).then((_) {}, onError: (Object _) {}),
+        ]);
+      },
       actions: [
         RucBarAction(
           icon: Icons.chevron_left_rounded,

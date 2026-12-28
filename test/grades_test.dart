@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -74,7 +75,12 @@ class _Undergraduate implements UndergraduateRepository {
 
 class _Graduate implements GraduateRepository {
   @override
-  Future<List<(Term, List<Grade>)>> grades() async => parseGrades(_fixture());
+  Future<List<(Term, List<Grade>)>> grades() async {
+    if (hold case final hold?) await hold.future;
+    return parseGrades(_fixture());
+  }
+
+  Completer<void>? hold;
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -171,6 +177,7 @@ void main() {
   });
 
   late _Prefs prefs;
+  late _Graduate graduate;
 
   Future<void> show(WidgetTester tester, String level) async {
     prefs = _Prefs();
@@ -181,7 +188,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         portalRepositoryProvider.overrideWithValue(_Portal(level)),
-        graduateRepositoryProvider.overrideWithValue(_Graduate()),
+        graduateRepositoryProvider.overrideWithValue(graduate = _Graduate()),
         undergraduateRepositoryProvider.overrideWithValue(_Undergraduate()),
         preferencesProvider.overrideWithValue(prefs),
       ],
@@ -233,5 +240,18 @@ void main() {
     await installFills(tester);
     await show(tester, '硕士');
     await expectFills(tester, 'grades');
+  });
+
+  testWidgets('下拉刷新等到真正取完', (tester) async {
+    await show(tester, '硕士');
+    final hold = graduate.hold = Completer<void>();
+    await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1000);
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
   });
 }

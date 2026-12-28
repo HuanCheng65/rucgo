@@ -19,6 +19,7 @@ import '../../mail/mailbox.dart';
 import '../../state/assistant_config.dart';
 import '../../state/assistant_prefill.dart';
 import '../../state/mail.dart';
+import '../../state/mail_subscriptions.dart';
 import '../../state/mail_translation.dart';
 import '../../state/mailbox.dart';
 import '../assistant/assistant_model_page.dart' show ModelSettingsPage;
@@ -114,6 +115,9 @@ class _MailPageState extends ConsumerState<MailPage> {
 
   /// 应用加在底部的那一块有多高，正文要多留这么多。
   var _addedHeight = 0.0;
+
+  /// 正在退订。
+  var _unsubscribing = false;
 
   @override
   void dispose() {
@@ -229,6 +233,21 @@ class _MailPageState extends ConsumerState<MailPage> {
     );
   }
 
+  /// 菜单点完就收起了，等结果的时候用提示条说。
+  Future<void> _unsubscribe() async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    void Function()? done;
+    await unsubscribeMail(context, widget.mail, onBusy: (busy) {
+      if (mounted) setState(() => _unsubscribing = busy);
+      if (busy) {
+        done = showMailWaiting(messenger, l10n.mailUnsubscribing);
+      } else {
+        done?.call();
+      }
+    });
+  }
+
   /// 当前文件夹里的那几封，标记、移动对它们做。
   List<MailSummary> get _here => [for (final m in _mails) if (m.folder == widget.mail.folder) _state(m)];
 
@@ -252,6 +271,9 @@ class _MailPageState extends ConsumerState<MailPage> {
     // Remi 不能查看这个邮箱时，也不用再挑发件人。
     final blocked = account != null && (!account.remi || account.blocks(mail.from));
     final starred = _here.any((m) => m.flagged);
+    // 与订阅管理里同一个判断：退过的不再给「退订」。
+    final left = mail.unsubscribe != null &&
+        ref.watch(mailSendersProvider(mail.account)).any((s) => s.left && s.key == MailSender.keyOf(mail));
     final folder = account == null ? null : ref.read(mailboxProvider).foldersOf(account.id).where((f) => f.path == mail.folder).firstOrNull;
     final latest = _messages[_mails.last.key] ?? _messages[mail.key];
     final many = latest != null &&
@@ -417,8 +439,12 @@ class _MailPageState extends ConsumerState<MailPage> {
                         [
                           RucMenuItem(
                             icon: Icons.unsubscribe_outlined,
-                            label: l10n.mailUnsubscribe,
-                            onTap: () => unawaited(unsubscribeMail(context, mail)),
+                            label: left
+                                ? l10n.mailUnsubscribed
+                                : _unsubscribing
+                                    ? l10n.mailUnsubscribing
+                                    : l10n.mailUnsubscribe,
+                            onTap: left || _unsubscribing ? null : () => unawaited(_unsubscribe()),
                           ),
                         ],
                       if (!blocked && !gone && !own)

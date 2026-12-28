@@ -25,6 +25,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agents.dart';
 import '../../state/assistant.dart';
+import '../../state/chat_drafts.dart';
 import '../../state/child_now.dart';
 import '../../state/task_chat.dart';
 import '../../state/tasks.dart';
@@ -149,7 +150,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   @override
   void initState() {
     super.initState();
-    _input;
+    _input.restore(_drafts.of(widget.id));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(runningTasksProvider).addListener(_onRunning);
@@ -162,11 +163,13 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
   void dispose() {
     _tasks.removeListener(_onRunning);
     _scroll.dispose();
+    _drafts.keep(widget.id, _input.draft);
     _input.dispose();
     super.dispose();
   }
 
   late final RunningTasks _tasks = ref.read(runningTasksProvider);
+  late final ChatDrafts _drafts = ref.read(chatDraftsProvider);
 
   Future<void> _load() async {
     final l10n = L10n.of(context);

@@ -65,46 +65,98 @@ Future<void> _compose(
   });
 }
 
-/// 准备草稿时可能要联网，没成就说原因。
-Future<void> _prepare(BuildContext context, Future<MailDraft> Function(ReplyDrafts drafts) make, {String? ask}) async {
+/// 正在准备的几件事。等的时候又点了一次的不再做一遍，免得开出几页写信。
+final _preparing = <String>{};
+
+/// 准备草稿时可能要联网，没成就说原因。[key] 认出是同一件事；等得久了用 [waiting] 说在等什么。
+Future<void> _prepare(
+  BuildContext context,
+  String key,
+  Future<MailDraft> Function(ReplyDrafts drafts) make, {
+  String? ask,
+  String? waiting,
+}) async {
+  if (!_preparing.add(key)) return;
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
+  void Function()? done;
+  // 手机上就有的一下就好，提示条闪一下反而碍眼。
+  final slow = waiting == null
+      ? null
+      : Timer(const Duration(milliseconds: 300), () {
+          if (messenger.mounted) done = showMailWaiting(messenger, waiting);
+        });
   try {
-    final draft = await make(ProviderScope.containerOf(context, listen: false).read(replyDraftsProvider));
+    final MailDraft draft;
+    try {
+      draft = await make(ProviderScope.containerOf(context, listen: false).read(replyDraftsProvider));
+    } finally {
+      _preparing.remove(key);
+      slow?.cancel();
+      done?.call();
+    }
     if (context.mounted) await composeMail(context, draft, ask: ask);
   } on Object catch (error) {
-    messenger.showRucSnackBar(l10n.mailChangeFailed(mailErrorText(l10n, error)), replace: true);
+    if (messenger.mounted) messenger.showRucSnackBar(l10n.mailChangeFailed(mailErrorText(l10n, error)), replace: true);
   }
 }
 
-Future<void> writeMail(BuildContext context, {String? account}) => _prepare(context, (d) => d.compose(account: account));
+/// 用提示条说正在等什么，返回的那个把它收走。中途被别的提示条换掉的，不会收错。
+void Function() showMailWaiting(ScaffoldMessengerState messenger, String text) {
+  var open = true;
+  final bar = messenger.showRucSnackBarOf(Text(text), duration: const Duration(minutes: 5));
+  unawaited(bar.closed.then((_) => open = false));
+  return () {
+    if (open && messenger.mounted) bar.close();
+    open = false;
+  };
+}
+
+Future<void> writeMail(BuildContext context, {String? account}) =>
+    _prepare(context, 'new', (d) => d.compose(account: account));
 
 Future<void> replyMail(BuildContext context, MailMessage mail, {bool all = false, String? ask}) =>
-    _prepare(context, (d) => d.of(mail, all: all), ask: ask);
+    _prepare(context, 're:${mail.summary.key}', (d) => d.of(mail, all: all), ask: ask);
 
-Future<void> forwardMail(BuildContext context, MailMessage mail) => _prepare(context, (d) async {
-      if (mail.attachments.isEmpty) return d.forward(mail, const []);
-      final messenger = ScaffoldMessenger.of(context);
-      final waiting = messenger.showRucSnackBarOf(Text(L10n.of(context).mailPreparing), duration: const Duration(minutes: 5));
-      try {
-        return await d.forward(mail, await d.downloadAll(mail));
-      } finally {
-        waiting.close();
-      }
-    });
+Future<void> forwardMail(BuildContext context, MailMessage mail) => _prepare(
+      context,
+      'fwd:${mail.summary.key}',
+      (d) async => d.forward(mail, await d.downloadAll(mail)),
+      waiting: mail.attachments.isEmpty ? null : L10n.of(context).mailPreparing,
+    );
 
-Future<void> reopenDraft(BuildContext context, MailSummary mail) => _prepare(context, (d) => d.reopen(mail));
+Future<void> reopenDraft(BuildContext context, MailSummary mail) =>
+    _prepare(context, 'draft:${mail.key}', (d) => d.reopen(mail), waiting: L10n.of(context).mailOpeningDraft);
 
 /// 标已读、星标。没做成会变回来，说一声原因。
-Future<void> markMail(BuildContext context, List<MailSummary> mails, {bool? seen, bool? flagged}) async {
+///
+/// [tell] 给一次标很多封已读的：哪几封原来没读过，标完在列表上就看不出来了，说一声标了几封，
+/// 能撤销，撤销只变回那几封。
+Future<void> markMail(BuildContext context, List<MailSummary> mails, {bool? seen, bool? flagged, bool tell = false}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   final box = ProviderScope.containerOf(context, listen: false).read(mailboxProvider.notifier);
-  try {
-    await box.mark(mails, seen: seen, flagged: flagged);
-  } on MailFailure catch (failure) {
-    messenger.showRucSnackBar(l10n.mailChangeFailed(mailFailureText(l10n, failure)), replace: true);
+  Future<void> mark(List<MailSummary> mails, {bool? seen, bool? flagged}) async {
+    try {
+      await box.mark(mails, seen: seen, flagged: flagged);
+    } on MailFailure catch (failure) {
+      if (messenger.mounted) messenger.showRucSnackBar(l10n.mailChangeFailed(mailFailureText(l10n, failure)), replace: true);
+    }
   }
+
+  final fresh = [if (tell && seen == true) for (final m in mails) if (!m.seen) m];
+  final marking = mark(mails, seen: seen, flagged: flagged);
+  if (fresh.isNotEmpty) {
+    messenger.showRucSnackBar(
+      l10n.mailMarkedRead(fresh.length),
+      replace: true,
+      action: SnackBarAction(
+        label: l10n.actionUndo,
+        onPressed: () => unawaited(mark([for (final m in fresh) m.copyWith(seen: true)], seen: false)),
+      ),
+    );
+  }
+  await marking;
 }
 
 /// 删除：移到「已删除」，几秒内可以撤销。已经在「已删除」或草稿里的先问一句，删了就没有了。

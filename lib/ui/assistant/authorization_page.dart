@@ -97,13 +97,25 @@ class AuthorizationPage extends ConsumerWidget {
                               if (g.places.isNotEmpty) g.places.join(l10n.listSeparator),
                               l10n.authAddedOn(g.added),
                             ].join(' · '),
-                            trailing: _RemoveButton(onPressed: () => notifier.removeRules(g.rules)),
+                            trailing: _RemoveButton(
+                              onPressed: () => _remove(
+                                context,
+                                () => notifier.removeRules(g.rules),
+                                undo: () => notifier.restoreRules(g.rules),
+                              ),
+                            ),
                           ),
                         for (final d in s.declarations)
                           SettingsTile(
                             title: l10n.authDeclarationRule(d.matter),
                             subtitle: l10n.authConfirmedOn(d.added),
-                            trailing: _RemoveButton(onPressed: () => notifier.removeDeclaration(d.matterId)),
+                            trailing: _RemoveButton(
+                              onPressed: () => _remove(
+                                context,
+                                () => notifier.removeDeclaration(d.matterId),
+                                undo: () => notifier.declare(d),
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -118,6 +130,20 @@ class AuthorizationPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// 点了就移除，提示条上能撤销。
+  static Future<void> _remove(BuildContext context, Future<void> Function() remove,
+      {required Future<void> Function() undo}) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await remove();
+    if (!messenger.mounted) return;
+    messenger.showRucSnackBar(
+      l10n.authRemoved,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: undo),
     );
   }
 
@@ -165,7 +191,8 @@ List<_RuleGroup> _ruleGroups(List<AllowRule> rules) {
   return groups.values.toList();
 }
 
-/// 行尾 `brand` 色的「移除」，点了就移除，不再确认：移除以后只是再遇到时要确认一次。
+/// 行尾 `brand` 色的「移除」，点了就移除，不再确认：移除以后只是再遇到时要确认一次，提示条上
+/// 还能撤销。
 class _RemoveButton extends StatelessWidget {
   const _RemoveButton({required this.onPressed});
 

@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:developer' show log;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderException;
 
 import '../agenda/agenda.dart';
 import '../courses/my_course.dart';
@@ -107,7 +108,13 @@ final obeContentProvider = FutureProvider.autoDispose<List<ObeCourseContent>>(
   (ref) => ref.source(Sources.obe, () async {
     ref.watch(signInEpochProvider);
     ref.watch(_signInsProvider);
-    final number = await ref.watch(obeAccountProvider.selectAsync((a) => a?.number));
+    final String? number;
+    try {
+      number = await ref.watch(obeAccountProvider.selectAsync((a) => a?.number));
+    } on ProviderException catch (e, stack) {
+      // selectAsync 把原来的错误包了一层，界面就认不出是没登录、没网。
+      Error.throwWithStackTrace(e.exception, stack);
+    }
     if (number == null) return const [];
     final client = ref.watch(obeClientProvider);
     final store = ref.read(snapshotStoreProvider);
@@ -309,6 +316,7 @@ final obeTodoSource = TodoSource(
   id: AgendaSource.obe,
   todos: _todosProvider,
   stored: _storedProvider,
+  name: (l10n) => l10n.agendaNameHomework,
   failed: (l10n) => l10n.obeTodosFailed,
   retry: (container) => container.invalidate(obeContentProvider),
   refresh: (container) async => container.invalidate(obeContentProvider),

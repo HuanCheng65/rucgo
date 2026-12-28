@@ -16,6 +16,7 @@ import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant_config.dart' show attachNoticeProvider;
+import '../../state/chat_drafts.dart';
 import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
@@ -80,6 +81,10 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   );
   late final _input = ChatInput(vsync: this, voice: ref.read(voiceSessionProvider), context: _here);
   late final RunningTasks _tasks = ref.read(runningTasksProvider);
+  late final ChatDrafts _drafts = ref.read(chatDraftsProvider);
+
+  /// 在 [ChatDrafts] 里与任务页分开：这里写的是对这份结果说的。
+  String get _draftKey => '${widget.id}/result';
 
   TaskResults? _results;
 
@@ -98,7 +103,7 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   @override
   void initState() {
     super.initState();
-    _input;
+    _input.restore(_drafts.of(_draftKey));
     _tasks.addListener(_onRunning);
     _running = _tasks.find(widget.id);
     // 从卡片点进来的，结果已经读过：第一帧就有内容。
@@ -110,6 +115,7 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   void dispose() {
     _tasks.removeListener(_onRunning);
     _scroll.dispose();
+    _drafts.keep(_draftKey, _input.draft);
     _input.dispose();
     super.dispose();
   }

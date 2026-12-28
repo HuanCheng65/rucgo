@@ -17,11 +17,15 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/service_app.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
+import 'package:rucgo/reminders/reminder_plan.dart' show ReminderKind;
+import 'package:rucgo/ui/settings/reminders_page.dart';
 import 'package:rucgo/ui/services/features.dart';
 import 'package:rucgo/ui/services/services_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
-import 'support/reminders.dart' show MemoryPrefs;
+import 'support/reminders.dart' show FakeNotifications, MemoryPrefs;
 
 /// 服务页用真实的服务清单渲染一遍：手机宽度下不溢出，入口与可办项数摆出来，搜索
 /// 能把清单筛下来，「全部」能按分类筛。
@@ -137,6 +141,33 @@ void main() {
     await tester.enterText(find.byType(TextField), '底栏');
     await tester.pump();
     expect(_label('助手'), findsOneWidget);
+  });
+
+  testWidgets('搜索不分大小写；考试提醒打开后停在考试那一块', (tester) async {
+    final prefs = MemoryPrefs();
+    await _show(tester, overrides: [
+      preferencesProvider.overrideWithValue(prefs),
+      reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
+        port: FakeNotifications(),
+        settings: ReminderSettings(prefs),
+        locale: () => const Locale('zh'),
+      )),
+    ]);
+    final names = parseServiceApps(asJsonObject(File('test/fixtures/service_apps.json').readAsStringSync()))
+        .where((a) => a.allowed)
+        .map((a) => a.name);
+    final latin = names.firstWhere((n) => n.contains(RegExp('[A-Z]{2,}')));
+    final word = RegExp('[A-Z]{2,}').firstMatch(latin)!.group(0)!;
+    await tester.enterText(find.byType(TextField), word.toLowerCase());
+    await tester.pump();
+    expect(_label(latin), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '考试提醒');
+    await tester.pump();
+    await tester.tap(_label('考试提醒'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<RemindersPage>(find.byType(RemindersPage)).focus, ReminderKind.exams);
   });
 
   testWidgets('搜索把清单筛下来', (tester) async {

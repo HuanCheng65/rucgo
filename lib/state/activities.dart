@@ -27,39 +27,43 @@ final upcomingActivitiesProvider = FutureProvider.autoDispose<List<ActivitySumma
   name: Sources.upcomingActivities.name,
 );
 
-/// 类别的名字。学校改得极少，取一次一直用。
+/// 类别的名字。学校改得极少。
 final activityTypeNamesProvider = FutureProvider<Map<ActivityKind, String>>(
-  (ref) => _repo(ref).typeNames(),
-  name: 'activityTypeNames',
+  (ref) => ref.source(Sources.activityTypeNames, () => _repo(ref).typeNames()),
+  name: Sources.activityTypeNames.name,
 );
 
 final activityCampusesProvider = FutureProvider<List<Campus>>(
-  (ref) => _repo(ref).campuses(),
-  name: 'activityCampuses',
+  (ref) => ref.source(Sources.activityCampuses, () => _repo(ref).campuses()),
+  name: Sources.activityCampuses.name,
 );
 
 /// 按名称搜的第一页（含往期）。往后翻页由界面自己接着取。
 final activitySearchProvider = FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), String>(
-  (ref, query) => _repo(ref).browse(query: query),
-  name: 'activitySearch',
+  (ref, query) => ref.source(Sources.activitySearch, () => _repo(ref).browse(query: query), argument: query),
+  name: Sources.activitySearch.name,
 );
 
 /// 往期活动的第一页（含还没结束的，界面自己去掉），按当前选中的类别交给学校筛。
 final activityHistoryProvider =
     FutureProvider.autoDispose.family<({int total, List<ActivitySummary> activities}), ActivityKind?>(
-  (ref, kind) => _repo(ref).browse(kind: kind),
-  name: 'activityHistory',
+  (ref, kind) => ref.source(Sources.activityHistory, () => _repo(ref).browse(kind: kind), argument: kind),
+  name: Sources.activityHistory.name,
 );
 
 final activityDetailProvider = FutureProvider.autoDispose.family<ActivityDetail, int>(
-  (ref, id) => ref.plugged(activityDetailData, id, _repo(ref).detail(id)),
-  name: 'activityDetail',
+  (ref, id) => ref.plugged(
+    activityDetailData,
+    id,
+    ref.source(Sources.activityDetail, () => _repo(ref).detail(id), argument: id, plugs: const [activityDetailData]),
+  ),
+  name: Sources.activityDetail.name,
 );
 
 /// 详情页按钮的状态。报名、取消之后作废重取。
 final activityRegistrationProvider = FutureProvider.autoDispose.family<RegistrationState, int>(
-  (ref, id) => _repo(ref).registration(id),
-  name: 'activityRegistration',
+  (ref, id) => ref.source(Sources.activityRegistration, () => _repo(ref).registration(id), argument: id),
+  name: Sources.activityRegistration.name,
 );
 
 /// 自己参与过的全部活动，按开始时间从晚到早。

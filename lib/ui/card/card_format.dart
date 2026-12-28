@@ -9,6 +9,9 @@ String yuan(int cents) {
   return '${cents < 0 ? '-' : ''}${abs ~/ 100}.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
+/// 分 → 输入框里预填的写法：整元不带小数，「30」「2.50」。
+String yuanInput(int cents) => cents % 100 == 0 ? '${cents ~/ 100}' : yuan(cents);
+
 /// 分 → 「¥4.30」。
 String yuanSign(int cents) =>
     cents < 0 ? '−¥${yuan(-cents)}' : '¥${yuan(cents)}';

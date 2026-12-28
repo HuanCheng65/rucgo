@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agenda/agenda.dart';
+import '../../agenda/book.dart';
 import '../../agenda/quick_due.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
@@ -27,6 +28,8 @@ import '../assistant/voice_widgets.dart';
 import '../failure.dart';
 import '../intake/intake_actions.dart';
 import '../intake/intake_sheet.dart' show IntakeSource;
+import 'agenda_actions.dart';
+import 'agenda_format.dart';
 import 'source_notes.dart';
 import 'todo_row.dart';
 import 'todo_tidy.dart';
@@ -44,6 +47,7 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
   final _text = FadeInTextController();
   final _focus = FocusNode();
   bool _showDone = false;
+  bool _showHidden = false;
 
   late final VoiceSession _voice = ref.read(voiceSessionProvider);
   late final _meter = VoiceMeter(this, _voice);
@@ -255,12 +259,36 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
             ],
             if (todos.done.isNotEmpty) ...[
               const SizedBox(height: Gap.m),
-              _DoneHeader(
-                count: todos.done.length,
+              _FoldHeader(
+                label: l10n.todoDoneCount('${todos.done.length}'),
                 open: _showDone,
                 onTap: () => setState(() => _showDone = !_showDone),
               ),
               RucExpand(open: _showDone, builder: (_) => grouped(todos.done)),
+            ],
+            // 隐藏错了要找得回来。没有隐藏的就不出现。
+            if (todos.hidden.isNotEmpty) ...[
+              if (todos.done.isEmpty) const SizedBox(height: Gap.m),
+              _FoldHeader(
+                label: l10n.todoHiddenCount(todos.hidden.length),
+                open: _showHidden,
+                onTap: () => setState(() => _showHidden = !_showHidden),
+              ),
+              RucExpand(
+                open: _showHidden,
+                builder: (_) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final (i, todo) in todos.hidden.indexed)
+                      RucGroupedItem(
+                        key: ValueKey(todo.id),
+                        first: i == 0,
+                        last: i == todos.hidden.length - 1,
+                        child: _HiddenRow(todo: todo),
+                      ),
+                  ],
+                ),
+              ),
             ],
             const SizedBox(height: Gap.xl),
           ],
@@ -286,10 +314,45 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
   }
 }
 
-class _DoneHeader extends StatelessWidget {
-  const _DoneHeader({required this.count, required this.open, required this.onTap});
+/// 隐藏了的一条：写是什么，行尾恢复。
+class _HiddenRow extends ConsumerWidget {
+  const _HiddenRow({required this.todo});
 
-  final int count;
+  final AgendaTodo todo;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = L10n.of(context);
+    final due = dueText(l10n, todo.due, DateTime.now());
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.xs, Gap.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(todo.title, style: context.type.rowTitle),
+                if (due != null) Text(due, style: context.type.rowMeta),
+              ],
+            ),
+          ),
+          const SizedBox(width: Gap.s),
+          RucTextButton(
+            label: l10n.todoUnhide,
+            onPressed: () => unawaited(changeAgenda(context, ref, [UnhideItem(todo.id)])),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 收着的一组：名字与条数，点了展开。
+class _FoldHeader extends StatelessWidget {
+  const _FoldHeader({required this.label, required this.open, required this.onTap});
+
+  final String label;
   final bool open;
   final VoidCallback onTap;
 
@@ -307,7 +370,7 @@ class _DoneHeader extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
             child: Row(
               children: [
-                Text(L10n.of(context).todoDoneCount('$count'), style: context.type.label),
+                Text(label, style: context.type.label),
                 const SizedBox(width: Gap.xs),
                 AnimatedRotation(
                   turns: open ? 0.5 : 0,

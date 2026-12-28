@@ -170,9 +170,13 @@ class SheetFooter extends StatelessWidget {
     required this.problem,
     required this.button,
     this.balance,
+    this.missing,
   });
 
   final String? problem;
+
+  /// 还差什么才能按下去。没填完不算出错，接在余额后面用平常的颜色写。
+  final String? missing;
   final Widget button;
 
   /// 校园卡余额，单位分；取到之前、或这一屏不用余额时为 null。
@@ -187,7 +191,12 @@ class SheetFooter extends StatelessWidget {
     final balance = this.balance;
     final line =
         problem ??
-        (balance == null ? null : l10n.feeBalance(yuanSign(balance)));
+        (balance == null && missing == null
+            ? null
+            : [
+                if (balance != null) l10n.feeBalance(yuanSign(balance)),
+                ?missing,
+              ].join(' · '));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

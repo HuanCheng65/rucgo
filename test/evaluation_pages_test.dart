@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/evaluation.dart';
 import 'package:rucgo/systems/graduate/evaluation.dart';
@@ -18,6 +20,8 @@ import 'package:rucgo/systems/undergraduate/undergraduate_repository.dart';
 import 'package:rucgo/ui/courses/evaluation_page.dart';
 import 'package:rucgo/ui/courses/grades_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/sign_in.dart';
 
 Map<String, dynamic> _fixture(String name, [String kind = 'evaluation']) =>
     asJsonObject(File('test/fixtures/${kind}_$name.json').readAsStringSync());
@@ -71,8 +75,21 @@ class _Jw implements UndergraduateRepository {
 
   @override
   Future<void> saveEvaluation(EvaluationBatch batch, EvaluationCourse course, Questionnaire form,
-          EvaluationAnswers answers) async =>
-      saved.add(saveBody(batch, course, form, answers));
+          EvaluationAnswers answers) async {
+    _expire('save');
+    saved.add(saveBody(batch, course, form, answers));
+  }
+
+  /// 登录页的替身，与要在哪一步过期一次。
+  final signIn = SignInDone();
+  String? expireAt;
+
+  void _expire(String step) {
+    if (expireAt != step) return;
+    expireAt = null;
+    signIn.expect = true;
+    throw SessionExpired(undergraduateSystem, Uri(), Uri());
+  }
 
   @override
   Future<bool> evaluationWindowOpen(EvaluationBatch batch) async {
@@ -81,8 +98,10 @@ class _Jw implements UndergraduateRepository {
   }
 
   @override
-  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async =>
-      submitted.add(submitBody(batch, courses));
+  Future<void> submitEvaluations(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+    _expire('submit');
+    submitted.add(submitBody(batch, courses));
+  }
 
   @override
   Future<UndergradTranscript> transcript() async =>
@@ -191,6 +210,7 @@ void main() {
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
+        navigatorObservers: [if (jw is _Jw) jw.signIn],
         home: home,
       ),
     ));
@@ -213,7 +233,7 @@ void main() {
     final jw = _Jw();
     await show(tester, jw, const EvaluationPage());
 
-    await tester.tap(find.text('全部好评并保存（1 门）'));
+    await tester.tap(find.text('其余全部好评并保存（1 门）'));
     await tester.pumpAndSettle();
 
     expect(jw.saved, hasLength(1));
@@ -227,7 +247,7 @@ void main() {
     final jw = _Jw(emptyCourse: true);
     await show(tester, jw, const EvaluationPage());
 
-    await tester.tap(find.text('全部好评并保存（2 门）'));
+    await tester.tap(find.text('其余全部好评并保存（2 门）'));
     await tester.pumpAndSettle();
 
     expect(jw.saved.single['pjgl018ids'], '91942');
@@ -251,6 +271,12 @@ void main() {
     final jw = _Jw();
     await show(tester, jw, const EvaluationPage());
 
+    // 已保存的默认勾上；取消了就说要先选，按钮按不动。
+    await tester.tap(find.bySemanticsLabel('选择「数据库系统概论」'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('请选择要提交的课程'));
+    await tester.pumpAndSettle();
+    expect(jw.windowChecks, 0);
     await tester.tap(find.bySemanticsLabel('选择「数据库系统概论」'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交 1 门'));
@@ -318,20 +344,18 @@ void main() {
     expect(reminder!.pending.map((c) => c.teacher), ['张三', '李四', '王五']);
   });
 
-  testWidgets('研究生：全部好评后各门 100 分，全选提交，逐门发出', (tester) async {
+  testWidgets('研究生：全部好评后各门 100 分，默认全选，逐门发出', (tester) async {
     final yjs = _Yjs();
     await show(tester, _NoCalls(), const EvaluationPage(), graduate: yjs);
 
     expect(find.text('还剩 5 天'), findsOneWidget);
-    await tester.tap(find.text('全部好评并保存（3 门）'));
+    await tester.tap(find.text('其余全部好评并保存（3 门）'));
     await tester.pumpAndSettle();
     expect(yjs.saved.map((f) => f['ZTDM']), ['0', '0', '0']);
     expect(find.text('100'), findsNWidgets(3));
 
     // 等「已保存 3 门」的提示收走，它压着底部的按钮。
     await tester.pump(const Duration(seconds: 6));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('全选'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交 3 门'));
     await tester.pumpAndSettle();
@@ -367,6 +391,71 @@ void main() {
     addTearDown(container.dispose);
     final reminder = await container.read(evaluationReminderProvider.future);
     expect(reminder!.pending.map((c) => c.name), ['并行计算', '数据库系统概论']);
+  });
+
+  testWidgets('全部好评并保存：自己改过没保存的留着，只补没答的', (tester) async {
+    final jw = _Jw();
+    await show(tester, jw, const EvaluationPage());
+    await tester.tap(find.text('并行计算'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('C. 一般').first);
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('保存'))).pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('其余全部好评并保存（1 门）'));
+    await tester.pumpAndSettle();
+    final answers = (jw.saved.single['optionAnswer'] as List).cast<Map>();
+    expect(answers.first['answer'], 'c1343ef2000001C');
+    expect(answers.where((a) => '${a['answer']}'.endsWith('A')), hasLength(10));
+  });
+
+  testWidgets('提交：存过之后又改了没保存的，确认时说明', (tester) async {
+    final jw = _Jw();
+    await show(tester, jw, const EvaluationPage());
+    await tester.tap(find.text('数据库系统概论'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('C. 一般').first);
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.text('保存'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交 1 门'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('数据库系统概论有未保存的修改，本次按已保存的内容提交。'), findsOneWidget);
+  });
+
+  testWidgets('确认提交后登录过期：登录回来接着交，不再问一遍', (tester) async {
+    final jw = _Jw()..expireAt = 'submit';
+    await show(tester, jw, const EvaluationPage());
+    await tester.tap(find.text('提交 1 门'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(jw.signIn.count, 1);
+    expect(jw.submitted, hasLength(1));
+    expect(find.text('提交评教'), findsNothing);
+    expect(find.text('已提交 1 门'), findsOneWidget);
+  });
+
+  testWidgets('保存时登录过期：表单与一键保存都接着存完', (tester) async {
+    final jw = _Jw()..expireAt = 'save';
+    await show(tester, jw, const EvaluationPage());
+    await tester.tap(find.text('其余全部好评并保存（1 门）'));
+    await tester.pumpAndSettle();
+    expect(jw.signIn.count, 1);
+    expect(jw.saved, hasLength(1));
+
+    // 等「已保存 1 门」的提示收走，它压着底部的按钮。
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    jw.expireAt = 'save';
+    await tester.tap(find.text('并行计算'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(jw.signIn.count, 2);
+    expect(jw.saved, hasLength(2));
+    expect(find.text('已保存「并行计算」'), findsOneWidget);
   });
 }
 

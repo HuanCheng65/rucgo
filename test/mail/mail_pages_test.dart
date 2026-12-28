@@ -299,6 +299,43 @@ void main() {
     });
   }
 
+  testWidgets('其他邮箱：服务器地址跟着邮箱地址填好，自己改过的不动', (tester) async {
+    await _show(tester, const MailConnectPage(kind: MailKind.other));
+    TextEditingController field(int i) => tester.widget<TextField>(find.byType(TextField).at(i)).controller!;
+    await tester.enterText(find.byType(TextField).at(0), 'zhang');
+    await _settle(tester);
+    expect(field(2).text, isEmpty, reason: '域名还没填');
+    await tester.enterText(find.byType(TextField).at(0), 'zhang@example.edu.cn');
+    await _settle(tester);
+    expect((field(2).text, field(3).text), ('imap.example.edu.cn', 'smtp.example.edu.cn'));
+    await tester.enterText(find.byType(TextField).at(2), 'mail.example.edu.cn');
+    await tester.enterText(find.byType(TextField).at(0), 'zhang@foxmail.com');
+    await _settle(tester);
+    expect((field(2).text, field(3).text), ('mail.example.edu.cn', 'smtp.qq.com'));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('接邮箱：键盘上的按钮先去下一格，最后一格直接连接', (tester) async {
+    await _show(tester, const MailConnectPage(kind: MailKind.ruc));
+    await tester.enterText(find.byType(TextField).at(0), 'zhangyu');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await _settle(tester);
+    expect(tester.widget<TextField>(find.byType(TextField).at(1)).focusNode!.hasFocus, isTrue);
+    expect(find.text('请填写授权码'), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await _settle(tester);
+    expect(find.text('请填写授权码'), findsOneWidget, reason: '最后一格按完成就是连接');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('常见邮箱的服务器地址', () {
+    expect(guessMailHosts('a@ruc.edu.cn'), (imap: 'imaphz.qiye.163.com', smtp: 'smtphz.qiye.163.com'));
+    expect(guessMailHosts('a@Gmail.com'), (imap: 'imap.gmail.com', smtp: 'smtp.gmail.com'));
+    expect(guessMailHosts('a@icloud.com'), (imap: 'imap.mail.me.com', smtp: 'smtp.mail.me.com'));
+    expect(guessMailHosts('a@gmail'), isNull);
+    expect(guessMailHosts('gmail.com'), isNull);
+  });
+
   testWidgets('没接邮箱时模型拿不到邮箱的工具', (tester) async {
     final model = ScriptedModel([
       [const TextDelta('好。'), done],

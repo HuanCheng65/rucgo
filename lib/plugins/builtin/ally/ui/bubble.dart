@@ -216,10 +216,13 @@ class _Reacted extends StatelessWidget {
 
 /// 气泡里能点的一行小字：顶上的名字，末尾的来源。
 class BubbleLink extends StatelessWidget {
-  const BubbleLink(this.label, {super.key, this.strong = false, this.onTap});
+  const BubbleLink(this.label, {super.key, this.strong = false, this.lines = 1, this.onTap});
 
   final String label;
   final bool strong;
+
+  /// 最多几行。
+  final int lines;
   final VoidCallback? onTap;
 
   @override
@@ -233,7 +236,7 @@ class BubbleLink extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              maxLines: 1,
+              maxLines: lines,
               overflow: TextOverflow.ellipsis,
               style: context.type.rowMeta.copyWith(
                 height: 20 / 13,

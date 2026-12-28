@@ -19,12 +19,13 @@ import '../../state/assistant.dart' show assistantClockProvider;
 import '../../state/mail.dart';
 import '../../state/mail_tasks.dart';
 import '../../state/mailbox.dart';
-import 'mail_account_page.dart';
 import 'mail_actions.dart';
+import 'mail_connect_page.dart';
 import 'mail_labels.dart';
 import 'mail_page.dart';
 import 'mail_places.dart';
 import 'mail_prefs_page.dart';
+import 'mail_retry.dart';
 import 'mail_search_page.dart';
 import 'mail_settings.dart';
 import 'mail_subscriptions_page.dart';
@@ -63,6 +64,11 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
 
   late final _fade = AnimationController(vsync: this, duration: Motion.enter, value: 1);
   late final AppLifecycleListener _lifecycle;
+  late final _retry = MailRetry(() async {
+    final cut = await _box.recover(_place);
+    if (!cut) _scan();
+    return cut;
+  });
 
   @override
   void initState() {
@@ -76,6 +82,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
 
   @override
   void dispose() {
+    _retry.dispose();
     _lifecycle.dispose();
     _fade.dispose();
     super.dispose();
@@ -169,6 +176,13 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
         ]),
       );
     }
+    ref.listen(mailFailuresProvider(_place), (_, failures) {
+      if (failures.any((f) => f.error is MailUnreachable)) {
+        _retry.start();
+      } else {
+        _retry.stop();
+      }
+    });
     final state = ref.watch(mailboxProvider);
     final view = ref.watch(mailViewProvider(_place));
     final prefs = ref.watch(mailPrefsProvider);
@@ -276,7 +290,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                               RucMenuItem(
                                 icon: Icons.drafts_outlined,
                                 label: l10n.mailReadAll,
-                                onTap: () => unawaited(markMail(context, mailsHere(threads), seen: true)),
+                                onTap: () => unawaited(markMail(context, mailsHere(threads), seen: true, tell: true)),
                               ),
                           ],
                           [
@@ -357,7 +371,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
           onTap: !can
               ? null
               : () => unawaited(_withSelected(view.threads, (mails) async {
-                    unawaited(markMail(context, unread ? mails : [for (final t in chosen) t.latest], seen: unread));
+                    unawaited(markMail(context, unread ? mails : [for (final t in chosen) t.latest], seen: unread, tell: unread));
                     return true;
                   })),
         ),
@@ -692,8 +706,12 @@ class _Notices extends ConsumerWidget {
                       if (f.error is MailAuthFailure)
                         RucTextButton(
                           label: l10n.mailUpdateCode,
-                          onPressed: () => Navigator.of(context)
-                              .push(MaterialPageRoute<void>(builder: (_) => MailAccountPage(id: f.account.id))),
+                          onPressed: () async {
+                            await Navigator.of(context).push(MaterialPageRoute<void>(
+                              builder: (_) => MailConnectPage(kind: f.account.kind, account: f.account),
+                            ));
+                            unawaited(onRetry());
+                          },
                         )
                       else
                         RucTextButton(label: l10n.mailRetry, onPressed: () => unawaited(onRetry())),

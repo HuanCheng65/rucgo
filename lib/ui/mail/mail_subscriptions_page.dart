@@ -335,7 +335,7 @@ class MailSenderPage extends ConsumerWidget {
                   RucMenuItem(
                     icon: Icons.drafts_outlined,
                     label: l10n.mailReadAll,
-                    onTap: () => unawaited(markMail(context, mailsHere(threads), seen: true)),
+                    onTap: () => unawaited(markMail(context, mailsHere(threads), seen: true, tell: true)),
                   ),
                 RucMenuItem(
                   icon: Icons.inbox_outlined,

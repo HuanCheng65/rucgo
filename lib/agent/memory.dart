@@ -91,6 +91,12 @@ class MemoryStore extends ChangeNotifier {
     await files.remove(_file(id));
     notifyListeners();
   }
+
+  /// 把刚删的一条原样写回，编号与时间不变。
+  Future<void> restore(MemoryEntry entry) async {
+    await files.write(_file(entry.id), jsonEncode(entry.toJson()));
+    notifyListeners();
+  }
 }
 
 /// 把以前存在 [old] 里的记忆搬进 [files]。搬好才删旧的，中途断了下次再来。

@@ -28,6 +28,12 @@ class ElectricityPage extends ConsumerWidget {
     return Scaffold(
       body: RucPage(
         title: l10n.cardElectricityTitle,
+        onRefresh: () async {
+          // 在别处换绑过宿舍的，下拉时跟上，与校园卡页一致。
+          await forgetDorm(ref);
+          ref.invalidate(dormPowerProvider);
+          await ref.read(dormPowerProvider.future).then((_) {}, onError: (Object _) {});
+        },
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -134,9 +140,11 @@ class DormPickerPage extends ConsumerStatefulWidget {
 }
 
 class _DormPickerPageState extends ConsumerState<DormPickerPage> {
-  DormBuilding? _building;
-  String? _floor;
-  DormRoom? _room;
+  /// 已经绑着的那间先选上：换宿舍多半还在同一栋楼。
+  late final MyDorm? _bound = ref.read(dormPowerProvider).value?.dorm;
+  late DormBuilding? _building = _bound?.building;
+  late String? _floor = _bound?.floor;
+  late DormRoom? _room = _bound?.room;
 
   /// 绑定那一下的结果，没点过为 null。
   AsyncValue<void>? _saving;
@@ -154,13 +162,19 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
 
   void _pickRoom(DormRoom room) => setState(() => _room = room);
 
-  Future<void> _save() async {
+  /// [again]：刚登录回来接着做的，再说要登录就不再重来。
+  Future<void> _save({bool again = false}) async {
     setState(() => _saving = const AsyncLoading());
     final dorm = MyDorm(building: _building!, floor: _floor!, room: _room!);
     final repo = ref.read(smartcardRepositoryProvider);
     // 不论成没成都重新问：解绑成功、绑定失败时，记着的那间也不对了。
     await forgetDorm(ref);
-    final result = await AsyncValue.guard(() => repo.bindDorm(dorm));
+    final result = await AsyncValue.guard(() async {
+      // 选的就是现在绑着的那间：不必动。换绑要先解绑，中途失败反而一间都没有了。
+      final bound = await repo.myDorm();
+      if (bound != null && bound.building == dorm.building && bound.room == dorm.room) return;
+      await repo.bindDorm(dorm);
+    });
     if (!mounted) return;
     setState(() => _saving = result);
     switch (result) {
@@ -168,7 +182,7 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
         ref.invalidate(dormPowerProvider);
         Navigator.of(context).pop();
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _save(again: true);
       case AsyncError(:final error):
         final l10n = L10n.of(context);
         ScaffoldMessenger.of(context).showRucSnackBar(switch (error) {
@@ -247,6 +261,34 @@ class _DormPickerPageState extends ConsumerState<DormPickerPage> {
                     ],
                   ),
                 ),
+                // 查不到这间的电量就没法确认是不是它，按钮是灰的：说清原因，给一个重试。
+                if (preview case AsyncValue(hasError: true, isLoading: false, hasValue: false, :final error?))
+                  Padding(
+                    padding: const EdgeInsets.only(top: Gap.s, left: Gap.xs),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(errorReason(l10n, error),
+                              style: t.rowMeta.copyWith(color: c.textSecondary)),
+                        ),
+                        if (error case SessionExpired(:final system))
+                          RucTextButton(
+                            label: l10n.actionLogin,
+                            onPressed: () async {
+                              if (await signIn(context, ref, system)) {
+                                ref.invalidate(roomPowerProvider);
+                              }
+                            },
+                          )
+                        else
+                          RucTextButton(
+                            label: l10n.actionRetry,
+                            onPressed: () => ref.invalidate(
+                                roomPowerProvider((building, room))),
+                          ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: Gap.m),
                 RucButton(
                   label: l10n.dormConfirm,

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../plugins/record_services.dart';
@@ -14,6 +16,82 @@ BookingRepository _repo(Ref ref) {
   ref.watch(signInEpochProvider);
   return ref.watch(bookingRepositoryProvider);
 }
+
+abstract final class BookingKeys {
+  /// 上次选的空间，见 [LastSpace]。
+  static const space = 'booking.space';
+
+  /// 上次用的预约类型：站点的域名 → 类型标识。各站的类型清单不同。
+  static const useTypes = 'booking.useTypes';
+
+  /// 最近同行人，见 [CompanionsNotifier]。
+  static const companions = 'booking.companions';
+
+  static const all = {space, useTypes, companions};
+}
+
+/// 上次选的空间：场馆与其中的空间类型。学校撤掉了的，界面退回默认的那一处。
+typedef LastSpace = ({String venue, String type});
+
+class LastSpaceNotifier extends Notifier<LastSpace?> {
+  @override
+  LastSpace? build() => switch (ref.watch(preferencesProvider).getStringList(BookingKeys.space)) {
+        [final venue, final type] => (venue: venue, type: type),
+        _ => null,
+      };
+
+  Future<void> remember(RoomType type) {
+    state = (venue: type.venue.id, type: type.id);
+    return ref.read(preferencesProvider).setStringList(BookingKeys.space, [type.venue.id, type.id]);
+  }
+}
+
+final lastSpaceProvider = NotifierProvider<LastSpaceNotifier, LastSpace?>(LastSpaceNotifier.new, name: 'lastSpace');
+
+/// 上次用的预约类型，见 [BookingKeys.useTypes]。
+class LastUseTypes extends Notifier<Map<String, String>> {
+  @override
+  Map<String, String> build() => switch (ref.watch(preferencesProvider).getString(BookingKeys.useTypes)) {
+        final String text => (jsonDecode(text) as Map).cast<String, String>(),
+        null => const {},
+      };
+
+  Future<void> remember(BookingSite site, String useTypeId) {
+    state = {...state, site.bookBase.host: useTypeId};
+    return ref.read(preferencesProvider).setString(BookingKeys.useTypes, jsonEncode(state));
+  }
+}
+
+final lastUseTypesProvider =
+    NotifierProvider<LastUseTypes, Map<String, String>>(LastUseTypes.new, name: 'lastUseTypes');
+
+/// 最近同行人：约成时一起去的，最近的在前。只记学号与姓名，不记标识：标识是分站点
+/// 发的，再用时在那个站点上重新换。
+class CompanionsNotifier extends Notifier<List<BookingUser>> {
+  static const _keep = 8;
+
+  @override
+  List<BookingUser> build() => switch (ref.watch(preferencesProvider).getString(BookingKeys.companions)) {
+        final String text => [
+            for (final u in jsonDecode(text) as List)
+              BookingUser(username: (u as Map)['username'] as String, fullName: u['fullName'] as String),
+          ],
+        null => const [],
+      };
+
+  Future<void> remember(List<BookingUser> people) async {
+    if (people.isEmpty) return;
+    final known = {for (final p in people) p.username};
+    state = [...people, for (final p in state) if (!known.contains(p.username)) p].take(_keep).toList();
+    await ref.read(preferencesProvider).setString(
+          BookingKeys.companions,
+          jsonEncode([for (final p in state) {'username': p.username, 'fullName': p.fullName}]),
+        );
+  }
+}
+
+final companionsProvider =
+    NotifierProvider<CompanionsNotifier, List<BookingUser>>(CompanionsNotifier.new, name: 'companions');
 
 /// 全部站点的场馆，按校区归组。键是「不分校区的那份部署归入的校区名」，那是一
 /// 个本地化字符串，只有界面知道。

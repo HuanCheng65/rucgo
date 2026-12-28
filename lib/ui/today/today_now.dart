@@ -149,9 +149,16 @@ class _Card extends ConsumerWidget {
             RucMenuItem(
               label: l10n.todayMenuHideNow(nowKindName(l10n, kind)),
               onTap: () {
-                unawaited(ref.read(todaySettingsProvider.notifier).setNowShown(kind, false));
-                ScaffoldMessenger.of(context)
-                    .showRucSnackBar(l10n.todaySnackHideNow(nowKindName(l10n, kind)), replace: true);
+                final settings = ref.read(todaySettingsProvider.notifier);
+                unawaited(settings.setNowShown(kind, false));
+                ScaffoldMessenger.of(context).showRucSnackBar(
+                  l10n.todaySnackHideNow(nowKindName(l10n, kind)),
+                  replace: true,
+                  action: SnackBarAction(
+                    label: l10n.actionUndo,
+                    onPressed: () => unawaited(settings.setNowShown(kind, true)),
+                  ),
+                );
               },
             ),
           ]

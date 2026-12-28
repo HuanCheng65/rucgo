@@ -36,6 +36,7 @@ import '../format.dart';
 import '../hall/hall_date_field.dart';
 import '../repair/repair_photos.dart';
 import 'result_cards.dart';
+import 'task_plan_sheet.dart' show confirmTaskCancel;
 
 part 'hall_fill_sheets.dart';
 
@@ -1018,10 +1019,12 @@ class TaskCardView extends ConsumerWidget {
                         child: RucButton(
                           label: l10n.taskDelete,
                           muted: true,
+                          danger: true,
                           busy: handle.busy,
                           onPressed: handle.busy
                               ? null
                               : () async {
+                                  if (!await confirmTaskCancel(context, task)) return;
                                   try {
                                     await handle.delete();
                                   } on Object catch (error) {
@@ -1778,7 +1781,8 @@ class _ConfirmationsState extends State<_Confirmations> {
 }
 
 /// 补填一栏：标题是栏目名；有选项给一排选项，其余一个输入框（日期用日期选择器，
-/// 人员按姓名搜，搜到几位给几位候选）。「完成」有值时才能按。
+/// 人员按姓名搜，搜到几位给几位候选）。只能选一项的点了就填上、关掉；其余按「完成」，必填的
+/// 有值才能按，选填的空着是清空。
 class _FillSheet extends StatefulWidget {
   const _FillSheet({required this.filling, required this.field});
 
@@ -1831,7 +1835,14 @@ class _FillSheetState extends State<_FillSheet> {
         _ => '',
       };
 
-  bool get _ready => switch (_f.kind) {
+  bool get _clearable => HallFilling.clearable(widget.field);
+
+  /// 点一下就定下来的单选，不用再按「完成」。
+  bool get _instant => _choice && !_many;
+
+  bool get _ready => _clearable || _filled;
+
+  bool get _filled => switch (_f.kind) {
         FieldKind.radio || FieldKind.select || FieldKind.checkbox => _picked.isNotEmpty,
         FieldKind.date => _date != null,
         _ => _input.text.trim().isNotEmpty,
@@ -1854,7 +1865,9 @@ class _FillSheetState extends State<_FillSheet> {
         FieldKind.date => null,
         _ => _input.text.trim(),
       };
-      if (_f.kind == FieldKind.date) {
+      if (!_filled) {
+        await widget.filling.clear(widget.field);
+      } else if (_f.kind == FieldKind.date) {
         await widget.filling.setRaw(widget.field, _date);
       } else {
         await widget.filling.fill(widget.field, value);
@@ -1889,6 +1902,18 @@ class _FillSheetState extends State<_FillSheet> {
     }
   }
 
+  void _pickOption(String name) {
+    if (_busy) return;
+    final on = _picked.contains(name);
+    // 点的就是现在这一项，又清不掉：等于没改。
+    if (_instant && on && !_clearable) return Navigator.of(context).pop(true);
+    setState(() {
+      if (!_many) _picked.clear();
+      on ? _picked.remove(name) : _picked.add(name);
+    });
+    if (_instant) unawaited(_done());
+  }
+
   Future<void> _pickPerson(Map<String, dynamic> row) async {
     setState(() => _busy = true);
     await widget.filling.setRaw(widget.field, personValue(_f.person!, row));
@@ -1904,15 +1929,17 @@ class _FillSheetState extends State<_FillSheet> {
     final options = widget.filling.optionsOf(widget.field);
     return RucSheetFrame(
       title: widget.field.label,
-      action: ListenableBuilder(
-        listenable: _input,
-        builder: (context, _) => RucButton(
-          label: l10n.actionDone,
-          primary: true,
-          busy: _busy,
-          onPressed: _ready && !_busy ? _done : null,
-        ),
-      ),
+      action: _instant
+          ? null
+          : ListenableBuilder(
+              listenable: _input,
+              builder: (context, _) => RucButton(
+                label: l10n.actionDone,
+                primary: true,
+                busy: _busy,
+                onPressed: _ready && !_busy ? _done : null,
+              ),
+            ),
       children: [
         if (_choice)
           // 选项成块（规范「底部面板」）：白色胶囊放在浅灰块上才看得出来。
@@ -1928,14 +1955,7 @@ class _FillSheetState extends State<_FillSheet> {
                   RucChip(
                     label: o.name,
                     selected: _picked.contains(o.name),
-                    onPressed: () => setState(() {
-                      if (_picked.contains(o.name)) {
-                        _picked.remove(o.name);
-                      } else {
-                        if (!_many) _picked.clear();
-                        _picked.add(o.name);
-                      }
-                    }),
+                    onPressed: () => _pickOption(o.name),
                   ),
               ],
             ),

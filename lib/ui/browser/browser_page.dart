@@ -295,7 +295,19 @@ class _BrowserPageState extends ConsumerState<BrowserPage>
                           _browser.activate(tab);
                           setState(() => _overview = false);
                         },
-                        onCloseLast: () => Navigator.of(context).pop(),
+                        onCloseLast: () {
+                          final messenger = ScaffoldMessenger.of(context);
+                          widget.route
+                            ..closeOnExit(active)
+                            ..closeWith = (tab) {
+                              if (messenger.mounted) {
+                                closeTabs(messenger, l10n, _browser, [tab]);
+                              } else {
+                                _browser.close(tab);
+                              }
+                            };
+                          Navigator.of(context).pop();
+                        },
                       ),
                     ),
                 ],

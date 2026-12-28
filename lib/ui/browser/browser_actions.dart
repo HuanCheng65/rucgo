@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -18,6 +19,7 @@ import '../../state/dependencies.dart';
 import '../../systems/downloads.dart';
 import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
+import '../failure.dart' show errorReason;
 import 'browser.dart';
 import 'tabs.dart';
 
@@ -137,6 +139,53 @@ Future<void> downloadFile(
   final name = PublicDownloads.safeName(
     suggestedName ?? url.pathSegments.lastOrNull ?? url.host,
   );
+  final (:onProgress, :close) = _showProgress(messenger, l10n, name);
+  try {
+    final file = await ref
+        .read(downloadsProvider)
+        .fetch(
+          url,
+          name: Downloads.diskNameFor(url, suggestedName),
+          onProgress: onProgress,
+        );
+    // 先下进应用自己的目录（取文件要带登录态），再复制进「下载」，复制成功就删掉
+    // 自己这份，不占两份空间。
+    PublicDownload? saved;
+    try {
+      saved = await PublicDownloads.save(file, name: name, mime: mimeType);
+    } on PlatformException {
+      saved = null;
+    }
+    if (saved != null && await file.exists()) await file.delete();
+    final downloaded = saved == null
+        ? DownloadedFile(name, url.host, file: file)
+        : DownloadedFile(saved.name, url.host, saved: saved);
+    ref.read(browserDownloadsProvider.notifier).add(downloaded);
+    messenger.showRucSnackBar(
+      saved == null
+          ? '${l10n.webDownloaded} · ${downloaded.name}'
+          : l10n.webSavedToDownloads(downloaded.name),
+      action: SnackBarAction(
+        label: l10n.webOpenFile,
+        onPressed: () => _openFile(messenger, l10n, downloaded),
+      ),
+    );
+  } on DioException catch (error) {
+    messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
+  } on StateError catch (error) {
+    // RucHttp.download 在服务端返回网页或非 200 时这样报。
+    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
+  } finally {
+    close();
+  }
+}
+
+/// 下载时的提示条：文件名、进度条、下了多少。
+({void Function(int received, int total) onProgress, VoidCallback close}) _showProgress(
+  ScaffoldMessengerState messenger,
+  L10n l10n,
+  String name,
+) {
   final progress = ValueNotifier<(int, int)>((0, -1));
   final bar = messenger.showRucSnackBarOf(
     duration: const Duration(days: 1),
@@ -164,45 +213,16 @@ Future<void> downloadFile(
       },
     ),
   );
-  try {
-    final file = await ref
-        .read(downloadsProvider)
-        .fetch(
-          url,
-          name: Downloads.diskNameFor(url, suggestedName),
-          onProgress: (received, total) => progress.value = (received, total),
-        );
-    // 先下进应用自己的目录（取文件要带登录态），再复制进「下载」，复制成功就删掉
-    // 自己这份，不占两份空间。
-    PublicDownload? saved;
-    try {
-      saved = await PublicDownloads.save(file, name: name, mime: mimeType);
-    } on PlatformException {
-      saved = null;
-    }
-    if (saved != null && await file.exists()) await file.delete();
-    final downloaded = saved == null
-        ? DownloadedFile(name, url.host, file: file)
-        : DownloadedFile(saved.name, url.host, saved: saved);
-    ref.read(browserDownloadsProvider.notifier).add(downloaded);
-    messenger.showRucSnackBar(
-      saved == null
-          ? '${l10n.webDownloaded} · ${downloaded.name}'
-          : l10n.webSavedToDownloads(downloaded.name),
-      action: SnackBarAction(
-        label: l10n.webOpenFile,
-        onPressed: () => _openFile(messenger, l10n, downloaded),
-      ),
-    );
-  } on DioException catch (error) {
-    messenger.showRucSnackBar(l10n.attachmentFailed('${error.message}'));
-  } on StateError catch (error) {
-    // RucHttp.download 在服务端返回网页或非 200 时这样报。
-    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
-  } finally {
-    bar.close();
-    progress.dispose();
-  }
+  // 下到一半可能被别的提示条换掉，那时再收就收错了一条。
+  var open = true;
+  unawaited(bar.closed.then((_) => open = false));
+  return (
+    onProgress: (received, total) => progress.value = (received, total),
+    close: () {
+      if (open) bar.close();
+      progress.dispose();
+    },
+  );
 }
 
 Future<void> _openFile(
@@ -341,7 +361,12 @@ Future<void> _imageSheet(BuildContext context, WidgetRef ref, Uri src) {
             messenger.showRucSnackBar(l10n.webImageSaved);
           } on GalException catch (error) {
             messenger.showRucSnackBar(
-              l10n.attachmentFailed(error.type.message),
+              l10n.webImageNotSaved(switch (error.type) {
+                GalExceptionType.permissionDenied => l10n.webGalleryDenied,
+                GalExceptionType.notEnoughSpace => l10n.webGalleryFull,
+                GalExceptionType.notSupportedFormat => l10n.webGalleryFormat,
+                GalExceptionType.unexpected => l10n.webGalleryOther,
+              }),
             );
           }
         },
@@ -367,7 +392,8 @@ Future<void> _imageSheet(BuildContext context, WidgetRef ref, Uri src) {
   );
 }
 
-/// 把图片取到本地：`data:` 地址就地解码，其余用本应用的客户端下载（带着登录态）。
+/// 把图片取到本地：`data:` 地址就地解码，其余用本应用的客户端下载（带着登录态），下载时
+/// 与 [downloadFile] 一样显示进度。
 Future<File?> _imageFile(
   WidgetRef ref,
   Uri src,
@@ -384,15 +410,19 @@ Future<File?> _imageFile(
     await file.writeAsBytes(data.contentAsBytes());
     return file;
   }
+  final (:onProgress, :close) = _showProgress(messenger, l10n, l10n.webImage);
   try {
     return await downloads.fetch(
       src,
       name: Downloads.diskNameFor(src, src.pathSegments.lastOrNull),
+      onProgress: onProgress,
     );
   } on DioException catch (error) {
-    messenger.showRucSnackBar(l10n.attachmentFailed('${error.message}'));
+    messenger.showRucSnackBar(l10n.webImageFailed(errorReason(l10n, error)));
   } on StateError catch (error) {
-    messenger.showRucSnackBar(l10n.attachmentFailed(error.message));
+    messenger.showRucSnackBar(l10n.webImageFailed(error.message));
+  } finally {
+    close();
   }
   return null;
 }

@@ -11,6 +11,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../handin/handin.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart' show SecondFactorRequired, SessionExpired;
 import '../../plugins/homework.dart';
 import '../../state/handin.dart';
 import '../../state/my_courses.dart';
@@ -47,8 +48,16 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
     final account = ref.watch(obeAccountProvider);
     final obe = ref.watch(obeContentProvider);
     ref.watch(obeSeenProvider);
-    // 要重新登录的写在下面「课程平台」那一行。
-    final obeFailed = obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired;
+    // 平台要重新登录的写在下面「课程平台」那一行；学校账号没登录的，课表那一段已经给了「登录」。
+    // 在校外还差一步验证的（[SecondFactorRequired]）照样要说。
+    final obeFailed = obe.hasError &&
+        !obe.isLoading &&
+        switch (obe.error) {
+          ObeSignInRequired() => false,
+          SecondFactorRequired() => true,
+          SessionExpired() => false,
+          _ => true,
+        };
     final obeWorks = ref.watch(obeWorksProvider).value ?? const <ObeWork>[];
     final late = lateWorks(obeWorks, now);
     final works = openWorks(openHandins(book.value?.handins.values ?? const []), obeWorks, now);

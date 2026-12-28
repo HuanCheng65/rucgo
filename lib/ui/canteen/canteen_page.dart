@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/canteen.dart';
+import '../../state/today_settings.dart';
 import '../../systems/canteen/canteen.dart';
 import '../async_view.dart';
 import '../card/card_format.dart';
@@ -45,6 +46,9 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
     final t = context.type;
     final c = context.colors;
 
+    // 常在的校区排在前面，见设置 › 今天。
+    final home = ref.watch(todaySettingsProvider.select((s) => s.campus));
+
     // 统计窗口两个校区相同，取先回来的那一个显示。
     final window = [
       for (final campus in Campus.values)
@@ -70,7 +74,7 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
               ),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          for (final campus in Campus.values) ...[
+          for (final campus in [home, for (final c in Campus.values) if (c != home) c]) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 pageInset + Gap.xs,

@@ -233,12 +233,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.text('自习喜欢图书馆三层'), findsOneWidget);
-    expect(find.text('助手会参考这些内容，但每次办事前仍以学校系统里的实时数据为准。'), findsOneWidget);
+    expect(find.text('Remi 会参考这些内容，但每次办事前仍以学校系统里的实时数据为准。'), findsOneWidget);
     await tester.tap(find.text('删除'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(await memory.all(), isEmpty);
-    expect(find.text('还没有记住任何内容。'), findsOneWidget);
+    // 删掉的那行留在原处，能写回来。
+    expect(find.text('自习喜欢图书馆三层'), findsNothing);
+    expect(find.text('已删除'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect((await memory.all()).single.text, '自习喜欢图书馆三层');
+    expect(find.text('自习喜欢图书馆三层'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

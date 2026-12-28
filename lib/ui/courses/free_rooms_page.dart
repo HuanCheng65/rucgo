@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/academic.dart';
+import '../../state/today_settings.dart';
 import '../../systems/undergraduate/free_rooms.dart';
 import '../async_view.dart';
 
@@ -88,9 +89,16 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
       body: RucPage(
         title: l10n.freeRoomsTitle,
         onRefresh: () async {
-          if (_day case final day?) {
-            ref.invalidate(vacanciesProvider((day, _period!)));
-          }
+          final (day, period) = (_day, _period);
+          if (day == null || period == null) return;
+          final rooms = [for (final b in _open) freeRoomsProvider((day, period, b))];
+          ref.invalidate(vacanciesProvider((day, period)));
+          rooms.forEach(ref.invalidate);
+          await Future.wait([
+            ref.read(vacanciesProvider((day, period)).future).then((_) {}, onError: (Object _) {}),
+            // 展开着的楼，教室清单也是新的才算刷新过。
+            for (final p in rooms) ref.read(p.future).then((_) {}, onError: (Object _) {}),
+          ]);
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
@@ -212,8 +220,12 @@ class _Buildings extends ConsumerWidget {
         if (buildings.every((b) => b.free == 0)) {
           return RucMessage(text: l10n.freeRoomsNone);
         }
-        // 校区按出现的先后排：接口已按空闲数排好，空得多的校区自然在前。
-        final campuses = <String, List<BuildingVacancy>>{};
+        // 自己所在的校区排最前（没有也不列空组），其余按出现的先后：接口已按空闲数排好，
+        // 空得多的校区自然在前。
+        final mine = ref.watch(todaySettingsProvider).campus.query;
+        final campuses = <String, List<BuildingVacancy>>{
+          if (buildings.any((b) => b.campus == mine)) mine: [],
+        };
         for (final b in buildings) {
           (campuses[b.campus] ??= []).add(b);
         }

@@ -19,7 +19,8 @@ import 'assistant_settings_page.dart' show voiceServiceName;
 /// 填接口地址与 Key；有模型可选的给「识别模型」（DeepSeek 没有）。各行的出现与收起
 /// 用 [RucExpand]。测试在模型页的「测试连接」里一并做。
 ///
-/// 改了就存：选服务、选模型时立刻存，输入框在离开输入框或这一页时存。
+/// 改了就存：选服务、选模型时立刻存，输入框在离开输入框或这一页时存。各服务填的分开记，
+/// 换回来照旧。
 class AssistantVoicePage extends ConsumerStatefulWidget {
   const AssistantVoicePage({super.key, required this.initial});
 
@@ -40,8 +41,9 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
 
   /// 离开这一页时存：那时 ref 已经不能用了，先拿住。
   late final _notifier = ref.read(voiceConfigProvider.notifier);
+  late final _chat = ref.read(assistantConfigProvider.notifier);
 
-  VoiceConfig get _voice => VoiceConfig(service: _service, baseUrl: _url.text, apiKey: _key.text, model: _model);
+  VoiceConfig get _voice => VoiceConfig(service: _service, baseUrl: tidyBaseUrl(_url.text), apiKey: _key.text, model: _model);
 
   @override
   void initState() {
@@ -57,22 +59,45 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
     super.dispose();
   }
 
-  void _pick(VoiceService service, AssistantConfig chat) {
+  /// 最近点的那一个：读它上次填的要等一下，途中又点了别的，以后点的为准。
+  VoiceService? _picking;
+
+  Future<void> _pick(VoiceService service, AssistantConfig chat) async {
+    _picking = service;
+    if (service == _service) return;
+    // 先把现在这个填的记下。
+    await _notifier.save(_voice);
+    final saved = await _notifier.lastFor(service);
+    var key = saved?.apiKey ?? '';
+    var url = saved?.baseUrl ?? service.llm?.baseUrl ?? '';
+    // 没单独填过 Key、而对话用过这一家：先填上对话的。地址跟着 Key 走：对话那边填的可能是中转
+    // 站，它的 Key 不能发到官方地址去。自定义的两处不一定是同一家，不填。
+    if (service.llm case final provider? when key.isEmpty && service != VoiceService.custom) {
+      final used = provider == chat.provider
+          ? (baseUrl: chat.llm.baseUrl, apiKey: chat.llm.apiKey)
+          : switch (await _chat.lastFor(provider)) {
+              final last? => (baseUrl: last.baseUrl, apiKey: last.apiKey),
+              null => null,
+            };
+      if (used != null && used.apiKey.isNotEmpty) {
+        key = used.apiKey;
+        url = used.baseUrl;
+      }
+    }
+    if (!mounted || _picking != service) return;
     setState(() {
       _service = service;
-      // 自定义保留已经填的，由人自己改；别的换成那一家的地址与默认模型。
-      if (service != VoiceService.custom) {
-        if (service.llm case final provider?) _url.text = provider.baseUrl;
-        _model = null;
-      }
-      // 单独选的正好是对话那一家、还没填 Key：先填上对话的 Key。
-      if (service.llm == chat.provider && _key.text.trim().isEmpty) _key.text = chat.llm.apiKey;
+      _url.text = url;
+      _key.text = key;
+      _model = saved?.model;
     });
-    _notifier.save(_voice);
+    await _notifier.save(_voice);
   }
 
   void _edited() {
     if (!mounted) return;
+    final url = tidyBaseUrl(_url.text);
+    if (url != _url.text) _url.text = url;
     _notifier.save(_voice);
   }
 

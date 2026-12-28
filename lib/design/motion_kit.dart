@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -402,16 +403,78 @@ extension RucSnackBars on ScaffoldMessengerState {
     Duration? duration,
   }) {
     return showSnackBar(
-      SnackBar(
+      _RucSnackBar(
         content: content,
         action: action,
         duration: duration ?? const Duration(milliseconds: 4000),
-        // 带按钮的默认一直不收，会挡住页面底部的按钮。
-        persist: false,
       ),
       snackBarAnimationStyle: Motion.reduced(context)
           ? AnimationStyle.noAnimation
           : const AnimationStyle(duration: Motion.enter, reverseDuration: Motion.exit),
+    );
+  }
+}
+
+/// 页面底部固定的那一块（[RucPage.bottomBar]）在哪：提示条要停在它上面，不盖住主按钮。
+///
+/// 底部那块画在 Scaffold 的 body 里，Scaffold 不知道有它；提示条由最外层的 Scaffold 摆，
+/// 所以按 Scaffold 记着。
+final snackFloors = Expando<GlobalKey>();
+
+/// 停在页面底部那一块上方的提示条。同一条会同时挂在几个页面的 Scaffold 里（转场时前后
+/// 两页都在），各页让开各自的，所以在它自己的 build 里量，不在弹出时定死。
+class _RucSnackBar extends SnackBar {
+  const _RucSnackBar({super.key, required super.content, super.action, super.duration, super.animation})
+      // 带按钮的默认一直不收。
+      : super(persist: false);
+
+  @override
+  SnackBar withAnimation(Animation<double> newAnimation, {Key? fallbackKey}) => _RucSnackBar(
+        key: key ?? fallbackKey,
+        content: content,
+        action: action,
+        duration: duration,
+        animation: newAnimation,
+      );
+
+  @override
+  State<SnackBar> createState() => _RucSnackBarState();
+}
+
+class _RucSnackBarState extends State<SnackBar> {
+  /// Material 3 浮动提示条四周的默认留白。
+  static const _inset = EdgeInsets.fromLTRB(15, 5, 15, 10);
+
+  @override
+  Widget build(BuildContext context) {
+    final scaffold = Scaffold.maybeOf(context);
+    final floor = (scaffold == null ? null : snackFloors[scaffold])?.currentContext?.findRenderObject();
+    var lift = 0.0;
+    if (floor is RenderBox) {
+      if (floor.hasSize) {
+        // 那一块自己垫了手势条，提示条也垫了一份，减去重复的。
+        lift = math.max(0, floor.size.height - MediaQuery.viewPaddingOf(context).bottom);
+      } else {
+        // 页面和提示条同一帧出现，还没量出来。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        });
+      }
+    }
+    final snack = SnackBar(
+      content: widget.content,
+      action: widget.action,
+      duration: widget.duration,
+      persist: false,
+      animation: widget.animation,
+    );
+    if (lift == 0) return snack;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(insetPadding: _inset.copyWith(bottom: lift + Gap.s)),
+      ),
+      child: snack,
     );
   }
 }

@@ -771,6 +771,60 @@ void main() {
     await _shot(tester, '45-edited');
   });
 
+  testWidgets('编辑时写到一半的话先收着，取消或发出后写回输入框', (tester) async {
+    await show(tester, [
+      tells(['A302。']),
+      tells(['B201。']),
+    ]);
+    TextField field() => tester.widget(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(TextField)));
+    Future<void> edit() async {
+      await tester.longPress(find.text('研讨室在几楼'));
+      await settle(tester);
+      await tester.tap(find.text('编辑'));
+      await settle(tester);
+    }
+
+    await ask(tester, '研讨室在几楼');
+    await tester.enterText(find.descendant(of: find.byType(AssistantComposer), matching: find.byType(TextField)), '明天还有空');
+    await settle(tester);
+    await edit();
+    expect(field().controller!.text, '研讨室在几楼');
+    await tester.tap(find.byTooltip('取消编辑'));
+    await settle(tester);
+    expect(field().controller!.text, '明天还有空');
+    await edit();
+    await ask(tester, '自习室在几楼');
+    expect(find.textContaining('B201'), findsOneWidget);
+    expect(field().controller!.text, '明天还有空');
+  });
+
+  testWidgets('回答失败：气泡下面给「重试」，把那句再发一遍', (tester) async {
+    await show(tester, [
+      tells(['A302。']),
+    ]);
+    model.cutAt[0] = const LlmError('Insufficient Balance', status: 402);
+    await ask(tester, '研讨室在几楼');
+    await tester.tap(find.text('重试'));
+    await settle(tester);
+    expect(find.textContaining('A302'), findsOneWidget);
+    expect(find.text('研讨室在几楼'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets('没改就发：回答照旧，不重新生成', (tester) async {
+    await show(tester, [
+      tells(['A302。']),
+    ]);
+    await ask(tester, '研讨室在几楼');
+    await tester.longPress(find.text('研讨室在几楼'));
+    await settle(tester);
+    await tester.tap(find.text('编辑'));
+    await settle(tester);
+    await ask(tester, '研讨室在几楼');
+    expect(find.textContaining('A302'), findsOneWidget);
+    expect(model.requests, hasLength(1));
+  });
+
   testWidgets('改办过事的那句：原来的回答留着，气泡下面写「已编辑」', (tester) async {
     await show(tester, [
       [

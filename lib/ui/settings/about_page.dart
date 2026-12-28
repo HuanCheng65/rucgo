@@ -201,6 +201,8 @@ class _UpdateRow extends ConsumerWidget {
     final state = ref.watch(updateProvider);
     final newer = state.newer;
     final status = switch (state) {
+      UpdateDownloading(:final progress) => l10n.updateDownloadingRow((progress * 100).floor()),
+      UpdateReadyToInstall() => l10n.updateDownloaded,
       _ when newer != null => l10n.updateAvailableRow(newer.versionName),
       UpdateChecking() => l10n.updateChecking,
       UpdateUpToDate() => l10n.updateUpToDate,
@@ -219,7 +221,8 @@ class _UpdateRow extends ConsumerWidget {
             alignment: Alignment.centerRight,
             child: Text(
               status ?? '',
-              key: ValueKey(status),
+              // 进度变的时候原地换字，不逐个百分点淡入淡出。
+              key: ValueKey(state is UpdateDownloading ? 'downloading' : status),
               style: context.type.rowMeta.copyWith(color: c.textSecondary),
             ),
           ),

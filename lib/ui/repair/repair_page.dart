@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -75,10 +75,7 @@ class RepairPage extends ConsumerWidget {
             onRetry: () => ref.invalidate(repairTicketsProvider),
             data: (list) => _Mine(tickets: list, drafts: drafts),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-            child: Text(l10n.repairItHotline, style: context.type.rowMeta.copyWith(color: context.colors.textTertiary), textAlign: TextAlign.center),
-          ),
+          RepairHotline(l10n.repairItHotline),
         ],
       ),
     );
@@ -346,11 +343,7 @@ class _DormCard extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    Future<void> call() async {
-      final messenger = ScaffoldMessenger.of(context);
-      final ok = await launchUrl(Uri(scheme: 'tel', path: repairDormPhone));
-      if (!ok) messenger.showRucSnackBar(l10n.repairCallFailed);
-    }
+    void call() => dialRepair(context, repairDormPhone);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -431,18 +424,20 @@ class _Mine extends StatelessWidget {
       for (final t in tickets) _TicketRow(ticket: t),
     ];
     if (rows.isEmpty) return RucMessage(text: l10n.repairMineEmpty);
-    return Column(
-      children: [
-        for (final (i, row) in rows.indexed)
-          RucGroupedItem(first: i == 0, last: i == rows.length - 1, child: row),
-      ],
+    return RucMenuFocus(
+      child: Column(
+        children: [
+          for (final (i, row) in rows.indexed)
+            RucGroupedItem(first: i == 0, last: i == rows.length - 1, child: row),
+        ],
+      ),
     );
   }
 }
 
 /// 一行：左边表的图标，标题与附注，行尾状态标签。
 class _Row extends StatelessWidget {
-  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap, this.item});
+  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap, this.onLongPress, this.item});
 
   /// 报修单的空位；草稿没有。
   final PluginItem<RepairTicket>? item;
@@ -452,6 +447,7 @@ class _Row extends StatelessWidget {
   final String meta;
   final Widget tag;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -459,6 +455,7 @@ class _Row extends StatelessWidget {
     final t = context.type;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
         child: Row(
@@ -515,12 +512,30 @@ class _DraftRow extends ConsumerWidget {
       return null;
     }
 
-    return _Row(
-      kind: kind,
-      title: repairFormTitle(l10n, kind),
-      meta: pick(RepairFieldType.longText) ?? pick(RepairFieldType.choice) ?? l10n.repairDraftUnfilled,
-      tag: RepairStateTag(label: l10n.repairDraft),
-      onTap: () => _push(context, RepairFormPage(kind: kind)),
+    void delete() {
+      final drafts = ref.read(repairDraftsProvider.notifier);
+      drafts.remove(kind);
+      ScaffoldMessenger.of(context).showRucSnackBar(
+        l10n.repairDraftDeleted,
+        replace: true,
+        // 撤销之前又新写了一份的，不拿旧的盖掉。
+        action: SnackBarAction(label: l10n.actionUndo, onPressed: () => drafts.restore(kind, values)),
+      );
+    }
+
+    return RucLongPressMenu(
+      semanticLabel: repairFormTitle(l10n, kind),
+      groups: () => [
+        [RucMenuItem(icon: Icons.delete_outline, label: l10n.repairDraftDelete, destructive: true, onTap: delete)],
+      ],
+      builder: (context, open) => _Row(
+        kind: kind,
+        title: repairFormTitle(l10n, kind),
+        meta: pick(RepairFieldType.longText) ?? pick(RepairFieldType.choice) ?? l10n.repairDraftUnfilled,
+        tag: RepairStateTag(label: l10n.repairDraft),
+        onTap: () => _push(context, RepairFormPage(kind: kind)),
+        onLongPress: open,
+      ),
     );
   }
 }

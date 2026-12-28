@@ -69,8 +69,10 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     await AsyncValue.guard(() => ref.read(activityRegistrationProvider(widget.id).future));
   }
 
-  /// [failed] 把失败原因写成「哪个操作失败」的一句。
-  Future<void> _run(Future<String> Function() action, String Function(String reason) failed) async {
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。登录过期的，登录回来接着做：到这里都已
+  /// 确认过，不再问。只重来一次（[again]）。
+  Future<void> _run(Future<String> Function() action, String Function(String reason) failed,
+      {bool again = false}) async {
     setState(() => _busy = true);
     final result = await AsyncValue.guard(action);
     if (!mounted) return;
@@ -83,7 +85,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         break;
       case AsyncError(error: SessionExpired(:final system)):
         setState(() => _busy = false);
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _run(action, failed, again: true);
         return;
       case AsyncError(:final error):
         // 学务中心的拒绝（CampusRefusal）是给人看的原话，接在「…失败：」后面；其余的原样示出，便于排查。
@@ -112,7 +114,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   /// 不做，转网页。
   /// [label] 是服务端给按钮的字（「我要报名」「候补报名」）。确认框照用它，候补
   /// 报名就不会被说成报名。
-  Future<void> _register(ActivityDetail detail, String label) async {
+  Future<void> _register(ActivityDetail detail, String label, {bool again = false}) async {
     final l10n = L10n.of(context);
     setState(() => _busy = true);
     final phone = await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).contactPhone());
@@ -128,7 +130,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         }
         await _run(() => ref.read(campusActionsProvider).joinActivity(detail.id, detail: detail), l10n.activityRegisterFailed);
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _register(detail, label, again: true);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
             .showRucSnackBar(l10n.activityRegisterFailed(errorReason(l10n, error)));
@@ -163,6 +165,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         RucButton(label: state.label, primary: true, busy: _busy, onPressed: _busy ? null : () => _register(detail, state.label)),
       RegistrationAction.cancel => RucButton(
           label: state.label,
+          danger: true,
           busy: _busy,
           onPressed: _busy
               ? null

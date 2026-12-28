@@ -24,6 +24,28 @@ enum MailKind {
   final String? console;
 }
 
+/// 几家常见邮箱的收发服务器，名字不是 imap.、smtp. 加域名的那些。地址都是各家写在帮助里的。
+const _hostsByDomain = {
+  'foxmail.com': (imap: 'imap.qq.com', smtp: 'smtp.qq.com'),
+  'outlook.com': (imap: 'outlook.office365.com', smtp: 'smtp-mail.outlook.com'),
+  'hotmail.com': (imap: 'outlook.office365.com', smtp: 'smtp-mail.outlook.com'),
+  'icloud.com': (imap: 'imap.mail.me.com', smtp: 'smtp.mail.me.com'),
+  'me.com': (imap: 'imap.mail.me.com', smtp: 'smtp.mail.me.com'),
+  'yahoo.com': (imap: 'imap.mail.yahoo.com', smtp: 'smtp.mail.yahoo.com'),
+};
+
+/// [address] 多半用哪两个服务器，填地址时先替用户写上。域名还没填完为空。
+///
+/// 不在表里的按最常见的叫法猜（126.com、gmail.com 都是这样）；猜错了连接时会报连不上，用户再改。
+({String imap, String smtp})? guessMailHosts(String address) {
+  final domain = RegExp(r'^[^@\s]+@([^@\s]+\.[a-z]{2,})$').firstMatch(address.trim().toLowerCase())?.group(1);
+  if (domain == null) return null;
+  for (final k in MailKind.values) {
+    if (k.domain == domain) return (imap: k.imapHost!, smtp: k.smtpHost!);
+  }
+  return _hostsByDomain[domain] ?? (imap: 'imap.$domain', smtp: 'smtp.$domain');
+}
+
 /// 允许 Remi 往前看多久的邮件。
 enum MailRange {
   month,

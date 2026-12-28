@@ -118,6 +118,9 @@ List<PromptSection> promptSections(String text) {
   ];
 }
 
+/// 制作用的模型，与随它变的几项。各项见 [BuildSession]。
+typedef BuildModel = ({ChatModel model, Future<int> Function()? window, bool withReasoning, ImageSupport? images});
+
 class BuildSession {
   BuildSession({
     required this.model,
@@ -138,11 +141,19 @@ class BuildSession {
     );
   }
 
-  final ChatModel model;
+  ChatModel model;
   final BuildTools tools;
 
+  /// 从下一句话起用 [now]：制作中途换了模型、改了 Key，不用重开。
+  void use(BuildModel now) {
+    model = now.model;
+    window = now.window;
+    withReasoning = now.withReasoning;
+    images = now.images;
+  }
+
   /// 模型的上下文窗口。给了就在历史超过预算时先压缩较早的过程（见 [AgentSession.run]）。
-  final Future<int> Function()? window;
+  Future<int> Function()? window;
 
   /// 有上级：结果与问题发给上级。启动时定下，这个 Agent 运行期间不变，系统提示与工具也就不变。
   bool reports = false;
@@ -158,7 +169,7 @@ class BuildSession {
   ];
 
   /// 模型能不能看图（与 Remi 共用同一份记录）：带图被拒时去掉图重发并记下。
-  final ImageSupport? images;
+  ImageSupport? images;
 
   /// 这段对话。停在提问上的，下一句话当作回答。
   final AgentThread thread;
@@ -166,7 +177,7 @@ class BuildSession {
   Kernel get kernel => thread.kernel!;
 
   /// 与 `LlmConfig.echoesReasoning` 一致，估长度用。
-  final bool withReasoning;
+  bool withReasoning;
 
   final PromptParts _prompt;
 

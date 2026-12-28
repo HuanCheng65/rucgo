@@ -9,14 +9,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/capabilities/registry.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/miniapp/manage/apps_page.dart';
+import 'package:rucgo/miniapp/manage/manage_parts.dart';
 import 'package:rucgo/miniapp/permissions.dart';
 import 'package:rucgo/miniapp/user_apps.dart';
 import 'package:rucgo/plugins/switches.dart';
 import 'package:rucgo/state/capabilities.dart';
+import 'package:rucgo/ui/failure.dart';
 
 final _shots = Platform.environment['MINIAPP_SHOTS'];
 
@@ -190,6 +194,45 @@ void main() {
       expect(find.text('打开'), findsNothing);
     });
   }
+
+  Future<void> open(WidgetTester tester, List<Override> overrides) async {
+    final dir = Directory.systemTemp.createTempSync('manage');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    UserApps.useRoot(dir);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: overrides,
+      child: MaterialApp(
+        theme: rucTheme(Brightness.light),
+        locale: const Locale('zh'),
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        home: const MiniAppsPage(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('清单读不出来：写明出错、能重试，不一直转圈', (tester) async {
+    var tries = 0;
+    await open(tester, [
+      miniAppManifestsProvider.overrideWith((ref) async {
+        if (tries++ == 0) throw const FormatException('坏了');
+        return const {};
+      }),
+    ]);
+    expect(find.byType(RucFailure), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RucFailure), findsNothing);
+    expect(tries, 2);
+  });
+
+  testWidgets('一个应用都没有时能直接新建', (tester) async {
+    await open(tester, [miniAppManifestsProvider.overrideWith((ref) async => const {})]);
+    expect(find.text('暂无迷你应用'), findsOneWidget);
+    expect(find.text('新建应用'), findsOneWidget);
+  });
 
   test('出错停用的时间和原因存得下；旧的记法也认', () async {
     final dir = Directory.systemTemp.createTempSync('switches');

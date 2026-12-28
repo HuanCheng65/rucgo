@@ -39,6 +39,12 @@ class PendingFiles extends ChangeNotifier {
 
   int get _room => maxSentFiles - _files.length - _reading;
 
+  /// 放回以前选好的。
+  void restore(List<PickedFile> files) {
+    _files.addAll(files);
+    notifyListeners();
+  }
+
   void remove(PickedFile file) {
     _files.remove(file);
     notifyListeners();

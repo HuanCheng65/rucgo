@@ -28,6 +28,9 @@ Map<String, dynamic> _graduateRow() =>
 class _Catalog implements CourseCatalog {
   final searched = <(String, String, int)>[];
 
+  /// 第二页起都取不到。
+  bool failMore = false;
+
   @override
   Future<List<Term>> courseTerms() async => parseCourseTerms(_fixture('graduate_course_terms'));
 
@@ -40,6 +43,7 @@ class _Catalog implements CourseCatalog {
   @override
   Future<CoursePage> searchCourses(Term term, String keyword, {int page = 1}) async {
     searched.add((term.code, keyword, page));
+    if (failMore && page > 1) throw const FormatException('取不到');
     return parseCoursePage(_fixture('graduate_course_search') as Map<String, dynamic>);
   }
 }
@@ -157,32 +161,37 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    expect(catalog.searched.single, ('20261', '', 1));
+    // 样本一页只有一门，铺不满一屏：不用人点就接着取，取完 60 门的三页为止。
+    expect(catalog.searched, [for (var page = 1; page <= 3; page++) ('20261', '', page)]);
+    expect(find.text('加载更多'), findsNothing);
     expect(find.text('共 60 门'), findsOneWidget);
-    expect(find.text('大数据分析与机器学习'), findsOneWidget);
-    expect(find.text('加载更多'), findsOneWidget);
+    expect(find.text('大数据分析与机器学习'), findsNWidgets(3));
 
-    await tester.tap(find.text('大数据分析与机器学习'));
+    await tester.tap(find.text('大数据分析与机器学习').first);
     await tester.pumpAndSettle();
-    // 卡上一处，展开的面板里一处。
-    expect(find.text('1-3,5-8周 · 经济学部楼G023'), findsNWidgets(2));
+    // 三张卡上各一处，展开的面板里一处。
+    expect(find.text('1-3,5-8周 · 经济学部楼G023'), findsNWidgets(4));
     await tester.tapAt(const Offset(195, 40));
     await tester.pumpAndSettle();
-    // 翻到下一页：第二页也经过课程数据那一处，应用的改动一样算数。
-    await tester.ensureVisible(find.text('加载更多'));
-    await tester.tap(find.text('加载更多'));
-    await tester.pumpAndSettle();
-    expect(catalog.searched.last, ('20261', '', 2));
 
+    // 下一页取不到就停下，留着按钮让人自己点，不一直取。
+    catalog.failMore = true;
     await tester.enterText(find.byType(TextField), '机器学习');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(catalog.searched.last, ('20261', '机器学习', 1));
+    expect(catalog.searched.skip(3), [('20261', '机器学习', 1), ('20261', '机器学习', 2)]);
+    catalog.failMore = false;
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    // 点了就取到，又接着自动取完。
+    expect(catalog.searched.skip(5), [('20261', '机器学习', 2), ('20261', '机器学习', 3)]);
 
     await tester.tap(find.text('2026-2027学年 第一学期'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('2025-2026学年 第二学期'));
     await tester.pumpAndSettle();
-    expect(catalog.searched.last, ('20252', '机器学习', 1));
+    expect(catalog.searched, contains(('20252', '机器学习', 1)));
   });
 }

@@ -62,7 +62,8 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
     ref.read(evaluationDraftsProvider.notifier).put(_draftKey, _answers!.copy());
   }
 
-  Future<void> _save(Questionnaire form) async {
+  /// [again]：刚登录回来接着存的，再说要登录就不再重来。
+  Future<void> _save(Questionnaire form, {bool again = false}) async {
     final l10n = L10n.of(context);
     final answers = _answers!;
     final problems = checkAnswers(widget.batch, form, answers);
@@ -102,7 +103,7 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
       case AsyncError(error: ActionDeclined()):
         break;
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _save(form, again: true);
       case AsyncError(:final error):
         await showRucNotice(
           context,

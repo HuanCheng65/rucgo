@@ -15,6 +15,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../agent/hall_history.dart';
 import '../../net/http_client.dart';
+import '../../plugins/points.dart';
 import '../../state/campus_actions.dart';
 import '../../state/dependencies.dart';
 import '../../state/hall.dart';
@@ -26,8 +27,10 @@ import '../../systems/hall/hall.dart';
 import '../../systems/reserve/reserve.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../browser/browser.dart';
 import 'guide_view.dart';
+import 'hall_applications_page.dart';
 import 'hall_date_field.dart';
 import 'hall_person_field.dart';
 import 'hall_place_fields.dart';
@@ -44,13 +47,26 @@ class HallApplyPage extends ConsumerWidget {
   /// 从预约进来的：预约号。见 [HallLaunch.reserveId]。
   final int? reserveId;
 
-  /// 迷你应用替用户先填上的几栏：栏目名 → 文字、选项名或日期。见 [_FillingState._applyPrefill]。
+  /// 迷你应用替用户先填上的几栏：栏目名 → 文字、选项名或日期。见 [_FillingState._fillIn]。
   final Map<String, Object?> prefill;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final provider = hallLaunchProvider((matter: matter, reserveId: reserveId));
     final value = ref.watch(provider);
+    // 分步骤的事项，这一步交上去了、下一步没取到：如实说，重试只取下一步。
+    if (value.error case HallNextStepFailed(:final cause) when !value.isLoading) {
+      return Scaffold(
+        body: _Unsupported(
+          matter: matter,
+          note: L10n.of(context).hallNextStepFailed,
+          failure: cause,
+          onRetry: ref.read(provider.notifier).loadNext,
+          // 登录好了自己接着取，见 HallLaunchState.build。
+          onSignIn: cause is SessionExpired ? () => signIn(context, ref, cause.system) : null,
+        ),
+      );
+    }
     // 取发起数据失败（不是要登录）：除了重试，还给网页办理的入口——这个事项在
     // 网页上未必办不了（实测「电子签章验伪」的发起数据就是空的）。
     if (value.hasError && !value.isLoading && value.error is! SessionExpired) {
@@ -94,13 +110,19 @@ class HallApplyPage extends ConsumerWidget {
 }
 
 class _Unsupported extends StatelessWidget {
-  const _Unsupported({required this.matter, this.failure, this.onRetry});
+  const _Unsupported({required this.matter, this.failure, this.onRetry, this.note, this.onSignIn});
 
   final HallFormMatter matter;
 
   /// 取发起数据失败时的错误；为 null 是能取到、但原生办不了。
   final Object? failure;
   final VoidCallback? onRetry;
+
+  /// 失败之前已经办成了什么，写在最上面。
+  final String? note;
+
+  /// [failure] 是要登录时，去登录。
+  final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +132,15 @@ class _Unsupported extends StatelessWidget {
       longTitle: true,
       children: [
         if (failure case final Object error) ...[
-          RucFailure(error: error, onRetry: onRetry),
+          if (note case final String note)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: pageInset),
+              child: Text(note, style: context.type.body, textAlign: TextAlign.center),
+            ),
+          if (error is SessionExpired)
+            RucNeedsLogin(system: error.system, secondFactor: error is SecondFactorRequired, onSignIn: onSignIn)
+          else
+            RucFailure(error: error, onRetry: onRetry),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: pageInset),
             child: RucButton(
@@ -191,6 +221,13 @@ class _DraftGate extends ConsumerWidget {
       };
 }
 
+/// 流水号被占用，换新号没换成：这次没交上去。
+class _SerialRenewFailed implements Exception {
+  const _SerialRenewFailed(this.cause);
+
+  final Object cause;
+}
+
 class _Filling extends ConsumerStatefulWidget {
   const _Filling({required this.matter, required this.launch, required this.forms, required this.slot, required this.prefill});
 
@@ -230,6 +267,18 @@ class _FillingState extends ConsumerState<_Filling> {
 
   bool _submitting = false;
 
+  /// 正在上传附件的栏 → 几个。
+  final _uploading = <String, int>{};
+
+  /// 附件还没传完就按了提交：提交键上方说明在等什么，传完自己消失。
+  bool _submittedEarly = false;
+
+  /// 已经交上去：离开时不再存草稿。
+  bool _done = false;
+
+  /// 草稿里有内容填回去了：表单顶上写一句。不用提示条，那会盖住提交键。
+  bool _restored = false;
+
   @override
   void initState() {
     super.initState();
@@ -245,6 +294,7 @@ class _FillingState extends ConsumerState<_Filling> {
       if (!_draft.noticesRead) {
         if (!await _readNotices()) return;
         _draft.noticesRead = true;
+        _draft.restoring.addAll(ref.read(hallDraftsProvider)[HallDrafts.keyOf(widget.launch)] ?? const []);
       }
       // 规则在加载时弹出的提示，须知读完再给。
       _showMessages();
@@ -252,6 +302,39 @@ class _FillingState extends ConsumerState<_Filling> {
     });
   }
 
+  /// 离开这一页：填过的存成本机草稿，下次打开接着填；全清空了就删掉旧草稿。须知没读完
+  /// 就离开的，上次的草稿还没填回来，不动它。
+  void _leave() {
+    if (_done || !_draft.noticesRead) return;
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final drafts = ref.read(hallDraftsProvider.notifier);
+    final written = _draft.written();
+    if (written.isEmpty) {
+      unawaited(drafts.remove(widget.launch));
+      return;
+    }
+    unawaited(drafts.save(widget.launch, written));
+    messenger.showRucSnackBar(L10n.of(context).draftSaved);
+  }
+
+  /// 把 [key] 那一栏滚到看得见的地方。
+  Future<void> _reveal(String key) async {
+    final target = _anchors[key]?.currentContext;
+    if (target == null || !target.mounted) return;
+    await Scrollable.ensureVisible(target,
+        duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
+  }
+
+  /// [key] 那一栏的附件开始传、传完了。
+  void _onUploading(String key, bool started) {
+    void apply() {
+      final left = (_uploading[key] ?? 0) + (started ? 1 : -1);
+      left > 0 ? _uploading[key] = left : _uploading.remove(key);
+      if (_uploading.isEmpty) _submittedEarly = false;
+    }
+
+    mounted ? setState(apply) : apply();
+  }
 
   /// 把规则要的数据源取回来、填回去，一个一个按顺序来；填回去或用户改了栏又引出
   /// 新的，接着取，取到没有为止。同一个数据源排着几次的只取最后一次：参数是最新
@@ -279,7 +362,8 @@ class _FillingState extends ConsumerState<_Filling> {
     });
     for (enqueue(_draft.takeDataSources()); queue.isNotEmpty; enqueue(_draft.takeDataSources())) {
       final request = queue.removeAt(0);
-      final result = await AsyncValue.guard(() => repo.dataSource(request, widget.launch));
+      // 登录回来接着取，不用再按一次「重新加载」。
+      final result = await guardSignedIn(context, ref, () => repo.dataSource(request, widget.launch));
       if (!mounted) return;
       switch (result) {
         case AsyncData(:final value):
@@ -294,22 +378,31 @@ class _FillingState extends ConsumerState<_Filling> {
             _fetchError = error;
             _fetching = false;
           });
-          if (error case SessionExpired(:final system)) await signIn(context, ref, system);
           return;
         case AsyncLoading():
           throw StateError('AsyncValue.guard 不会返回加载中');
       }
     }
     setState(() => _fetching = false);
-    await _applyPrefill();
+    await _fillIn();
   }
 
   /// 还没填上的 [HallApplyPage.prefill]。
   late final _prefill = {...widget.prefill};
 
-  /// 填上迷你应用给的下一栏。一次一栏：填一栏可能引出别的栏或数据源，等那些取完（取完
-  /// 又会回到这里）再填下一栏。栏目找不到、有重名、不能改、值认不出的跳过，由用户自己填。
-  Future<void> _applyPrefill() async {
+  /// 填上下一栏：先是上次的草稿，再是迷你应用给的（用户这次要办的，盖过草稿）。一次一栏：
+  /// 填一栏可能引出别的栏或数据源，等那些取完（取完又会回到这里）再填下一栏。栏目找不到、
+  /// 有重名、不能改、值认不出的跳过，由用户自己填。
+  Future<void> _fillIn() async {
+    while (_draft.restoring.isNotEmpty) {
+      final saved = _draft.restoring.removeAt(0);
+      final form = widget.forms.where((f) => f.id == saved.formId).firstOrNull;
+      // 草稿还没填回来、用户已经自己改了的，以用户改的为准。
+      if (form == null || _draft.edited.contains((form.id, saved.key)) || !_draft.accepts(form, saved)) continue;
+      _restored = true;
+      _draft.edited.add((form.id, saved.key));
+      return _afterChanges([_draft.set(form, saved.key, saved.value)]);
+    }
     while (_prefill.isNotEmpty) {
       final label = _prefill.keys.first;
       final raw = _prefill.remove(label);
@@ -392,6 +485,9 @@ class _FillingState extends ConsumerState<_Filling> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final bound = _boundDate(form, key, value);
     // 新值立刻显示（见 HallDraft.set），规则的结果等引擎算完再画。
+    _draft.edited
+      ..add((form.id, key))
+      ..addAll([if (bound.other case (final String otherKey, _)) (form.id, otherKey)]);
     final changes = [
       _draft.set(form, key, bound.value),
       if (bound.other case (final String otherKey, final String otherValue)) _draft.set(form, otherKey, otherValue),
@@ -402,6 +498,32 @@ class _FillingState extends ConsumerState<_Filling> {
     }
     unawaited(_afterChanges(changes));
   }
+
+  /// 删掉重复表的第 [index] 行。直接删，填过东西的可以撤销，插回原来的位置。
+  void _removeRow(HallForm form, FormRepeat repeat, int index) {
+    final rows = _rowsOf(form, repeat.key);
+    final removed = rows[index];
+    _set(form, repeat.key, [...rows]..removeAt(index));
+    if (HallDraft.blankRow(repeat, removed)) return;
+    final l10n = L10n.of(context);
+    ScaffoldMessenger.of(context).showRucSnackBar(
+      l10n.hallRowRemoved(index + 1),
+      replace: true,
+      action: SnackBarAction(
+        label: l10n.actionUndo,
+        onPressed: () {
+          if (!mounted) return;
+          final now = _rowsOf(form, repeat.key);
+          _set(form, repeat.key, [...now]..insert(index.clamp(0, now.length), removed));
+        },
+      ),
+    );
+  }
+
+  List<Map<String, Object?>> _rowsOf(HallForm form, String key) => switch (_draft.valueOf(form, key)) {
+        final List rows => [for (final r in rows) (r as Map).cast<String, Object?>()],
+        _ => const [],
+      };
 
   /// 引擎算完这次改动：画出规则的结果，给出它弹的提示，取它要的数据源。
   Future<void> _afterChanges(List<Future<void>> changes) async {
@@ -439,60 +561,51 @@ class _FillingState extends ConsumerState<_Filling> {
     return (value: value, other: null, message: null);
   }
 
-  /// 流水号被别人先用了：重取发起数据，只把各张表的流水号换成新的，已填的不动，
-  /// 请用户再提交一次。网页是先存草稿再整张重取，结果一样。
-  Future<void> _renewSerials() async {
-    final l10n = L10n.of(context);
-    final result = await AsyncValue.guard(() => ref.read(hallRepositoryProvider).launch(widget.matter));
-    if (!mounted) return;
-    switch (result) {
-      case AsyncData(value: final fresh):
-        await Future.wait([
-          for (final form in widget.forms)
-            for (final field in form.blocks.whereType<HallFormField>())
-              if (field.kind == FieldKind.serial)
-                _draft.set(form, field.key,
-                    fresh.forms.where((f) => (f.form as HallForm).id == form.id).single.prefill[field.key]),
-        ]);
-        if (!mounted) return;
-        setState(() {});
-        // 已换了新号，表上其余的都检查过：问一声就直接再发。
-        final again = await showRucConfirm(
-          context,
-          title: l10n.hallSubmitConfirmTitle,
-          body: l10n.hallSerialRenewed,
-          confirm: l10n.hallSubmit,
-          dismiss: l10n.hallCancel,
-        );
-        if (again && mounted) await _send();
-      case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.hallSerialRenewFailed(errorReason(l10n, error)));
-      case AsyncLoading():
-        throw StateError('AsyncValue.guard 不会返回加载中');
+  /// 流水号被别人先用了：重取发起数据，只把各张表的流水号换成新的，已填的不动。换不成抛
+  /// [_SerialRenewFailed]。网页是先存草稿再整张重取，请用户再提交一次。
+  Future<void> _renewSerials(L10n l10n) async {
+    final HallLaunch fresh;
+    try {
+      fresh = await ref.read(hallRepositoryProvider).launch(widget.matter, reserveId: widget.launch.reserveId);
+    } on SessionExpired {
+      rethrow;
+    } on Object catch (error) {
+      throw _SerialRenewFailed(error);
     }
+    final serials = [
+      for (final form in widget.forms)
+        for (final field in form.blocks.whereType<HallFormField>())
+          if (field.kind == FieldKind.serial)
+            (
+              form: form,
+              key: field.key,
+              // 提交的这会儿学校换了表，对不上号就不能接着交。
+              fresh: fresh.forms.where((f) => f.form is HallForm && (f.form as HallForm).id == form.id).firstOrNull ??
+                  (throw _SerialRenewFailed(StateError(l10n.hallSerialFormChanged))),
+            ),
+    ];
+    await Future.wait([for (final s in serials) _draft.set(s.form, s.key, s.fresh.prefill[s.key])]);
   }
 
   /// 退回上一步。这一步填的照网页先存一下，不检查。
   Future<void> _back() async {
     final l10n = L10n.of(context);
     setState(() => _submitting = true);
-    final payload = await _draft.payload();
-    if (!mounted) return;
-    // 刚才的改动引出了数据源：等它填回来再存，不存半截的表。
-    if (_fetching || _unfetched.isNotEmpty) return setState(() => _submitting = false);
-    final result =
-        await AsyncValue.guard(() => ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier).back(payload));
+    final launch = ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier);
+    final result = await guardSignedIn(context, ref, () async {
+      final payload = await _draft.payload();
+      // 刚才的改动引出了数据源：等它填回来再存，不存半截的表。
+      if (_fetching || _unfetched.isNotEmpty) return;
+      await launch.back(payload);
+    });
     if (!mounted) return;
     setState(() => _submitting = false);
     switch (result) {
-      case AsyncData():
+      case AsyncData() || AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.hallBackFailed(errorReason(l10n, error)));
+        await showRucNotice(context,
+            title: l10n.hallBackFailedTitle, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -500,6 +613,11 @@ class _FillingState extends ConsumerState<_Filling> {
 
   Future<void> _submit() async {
     final l10n = L10n.of(context);
+    // 传到一半提交，附件不会带上。不替用户在传完之后自动提交：那时人可能已经在改别的。
+    if (_uploading.keys.firstOrNull case final String waiting) {
+      setState(() => _submittedEarly = true);
+      return _reveal(waiting);
+    }
     final problems = await _draft.problems(
       missing: l10n.hallRequiredMissing,
       missingInRow: l10n.hallRequiredMissingInRow,
@@ -521,11 +639,8 @@ class _FillingState extends ConsumerState<_Filling> {
     });
     if (blocking.isNotEmpty) {
       final problems = blocking;
-      final first = problems.map((p) => p.key).nonNulls.map((k) => _anchors[k]?.currentContext).nonNulls.firstOrNull;
-      if (first != null && first.mounted) {
-        await Scrollable.ensureVisible(first,
-            duration: Motion.of(context, Motion.page), curve: Motion.pageCurve, alignment: 0.2);
-      }
+      final first = problems.map((p) => p.key).nonNulls.where((k) => _anchors[k]?.currentContext != null).firstOrNull;
+      if (first != null) await _reveal(first);
       if (!mounted) return;
       unawaited(HapticFeedback.lightImpact());
       ScaffoldMessenger.of(context).showRucSnackBar(_formProblems.firstOrNull ?? l10n.hallFixProblems, replace: true);
@@ -546,44 +661,59 @@ class _FillingState extends ConsumerState<_Filling> {
     await _send();
   }
 
-  /// 把检查过、确认过的这一步发出去，按结果收尾。
+  /// 把检查过、确认过的这一步交上去，交回结果与照着交的那一份记录。
+  ///
+  /// 流水号被占用就换号再交，内容用户已经确认过，换个号不是用户要管的事，不再问。换了几次还说
+  /// 被占用，就不是巧合，照失败说明。
+  Future<(HallSubmitOutcome, HallRecord)> _transmit(L10n l10n) async {
+    final launch = ref.read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier);
+    for (var renewals = 0;; renewals++) {
+      final payload = await _draft.payload();
+      // 照交上去的这一份记：交上以后本页随结果换掉。
+      final record = recordOf(_draft, matter: widget.matter.id, at: DateTime.now());
+      try {
+        return (await launch.submit(payload), record);
+      } on HallFieldErrors catch (errors) {
+        if (!errors.serialUsed || renewals >= 3) rethrow;
+      }
+      await _renewSerials(l10n);
+    }
+  }
+
+  /// 发出去，按结果收尾。换号、登录后重发都还是同一次提交：按钮一直转着，也一直不让离开。
   Future<void> _send() async {
     final l10n = L10n.of(context);
     setState(() => _submitting = true);
-    final payload = await _draft.payload();
-    if (!mounted) return;
-    // 照交上去的这一份记：交上以后本页随结果换掉。
-    final record = recordOf(_draft, matter: widget.matter.id, at: DateTime.now());
-    final result = await AsyncValue.guard(
-        () => ref
-            .read(hallLaunchProvider((matter: widget.matter, reserveId: widget.launch.reserveId)).notifier)
-            .submit(payload));
+    final result = await guardSignedIn(context, ref, () => _transmit(l10n));
     if (!mounted) return;
     setState(() => _submitting = false);
 
     switch (result) {
-      // 换成了下一步：本页随之换掉，这里不用做事。
-      case AsyncData(value: HallSubmitOutcome.nextStep):
+      // 换成了下一步（或说明下一步没取到）：本页随之换掉。
+      case AsyncData(value: (HallSubmitOutcome.nextStep, _)) || AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: ActionDeclined()):
-        break;
-      case AsyncData(value: HallSubmitOutcome.done):
+      case AsyncData(value: (HallSubmitOutcome.done, final record)):
         // 已经交上去了，记不下不能说提交失败：不等它，出错交给 Zone 的错误处理报出来。
         unawaited(ref.read(hallHistoryProvider).record(record));
+        _done = true;
+        // 学校写了要看的话（去哪取、带什么）才停下来给人读；没有就不多一次点击。
+        if (widget.launch.successText.isEmpty) {
+          final messenger = ScaffoldMessenger.of(context);
+          Navigator.of(context).pop();
+          messenger.showRucSnackBar(l10n.hallSubmitDone, replace: true);
+          return;
+        }
         await showRucNotice(
           context,
           title: l10n.hallSubmitDone,
-          body: widget.launch.successText.isEmpty ? null : widget.launch.successText,
+          body: widget.launch.successText,
           close: l10n.actionGotIt,
         );
         if (mounted) Navigator.of(context).pop();
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
-      case AsyncError(error: final HallFieldErrors errors) when errors.serialUsed:
-        await _renewSerials();
       case AsyncError(error: final HallFieldErrors errors):
         setState(() => _formProblems = errors.texts.isEmpty ? [errors.message] : errors.texts);
-        ScaffoldMessenger.of(context).showRucSnackBar(errors.toString());
+        await showRucNotice(context,
+            title: l10n.hallSubmitFailedTitle, body: errors.toString(), close: l10n.actionClose);
       // 服务端明确拒绝（要支付、要选外部人员、名额已满……）：原话示人，并给网页
       // 办理的入口，那几种情形网页有自己的后续步骤。
       case AsyncError(error: final ReserveRejected rejected):
@@ -597,9 +727,21 @@ class _FillingState extends ConsumerState<_Filling> {
         if (web && mounted) {
           await openInApp(context, widget.launch.entry, widget.launch.name, refresh: [hallApplicationsProvider]);
         }
+      case AsyncError(error: _SerialRenewFailed(:final cause)):
+        await showRucNotice(context,
+            title: l10n.hallSubmitFailedTitle,
+            body: l10n.hallSerialRenewFailed(errorReason(l10n, cause)),
+            close: l10n.actionClose);
+      case AsyncError(:final error) when outcomeUnknown(error):
+        await showOutcomeUnknown(
+          context,
+          place: l10n.hallApplications,
+          onCheck: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => AppPages.applications(const HallApplicationsPage()))),
+        );
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.hallSubmitFailed(errorReason(l10n, error)));
+        await showRucNotice(context,
+            title: l10n.hallSubmitFailedTitle, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -608,9 +750,6 @@ class _FillingState extends ConsumerState<_Filling> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
-    final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
     if (_engineFailure case final Object failure) return _Unsupported(matter: widget.matter, failure: failure);
     // 规则碰到了替身之外的东西：照网页算不出一样的结果，整个事项交给网页。
     if (_draft.violations.isNotEmpty) {
@@ -622,6 +761,20 @@ class _FillingState extends ConsumerState<_Filling> {
       return _Unsupported(matter: widget.matter);
     }
 
+    return PopScope(
+      // 提交到一半离开，就不知道交没交上。
+      canPop: !_submitting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _leave();
+      },
+      child: _page(context, l10n),
+    );
+  }
+
+  Widget _page(BuildContext context, L10n l10n) {
+    final t = context.type;
+    final c = context.colors;
+    final submitText = widget.launch.submitText.isEmpty ? l10n.hallSubmit : widget.launch.submitText;
     return RucPage(
       title: widget.launch.name,
       longTitle: true,
@@ -635,6 +788,12 @@ class _FillingState extends ConsumerState<_Filling> {
             Padding(
               padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset, 0),
               child: Text(l10n.hallDataSourceFailed(errorReason(l10n, error)), style: t.body.copyWith(color: c.brand)),
+            ),
+          if (_submittedEarly)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+              child: Text(l10n.hallUploading,
+                  style: t.rowMeta.copyWith(color: c.brand), textAlign: TextAlign.center),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
@@ -669,6 +828,11 @@ class _FillingState extends ConsumerState<_Filling> {
       ),
       children: [
         if (widget.launch.stepNames.length > 1) _Steps(launch: widget.launch),
+        if (_restored)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
+            child: Text(l10n.hallDraftRestored, style: t.rowMeta),
+          ),
         if (_formProblems.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.m),
@@ -720,6 +884,7 @@ class _FillingState extends ConsumerState<_Filling> {
             value: _draft.valueOf(form, block.key),
             problem: _fieldProblems[block.key],
             onChanged: (v) => _set(form, block.key, v),
+            onUploading: (started) => _onUploading(block.key, started),
             searchPeople: (keyword) =>
                 ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, block.key, keyword),
             earliest: switch (block.date) {
@@ -733,12 +898,11 @@ class _FillingState extends ConsumerState<_Filling> {
           out.add(_RepeatEditor(
             key: _anchors.putIfAbsent(block.key, GlobalKey.new),
             repeat: block,
-            rows: switch (_draft.valueOf(form, block.key)) {
-              final List rows => [for (final r in rows) (r as Map).cast<String, Object?>()],
-              _ => const [],
-            },
+            rows: _rowsOf(form, block.key),
             problem: _fieldProblems[block.key],
             onChanged: (rows) => _set(form, block.key, rows),
+            onRemove: (index) => _removeRow(form, block, index),
+            onUploading: (started) => _onUploading(block.key, started),
             searchPeople: (column) => (keyword) =>
                 ref.read(hallRepositoryProvider).searchPeople(widget.launch, form, column, keyword),
           ));
@@ -758,6 +922,7 @@ class _FieldRow extends StatelessWidget {
     required this.value,
     required this.problem,
     required this.onChanged,
+    required this.onUploading,
     this.searchPeople,
     this.earliest,
   });
@@ -767,6 +932,9 @@ class _FieldRow extends StatelessWidget {
   final Object? value;
   final String? problem;
   final ValueChanged<Object?> onChanged;
+
+  /// 附件开始传（真）、传完了（假）；别的栏用不到。
+  final ValueChanged<bool> onUploading;
 
   /// 人员搜索栏怎么搜；别的栏用不到。
   final HallPeopleSearch? searchPeople;
@@ -794,7 +962,14 @@ class _FieldRow extends StatelessWidget {
             ),
           const SizedBox(height: Gap.xs),
           editable
-              ? _Editor(field: field, value: value, onChanged: onChanged, searchPeople: searchPeople, earliest: earliest)
+              ? _Editor(
+                  field: field,
+                  value: value,
+                  onChanged: onChanged,
+                  onUploading: onUploading,
+                  searchPeople: searchPeople,
+                  earliest: earliest,
+                )
               : _ReadOnly(field: field, value: value),
           if (problem case final String message) ...[
             const SizedBox(height: Gap.xs),
@@ -821,7 +996,7 @@ class _ReadOnly extends StatelessWidget {
     try {
       text = formValueText(field, value, images: l10n.hallImagesCount);
     } on FormatException catch (error) {
-      text = '$error';
+      text = errorReason(l10n, error);
     }
     final fallback = field.kind == FieldKind.serial ? l10n.hallSerialPending : '—';
     return Text(text ?? fallback, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textSecondary));
@@ -830,11 +1005,19 @@ class _ReadOnly extends StatelessWidget {
 
 /// 按栏的种类给填写方式。
 class _Editor extends StatelessWidget {
-  const _Editor({required this.field, required this.value, required this.onChanged, this.searchPeople, this.earliest});
+  const _Editor({
+    required this.field,
+    required this.value,
+    required this.onChanged,
+    required this.onUploading,
+    this.searchPeople,
+    this.earliest,
+  });
 
   final HallFormField field;
   final Object? value;
   final ValueChanged<Object?> onChanged;
+  final ValueChanged<bool> onUploading;
   final HallPeopleSearch? searchPeople;
   final DateTime? earliest;
 
@@ -846,7 +1029,7 @@ class _Editor extends StatelessWidget {
         FieldKind.checkbox => _Choices(field: field, picked: _pickedValues(value), multiple: true, onChanged: onChanged),
         FieldKind.select => _SelectEditor(field: field, value: value, onChanged: onChanged),
         FieldKind.date => HallDateEditor(field: field, value: value, onChanged: onChanged, earliest: earliest),
-        FieldKind.files || FieldKind.images => _FilesEditor(field: field, value: value, onChanged: onChanged),
+        FieldKind.files || FieldKind.images => _FilesEditor(field: field, value: value, onChanged: onChanged, onUploading: onUploading),
         FieldKind.person => HallPersonEditor(
             field: field,
             value: value,
@@ -1088,6 +1271,8 @@ class _RepeatEditor extends StatelessWidget {
     required this.rows,
     required this.problem,
     required this.onChanged,
+    required this.onRemove,
+    required this.onUploading,
     required this.searchPeople,
   });
 
@@ -1095,6 +1280,10 @@ class _RepeatEditor extends StatelessWidget {
   final List<Map<String, Object?>> rows;
   final String? problem;
   final ValueChanged<List<Map<String, Object?>>> onChanged;
+
+  /// 删掉第几行（从 0 起）。
+  final ValueChanged<int> onRemove;
+  final ValueChanged<bool> onUploading;
 
   /// 某一列的人员搜索怎么搜（网页按列的键搜，与顶层的栏一样）。
   final HallPeopleSearch Function(String key) searchPeople;
@@ -1140,7 +1329,7 @@ class _RepeatEditor extends StatelessWidget {
                         IconButton(
                           tooltip: l10n.hallRemoveRow,
                           icon: Icon(Icons.remove_circle_outline_rounded, size: 20, color: c.textTertiary),
-                          onPressed: () => onChanged([...rows]..removeAt(i)),
+                          onPressed: () => onRemove(i),
                         ),
                     ],
                   ),
@@ -1152,6 +1341,7 @@ class _RepeatEditor extends StatelessWidget {
                     value: row[column.key],
                     problem: null,
                     onChanged: (v) => update(i, column.key, v),
+                    onUploading: onUploading,
                     searchPeople: searchPeople(column.key),
                   ),
               ],
@@ -1255,11 +1445,14 @@ class HallNoticeSheetState extends State<HallNoticeSheet> {
 
 /// 附件：已传的一行一个（文件名、删除），末尾「添加附件」。选好就传，传完才进值。
 class _FilesEditor extends ConsumerStatefulWidget {
-  const _FilesEditor({required this.field, required this.value, required this.onChanged});
+  const _FilesEditor({required this.field, required this.value, required this.onChanged, required this.onUploading});
 
   final HallFormField field;
   final Object? value;
   final ValueChanged<Object?> onChanged;
+
+  /// 见 [_FieldRow.onUploading]。
+  final ValueChanged<bool> onUploading;
 
   @override
   ConsumerState<_FilesEditor> createState() => _FilesEditorState();
@@ -1312,20 +1505,30 @@ class _FilesEditorState extends ConsumerState<_FilesEditor> {
       return;
     }
 
-    setState(() => _uploading.add(file.name));
+    await _upload(path, file.name);
+  }
+
+  Future<void> _upload(String path, String name) async {
+    final l10n = L10n.of(context);
+    // 传完时这一栏可能已经不在了（被规则藏起、所在的行被删掉），照样要告诉表单传完了。
+    final report = widget.onUploading;
+    setState(() => _uploading.add(name));
+    report(true);
     final repo = ref.read(hallRepositoryProvider);
-    final result = await AsyncValue.guard<Object>(
-        () async => _images ? await repo.uploadImage(path, file.name) : await repo.uploadAttachment(path, file.name));
+    final result = await guardSignedIn<Object>(context, ref,
+        () async => _images ? await repo.uploadImage(path, name) : await repo.uploadAttachment(path, name));
+    if (mounted) setState(() => _uploading.remove(name));
+    report(false);
     if (!mounted) return;
-    setState(() => _uploading.remove(file.name));
     switch (result) {
       case AsyncData(:final value):
-        if (value is String) _imageNames[value] = file.name;
+        if (value is String) _imageNames[value] = name;
         widget.onChanged([..._files, value]);
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(:final error):
-        messenger.showRucSnackBar(l10n.hallFileFailed(errorReason(l10n, error)));
+        await showRucNotice(context,
+            title: l10n.hallFileFailedTitle, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }

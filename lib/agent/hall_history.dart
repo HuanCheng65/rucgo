@@ -5,6 +5,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../auth/session_cipher.dart';
 import '../systems/hall/form.dart';
 import '../systems/hall/form_draft.dart';
 import 'hall_filling.dart' show assistantFillable;
@@ -143,11 +144,17 @@ void _trim(List<HallRecord> records) {
   records.removeWhere((r) => (seen[r.matter] = (seen[r.matter] ?? 0) + 1) > HallHistory.keep);
 }
 
-/// 存成一个 JSON 文件，新的在前。
+/// 存成一个加密的 JSON 文件，新的在前：里面有手机号、证件号、银行账号。密钥与登录状态同一把，
+/// 见 [SessionCipher]；以前版本留下的明文读到时当场换成密文。
 class FileHallHistory implements HallHistory {
-  FileHallHistory(this.file);
+  FileHallHistory(this.file, {this._cipher = SessionCipher.shared}) : _sealed = SealedFile(file);
 
   final File file;
+  final SealedFile _sealed;
+  final Future<SessionCipher?> Function() _cipher;
+
+  /// 取不到密钥时只记在这里，不退回明文；取到以后并进文件。
+  List<HallRecord> _memory = [];
 
   Future<void> _tail = Future.value();
 
@@ -159,21 +166,43 @@ class FileHallHistory implements HallHistory {
   }
 
   Future<List<HallRecord>> _read() async {
-    if (!await file.exists()) return [];
-    return [
-      for (final r in jsonDecode(await file.readAsString()) as List) HallRecord.fromJson(r as Map<String, dynamic>),
-    ];
+    final cipher = await _cipher();
+    if (cipher == null) return [..._memory];
+    final List<HallRecord> kept;
+    try {
+      kept = [
+        for (final r in jsonDecode(_sealed.read(cipher) ?? '[]') as List) HallRecord.fromJson(r as Map<String, dynamic>),
+      ];
+    } on Object {
+      // 读不懂的当作没交过：只是少了沿用，不能让申请表打不开。
+      return [..._memory];
+    }
+    return [..._memory, ...kept];
   }
+
+  /// 以前版本写到一半被杀掉时留下的明文。
+  void _dropPlainTemp() {
+    final tmp = File('${file.path}.tmp');
+    if (tmp.existsSync()) tmp.deleteSync();
+  }
+
+  /// 以前版本留下的明文换成密文，不等用到。
+  Future<void> seal() => _serial(() async {
+        _dropPlainTemp();
+        await _read();
+      });
 
   @override
   Future<void> record(HallRecord record) => _serial(() async {
         final records = [record, ...await _read()];
         _trim(records);
-        await file.parent.create(recursive: true);
-        // 先写临时文件再改名：写到一半被杀掉，留下的是旧的完整一份。
-        final tmp = File('${file.path}.tmp');
-        await tmp.writeAsString(jsonEncode([for (final r in records) r.toJson()]), flush: true);
-        await tmp.rename(file.path);
+        final cipher = await _cipher();
+        if (cipher == null) {
+          _memory = records;
+          return;
+        }
+        _sealed.write(cipher, jsonEncode([for (final r in records) r.toJson()]));
+        _memory = [];
       });
 
   @override
@@ -182,6 +211,8 @@ class FileHallHistory implements HallHistory {
 
   @override
   Future<void> clear() => _serial(() async {
-        if (await file.exists()) await file.delete();
+        _memory = [];
+        _dropPlainTemp();
+        _sealed.delete();
       });
 }

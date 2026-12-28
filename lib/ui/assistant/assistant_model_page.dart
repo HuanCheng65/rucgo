@@ -62,9 +62,11 @@ class ModelSettingsPage extends ConsumerWidget {
 
 /// 模型页的内容：服务商、接口地址、API Key、模型、图片理解、语音识别服务，底部测试连接。
 ///
-/// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。测试连接
-/// 同时识别一段内置的短录音，测的是语音输入此刻实际用的服务；连上了再发一张写着数字
-/// 的小图检测图片理解，记下结果。各项结果分行。
+/// 改了就存：选服务商、选模型时立刻存，输入框在离开这一页或测试连接前存。各服务商填的
+/// 分开记，换回来照旧。三项填齐、又没测过，自动测一次。
+///
+/// 测试连接同时识别一段内置的短录音，测的是语音输入此刻实际用的服务；连上了再发一张写着
+/// 数字的小图检测图片理解，记下结果。各项结果分行。
 class AssistantModelPage extends ConsumerStatefulWidget {
   const AssistantModelPage({super.key, required this.initial});
 
@@ -151,6 +153,9 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
   late String _model = widget.initial.llm.model;
   bool _showKey = false;
   bool _testing = false;
+
+  /// 测过的几组地址、Key 与模型，不再自动测。进来时的那组一直在用，也算。
+  late final _tested = {_connection};
   _Test? _result;
   _VoiceTest? _voiceResult;
   _ImageTest? _imageResult;
@@ -168,14 +173,20 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
   AssistantConfig get _config => AssistantConfig(
         provider: _provider,
         llm: LlmConfig(
-            baseUrl: _baseUrl.text, apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking, provider: _provider.id),
+            baseUrl: tidyBaseUrl(_baseUrl.text), apiKey: _apiKey.text, model: _model, thinking: widget.initial.llm.thinking, provider: _provider.id),
       );
+
+  (String, String, String) get _connection {
+    final LlmConfig(:baseUrl, :apiKey, :model) = _config.llm;
+    return (baseUrl, apiKey.trim(), model.trim());
+  }
 
   @override
   void initState() {
     super.initState();
     _notifier;
     _voiceNotifier;
+    _tested;
     _fetchModels();
   }
 
@@ -188,9 +199,12 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     final List<String> models;
     try {
       models = await ref.read(modelListProvider)(config);
-    } on Object {
-      // 拉不到清单只是少了核对的依据，不是这一页的错误：照填的显示，不提示。真不
-      // 通的话「测试连接」会把服务端的原话报出来。
+    } on Object catch (error) {
+      // Key 被拒是填错了，马上说。别的原因拉不到清单只是少了核对的依据，不是这一页的错误：
+      // 照填的显示，不提示。真不通的话「测试连接」会把服务端的原话报出来。
+      if (error case LlmError(status: 401 || 403) when mounted && _fetchedFor == key) {
+        setState(() => _result = _TestFailed(replyFailure(L10n.of(context), error)));
+      }
       return;
     }
     // 拉的途中地址或 Key 又改了：这份清单已经不对应现在的服务。
@@ -198,12 +212,29 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     setState(() => _models = models);
   }
 
-  /// 地址或 Key 改完（离开输入框、按了完成）：换了服务就重拉清单。
+  /// 地址或 Key 改完（离开输入框、按了完成）：换了服务就重拉清单，再看要不要自动测。
   void _connectionEdited() {
     // 离开这一页时输入框也会失去焦点，那时已经由 dispose 存过了。
     if (!mounted) return;
+    _showTidied();
     _notifier.save(_config);
-    _fetchModels();
+    _checkConnection();
+  }
+
+  /// 输入框里写成实际用的地址。
+  void _showTidied() {
+    final url = tidyBaseUrl(_baseUrl.text);
+    if (url != _baseUrl.text) _baseUrl.text = url;
+  }
+
+  /// 换了连接以后：拉清单，三项都齐、这组又没测过的，替人测一次。
+  Future<void> _checkConnection() async {
+    await _fetchModels();
+    if (!mounted || _testing || _result != null) return;
+    if (!_config.llm.complete || _tested.contains(_connection)) return;
+    // 清单里没有的模型那一行显示成没选，等选了再测。
+    if (!(_models?.contains(_model) ?? true)) return;
+    await _test();
   }
 
   @override
@@ -214,26 +245,42 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     super.dispose();
   }
 
-  void _pickProvider(LlmProvider provider) {
+  /// 最近点的那一家：读它上次填的要等一下，途中又点了别家的，以后点的为准。
+  LlmProvider? _picking;
+
+  Future<void> _pickProvider(LlmProvider provider) async {
+    _picking = provider;
+    if (provider == _provider) return;
+    // 先把现在这家填的记下。
+    await _notifier.save(_config);
+    final saved = await _notifier.lastFor(provider);
+    if (!mounted || _picking != provider) return;
     setState(() {
       _provider = provider;
-      _result = null;
-      // 自定义保留已经填的，由人自己改。
-      if (provider != LlmProvider.custom) {
-        _baseUrl.text = provider.baseUrl;
-        _model = provider.model;
-      }
+      _clearResults();
+      _models = null;
+      _fetchedFor = null;
+      _baseUrl.text = saved?.baseUrl ?? provider.baseUrl;
+      _apiKey.text = saved?.apiKey ?? '';
+      _model = saved?.model ?? provider.model;
     });
-    _notifier.save(_config);
+    await _notifier.save(_config);
+    if (!mounted) return;
     // 语音输入与对话相同时，识别模型跟着换成新服务商默认的那个。
     final voice = ref.read(voiceConfigProvider).requireValue;
     if (voice.service == VoiceService.same) {
       setState(() => _voiceResult = null);
-      _voiceNotifier.save(VoiceConfig(service: voice.service, baseUrl: voice.baseUrl, apiKey: voice.apiKey));
+      unawaited(_voiceNotifier.save(VoiceConfig(service: voice.service, baseUrl: voice.baseUrl, apiKey: voice.apiKey)));
     }
     // 另选的核对模型是原来那家的，换了服务商就回到与助手相同。
-    ref.read(authSettingsProvider.notifier).setCheckModel(null);
-    _fetchModels();
+    unawaited(ref.read(authSettingsProvider.notifier).setCheckModel(null));
+    unawaited(_checkConnection());
+  }
+
+  void _clearResults() {
+    _result = null;
+    _voiceResult = null;
+    _imageResult = null;
   }
 
   Future<void> _pickModel() async {
@@ -245,13 +292,16 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     if (picked == null || !mounted) return;
     setState(() {
       _model = picked;
-      _result = null;
+      _clearResults();
     });
     await _notifier.save(_config);
+    unawaited(_checkConnection());
   }
 
   Future<void> _test() async {
+    _showTidied();
     final config = _config.llm;
+    final connection = _connection;
     if (!config.complete) {
       setState(() {
         _result = const _TestFailed('');
@@ -260,12 +310,10 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
       });
       return;
     }
-    FocusScope.of(context).unfocus();
+    _tested.add(connection);
     setState(() {
       _testing = true;
-      _result = null;
-      _voiceResult = null;
-      _imageResult = null;
+      _clearResults();
     });
     await _notifier.save(_config);
     // 语音识别与对话同时测，结果分两行。测的是语音输入此刻实际发往的服务。
@@ -297,6 +345,11 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
     }
     final voiceResult = await voice;
     if (!mounted) return;
+    if (connection != _connection) {
+      // 测的途中改了设置：结果说的是原来那组，不显示，照新的再看一遍。
+      setState(() => _testing = false);
+      return _checkConnection();
+    }
     setState(() {
       _testing = false;
       _result = result;
@@ -435,7 +488,15 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                   ),
                 ),
               ),
-              RucButton(label: l10n.assistantSettingsTest, primary: true, busy: _testing, onPressed: _test),
+              RucButton(
+                label: l10n.assistantSettingsTest,
+                primary: true,
+                busy: _testing,
+                onPressed: () {
+                  FocusScope.of(context).unfocus();
+                  _test();
+                },
+              ),
             ],
           ),
         ),
@@ -468,14 +529,14 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                 label: l10n.assistantSettingsBaseUrl,
                 controller: _baseUrl,
                 keyboard: TextInputType.url,
-                onChanged: () => setState(() => _result = null),
+                onChanged: () => setState(_clearResults),
                 onDone: _connectionEdited,
               ),
               SettingsInputRow(
                 label: l10n.assistantSettingsApiKey,
                 controller: _apiKey,
                 obscure: !_showKey,
-                onChanged: () => setState(() => _result = null),
+                onChanged: () => setState(_clearResults),
                 onDone: _connectionEdited,
                 trailing: IconButton(
                   tooltip: _showKey ? l10n.assistantSettingsHideKey : l10n.assistantSettingsShowKey,
@@ -618,6 +679,9 @@ class SettingsInputRow extends StatefulWidget {
     this.labelWidth,
     this.maxLength,
     this.freeText = false,
+    this.focusNode,
+    this.action,
+    this.onSubmitted,
   });
 
   final String label;
@@ -643,12 +707,21 @@ class SettingsInputRow extends StatefulWidget {
   /// 能不能打空格。地址与密钥这类不能，默认不能。
   final bool freeText;
 
+  /// 外面要把光标移过来时给一个；不给就自己建。
+  final FocusNode? focusNode;
+
+  /// 键盘右下角那个键是什么。
+  final TextInputAction? action;
+
+  /// 按了键盘右下角那个键。与 [onDone] 分开：离开输入框不算按了它。
+  final VoidCallback? onSubmitted;
+
   @override
   State<SettingsInputRow> createState() => _SettingsInputRowState();
 }
 
 class _SettingsInputRowState extends State<SettingsInputRow> {
-  final _focus = FocusNode();
+  late final _focus = widget.focusNode ?? FocusNode();
 
   @override
   void initState() {
@@ -662,9 +735,8 @@ class _SettingsInputRowState extends State<SettingsInputRow> {
 
   @override
   void dispose() {
-    _focus
-      ..removeListener(_onFocus)
-      ..dispose();
+    _focus.removeListener(_onFocus);
+    if (widget.focusNode == null) _focus.dispose();
     super.dispose();
   }
 
@@ -706,7 +778,8 @@ class _SettingsInputRowState extends State<SettingsInputRow> {
                       hintText: widget.hint ?? L10n.of(context).hallInput,
                       hintStyle: t.body.copyWith(color: c.textTertiary),
                     ),
-                    onSubmitted: (_) => widget.onDone(),
+                    textInputAction: widget.action,
+                    onSubmitted: (_) => (widget.onSubmitted ?? widget.onDone)(),
                   ),
                 ),
                 if (widget.suffix case final String suffix) Text(suffix, style: t.body.copyWith(color: c.textTertiary)),

@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 
 import '../../../design/motion.dart';
+import '../../../state/chat_drafts.dart';
 import '../../../voice/voice_session.dart';
 import '../assistant_model_page.dart' show ModelSettingsPage;
 import '../fade_in_text.dart';
@@ -48,6 +49,24 @@ class ChatInput {
   void write(String value) {
     text.value = TextEditingValue(text: value, selection: TextSelection.collapsed(offset: value.length));
     focus.requestFocus();
+  }
+
+  /// 替用户先写好一段。已经写着别的就另起一行接在后面，不盖掉；末尾已经是这一段的不再接。
+  void append(String value) {
+    final written = text.text.trimRight();
+    if (value.isEmpty || written.endsWith(value.trimRight())) return focus.requestFocus();
+    write(written.isEmpty ? value : '$written\n$value');
+  }
+
+  /// 没发出去的字与文件，都没有时为空。
+  ChatDraft? get draft =>
+      text.text.trim().isEmpty && files.files.isEmpty ? null : (text: text.text, files: files.files);
+
+  /// 接着上次离开这一页时写到一半的。
+  void restore(ChatDraft? draft) {
+    if (draft == null) return;
+    text.text = draft.text;
+    files.restore(draft.files);
   }
 
   /// 这一句能不能发：有字，或带着文件；文件还在读时等它读完。

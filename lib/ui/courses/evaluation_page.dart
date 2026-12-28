@@ -24,7 +24,7 @@ import 'evaluation_form_page.dart';
 /// 「评教」：期末的学生教学评价，本科与研究生同一页。从成绩页的提示、「今天」页的评教磁贴、服务页
 /// 「学习」里进来。
 ///
-/// 主角是还有几门没提交、哪天截止。下面按状态分三组：已保存待提交的（可勾选，底部
+/// 主角是还有几门没提交、哪天截止。下面按状态分三组：已保存待提交的（默认全勾上，底部
 /// 一键提交）、还没评的、已提交的。规则照网页：每门先保存（可反复改），再在列表里
 /// 勾选提交，提交后不能改。
 class EvaluationPage extends ConsumerStatefulWidget {
@@ -38,8 +38,8 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
   /// 用户点选的批次；没点过就看 [defaultBatch]。
   EvaluationBatch? _picked;
 
-  /// 勾选要提交的课，按 id。
-  final _selected = <String>{};
+  /// 取消了勾选的课，按 id。存好的多半都要交，默认全勾上；提交前还有一次确认。
+  final _skipped = <String>{};
 
   bool _submitting = false;
   bool _savingAll = false;
@@ -59,8 +59,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
         batch.isOpen(now) &&
         round?.value?.forbidden == false;
     final submittable = editable ? round!.requireValue.submittable : const <EvaluationCourse>[];
-    // 刷新后已不能提交的（刚提交了、被改回未保存），不再算勾选。
-    final selected = [for (final c in submittable) if (_selected.contains('${c.id}')) c];
+    final selected = [for (final c in submittable) if (!_skipped.contains('${c.id}')) c];
 
     return Scaffold(
       body: RucPage(
@@ -79,7 +78,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
                 padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, Gap.l),
                 child: RucButton(
                   label: selected.isEmpty
-                      ? l10n.evaluationSubmit
+                      ? l10n.evaluationSubmitNone
                       : l10n.evaluationSubmitCount(selected.length),
                   primary: true,
                   busy: _submitting,
@@ -113,7 +112,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     HapticFeedback.selectionClick();
     setState(() {
       _picked = batch;
-      _selected.clear();
+      _skipped.clear();
     });
   }
 
@@ -138,7 +137,7 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     final submittable = round.submittable;
     final unsaved = round.unsaved;
     final submitted = [for (final c in round.courses) if (c.submitted) c];
-    final allSelected = submittable.isNotEmpty && submittable.every((c) => _selected.contains('${c.id}'));
+    final allSelected = !submittable.any((c) => _skipped.contains('${c.id}'));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,16 +163,18 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
                     onPressed: () {
                       HapticFeedback.selectionClick();
                       setState(() => allSelected
-                          ? _selected.clear()
-                          : _selected.addAll([for (final c in submittable) '${c.id}']));
+                          ? _skipped.addAll([for (final c in submittable) '${c.id}'])
+                          : _skipped.clear());
                     },
                   )
                 : null,
             courses: submittable,
-            selected: editable ? _selected : null,
+            selected: editable
+                ? {for (final c in submittable) if (!_skipped.contains('${c.id}')) '${c.id}'}
+                : null,
             onToggle: (c) {
               HapticFeedback.selectionClick();
-              setState(() => _selected.contains('${c.id}') ? _selected.remove('${c.id}') : _selected.add('${c.id}'));
+              setState(() => _skipped.contains('${c.id}') ? _skipped.remove('${c.id}') : _skipped.add('${c.id}'));
             },
             onOpen: (c) => _open(batch, c, editable),
           ),
@@ -202,7 +203,9 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     }
   }
 
-  Future<void> _saveAll(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+  /// [already]：登录过期之前已经存好的门数。给了就是刚登录回来接着存的，再说要登录就
+  /// 不再重来。
+  Future<void> _saveAll(EvaluationBatch batch, List<EvaluationCourse> courses, {int? already}) async {
     final l10n = L10n.of(context);
     setState(() => _savingAll = true);
     final result = await AsyncValue.guard(() => saveAllWithDefaults(ref, batch, courses));
@@ -210,10 +213,11 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
     setState(() => _savingAll = false);
     switch (result) {
       case AsyncData(value: final done):
+        final saved = done.saved.length + (already ?? 0);
         if (done.skipped.isNotEmpty || done.empty.isNotEmpty) {
           await showRucNotice(
             context,
-            title: done.saved.isEmpty ? l10n.evaluationNoneSaved : l10n.evaluationSavedCount(done.saved.length),
+            title: saved == 0 ? l10n.evaluationNoneSaved : l10n.evaluationSavedCount(saved),
             body: [
               if (done.skipped.isNotEmpty) l10n.evaluationSkipped(_names(done.skipped)),
               if (done.empty.isNotEmpty) l10n.evaluationNoQuestionnaireCourses(_names(done.empty)),
@@ -221,10 +225,16 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
             close: l10n.actionGotIt,
           );
         } else {
-          ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSavedCount(done.saved.length), replace: true);
+          ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSavedCount(saved), replace: true);
         }
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (!await signIn(context, ref, system) || !mounted || already != null) return;
+        // 清单重取一遍，只接着存剩下的。取不到时列表那里会写明，不在这里再说一次。
+        final round = await AsyncValue.guard(() => ref.read(evaluationRoundProvider(batch).future));
+        if (!mounted) return;
+        if (round.value case EvaluationRound(:final unsaved) when unsaved.isNotEmpty) {
+          await _saveAll(batch, unsaved, already: courses.length - unsaved.length);
+        }
       case AsyncError(:final error):
         await showRucNotice(
           context,
@@ -244,41 +254,62 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
       ].join('、');
 
   /// 照网页：先问是否在网上操作的时间范围内，再确认，再提交。
-  Future<void> _submit(EvaluationBatch batch, List<EvaluationCourse> courses) async {
+  ///
+  /// 途中登录过期，登录回来接着做，只重来一次（[again]）；确认过的不再问（[_send]）。
+  Future<void> _submit(EvaluationBatch batch, List<EvaluationCourse> courses, {bool again = false}) async {
     final l10n = L10n.of(context);
     final repo = ref.read(evaluationSourceProvider(batch.system));
     setState(() => _submitting = true);
     final open = await AsyncValue.guard(() => repo.evaluationWindowOpen(batch));
     if (!mounted) return;
     setState(() => _submitting = false);
-    if (open case AsyncError(:final error)) return _failed(l10n, error);
+    if (open case AsyncError(:final error)) {
+      return _failed(l10n, error, resume: again ? null : () => _submit(batch, courses, again: true));
+    }
     if (open.value != true) {
       await showRucNotice(context, title: l10n.evaluationOutOfWindow, close: l10n.actionGotIt);
       return;
     }
+    // 存过之后又改了、没再保存的：提交的是存着的那份，交了就改不了，要先说。
+    final drafts = ref.read(evaluationDraftsProvider);
+    final edited = [for (final c in courses) if (drafts.containsKey(EvaluationDrafts.key(batch, c))) c];
     final ok = await showRucConfirm(
       context,
       title: l10n.evaluationSubmitTitle,
-      body: l10n.evaluationSubmitBody(courses.length),
+      body: [
+        l10n.evaluationSubmitBody(courses.length),
+        if (edited.isNotEmpty) l10n.evaluationSubmitUnsaved(_names(edited)),
+      ].join('\n'),
       confirm: l10n.evaluationSubmit,
       dismiss: l10n.actionCancel,
     );
     if (!ok || !mounted) return;
+    await _send(batch, courses);
+  }
+
+  /// 确认过之后交上去。[already]：登录过期之前已经交了的门数，给了就是接着交剩下的。
+  Future<void> _send(EvaluationBatch batch, List<EvaluationCourse> courses, {int? already}) async {
+    final l10n = L10n.of(context);
     setState(() => _submitting = true);
     final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).submitEvaluations(batch, courses));
     if (!mounted) return;
     setState(() => _submitting = false);
     ref.invalidate(undergradTranscriptProvider);
-    if (result case AsyncError(:final error)) return _failed(l10n, error);
-    _selected.clear();
-    ScaffoldMessenger.of(context).showRucSnackBar(l10n.evaluationSubmitted(courses.length), replace: true);
+    if (result case AsyncError(:final error)) {
+      final done = error is EvaluationSubmitStopped ? error.submitted : const <EvaluationCourse>[];
+      final left = [for (final c in courses) if (!done.any((d) => d.id == c.id)) c];
+      return _failed(l10n, error, resume: already != null ? null : () => _send(batch, left, already: done.length));
+    }
+    ScaffoldMessenger.of(context)
+        .showRucSnackBar(l10n.evaluationSubmitted(courses.length + (already ?? 0)), replace: true);
   }
 
-  Future<void> _failed(L10n l10n, Object error) async {
+  /// [resume]：因为登录过期而停下的，登录回来接着做什么。
+  Future<void> _failed(L10n l10n, Object error, {Future<void> Function()? resume}) async {
     final cause = error is EvaluationSubmitStopped ? error.cause : error;
     if (cause is ActionDeclined) return;
     if (cause is SessionExpired) {
-      await signIn(context, ref, cause.system);
+      if (await signIn(context, ref, cause.system) && mounted) await resume?.call();
       return;
     }
     await showRucNotice(

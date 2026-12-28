@@ -11,6 +11,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
+import '../../plugins/points.dart';
 import '../../state/campus_actions.dart';
 import '../../state/repair.dart';
 import '../../state/smartcard.dart';
@@ -19,9 +20,11 @@ import '../async_view.dart';
 import '../browser/browser.dart';
 import '../card/electricity_page.dart' show dormLabel;
 import '../failure.dart';
+import '../school_action.dart';
 import 'repair_common.dart';
 import 'repair_detail_page.dart';
 import 'repair_photos.dart';
+import 'repair_page.dart';
 
 /// 填一张报修表。栏目、选项、必填与提示都照学校的表单定义现画，见 [RepairForm]。
 ///
@@ -54,6 +57,9 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
 
   /// 按过提交后还差的那几栏，写在提交键上方：提示条会盖住提交键。
   String? _missing;
+
+  /// 照片还没传完就按了提交：提交键上方说明在等什么，传完自己消失。
+  bool _submittedEarly = false;
 
   /// 已经提交成功：返回时不再存草稿。
   bool _done = false;
@@ -132,7 +138,7 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     final drafts = ref.read(repairDraftsProvider.notifier);
     if (_values.touched(form)) {
       drafts.save(widget.kind, _values.withoutContacts(form));
-      ScaffoldMessenger.of(context).showRucSnackBar(L10n.of(context).repairDraftSaved);
+      ScaffoldMessenger.of(context).showRucSnackBar(L10n.of(context).draftSaved);
     } else {
       drafts.remove(widget.kind);
     }
@@ -164,6 +170,8 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
         data: (setup) {
           _prefill(setup);
           return PopScope(
+            // 提交到一半离开，就看不到交没交上。
+            canPop: !_submitting,
             onPopInvokedWithResult: (didPop, _) {
               if (didPop) _leave(setup.form);
             },
@@ -179,7 +187,9 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     final c = context.colors;
     final t = context.type;
     final form = setup.form;
-    final complete = missingFields(form, _values).isEmpty && _uploading.values.every((n) => n == 0);
+    final uploading = _uploading.values.any((n) => n > 0);
+    final complete = missingFields(form, _values).isEmpty && !uploading;
+    final problem = _missing ?? (_submittedEarly && uploading ? l10n.repairPhotosUploading : null);
 
     return RucPage(
       title: repairFormTitle(l10n, widget.kind),
@@ -191,41 +201,28 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 报修还没用真实账号提交过：只在提交这一步提醒一句，平时浏览看不到。
-            Padding(
-              padding: const EdgeInsets.only(bottom: Gap.xs),
-              child: Text(
-                l10n.repairTesting,
-                style: t.rowMeta.copyWith(color: c.textTertiary),
-                textAlign: TextAlign.center,
-              ),
-            ),
             // 平时写受理时间；按过提交、还有没填的，换成还差哪几项。
-            if (_missing != null || form.department.isNotEmpty)
+            if (problem != null || form.department.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(bottom: Gap.s + 2),
                 child: RucSwitcher(
                   fast: true,
                   alignment: Alignment.center,
                   child: Text(
-                    _missing ?? l10n.repairOfficeHours(form.department),
-                    key: ValueKey(_missing),
-                    style: t.rowMeta.copyWith(color: _missing == null ? c.textTertiary : c.brand),
+                    problem ?? l10n.repairOfficeHours(form.department),
+                    key: ValueKey(problem),
+                    style: t.rowMeta.copyWith(color: problem == null ? c.textTertiary : c.brand),
                     textAlign: TextAlign.center,
                   ),
                 ),
               ),
-            // 没填完也能按：按了才知道还差什么。所以不交 null 给按钮，自己淡下去。
-            AnimatedOpacity(
-              opacity: complete || _submitting ? 1 : 0.4,
-              duration: Motion.press,
-              curve: Motion.pressCurve,
-              child: RucButton(
-                label: l10n.repairSubmit,
-                primary: true,
-                busy: _submitting,
-                onPressed: () => _submit(setup),
-              ),
+            // 没填完也能按：按了才知道还差什么。所以不交 null 给按钮。
+            RucButton(
+              label: l10n.repairSubmit,
+              primary: true,
+              incomplete: !complete,
+              busy: _submitting,
+              onPressed: () => _submit(setup),
             ),
           ],
         ),
@@ -393,11 +390,27 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           side: BorderSide(color: flagged ? c.brand : c.surface, width: 2),
         ),
         clipBehavior: Clip.antiAlias,
-        child: RucFieldRow(
-          label: field.label,
-          value: value == null ? '' : _values.textOf(field),
-          placeholder: field.required ? l10n.repairPickTime : l10n.repairOptional,
-          onTap: pick,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            RucFieldRow(
+              label: field.label,
+              value: value == null ? '' : _values.textOf(field),
+              placeholder: field.required ? l10n.repairPickTime : l10n.repairOptional,
+              onTap: pick,
+            ),
+            // 多半是刚坏就来报：不用选两次。
+            if (value == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                child: RucChip(
+                  label: l10n.repairNow,
+                  muted: true,
+                  selected: false,
+                  onPressed: () => _fill(field, formatRepairTime(DateTime.now())),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -414,22 +427,27 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
   }
 
   Future<void> _addPhoto(RepairField field) async {
-    final l10n = L10n.of(context);
     final picked = await pickRepairPhoto(context, field);
-    if (picked == null || !mounted) return;
+    if (picked != null && mounted) await _upload(field, picked.path, picked.name);
+  }
 
+  Future<void> _upload(RepairField field, String path, String name) async {
+    final l10n = L10n.of(context);
     setState(() => _uploading.update(field.name, (n) => n + 1, ifAbsent: () => 1));
-    final result = await AsyncValue.guard(() => ref.read(repairRepositoryProvider).upload(picked.path, picked.name));
+    final result = await guardSignedIn(context, ref, () => ref.read(repairRepositoryProvider).upload(path, name));
     if (!mounted) return;
-    setState(() => _uploading.update(field.name, (n) => n - 1));
+    setState(() {
+      _uploading.update(field.name, (n) => n - 1);
+      if (_uploading.values.every((n) => n == 0)) _submittedEarly = false;
+    });
     switch (result) {
       case AsyncData(:final value):
         setState(() {
-          _values.photos[field.name] = [..._values.photosOf(field), RepairPhoto(path: picked.path, stored: value)];
+          _values.photos[field.name] = [..._values.photosOf(field), RepairPhoto(path: path, stored: value)];
           _unflag(field);
         });
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+      case AsyncError(error: ActionDeclined()):
+        break;
       case AsyncError(:final error):
         await showRucNotice(context, title: l10n.repairUploadFailed, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
@@ -482,10 +500,18 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
     );
   }
 
+  /// 滚到名叫 [name] 的那一栏。
+  void _reveal(String name) {
+    FocusScope.of(context).unfocus();
+    final target = _keys[name]?.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(target,
+        alignment: 0.2, duration: Motion.reduced(context) ? Duration.zero : Motion.page, curve: Motion.pageCurve);
+  }
+
   Future<void> _submit(RepairSetup setup) async {
     final l10n = L10n.of(context);
     final form = setup.form;
-    if (_uploading.values.any((n) => n > 0)) return;
     final missing = missingFields(form, _values);
     if (missing.isNotEmpty) {
       setState(() {
@@ -494,12 +520,13 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
           ..addAll([for (final f in missing) f.name]);
         _missing = l10n.repairMissing([for (final f in missing) f.label].join(l10n.listSeparator));
       });
-      FocusScope.of(context).unfocus();
-      final target = _keys[missing.first.name]?.currentContext;
-      if (target != null) {
-        Scrollable.ensureVisible(target,
-            alignment: 0.2, duration: Motion.reduced(context) ? Duration.zero : Motion.page, curve: Motion.pageCurve);
-      }
+      _reveal(missing.first.name);
+      return;
+    }
+    // 传到一半提交，照片不会带上。不替用户在传完之后自动提交：那时人可能已经在改别的。
+    if (_uploading.entries.where((e) => e.value > 0).firstOrNull case final waiting?) {
+      setState(() => _submittedEarly = true);
+      _reveal(waiting.key);
       return;
     }
 
@@ -510,12 +537,17 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
       confirm: l10n.repairSubmit,
       dismiss: l10n.repairBackToEdit,
     );
-    if (!ok || !mounted) return;
+    if (ok && mounted) await _send(setup);
+  }
 
+  /// 检查过、确认过的，发出去。
+  Future<void> _send(RepairSetup setup) async {
+    final l10n = L10n.of(context);
+    final form = setup.form;
     setState(() => _submitting = true);
     final submittedAt = DateTime.now();
     final actions = ref.read(campusActionsProvider);
-    final result = await AsyncValue.guard(() async {
+    final result = await guardSignedIn(context, ref, () async {
       await actions.submitRepair(
         widget.kind,
         startBody(form: form, values: _values, identity: setup.identity, route: setup.route),
@@ -545,9 +577,14 @@ class _RepairFormPageState extends ConsumerState<RepairFormPage> {
         }
       case AsyncError(error: ActionDeclined()):
         setState(() => _submitting = false);
-      case AsyncError(error: SessionExpired(:final system)):
+      case AsyncError(:final error) when outcomeUnknown(error):
         setState(() => _submitting = false);
-        await signIn(context, ref, system);
+        await showOutcomeUnknown(
+          context,
+          place: l10n.repairMine,
+          onCheck: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => AppPages.repair(const RepairPage()))),
+        );
       case AsyncError(:final error):
         setState(() => _submitting = false);
         // 学校的说法原样给出。

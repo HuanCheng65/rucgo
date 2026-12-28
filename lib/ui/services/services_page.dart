@@ -9,6 +9,7 @@ import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import '../../reminders/reminder_plan.dart' show ReminderKind;
 import '../../state/usage_log.dart';
 import '../../state/evaluation.dart';
 import '../../state/identity.dart';
@@ -121,13 +122,11 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
         ? const <ServiceApp>[]
         : [
             for (final app in mine)
-              if (app.name.contains(_query) ||
-                  app.categories.any((c) => c.contains(_query)))
-                app,
+              if (_hit(app.name, _query) || app.categories.any((c) => _hit(c, _query))) app,
           ];
     final apps = [
       for (final feature in [..._features(), ..._mine()])
-        if (feature.label(l10n).contains(_query)) feature,
+        if (_hit(feature.label(l10n), _query)) feature,
     ];
     final elsewhere = [
       for (final entry in _elsewhere(l10n, widget.nav))
@@ -525,6 +524,9 @@ class _FeatureIcon extends StatelessWidget {
   }
 }
 
+/// 搜索不分大小写：Remi、VPN、IT 这些名字，多半有人打小写。
+bool _hit(String text, String query) => text.toLowerCase().contains(query.toLowerCase());
+
 /// 「在别处」的一项：不占图标，但有人会搜的东西。说明写它平时在哪，点了直接打开。
 class _Elsewhere {
   const _Elsewhere({
@@ -548,26 +550,24 @@ class _Elsewhere {
   final void Function(BuildContext context, Rect origin) open;
 
   bool matches(String query) =>
-      name.contains(query) ||
-      where.contains(query) ||
-      (alias?.contains(query) ?? false);
+      _hit(name, query) || _hit(where, query) || (alias != null && _hit(alias!, query));
 }
 
 List<_Elsewhere> _elsewhere(L10n l10n, TodayNav nav) {
-  void reminders(BuildContext context, Rect _) => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => const RemindersPage()));
+  void reminders(BuildContext context, [ReminderKind? focus]) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => RemindersPage(focus: focus)));
   return [
     _Elsewhere(
       icon: Icons.notifications_none_rounded,
       name: l10n.servicesExamReminders,
       where: l10n.servicesWhereExamReminders,
-      open: reminders,
+      open: (context, _) => reminders(context, ReminderKind.exams),
     ),
     _Elsewhere(
       icon: Icons.notifications_none_rounded,
       name: l10n.servicesReminderSettings,
       where: l10n.servicesWhereReminders,
-      open: reminders,
+      open: (context, _) => reminders(context),
     ),
     _Elsewhere(
       icon: Icons.event_rounded,

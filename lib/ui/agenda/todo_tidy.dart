@@ -125,7 +125,7 @@ Future<bool> canTidy(WidgetRef ref) async {
 /// 添加随手写的 [text]，进了列表就返回，整理在后面接着做。没存下来返回 false。
 ///
 /// [due] 是没写截止时用的，[about] 是从哪里添加的。[quiet] 不出提示条，在面板里用。撤销了
-/// 添加以后调 [onUndone]。
+/// 添加以后调 [onUndone]。没存下来的原因默认出提示条，给了 [onFailed] 就交给它。
 Future<bool> addTodoText(
   BuildContext context,
   WidgetRef ref,
@@ -135,6 +135,7 @@ Future<bool> addTodoText(
   List<AgendaEvent> ahead = const [],
   bool quiet = false,
   VoidCallback? onUndone,
+  ValueChanged<String>? onFailed,
 }) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -160,6 +161,7 @@ Future<bool> addTodoText(
     ],
     said: quiet || plain ? null : l10n.todoAdded,
     onUndone: onUndone,
+    onFailed: onFailed,
   );
   if (done == null) return false;
   final id = done.added.single;

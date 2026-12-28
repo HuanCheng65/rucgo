@@ -22,10 +22,22 @@ String webValue(L10n l10n, WebSettings settings) => switch (settings) {
       _ => l10n.webWayEngines,
     };
 
-/// 打开 [site] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。
+/// 打开 [site] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。试的时候与没恢复
+/// 都用提示条说一声：要等几秒，不说像是没有反应。
 Future<bool> verifySite(BuildContext context, BlockedSite site) async {
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
   await openInApp(context, site.page, site.name);
-  return site.recheck();
+  final waiting =
+      messenger.mounted ? messenger.showRucSnackBarOf(Text(l10n.webVerifyChecking), duration: const Duration(minutes: 5)) : null;
+  var passed = false;
+  try {
+    passed = await site.recheck();
+  } finally {
+    waiting?.close();
+  }
+  if (!passed && messenger.mounted) messenger.showRucSnackBar(l10n.webVerifyFailed);
+  return passed;
 }
 
 /// Remi › 联网：开关、从哪里搜、论文来源。
@@ -43,10 +55,12 @@ class WebSettingsPage extends ConsumerWidget {
     // 至少留一项：只剩它开着时关不掉。
     Widget toggle(Iterable<String> group, String id, String name) {
       final on = [for (final e in group) if (!settings.off.contains(e)) e];
+      final locked = on.length == 1 && on.single == id;
       return SettingsSwitchTile(
         title: name,
+        subtitle: locked ? l10n.settingsKeepOne : null,
         value: on.contains(id),
-        onChanged: on.length == 1 && on.single == id ? null : (value) => notifier.toggle(id, value),
+        onChanged: locked ? null : (value) => notifier.toggle(id, value),
       );
     }
 

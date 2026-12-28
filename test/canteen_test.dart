@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/state/dependencies.dart';
+import 'package:rucgo/state/today_settings.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/canteen.dart';
@@ -8,6 +10,7 @@ import 'package:rucgo/systems/canteen/canteen.dart';
 import 'package:rucgo/ui/canteen/canteen_page.dart';
 
 import 'support/fills.dart';
+import 'support/reminders.dart' show MemoryPrefs;
 
 class _FakeCanteens extends CanteenRepository {
   @override
@@ -92,13 +95,14 @@ void main() {
     );
   });
 
-  Future<void> show(WidgetTester tester) async {
+  Future<void> show(WidgetTester tester, {MemoryPrefs? prefs}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          preferencesProvider.overrideWithValue(prefs ?? MemoryPrefs()),
           canteenRepositoryProvider.overrideWithValue(_FakeCanteens()),
         ],
         child: MaterialApp(
@@ -135,5 +139,11 @@ void main() {
     await tester.pumpAndSettle();
     // 两个校区用的是同一份样本，同名的那一行一起展开。
     expect(find.text('一层'), findsNWidgets(2));
+  });
+
+  testWidgets('常在的校区排在前面', (tester) async {
+    await show(tester, prefs: MemoryPrefs({TodaySettingsKeys.campus: 'tongzhou'}));
+    double top(String campus) => tester.getTopLeft(find.text(campus)).dy;
+    expect(top('通州校区'), lessThan(top('中关村校区')));
   });
 }

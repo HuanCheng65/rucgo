@@ -49,14 +49,7 @@ class RepairDetailPage extends ConsumerWidget {
             ),
             _Facts(detail: detail),
             if (detail.form.department.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-                child: Text(
-                  l10n.repairUrgent(detail.form.department),
-                  style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
-                  textAlign: TextAlign.center,
-                ),
-              ),
+              RepairHotline(l10n.repairUrgent(detail.form.department)),
           ],
         ),
       ),

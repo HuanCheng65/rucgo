@@ -237,21 +237,36 @@ class EnoughMailClient implements MailClient {
   // -------------------------------------------------------------------------
 
   @override
-  Future<MailSlice> browse(MailAccount account, String folder, {int limit = 50, bool flagged = false, String? text}) =>
+  Future<MailSlice> browse(MailAccount account, String folder,
+          {int limit = 50, bool flagged = false, bool unseen = false, String? to, DateTime? since, String? text}) =>
       _run(account, (client) async {
         final box = await client.selectMailboxByPath(folder);
         if (box.messagesExists == 0) return (mails: const <MailSummary>[], more: false);
         final em.SearchImapResult found;
         if (text != null) {
           try {
-            found = await client.uidSearchMessagesWithQuery(em.SearchQueryBuilder.from(text, em.SearchQueryType.allTextHeaders));
+            final query = em.SearchQueryBuilder.from(text, em.SearchQueryType.allTextHeaders);
+            // 中文的搜索词要单独一段发过去，别的条件排在它前面、字符集后面。
+            query.searchTerms.insertAll(query.searchTerms.length - 1, [
+              if (flagged) const em.SearchTermFlagged(),
+              if (unseen) const em.SearchTermUnseen(),
+              if (to != null) em.SearchTermTo(to),
+              if (since != null) em.SearchTermSince(since),
+            ]);
+            found = await client.uidSearchMessagesWithQuery(query);
           } on em.ImapException catch (error) {
             if (_dropped(_firstLine(error.message))) rethrow;
             debugPrint('邮箱服务器不支持搜索：$error');
             return (mails: const <MailSummary>[], more: false);
           }
         } else {
-          found = await client.uidSearchMessages(searchCriteria: flagged ? 'FLAGGED' : 'ALL');
+          final wanted = [
+            if (flagged) 'FLAGGED',
+            if (unseen) 'UNSEEN',
+            if (to != null) 'TO "${to.replaceAll(RegExp(r'["\\\r\n]'), '')}"',
+            if (since != null) _dates(since, null),
+          ].join(' ');
+          found = await client.uidSearchMessages(searchCriteria: wanted.isEmpty ? 'ALL' : wanted);
         }
         final uids = _latest(found, limit);
         String key(int uid) => '${account.id}/$folder/${box.uidValidity}/$uid';

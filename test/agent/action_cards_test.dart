@@ -497,9 +497,8 @@ void main() {
     expect(find.text('必填'), findsOneWidget);
     await tester.tap(find.text('个人户口类型').last);
     await _settle(tester, 5);
+    // 只能选一项的点了就填上、关掉。
     await tester.tap(find.text('家庭户'));
-    await tester.pump();
-    await tester.tap(find.text('完成').last);
     await _settle(tester, 5);
     // 全表与卡片各一处。
     expect(find.text('家庭户'), findsNWidgets(2));
@@ -1085,7 +1084,7 @@ void main() {
     await tester.tap(find.text('办理方式'));
     await _settle(tester, 5);
 
-    for (final t in ['办理方式', '每次确认', '自动办理可撤销的操作', '自动模式', '全部直接办理', '核对模型', '与助手相同', '始终允许']) {
+    for (final t in ['办理方式', '每次确认', '自动办理可撤销的操作', '自动模式', '全部直接办理', '核对模型', '与 Remi 相同', '始终允许']) {
       expect(find.text(t), findsWidgets, reason: t);
     }
     expect(find.text('预约研讨室'), findsOneWidget);
@@ -1102,6 +1101,14 @@ void main() {
     await _settle(tester, 3);
     expect(find.text('预约研讨室'), findsNothing);
     expect((await rules.future).rules, isEmpty);
+    // 提示条上能撤销，几处一起回来。
+    expect(find.text('已移除'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await _settle(tester, 3);
+    expect((await rules.future).rules, hasLength(2));
+    expect(find.text('预约研讨室'), findsOneWidget);
+    await tester.tap(find.text('移除').first);
+    await _settle(tester, 3);
 
     // 每次确认：核对模型收起，始终允许还在。
     await tester.tap(find.text('每次确认'));

@@ -8,6 +8,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/points.dart';
 import '../../state/booking.dart';
+import '../../state/today_settings.dart';
 import '../../systems/booking/booking.dart';
 import '../../systems/booking/space_catalog.dart';
 import '../async_view.dart';
@@ -31,7 +32,7 @@ class BookingPage extends ConsumerStatefulWidget {
 }
 
 class _BookingPageState extends ConsumerState<BookingPage> {
-  /// 用户挑的空间类型。没挑过就落在第一处场馆的第一种空间。
+  /// 用户在这一页挑的空间类型。没挑过就用上次的，见 [_defaultVenue]。
   RoomType? _type;
 
   /// 用户挑的日期。没挑过、或换了类型后不在新清单里，就是可约的第一天——换个
@@ -53,7 +54,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             icon: Icons.event_note_rounded,
             tooltip: l10n.bookingMine,
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => AppPages.reservations(const MyReservationsPage()))),
+                builder: (_) => AppPages.reservations(const MyReservationsPage(fromBooking: true)))),
           ),
         ],
         // 不把 [_body] 放进 RucAsync 的 data 回调：它里面要 watch 类型、日期、
@@ -74,11 +75,26 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     );
   }
 
+  /// 没挑过时落在哪处场馆：上次选的那处；没选过、或它已经不在清单里，是常在校区的第一
+  /// 处（设置 › 今天里的校区，校区名两边是同一个写法）；那个校区没有可约的，是清单的
+  /// 第一处。
+  Venue? _defaultVenue(SpaceCatalog catalog, LastSpace? last) {
+    final home = ref.watch(todaySettingsProvider.select((s) => s.campus.query));
+    return [
+          for (final campus in catalog.campuses)
+            for (final v in campus.venues)
+              if (v.id == last?.venue) v,
+        ].firstOrNull ??
+        catalog.campuses.where((c) => c.name == home).firstOrNull?.venues.firstOrNull ??
+        catalog.first;
+  }
+
   /// 类型 → 可约日期 → 房间，一环接一环。哪一环还没到，房间那一块就显示哪一环的
   /// 状态：它是这一页承载加载与失败的地方，另开一处只会让同一件事有两种说法。
   List<Widget> _body(BuildContext context, SpaceCatalog catalog) {
     final l10n = L10n.of(context);
-    final venue = catalog.first;
+    final last = ref.watch(lastSpaceProvider);
+    final venue = _defaultVenue(catalog, last);
 
     // 默认类型要单独取一次：类型是按场馆给的，而全部取回来既慢又会撞上限流，
     // 见 [SpacePickerSheet]。
@@ -88,7 +104,7 @@ class _BookingPageState extends ConsumerState<BookingPage> {
             ? const AsyncData(null)
             : ref
                 .watch(roomTypesProvider(venue))
-                .whenData((types) => types.firstOrNull);
+                .whenData((types) => types.where((t) => t.id == last?.type).firstOrNull ?? types.firstOrNull);
 
     final chosen = type.value;
     final dates = chosen == null ? null : ref.watch(openDatesProvider(chosen));
@@ -151,7 +167,9 @@ class _BookingPageState extends ConsumerState<BookingPage> {
     );
 
     // 可约日期是按场馆与类型给的，换了类型就跟着它重新问。
-    if (chosen != null && chosen != current) setState(() => _type = chosen);
+    if (chosen == null || !mounted) return;
+    setState(() => _type = chosen);
+    await ref.read(lastSpaceProvider.notifier).remember(chosen);
   }
 
   /// 日期。接口只放三天，铺满一行的分段控件正好，不必是一本日历，也不该滚动。

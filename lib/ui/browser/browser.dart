@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page_transitions.dart';
+import '../../l10n/l10n.dart';
 import 'browser_page.dart';
 import 'tabs.dart';
 
@@ -51,6 +53,17 @@ Future<void> returnToBrowser(BuildContext context, BrowserTabs browser) {
       .whenComplete(() => _left(container, browser));
 }
 
+/// 用户按 × 关掉 [tabs]：说一声关了几个，提示条收走以前能撤销，收走了才真的放掉网页。
+void closeTabs(ScaffoldMessengerState messenger, L10n l10n, BrowserTabs browser, Iterable<BrowserTab> tabs) {
+  final closed = browser.closeUndoably(tabs);
+  final bar = messenger.showRucSnackBar(
+    l10n.webTabsClosed(closed.count),
+    replace: true,
+    action: SnackBarAction(label: l10n.actionUndo, onPressed: closed.restore),
+  );
+  unawaited(bar.closed.then((_) => closed.release()));
+}
+
 /// 离开了浏览器：重取在网页上可能改了的数据。
 void _left(ProviderContainer container, BrowserTabs browser) {
   final stale = [...browser.refreshOnLeave];
@@ -90,6 +103,9 @@ class BrowserRoute extends PageRoute<void> {
   /// 正在退出去的这一页会先换成另一个标签页的内容。
   void closeOnExit(BrowserTab tab) => _closeOnExit = tab;
 
+  /// 换掉退场以后关标签页的办法：总览里按 × 关掉最后一个的，也要能撤销。
+  void Function(BrowserTab tab)? closeWith;
+
   @override
   void dispose() {
     final closing = _closeOnExit;
@@ -100,7 +116,7 @@ class BrowserRoute extends PageRoute<void> {
     // 这里就什么都不用做了。
     scheduleMicrotask(() {
       if (browser.disposed) return;
-      if (closing != null) browser.close(closing);
+      if (closing != null) (closeWith ?? browser.close)(closing);
       browser.presented = false;
     });
     super.dispose();

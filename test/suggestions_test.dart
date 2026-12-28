@@ -310,6 +310,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(todaySettingsProvider).level(SuggestionKind.freeRooms), SuggestLevel.less);
       expect(find.text('已减少「空教室」建议'), findsOneWidget);
+      await tester.tap(find.text('撤销'));
+      await tester.pumpAndSettle();
+      expect(container.read(todaySettingsProvider).level(SuggestionKind.freeRooms), SuggestLevel.normal);
+      await tester.longPress(find.text('空到 15:50'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('减少此类建议'));
+      await tester.pumpAndSettle();
 
       await tester.longPress(find.text('空到 15:50'));
       await tester.pumpAndSettle();

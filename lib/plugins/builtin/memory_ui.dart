@@ -88,12 +88,30 @@ class _MemoryGroup extends StatelessWidget {
   }
 }
 
-/// 记住的内容：一条一行，右侧红色「删除」，点了就删，不再确认（删的是一句偏好，
-/// 用户再说一遍就又记上了）。底部说明这些只是参考。
-class _MemorySheet extends StatelessWidget {
+/// 记住的内容：一条一行，右侧红色「删除」，点了就删，不确认；那一行留在原处写「已删除」，
+/// 关掉面板之前都能撤销。底部说明这些只是参考。
+class _MemorySheet extends StatefulWidget {
   const _MemorySheet(this.store);
 
   final MemoryStore store;
+
+  @override
+  State<_MemorySheet> createState() => _MemorySheetState();
+}
+
+class _MemorySheetState extends State<_MemorySheet> {
+  /// 这次打开面板后删掉的，按编号。
+  final _deleted = <String, MemoryEntry>{};
+
+  Future<void> _delete(MemoryEntry entry) {
+    setState(() => _deleted[entry.id] = entry);
+    return widget.store.delete(entry.id);
+  }
+
+  Future<void> _undo(MemoryEntry entry) async {
+    await widget.store.restore(entry);
+    if (mounted) setState(() => _deleted.remove(entry.id));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -104,39 +122,53 @@ class _MemorySheet extends StatelessWidget {
       title: l10n.assistantMemoryListTitle,
       children: [
         _Entries(
-          store,
+          widget.store,
           builder: (context, entries, retry) => RucAsync(
             value: entries,
             onRetry: retry,
-            data: (list) => list.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(vertical: Gap.xl),
-                    child: Text(
-                      l10n.assistantMemoryEmpty,
-                      style: t.body.copyWith(color: c.textTertiary),
-                      textAlign: TextAlign.center,
-                    ),
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (i, e) in list.indexed)
-                        RucSheetGroupItem(
-                          first: i == 0,
-                          last: i == list.length - 1,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.xs, Gap.xs),
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(e.text, style: t.rowTitle)),
-                                const SizedBox(width: Gap.s),
-                                RucTextButton(label: l10n.assistantMemoryDelete, onPressed: () => store.delete(e.id)),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
+            data: (kept) {
+              // 与 [MemoryStore.all] 同一个次序，删掉的排在原来的位置。
+              final list = {for (final e in kept) e.id: e, ..._deleted}.values.toList()
+                ..sort((a, b) => b.updated.compareTo(a.updated));
+              if (list.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: Gap.xl),
+                  child: Text(
+                    l10n.assistantMemoryEmpty,
+                    style: t.body.copyWith(color: c.textTertiary),
+                    textAlign: TextAlign.center,
                   ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, e) in list.indexed)
+                    RucSheetGroupItem(
+                      key: ValueKey(e.id),
+                      first: i == 0,
+                      last: i == list.length - 1,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.xs, Gap.xs),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _deleted.containsKey(e.id)
+                                  ? Text(l10n.assistantMemoryDeleted, style: t.rowTitle.copyWith(color: c.textTertiary))
+                                  : Text(e.text, style: t.rowTitle),
+                            ),
+                            const SizedBox(width: Gap.s),
+                            if (_deleted.containsKey(e.id))
+                              RucTextButton(label: l10n.actionUndo, onPressed: () => _undo(e))
+                            else
+                              RucTextButton(label: l10n.assistantMemoryDelete, onPressed: () => _delete(e)),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
         Padding(

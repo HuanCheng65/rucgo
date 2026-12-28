@@ -9,6 +9,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/places.dart';
+import '../failure.dart' show errorReason;
 import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart' show SettingsInputRow;
 
@@ -90,7 +91,8 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
     } on AmapError catch (error) {
       result = _TestFailed(error.reason);
     } on Object catch (error) {
-      result = _TestFailed('$error');
+      if (!mounted) return;
+      result = _TestFailed(errorReason(L10n.of(context), error));
     }
     if (!mounted) return;
     setState(() {

@@ -71,14 +71,16 @@ void main() {
     expect(container.read(shellTabsProvider), ['timetable', 'card']);
     await _shot(tester, 'tabbar-default');
 
-    // 满了：点「取快递」不加。
+    // 满了：点「取快递」不加，页面上写着为什么。
+    expect(find.text('最多放 2 项，请先移除 1 项再添加'), findsOneWidget);
     await tester.tap(find.text('取快递').last);
     await tester.pump();
     expect(container.read(shellTabsProvider), ['timetable', 'card']);
 
     // 拿掉日程，再加取快递。
     await tester.tap(find.text('日程').last);
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('最多放 2 项，请先移除 1 项再添加'), findsNothing);
     await tester.tap(find.text('取快递').last);
     await tester.pumpAndSettle();
     expect(container.read(shellTabsProvider), ['card', 'app:parcels']);

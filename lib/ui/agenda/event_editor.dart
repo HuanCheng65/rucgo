@@ -12,14 +12,20 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
+import '../../state/form_drafts.dart';
+import '../unsaved.dart';
 import 'agenda_actions.dart';
 import 'agenda_format.dart';
 import 'event_when.dart';
 import 'repeat_sheet.dart';
 
+/// 填了一半的日程，见 [formDraftsProvider]。
+/// [event] 是开始改时的那一条：之后它在别处改过，这份草稿就不能再用，否则一保存把那次修改盖掉。
+typedef EventDraft = ({String title, String place, EventWhen when, RepeatChoice repeat, AgendaEvent? event});
+
 /// 添加或修改自己的日程。
 class EventEditor extends ConsumerStatefulWidget {
-  const EventEditor._({this.event, this.repeat = _once, required this.start, required this.end});
+  const EventEditor._({this.event, this.repeat = _once, required this.start, required this.end, this.draft});
 
   /// 正在改的那条，添加时为 null。
   final AgendaEvent? event;
@@ -29,49 +35,116 @@ class EventEditor extends ConsumerStatefulWidget {
   final DateTime start;
   final DateTime end;
 
+  /// 上次填了一半关掉的，接着填。
+  final EventDraft? draft;
+
   /// 不重复。改成重复时默认放假跳过。
   static const RepeatChoice _once = (rule: null, skipHolidays: true);
 
   /// 在 [day] 添加一条：今天从下一个整点起，别的日子从 9:00 起，一小时。选好了哪一段的用
-  /// [from] 到 [to]。
-  static Future<void> add(BuildContext context, DateTime day, {DateTime? from, DateTime? to}) {
+  /// [from] 到 [to]。上次没存的标题、地点接着用；日子照这次点的，免得记到上次那天去。
+  /// [resume]（提示条上的「继续编辑」）连时间一起照上次的。
+  static Future<void> add(BuildContext context, DateTime day, {DateTime? from, DateTime? to, bool resume = false}) {
     final now = DateTime.now();
     final hour = dateOf(day) == dateOf(now) ? (now.hour < 23 ? now.hour + 1 : 23) : 9;
     final start = from ?? DateTime(day.year, day.month, day.day, hour);
-    return showRucSheet<void>(
-      context: context,
-      builder: (_) => EventEditor._(start: start, end: to ?? start.add(const Duration(hours: 1))),
-    );
+    final end = to ?? start.add(const Duration(hours: 1));
+    return _show(context, null, (draft) {
+      final same = draft != null && from == null && dateOf(draft.when.storedStart) == dateOf(day);
+      final kept = draft == null || resume || same
+          ? draft
+          : (
+              title: draft.title,
+              place: draft.place,
+              when: EventWhen.of(start, end, allDay: false),
+              repeat: _once,
+              event: null,
+            );
+      return EventEditor._(start: start, end: end, draft: kept);
+    });
   }
 
   static Future<void> edit(BuildContext context, AgendaEvent event) {
     final book = ProviderScope.containerOf(context, listen: false).read(agendaBookProvider).value;
-    return showRucSheet<void>(
-      context: context,
-      builder: (_) => EventEditor._(
+    return _show(
+      context,
+      event,
+      (draft) => EventEditor._(
         event: event,
         repeat: (book == null ? null : eventRepeat(book, event)) ?? _once,
         start: event.start,
         end: event.end,
+        draft: draft?.event == null || !_same(draft!.event!, event) ? null : draft,
       ),
     );
   }
+
+  /// 打开面板，关上时填了一半的给一次接着填的机会，见 `ui/unsaved.dart`。
+  static Future<void> _show(
+      BuildContext context, AgendaEvent? event, EventEditor Function(EventDraft? draft) editor) async {
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = L10n.of(context);
+    final drafts = ProviderScope.containerOf(context, listen: false).read(formDraftsProvider);
+    final key = _draftKey(event);
+    final draft = drafts[key] as EventDraft?;
+    await showRucSheet<void>(context: context, builder: (_) => editor(draft));
+    if (!drafts.containsKey(key)) return;
+    offerKeepEditing(messenger, l10n, () {
+      if (!navigator.mounted) return;
+      unawaited(event == null
+          ? add(navigator.context, DateTime.now(), resume: true)
+          : edit(navigator.context, event));
+    });
+  }
+
+  static bool _same(AgendaEvent a, AgendaEvent b) =>
+      a.title == b.title && a.place == b.place && a.start == b.start && a.end == b.end && a.allDay == b.allDay;
+
+  static String _draftKey(AgendaEvent? event) => 'event:${event?.id ?? 'new'}';
 
   @override
   ConsumerState<EventEditor> createState() => _EventEditorState();
 }
 
 class _EventEditorState extends ConsumerState<EventEditor> {
-  late final _title = TextEditingController(text: widget.event?.title ?? '');
-  late final _place = TextEditingController(text: widget.event?.place ?? '');
-  late EventWhen _when =
+  late final _title = TextEditingController(text: widget.draft?.title ?? widget.event?.title ?? '');
+  late final _place = TextEditingController(text: widget.draft?.place ?? widget.event?.place ?? '');
+  late EventWhen _when = widget.draft?.when ??
       EventWhen.of(widget.start, widget.end, allDay: widget.event?.allDay ?? false);
-  late RepeatChoice _repeat = widget.repeat;
+  late RepeatChoice _repeat = widget.draft?.repeat ?? widget.repeat;
+  late final Map<String, Object> _drafts = ref.read(formDraftsProvider);
   bool _saving = false;
+
+  /// 存好了，关上时不留草稿。
+  bool _saved = false;
+
+  /// 上一次没存下来的原因。面板挡着提示条，写在面板里。
+  String? _error;
 
   ByCalendar? get _rule => _repeat.rule as ByCalendar?;
   DateTime get _day => dateOf(_when.storedStart);
   bool get _moved => _day != dateOf(widget.start);
+
+  /// 没保存就关掉：填过的留下，没改动、清空了的不留。只改了时间的新日程不算填过。
+  void _keep() {
+    final title = _title.text.trim(), place = _place.text.trim();
+    final event = widget.event;
+    final changed = event == null
+        ? title.isNotEmpty || place.isNotEmpty
+        : title != event.title ||
+            place != (event.place ?? '') ||
+            _when.storedStart != widget.start ||
+            _when.storedEnd != widget.end ||
+            _when.allDay != event.allDay ||
+            _repeat != widget.repeat;
+    final key = EventEditor._draftKey(event);
+    if (_saved || !changed) {
+      _drafts.remove(key);
+    } else {
+      _drafts[key] = (title: _title.text, place: _place.text, when: _when, repeat: _repeat, event: event);
+    }
+  }
 
   @override
   void dispose() {
@@ -169,8 +242,14 @@ class _EventEditorState extends ConsumerState<EventEditor> {
     FocusManager.instance.primaryFocus?.unfocus();
     final changes = await _changes();
     if (changes == null || !mounted) return;
-    if (changes.isEmpty) return Navigator.of(context).pop();
-    setState(() => _saving = true);
+    if (changes.isEmpty) {
+      _saved = true;
+      return Navigator.of(context).pop();
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
     final done = await changeAgenda(
       context,
       ref,
@@ -180,11 +259,13 @@ class _EventEditorState extends ConsumerState<EventEditor> {
           : result.dropped.isEmpty
               ? l10n.agendaSaved
               : l10n.agendaSavedDropped(result.dropped.length),
+      onFailed: (reason) => _error = reason,
     );
     if (!mounted) return;
     if (done == null) {
       setState(() => _saving = false);
     } else {
+      _saved = true;
       Navigator.of(context).pop();
     }
   }
@@ -203,7 +284,13 @@ class _EventEditorState extends ConsumerState<EventEditor> {
           onChanged: (_) => setState(() {}),
         );
 
-    return RucSheetFrame(
+    return PopScope(
+      // 正在存的时候关掉，存好的那条又会被当成没存的草稿留下。
+      canPop: !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _keep();
+      },
+      child: RucSheetFrame(
       title: widget.event == null ? l10n.agendaAdd : l10n.agendaEdit,
       action: RucButton(
         label: widget.event == null ? l10n.agendaAddDo : l10n.todoSave,
@@ -233,12 +320,15 @@ class _EventEditorState extends ConsumerState<EventEditor> {
             ),
           ],
         ),
-        if (!_when.ordered || never)
+        if (!_when.ordered || never || _error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-            child: Text(_when.ordered ? l10n.repeatNothing : l10n.agendaEndBeforeStart, style: t.rowMeta.copyWith(color: c.brand)),
+            child: Text(
+              !_when.ordered ? l10n.agendaEndBeforeStart : (never ? l10n.repeatNothing : _error!),
+              style: t.rowMeta.copyWith(color: c.brand),
+            ),
           ),
       ],
-    );
+    ));
   }
 }

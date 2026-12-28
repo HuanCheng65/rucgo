@@ -98,14 +98,25 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
       if (!mounted) return;
       final prefill = ref.read(assistantPrefillProvider.notifier).take();
       if (prefill == null) return;
-      if (prefill.text.isNotEmpty || prefill.files.isEmpty) {
-        input.write(prefill.text);
-      } else {
-        // 只带了文件：写到一半的话留着。
-        input.focus.requestFocus();
-      }
+      // 写到一半的话留着，带来的接在后面。
+      append(prefill.text);
       input.files.add(prefill.files, l10n: L10n.of(context), messenger: ScaffoldMessenger.of(context));
     });
+  }
+
+  /// 替用户先写好一段，接在写到一半的后面。
+  void append(String text) => input.append(text);
+
+  Map<String, String> _features(L10n l10n) => {
+        for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level))
+          f.id: f.label(l10n),
+      };
+
+  /// 最后一问没答成，再问一遍。
+  void askAgain() {
+    final l10n = L10n.of(context);
+    scroll.follow();
+    ref.read(chat.notifier).askAgain(features: _features(l10n), mainCampus: l10n.campusMain, l10n: l10n);
   }
 
   /// 把 [text] 连同选好的照片和文件发给这一页的对话。[quoted] 是它回复的那一条。
@@ -114,9 +125,7 @@ mixin ChatPageParts<T extends ConsumerStatefulWidget> on ConsumerState<T>, Ticke
     final l10n = L10n.of(context);
     final files = input.files.take();
     if (files.isNotEmpty) ref.read(attachNoticeProvider.notifier).seen();
-    final features = {
-      for (final f in ref.read(appEntriesProvider).featuresFor(ref.read(accountProvider).value?.current.level)) f.id: f.label(l10n),
-    };
+    final features = _features(l10n);
     final notifier = ref.read(chat.notifier);
     if (edits) {
       unawaited(notifier.edit(text, files: files, features: features, mainCampus: l10n.campusMain, l10n: l10n));

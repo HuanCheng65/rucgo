@@ -71,7 +71,7 @@ class _OldChatPageState extends ConsumerState<OldChatPage> {
             future: _read,
             builder: (context, read) => switch (read) {
               AsyncSnapshot(:final error?) =>
-                RucFailure(error: error, onRetry: () => setState(() => _read = _load())),
+                RucFailure(error: error, onRetry: () => setState(() { _read = _load(); })),
               AsyncSnapshot(data: final chat?) =>
                 PastView(nav: widget.nav, placeKey: _key, found: _found, onSettled: () {}, only: chat),
               AsyncSnapshot(connectionState: ConnectionState.done) => RucMessage(text: l10n.chatHistoryNoMatch),

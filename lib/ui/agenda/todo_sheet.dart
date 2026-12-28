@@ -7,6 +7,7 @@ import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -14,6 +15,7 @@ import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/agenda.dart';
 import '../../state/agenda_book.dart';
+import '../failure.dart';
 import 'agenda_actions.dart';
 import 'agenda_format.dart';
 import 'due_sheet.dart';
@@ -30,6 +32,8 @@ class TodoSheet extends ConsumerStatefulWidget {
     final todo = shown.change?.before as AgendaTodo? ?? shown;
     final title = TextEditingController(text: todo.title);
     final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final l10n = L10n.of(context);
     final settled = await showRucSheet<bool>(context: context, builder: (_) => TodoSheet._(todo: todo, title: title));
     // 关上就存，不另设「保存」。清空了算没改。点了删除、完成、跳过的，改名已经一起做了。
     final text = title.text.trim();
@@ -37,7 +41,11 @@ class TodoSheet extends ConsumerStatefulWidget {
     // 换过重复规则的编号跟着变。
     final now = _latest(container.read(agendaBookProvider).value, todo);
     if (now != null && now.title != text) {
-      await container.read(agendaChangeProvider)([UpdateTodo(now.id, title: text, scope: _renaming(now))]);
+      try {
+        await container.read(agendaChangeProvider)([UpdateTodo(now.id, title: text, scope: _renaming(now))]);
+      } on Object catch (error) {
+        messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
+      }
     }
   }
 
@@ -55,6 +63,16 @@ class TodoSheet extends ConsumerStatefulWidget {
 class _TodoSheetState extends ConsumerState<TodoSheet> {
   late AgendaTodo _todo = widget.todo;
 
+  /// 上一次改截止、重复没存下来的原因。面板挡着提示条，写在面板里。
+  String? _error;
+
+  Future<void> _change(List<AgendaChange> changes) async {
+    if (_error != null) setState(() => _error = null);
+    await changeAgenda(context, ref, changes, onFailed: (reason) {
+      if (mounted) setState(() => _error = reason);
+    });
+  }
+
   AgendaLink? get _course => _todo.about.where((l) => l.to.startsWith(courseId(''))).firstOrNull;
 
   Future<void> _editDue() async {
@@ -62,8 +80,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
     // 重复的只挪这一件，没有「下次课前」：那是「每次课前」的事。
     final picked = await showDueSheet(context, due: _todo.due, course: _todo.repeats ? null : _course);
     if (picked == null || !mounted) return;
-    await changeAgenda(context, ref,
-        [UpdateTodo(_todo.id, due: () => picked.due, scope: _todo.repeats ? EditScope.one : null)]);
+    await _change([UpdateTodo(_todo.id, due: () => picked.due, scope: _todo.repeats ? EditScope.one : null)]);
   }
 
   Future<void> _editRepeat(TodoRepeat? now) async {
@@ -93,7 +110,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
       (final ByCalendar a, final ByCalendar b) => a.until == b.until && b.repeat.sameAs(a.repeat, day),
       _ => false,
     };
-    if (!same) await changeAgenda(context, ref, [RescheduleTodo(_todo.id, rule)]);
+    if (!same) await _change([RescheduleTodo(_todo.id, rule)]);
   }
 
   /// 连同改过的名字一起做，撤销时一起退回。
@@ -153,6 +170,7 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
             child: RucButton(
               label: l10n.todoDelete,
               muted: true,
+              danger: true,
               onPressed: () => _finish(
                   RemoveItem(_todo.id, scope: _todo.repeats ? EditScope.following : null), (_) => l10n.todoDeleted),
             ),
@@ -196,6 +214,11 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
               onTap: () => _finish(SkipTodo(_todo.id), settledText(l10n, _todo, skipped: true)),
             ),
         ]),
+        if (_error case final error?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+            child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
+          ),
         PluginSlot(point: todoDetail, data: shown),
         if (quote != null)
           Padding(

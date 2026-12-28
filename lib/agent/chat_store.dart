@@ -364,16 +364,20 @@ enum ChatKeep {
   final int? days;
 }
 
-/// 删掉超过保存期限的对话（按最后一条记录的时刻算），[except] 那段（正开着的）不删。
-Future<void> pruneChats(ChatStore store, TaskStore tasks, ChatKeep keep, {required DateTime now, String? except}) async {
+/// 超过保存期限的对话（按最后一条记录的时刻算），[except] 那段（正开着的）不算。
+Future<List<String>> expiredChats(ChatStore store, ChatKeep keep, {required DateTime now, String? except}) async {
   final days = keep.days;
-  if (days == null) return;
+  if (days == null) return const [];
   final cutoff = now.subtract(Duration(days: days));
-  await deleteChats(store, tasks, [
+  return [
     for (final c in await store.all())
       if (c.id != except && c.updated.isBefore(cutoff)) c.id,
-  ]);
+  ];
 }
+
+/// 删掉超过保存期限的对话，见 [expiredChats]。
+Future<void> pruneChats(ChatStore store, TaskStore tasks, ChatKeep keep, {required DateTime now, String? except}) async =>
+    deleteChats(store, tasks, await expiredChats(store, keep, now: now, except: except));
 
 /// 删掉 [ids] 这几段，连同只在其中说到过的单独办的事：它们不在别处列出，留着就再也看不到、删不掉。
 /// 正在办的先由 [halt] 停下。

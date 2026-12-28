@@ -39,6 +39,7 @@ import '../../state/chat_log_writer.dart';
 import '../../state/hook_inputs.dart' show realHookInput;
 import '../../state/plugins.dart' show pluginKernelProvider;
 import '../../background/worker.dart' show scheduleMiniAppTimer;
+import '../../net/http_client.dart' show isConnectionDropped, isOffline;
 import '../apps.dart';
 import '../engine.dart';
 import '../../plugins/points.dart' show isPagePoint;
@@ -95,6 +96,12 @@ class BuildStep extends BuildItem {
 /// 一行说明：交付了第几版、出错、停了。
 class BuildNote extends BuildItem {
   BuildNote(this.text, {this.error = false, this.retry = false});
+
+  /// 用户按了停止。
+  BuildNote.stopped() : this(_stopped);
+  static const _stopped = '已停止';
+  bool get isStopped => text == _stopped;
+
   final String text;
   final bool error;
 
@@ -216,6 +223,14 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
   List<WorkStep> todos = const [];
   BuildAsked? asked;
   String? error;
+
+  /// 制作页输入条里写到一半的话、附好的图（data URL）：离开页面也留着，再进来接着写。
+  String draft = '';
+  final pictures = <String>[];
+
+  /// 出错、或用户停了，还没有接着做：给一颗「继续」。
+  bool get halted =>
+      !running && asked == null && (error != null || switch (items.lastOrNull) { BuildNote(:final isStopped) => isStopped, _ => false });
 
   /// 最近交付的版本号；没有交付过为空。
   int? delivered;
@@ -362,7 +377,11 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
     }
     _builder = b;
     return b;
-  }();
+  }().onError<Object>((error, stack) {
+    // 没打开（如还没填 Key）：下次再试一遍，不一直记着这次的错。
+    _opening = null;
+    Error.throwWithStackTrace(error, stack);
+  });
 
   /// 正在做、或最近做过它的 Agent。直接在制作页开始的没有。
   AgentRecord? _agent;
@@ -502,6 +521,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
     notifyListeners();
     try {
       final builder = await _ensure();
+      if (_jobs.modelNow case final now?) builder.session.use(await now(projectName));
       await _auth();
       final first = _thread.history.isEmpty;
       final sent = message ?? text;
@@ -553,7 +573,7 @@ class BuildJob extends ChangeNotifier implements WebGate, RunningAgent {
           case BuildIdle(error: final message, :final stopped):
             if (message != null) error = message;
             stoppedHere = stopped;
-            if (stopped) items.add(BuildNote('已停止'));
+            if (stopped) items.add(BuildNote.stopped());
         }
         notifyListeners();
       }
@@ -867,7 +887,10 @@ class _ReadCaller implements CapabilityCaller {
 /// 进行中与打开过的制作，按项目目录名。App 开着期间一直留着（Remi 的卡、再次打开制作页
 /// 看到的是同一份）。
 class BuildJobs {
-  BuildJobs(this.registry, this.openBuilder, {this.authorization, this.hookInput, this.pages, this.send, this.agentOf});
+  BuildJobs(this.registry, this.openBuilder, {this.modelNow, this.authorization, this.hookInput, this.pages, this.send, this.agentOf});
+
+  /// 此刻设置里的模型，每说一句话取一次。为空一直用打开时的（测试）。
+  final Future<BuildModel> Function(String project)? modelNow;
 
   /// 给上级发消息。为空不发（测试）。
   final Future<MessageReceipt?> Function(AgentMessage message)? send;
@@ -958,25 +981,40 @@ class JobsStarter implements AppBuildStarter {
 }
 
 /// 给用户看的错误文字：自己抛的 [StateError]（如没填 API Key）只取说明，不带「Bad state:」。
-String buildErrorText(Object error) => error is StateError ? error.message : '$error';
+String buildErrorText(Object error) => switch (error) {
+  StateError(:final message) => message,
+  _ when isOffline(error) => '无法连接，请检查网络后重试',
+  _ when isConnectionDropped(error) => '连接中断，请重试',
+  _ => '$error',
+};
 
 final buildJobsProvider = Provider<BuildJobs>((ref) {
-  final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), (project, appId, thread) async {
-    final config = await ref.read(assistantConfigProvider.future);
-    if (config.llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › 模型」里填写模型服务的 API Key');
+  Future<BuildModel> modelNow(String project) async {
+    final llm = (await ref.read(assistantConfigProvider.future)).llm;
+    if (llm.apiKey.trim().isEmpty) throw StateError('请先在「设置 › 模型」里填写模型服务的 API Key');
+    return (
+      model: ref.read(chatModelFactoryProvider)(llm.forUse(ModelUseKind.build, project)),
+      window: () => ref.read(modelWindowsProvider).of(llm),
+      withReasoning: llm.echoesReasoning,
+      images: ref.read(imageInputStoreProvider).support(llm),
+    );
+  }
+
+  final jobs = BuildJobs(ref.watch(capabilityRegistryProvider), modelNow: modelNow, (project, appId, thread) async {
+    final now = await modelNow(project.id);
     return AppBuilder.open(
       thread: thread,
       kernel: ref.read(pluginKernelProvider),
       assets: rootBundle,
       project: project,
       registry: ref.read(capabilityRegistryProvider),
-      model: ref.read(chatModelFactoryProvider)(config.llm.forUse(ModelUseKind.build, project.id)),
+      model: now.model,
       appId: appId,
       apps: {for (final app in allMiniApps) app.id: await miniAppExports(app)},
       sources: [for (final m in await UserApps.sourceMounts()) if (m.at != '/apps/$appId') m],
-      window: () => ref.read(modelWindowsProvider).of(config.llm),
-      withReasoning: config.llm.echoesReasoning,
-      images: ref.read(imageInputStoreProvider).support(config.llm),
+      window: now.window,
+      withReasoning: now.withReasoning,
+      images: now.images,
     );
   }, hookInput: (service) => realHookInput(ref.container, service), pages: (kernel) => pageTrialContainer(ref.container, kernel), send: (message) => ref.read(agentsProvider).send(message), agentOf: (project) => ref.read(agentsProvider).latest(buildKind, project), authorization: (record) async {
     final llm = (await ref.read(assistantConfigProvider.future)).llm.forUse(ModelUseKind.build);

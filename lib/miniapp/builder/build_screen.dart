@@ -80,7 +80,7 @@ class BuildScreen extends ConsumerStatefulWidget {
 }
 
 class _BuildScreenState extends ConsumerState<BuildScreen> {
-  final _input = TextEditingController();
+  late final _input = TextEditingController(text: job.draft);
   final _focus = FocusNode();
   final _scroll = ScrollController();
   bool _code = false;
@@ -93,8 +93,8 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   int _seenPreview = 0;
   bool _installing = false;
 
-  /// 输入条上附的图（data URL），发出去就清空。
-  final _pictures = <String>[];
+  /// 输入条上附的图，发出去就清空。
+  List<String> get _pictures => job.pictures;
   static const _maxPictures = 4;
 
   BuildJob get job => widget.job;
@@ -116,6 +116,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
   void dispose() {
     job.watchers--;
     job.removeListener(_changed);
+    job.draft = _input.text;
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -179,11 +180,19 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final config = await ref.read(assistantConfigProvider.future);
     if (ref.read(imageInputStoreProvider).of(config.llm) == ImageInput.unsupported) {
-      messenger.showRucSnackBar('当前模型看不了图片，可以在「设置 › 模型」里更换');
+      if (!mounted) return;
+      messenger.showRucSnackBar(
+        '当前模型不支持图片',
+        action: SnackBarAction(label: '更换模型', onPressed: () => mounted ? unawaited(ModelSettingsPage.open(context)) : null),
+      );
       return;
     }
+    if (!mounted) return;
     final room = _maxPictures - _pictures.length;
-    if (room <= 0) return;
+    if (room <= 0) {
+      messenger.showRucSnackBar(L10n.of(context).attachLimit(_maxPictures), replace: true);
+      return;
+    }
     final List<XFile> picked;
     try {
       picked = await ImagePicker().pickMultiImage(maxWidth: 1568, maxHeight: 1568, imageQuality: 85, limit: room);
@@ -336,7 +345,7 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
                   onSend: _send,
                   onStop: job.stop,
                   pictures: _pictures,
-                  onPick: _pictures.length < _maxPictures ? () => unawaited(_pickPictures()) : null,
+                  onPick: () => unawaited(_pickPictures()),
                   onRemove: (i) => setState(() => _pictures.removeAt(i)),
                 ),
             ],
@@ -406,6 +415,11 @@ class _BuildScreenState extends ConsumerState<BuildScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: Gap.m),
             child: Text(e, style: t.rowMeta.copyWith(color: c.warning)),
+          ),
+        if (job.halted)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _OptionChip(label: '继续', onTap: () => unawaited(job.send('继续'))),
           ),
         if (asked != null && !job.running) ...[
           Text(asked.question, style: t.body.copyWith(height: 1.6)),

@@ -1,9 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/state/repair.dart';
@@ -16,7 +21,12 @@ import 'package:rucgo/ui/repair/repair_detail_page.dart';
 import 'package:rucgo/ui/repair/repair_form_page.dart';
 import 'package:rucgo/ui/repair/repair_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/link.dart';
+// ignore: depend_on_referenced_packages
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 import 'support/fills.dart';
+import 'support/sign_in.dart';
 
 /// 报修几页用脱敏样本走一遍：报修页、表单的校验与提交、草稿、详情。不连学校。
 
@@ -67,10 +77,28 @@ class _Repo implements RepairRepository {
   }
 
   @override
-  Future<String> upload(String path, String name) async => 'stored-$name';
+  Future<String> upload(String path, String name) async {
+    await uploading?.future;
+    return 'stored-$name';
+  }
+
+  /// 给了就等它完成才算传完。
+  Completer<void>? uploading;
+
+  /// 头一次提交登录过期。
+  bool expired = false;
+
+  /// 登录多少次都还说过期。
+  bool alwaysExpired = false;
+  final signIn = SignInDone();
 
   @override
   Future<void> submit(RepairKind kind, Map<String, Object> body) async {
+    if (expired) {
+      expired = alwaysExpired;
+      signIn.expect = signIn.count == 0;
+      throw SessionExpired(portalSystem, Uri(), Uri());
+    }
     if (submitError case final e?) throw e;
     submitted.add(body);
   }
@@ -78,6 +106,40 @@ class _Repo implements RepairRepository {
   @override
   Future<File> photo(String stored) async => throw const FileSystemException('样本里没有照片');
 }
+
+/// 相册的替身：总选到同一张。
+class _Gallery extends ImagePickerPlatform {
+  @override
+  Future<XFile?> getImageFromSource({required ImageSource source, ImagePickerOptions options = const ImagePickerOptions()}) async =>
+      _Photo();
+}
+
+/// 不碰磁盘的一张照片。
+class _Photo extends XFile {
+  _Photo() : super('没有这张.jpg', name: '没有这张.jpg');
+
+  @override
+  String get name => '没有这张.jpg';
+
+  @override
+  Future<int> length() async => 1;
+}
+
+class _Dialer extends UrlLauncherPlatform {
+  final urls = <String>[];
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    urls.add(url);
+    return true;
+  }
+}
+
+const _filledDraft =
+    '{"281":{"text":{"field_u9pw":"有线网络","field_q189":"明德主楼","field_xgtd":"断线"},"photos":{}}}';
 
 class _Prefs implements SharedPreferencesWithCache {
   final values = <String, String>{};
@@ -128,6 +190,7 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo, {_Prefs? prefs,
       localizationsDelegates: L10n.localizationsDelegates,
       supportedLocales: L10n.supportedLocales,
       builder: fillsHost,
+      navigatorObservers: [repo.signIn],
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
       home: page,
@@ -175,8 +238,6 @@ void main() {
     expect(find.text('故障类型'), findsOneWidget);
     expect(find.text('请注明楼名、楼层及房间号，如明德商学楼-2层-201。'), findsOneWidget);
     expect(find.text('学工号'), findsNothing);
-    // 报修还没用真实账号提交过：提交键上方写明测试中。
-    expect(find.text('测试中，提交前请核对'), findsOneWidget);
     // 地点建议：电费里绑的宿舍。
     expect(find.text('知行1号楼 532'), findsOneWidget);
 
@@ -197,7 +258,7 @@ void main() {
 
     await tester.tap(find.text('提交报修'));
     await tester.pumpAndSettle();
-    expect(find.text('提交后由信息技术中心受理，不能撤回。处理进度会在「我的报修」里更新。'), findsOneWidget);
+    expect(find.text('请核对填写的内容。提交后由信息技术中心受理，不能撤回。处理进度会在「我的报修」里更新。'), findsOneWidget);
     await tester.tap(find.text('提交报修').last);
     await tester.pumpAndSettle();
 
@@ -296,5 +357,102 @@ void main() {
       settle: false,
     );
     await expectFills(tester, 'repair');
+  });
+
+  testWidgets('照片还在传就按提交：说明在等什么，传完自己消失', (tester) async {
+    ImagePickerPlatform.instance = _Gallery();
+    final repo = _Repo()..uploading = Completer();
+    final prefs = _Prefs()..values[RepairKeys.drafts] = _filledDraft;
+    await _show(tester, const RepairFormPage(kind: RepairKind.network), repo, prefs: prefs);
+    final add = find.byIcon(Icons.photo_camera_outlined).first;
+    await tester.scrollUntilVisible(add, 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从相册选择'));
+    await _settle(tester);
+    await tester.tap(find.text('提交报修'));
+    await _settle(tester);
+    expect(find.text('正在上传照片，完成后可提交'), findsOneWidget);
+    expect(repo.submitted, isEmpty);
+
+    repo.uploading!.complete();
+    await _settle(tester);
+    expect(find.text('正在上传照片，完成后可提交'), findsNothing);
+  });
+
+  testWidgets('确认提交后登录过期：登录回来接着交，不再问一遍', (tester) async {
+    final repo = _Repo()..expired = true;
+    final prefs = _Prefs()..values[RepairKeys.drafts] = _filledDraft;
+    await _show(tester, const RepairFormPage(kind: RepairKind.network), repo, prefs: prefs);
+    await tester.tap(find.text('提交报修'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交报修').last);
+    await tester.pumpAndSettle();
+    expect(repo.signIn.count, 1);
+    expect(repo.submitted, hasLength(1));
+    expect(prefs.values[RepairKeys.drafts], '{}');
+  });
+
+  testWidgets('故障时间一点就填现在', (tester) async {
+    await _show(tester, const RepairFormPage(kind: RepairKind.card), _Repo());
+    await tester.scrollUntilVisible(find.text('现在'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text('现在'));
+    await tester.pumpAndSettle();
+    expect(find.text('现在'), findsNothing);
+  });
+
+  testWidgets('草稿长按删除，可以撤销；服务电话一点就拨', (tester) async {
+    final dialer = _Dialer();
+    UrlLauncherPlatform.instance = dialer;
+    final prefs = _Prefs()..values[RepairKeys.drafts] = _filledDraft;
+    await _show(tester, const RepairPage(), _Repo(), prefs: prefs);
+    await tester.scrollUntilVisible(find.text('草稿'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.longPress(find.text('草稿'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除草稿'));
+    await tester.pumpAndSettle();
+    expect(find.text('已删除草稿'), findsOneWidget);
+    expect(prefs.values[RepairKeys.drafts], '{}');
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(prefs.values[RepairKeys.drafts], contains('明德主楼'));
+
+    final hotline = find.textContaining('6251 6251');
+    await tester.scrollUntilVisible(hotline, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(hotline);
+    await tester.pumpAndSettle();
+    expect(dialer.urls, ['tel:62516251']);
+  });
+
+  testWidgets('登录一直过期：只登录一次；没等到回应：指去我的报修核对，草稿还在', (tester) async {
+    final repo = _Repo()
+      ..expired = true
+      ..alwaysExpired = true;
+    final prefs = _Prefs()..values[RepairKeys.drafts] = _filledDraft;
+    await _show(tester, const RepairFormPage(kind: RepairKind.network), repo, prefs: prefs);
+    Future<void> submit() async {
+      await tester.tap(find.text('提交报修'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('提交报修').last);
+      await tester.pumpAndSettle();
+    }
+
+    await submit();
+    expect(repo.signIn.count, 1);
+    expect(find.text('未能提交报修'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+
+    repo
+      ..expired = false
+      ..submitError = noReply();
+    await submit();
+    expect(find.text('未收到提交结果'), findsOneWidget);
+    await tester.tap(find.text('查看我的报修'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RepairPage), findsOneWidget);
+    expect(prefs.values[RepairKeys.drafts], contains('明德主楼'));
   });
 }

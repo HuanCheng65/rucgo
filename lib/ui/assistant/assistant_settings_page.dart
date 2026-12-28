@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/chat_store.dart' show ChatKeep;
 import '../../agent/llm_client.dart';
+import '../../design/dialogs.dart';
 import '../../design/menu.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -68,6 +70,27 @@ class _Groups extends ConsumerWidget {
 
   final AssistantConfig config;
 
+  /// 改保存期限。会马上删掉对话的先确认，写明删几段。
+  static Future<void> _setKeep(
+      BuildContext context, ChatHistorySettingsNotifier settings, ChatKeep current, ChatKeep keep) async {
+    if (keep == current) return;
+    final l10n = L10n.of(context);
+    final count = await settings.expiring(keep);
+    if (!context.mounted) return;
+    if (count > 0 &&
+        !await showRucConfirm(
+          context,
+          title: l10n.chatKeepChange,
+          body: l10n.chatKeepChangeBody(keep.days!, count),
+          confirm: l10n.chatKeepChangeConfirm,
+          dismiss: l10n.actionCancel,
+          destructive: true,
+        )) {
+      return;
+    }
+    await settings.setKeep(keep);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
@@ -95,30 +118,38 @@ class _Groups extends ConsumerWidget {
           label: l10n.chatSettingsGroup,
           footer: l10n.chatSettingsNote,
           children: [
-            SettingsSwitchTile(
-              title: l10n.chatSettingsSave,
-              value: chats.save,
-              onChanged: (on) => ref.read(chatHistorySettingsProvider.notifier).setSave(on),
-            ),
-            RucMenu(
-              header: l10n.chatSettingsKeep,
-              semanticLabel: l10n.chatSettingsKeep,
-              groups: [
-                [
-                  for (final keep in ChatKeep.values)
-                    RucMenuItem(
-                      label: chatKeepName(l10n, keep),
-                      selected: chats.keep == keep,
-                      onTap: () => ref.read(chatHistorySettingsProvider.notifier).setKeep(keep),
+            Column(
+              children: [
+                SettingsSwitchTile(
+                  title: l10n.chatSettingsSave,
+                  value: chats.save,
+                  onChanged: (on) => ref.read(chatHistorySettingsProvider.notifier).setSave(on),
+                ),
+                // 不再保存时收起。与上面一行放在一起：收起以后分组末尾的圆角还在。
+                RucExpand(
+                  open: chats.save,
+                  builder: (context) => RucMenu(
+                    header: l10n.chatSettingsKeep,
+                    semanticLabel: l10n.chatSettingsKeep,
+                    groups: [
+                      [
+                        for (final keep in ChatKeep.values)
+                          RucMenuItem(
+                            label: chatKeepName(l10n, keep),
+                            selected: chats.keep == keep,
+                            onTap: () => _setKeep(context, ref.read(chatHistorySettingsProvider.notifier), chats.keep, keep),
+                          ),
+                      ],
+                    ],
+                    triggerBuilder: (context, toggle) => SettingsTile(
+                      title: l10n.chatSettingsKeep,
+                      value: chatKeepName(l10n, chats.keep),
+                      popup: true,
+                      onTap: toggle,
                     ),
-                ],
+                  ),
+                ),
               ],
-              triggerBuilder: (context, toggle) => SettingsTile(
-                title: l10n.chatSettingsKeep,
-                value: chatKeepName(l10n, chats.keep),
-                popup: true,
-                onTap: toggle,
-              ),
             ),
           ],
         ),

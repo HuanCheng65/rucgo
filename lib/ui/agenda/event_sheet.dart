@@ -7,7 +7,6 @@ import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
-import '../../design/dialogs.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -36,19 +35,10 @@ class EventSheet extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final l10n = L10n.of(context);
     EditScope? scope;
+    // 只有一次的直接删，提示条上能撤销；重复的要问是哪几次。
     if (event.repeats) {
       scope = await showScopeSheet(context, title: l10n.repeatDeleteTitle, day: event.start);
       if (scope == null) return;
-    } else {
-      final ok = await showRucConfirm(
-        context,
-        title: l10n.agendaDelete,
-        body: l10n.agendaDeleteBody(event.title),
-        confirm: l10n.todoDelete,
-        dismiss: l10n.actionCancel,
-        destructive: true,
-      );
-      if (!ok) return;
     }
     if (!context.mounted) return;
     unawaited(changeAgenda(context, ref, [RemoveItem(event.id, scope: scope)], said: l10n.todoDeleted));
@@ -115,7 +105,7 @@ class EventSheet extends ConsumerWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: RucButton(label: l10n.todoDelete, muted: true, onPressed: () => _delete(context, ref)),
+                  child: RucButton(label: l10n.todoDelete, muted: true, danger: true, onPressed: () => _delete(context, ref)),
                 ),
                 const SizedBox(width: Gap.s),
                 Expanded(

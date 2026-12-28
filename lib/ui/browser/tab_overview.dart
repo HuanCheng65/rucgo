@@ -5,6 +5,7 @@ import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
+import 'browser.dart';
 import 'browser_toolbar.dart';
 import 'tabs.dart';
 
@@ -60,7 +61,7 @@ class _TabOverviewState extends State<TabOverview>
 
   void _close(BrowserTab tab) {
     if (widget.browser.tabs.length == 1) return widget.onCloseLast();
-    widget.browser.close(tab);
+    closeTabs(ScaffoldMessenger.of(context), L10n.of(context), widget.browser, [tab]);
   }
 
   @override

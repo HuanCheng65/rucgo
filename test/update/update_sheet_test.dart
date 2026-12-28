@@ -50,6 +50,8 @@ void main() {
         home: Scaffold(
           body: Consumer(builder: (context, ref, _) {
             ref.watch(updateProvider);
+            // 外壳里就是这样听的。
+            ref.listen(updateProvider, (previous, next) => sayDownloaded(context, ref, previous, next));
             return Center(
               child: TextButton(
                 onPressed: () => showUpdateSheet(context),
@@ -113,7 +115,7 @@ void main() {
     expect(find.text('新增应用内检查更新'), findsNothing);
   });
 
-  testWidgets('下载中：按钮变成进度，没有稍后，拖不走；下完交给安装器并关上', (tester) async {
+  testWidgets('下载中：按钮变成进度，没有稍后；面板开着下完就交给安装器并关上', (tester) async {
     await host(tester);
     await open(tester);
     channel.gate = Completer();
@@ -132,14 +134,6 @@ void main() {
     expect(find.text('稍后'), findsNothing);
     expect(find.text('下载并安装'), findsNothing);
 
-    // 往下拖、按返回都关不掉。
-    await tester.drag(find.text('新增应用内检查更新'), const Offset(0, 500));
-    await tester.pumpAndSettle();
-    expect(find.text('取消下载'), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('取消下载'), findsOneWidget);
-
     await tester.runAsync(() async {
       channel.gate!.complete();
       await running;
@@ -149,6 +143,56 @@ void main() {
     expect(installer.installed, hasLength(1));
     expect(installer.installed.single.readAsBytesSync(), fakeApk);
     expect(find.text('新增应用内检查更新'), findsNothing);
+  });
+
+  /// 开始下载，停在半路，把面板收起来。
+  Future<({Future<void> done})> collapse(WidgetTester tester) async {
+    await host(tester);
+    await open(tester);
+    channel.gate = Completer();
+    late Future<void> running;
+    await tester.runAsync(() async {
+      running = container.read(updateProvider.notifier).download();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('取消下载'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('取消下载'), findsNothing);
+    expect(state(), isA<UpdateDownloading>());
+    return (done: running);
+  }
+
+  testWidgets('下载中收起面板：接着下，下好了说一声，点「安装」才打开安装器', (tester) async {
+    final (done: running) = await collapse(tester);
+    await tester.runAsync(() async {
+      channel.gate!.complete();
+      await running;
+    });
+    await tester.pumpAndSettle();
+    expect(installer.installed, isEmpty);
+    expect(find.text('新版本已下载'), findsOneWidget);
+
+    await tester.tap(find.text('安装'));
+    await tester.pumpAndSettle();
+    expect(installer.installed, hasLength(1));
+    expect(find.text('新增应用内检查更新'), findsNothing);
+  });
+
+  testWidgets('收起以后下载出错：提示条说原因，点「重试」接着下', (tester) async {
+    final (done: running) = await collapse(tester);
+    channel.fail = (o) => DioException.connectionError(requestOptions: o, reason: 'Failed host lookup');
+    // 下到一半断了：取消这一次，按没网重来。
+    await tester.runAsync(() async {
+      container.read(updateProvider.notifier).cancelDownload();
+      await running;
+      await container.read(updateProvider.notifier).download();
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('无法连接更新服务器，请检查网络后重试。'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
   });
 
   testWidgets('取消下载回到有新版本，不留半截文件', (tester) async {
@@ -264,7 +308,7 @@ void main() {
     await download(tester);
 
     expect(find.text('允许安装应用'), findsOneWidget);
-    await tester.tap(find.text('去设置'));
+    await tester.tap(find.text('前往系统设置'));
     await tester.pumpAndSettle();
     // 确认框是下载那一段（真的异步里）弹出来的，点完以后的那一步也在那边接着走。
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));

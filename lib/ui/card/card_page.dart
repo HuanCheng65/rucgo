@@ -352,6 +352,8 @@ class _PowerTile extends StatelessWidget {
                 ],
               ),
               switch (power) {
+                AsyncValue(error: SessionExpired(), isLoading: false) =>
+                  Text(l10n.cardSignInToSee, style: t.heading),
                 AsyncValue(hasError: true, isLoading: false) => Icon(
                     Icons.error_outline_rounded,
                     color: c.textSecondary,

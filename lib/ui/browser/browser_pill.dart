@@ -10,7 +10,7 @@ import '../../l10n/l10n.dart';
 import 'browser.dart';
 
 /// 浏览器收起以后浮在应用界面上的胶囊：当前标签页的标题与域名、标签页数、关闭全部。
-/// 点它回到浏览器，页面原样还在。
+/// 点它回到浏览器，页面原样还在。× 就在旁边，容易误碰，关掉以后几秒内能撤销。
 ///
 /// 只在应用外壳是最上面一页时出现：压在面板、对话框、二级页上会挡住它们的按钮。
 class BrowserPill extends ConsumerWidget {
@@ -43,7 +43,12 @@ class BrowserPill extends ConsumerWidget {
                       host: tab.url.host,
                       count: browser.tabs.length,
                       onTap: () => returnToBrowser(context, browser),
-                      onCloseAll: browser.closeAll,
+                      onCloseAll: () => closeTabs(
+                        ScaffoldMessenger.of(context),
+                        L10n.of(context),
+                        browser,
+                        browser.tabs,
+                      ),
                     ),
             ),
           ),

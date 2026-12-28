@@ -473,34 +473,57 @@ class AssistantChat extends Notifier<ChatState> {
     required L10n l10n,
   }) async {
     final log = _log;
+    final asked = state.turns.whereType<UserTurn>().lastOrNull;
+    if (asked == null) return;
+    final UserTurn(text: before, :sent, :quoted) = asked;
+    // 没有改动：正在答的接着答。
+    if (files.isEmpty && (text.trim().isEmpty && sent == null || text.trim() == before)) return;
     if (state.busy) {
       final done = _done = Completer<void>();
       stop();
       await done.future;
       if (!identical(log, _log)) return;
     }
-    final at = state.turns.lastIndexWhere((t) => t is UserTurn);
-    if (at < 0) return;
-    final UserTurn(text: before, :sent, :quoted) = state.turns[at] as UserTurn;
-    if (files.isEmpty && (text.trim().isEmpty && sent == null || text.trim() == before)) return;
-    final acted = state.turns.skip(at + 1).whereType<ReplyTurn>().any(
-          (r) => r.trace.any((i) => i is ActionItem || i is StepView && i.writes),
-        );
-    final rewound = acted ? null : _log.rewind(_now());
-    if (rewound != null) {
-      _add(rewound);
-      _told = _toldBefore ?? _told;
-      // 核对记录里也有那一句，重新建。
-      _thread.auth = null;
-      _earlier.clear();
-    }
+    final rewound = _rewind();
     _l10n = l10n;
     _send(
       text,
       files: files,
       kept: sent,
       quoted: quoted,
-      edited: rewound == null ? before : null,
+      edited: rewound ? null : before,
+      features: features,
+      mainCampus: mainCampus,
+    );
+  }
+
+  /// 退到用户最后说的那一句之前。办过事的、退不回去的不退，交回假。
+  bool _rewind() {
+    final at = state.turns.lastIndexWhere((t) => t is UserTurn);
+    final acted = state.turns.skip(at + 1).whereType<ReplyTurn>().any(
+          (r) => r.trace.any((i) => i is ActionItem || i is StepView && i.writes),
+        );
+    final rewound = acted ? null : _log.rewind(_now());
+    if (rewound == null) return false;
+    _add(rewound);
+    _told = _toldBefore ?? _told;
+    // 核对记录里也有那一句，重新建。
+    _thread.auth = null;
+    _earlier.clear();
+    return true;
+  }
+
+  /// 没答成的那一句再问一遍。途中已经办过事的不从头来，免得办两遍：对它说「继续」。
+  void askAgain({required Map<String, String> features, required String mainCampus, required L10n l10n}) {
+    if (state.busy) return;
+    final asked = state.turns.whereType<UserTurn>().lastOrNull;
+    if (asked == null) return;
+    final rewound = _rewind();
+    _l10n = l10n;
+    _send(
+      rewound ? asked.text : l10n.jobContinue,
+      kept: rewound ? asked.sent : null,
+      quoted: rewound ? asked.quoted : null,
       features: features,
       mainCampus: mainCampus,
     );

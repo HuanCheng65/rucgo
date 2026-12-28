@@ -21,7 +21,9 @@ import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
 import '../../plugins/reminder_services.dart' show reminderPluginPrefix;
 import '../../state/reminders.dart';
+import '../../state/today_tiles.dart';
 import '../card/card_format.dart';
+import '../today/tiles/tile_options.dart';
 import 'plugin_settings.dart';
 import 'settings_widgets.dart';
 
@@ -123,20 +125,32 @@ class RemindersPage extends ConsumerWidget {
       return kind == focus ? SettingsSpotlight(child: tile) : tile;
     }
 
-    Widget threshold(ReminderKind kind, String title, String? below) {
+    // 磁贴上选了「关闭提醒」，开关开着也不会响：照实画成关。在这里打开时，阈值换回默认的。
+    Future<void> toggleThreshold(ReminderKind kind, String tile, TileChoice option, bool off, bool on) async {
+      if (on && off) {
+        final configs = ref.read(tileConfigProvider.notifier);
+        for (final slot in ref.read(todayTilesProvider)) {
+          if (slot.members.contains(tile)) await configs.set(slot.key, tile, option.id, option.initial);
+        }
+      }
+      await toggle(kind, on);
+    }
+
+    Widget threshold(ReminderKind kind, String title, String tile, TileChoice option, String? below) {
       if (taken(kind, title) case final row?) return row;
-      final on = choices.on[kind]!;
+      final on = choices.on[kind]! && below != null;
       final c = context.colors;
       return SettingsTile(
         title: title,
-        onTap: () => toggle(kind, !on),
+        onTap: () => toggleThreshold(kind, tile, option, below == null, !on),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(below ?? l10n.tileOptNoAlert,
-                style: context.type.rowMeta.copyWith(color: c.textSecondary)),
-            const SizedBox(width: Gap.s),
-            RucSwitch(value: on, onChanged: (v) => toggle(kind, v)),
+            if (below != null) ...[
+              Text(below, style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+              const SizedBox(width: Gap.s),
+            ],
+            RucSwitch(value: on, onChanged: (v) => toggleThreshold(kind, tile, option, below == null, v)),
           ],
         ),
       );
@@ -183,9 +197,9 @@ class RemindersPage extends ConsumerWidget {
                 label: l10n.reminderChangeLabel,
                 footer: l10n.reminderThresholdFooter,
                 children: [
-                  threshold(ReminderKind.balance, l10n.reminderBalance,
+                  threshold(ReminderKind.balance, l10n.reminderBalance, 'balance', balanceAlertOption,
                       switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
-                  threshold(ReminderKind.power, l10n.reminderPower,
+                  threshold(ReminderKind.power, l10n.reminderPower, 'power', powerAlertOption,
                       switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
                 ],
               ),

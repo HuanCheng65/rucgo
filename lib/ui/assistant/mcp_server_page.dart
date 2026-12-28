@@ -9,7 +9,9 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/mcp.dart';
+import '../failure.dart' show errorReason;
 import '../settings/settings_widgets.dart';
+import '../unsaved.dart';
 import 'assistant_model_page.dart' show SettingsInputRow;
 
 sealed class _Test {
@@ -32,21 +34,25 @@ class _TestIncomplete extends _Test {
 
 /// Remi › 外部工具里的一个 MCP 服务：名称、地址、令牌、启用，连上后逐个开关工具。
 ///
-/// 新加的服务在填好地址、离开这一页或测试连接时存下。只接远程服务（https 地址）。
+/// 新加的服务在填好地址、离开这一页或测试连接时存下，地址或令牌填好就连一次。只接远程
+/// 服务（https 地址）。
 class McpServerPage extends ConsumerStatefulWidget {
-  const McpServerPage({super.key, this.initial});
+  const McpServerPage({super.key, this.initial, this.kept});
 
   /// 为空是新加。
   final McpServer? initial;
+
+  /// 上次新加时填了一半的，没有地址就没存下。
+  final ({String name, String token})? kept;
 
   @override
   ConsumerState<McpServerPage> createState() => _McpServerPageState();
 }
 
 class _McpServerPageState extends ConsumerState<McpServerPage> {
-  late final _name = TextEditingController(text: widget.initial?.name ?? '');
+  late final _name = TextEditingController(text: widget.initial?.name ?? widget.kept?.name ?? '');
   late final _url = TextEditingController(text: widget.initial?.url ?? '');
-  late final _token = TextEditingController(text: widget.initial?.token ?? '');
+  late final _token = TextEditingController(text: widget.initial?.token ?? widget.kept?.token ?? '');
   late McpServer? _server = widget.initial;
   late final _notifier = ref.read(mcpServersProvider.notifier);
   late final _hub = ref.read(mcpHubProvider);
@@ -56,10 +62,37 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
   bool _deleted = false;
   _Test? _result;
 
+  /// 上一次去连用的地址与令牌：没改就不重连。进来时的那组由 [_loadTools] 取。
+  late (String, String) _tried = _connection;
+
+  (String, String) get _connection => (tidyMcpUrl(_url.text), _token.text.trim());
+
   @override
   void initState() {
     super.initState();
     _notifier;
+    _tried;
+    if (widget.initial case final server? when _tools == null && server.enabled) _loadTools(server);
+  }
+
+  /// 这次打开应用还没连过它：取一遍工具，开关才摆得出来。连不上不提示，「测试连接」会说原因。
+  Future<void> _loadTools(McpServer server) async {
+    try {
+      final tools = await _hub.tools(server);
+      if (mounted) setState(() => _tools ??= tools);
+    } on Object {
+      return;
+    }
+  }
+
+  /// 地址或令牌改完：存下，换了就连一次。
+  void _connectionEdited() {
+    if (!mounted) return;
+    final url = tidyMcpUrl(_url.text);
+    if (url != _url.text) _url.text = url;
+    setState(_save);
+    if (url.isEmpty || _connection == _tried || _testing) return;
+    _test();
   }
 
   @override
@@ -73,7 +106,7 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
 
   /// 地址填了才存。名字没填用地址的主机名。
   McpServer? _save() {
-    final url = _url.text.trim();
+    final url = tidyMcpUrl(_url.text);
     if (url.isEmpty) return _server;
     final host = Uri.tryParse(url)?.host ?? url;
     final name = _name.text.trim().isEmpty ? host : _name.text.trim();
@@ -107,6 +140,7 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
   }
 
   Future<void> _test() async {
+    final tried = _tried = _connection;
     final server = _save();
     if (server == null) {
       setState(() => _result = const _TestIncomplete());
@@ -124,13 +158,30 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
     } on McpFailure catch (error) {
       result = _TestFailed(error.message);
     } on Object catch (error) {
-      result = _TestFailed('$error');
+      if (!mounted) return;
+      result = _TestFailed(errorReason(L10n.of(context), error));
     }
     if (!mounted) return;
+    if (tried != _connection) {
+      // 连的途中又改了：结果说的是原来那组，不显示，照新的再连。
+      setState(() => _testing = false);
+      return _connectionEdited();
+    }
     setState(() {
       _testing = false;
       _result = result;
       if (tools != null) _tools = tools;
+    });
+  }
+
+  /// 填了名称或令牌、没填地址就离开：没有地址存不了，留着让人接着填。
+  void _left(bool didPop, Object? _) {
+    final kept = (name: _name.text.trim(), token: _token.text.trim());
+    if (!didPop || _deleted || _server != null || _url.text.trim().isNotEmpty) return;
+    if (kept.name.isEmpty && kept.token.isEmpty) return;
+    final nav = Navigator.of(context);
+    offerKeepEditing(ScaffoldMessenger.of(context), L10n.of(context), () {
+      if (nav.mounted) nav.push(MaterialPageRoute<void>(builder: (_) => McpServerPage(kept: kept)));
     });
   }
 
@@ -184,8 +235,10 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
     final result = _result;
     final server = _server;
     final tools = _tools;
-    return Scaffold(
-      body: RucPage(
+    return PopScope(
+      onPopInvokedWithResult: _left,
+      child: Scaffold(
+        body: RucPage(
         title: widget.initial?.name ?? l10n.mcpAdd,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         bottomBar: Padding(
@@ -230,14 +283,14 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
                 controller: _url,
                 keyboard: TextInputType.url,
                 onChanged: () => setState(() => _result = null),
-                onDone: () => setState(_save),
+                onDone: _connectionEdited,
               ),
               SettingsInputRow(
                 label: l10n.mcpToken,
                 controller: _token,
                 obscure: !_showToken,
                 onChanged: () => setState(() => _result = null),
-                onDone: () => setState(_save),
+                onDone: _connectionEdited,
                 trailing: IconButton(
                   tooltip: _showToken ? l10n.assistantSettingsHideKey : l10n.assistantSettingsShowKey,
                   onPressed: () => setState(() => _showToken = !_showToken),
@@ -279,11 +332,9 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
               ],
             ),
           if (server != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.xl, pageInset, 0),
-              child: RucButton(label: l10n.mcpDelete, onPressed: _delete),
-            ),
+            SettingsGroup(children: [SettingsTile(title: l10n.mcpDelete, destructive: true, onTap: _delete)]),
         ],
+      ),
       ),
     );
   }

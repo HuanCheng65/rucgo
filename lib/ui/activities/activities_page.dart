@@ -129,7 +129,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
             ..invalidate(scoreBreakdownProvider)
             ..invalidate(activityHistoryProvider)
             ..invalidate(upcomingActivitiesProvider);
-          await ref.read(upcomingActivitiesProvider.future);
+          await ref.read(upcomingActivitiesProvider.future).then((_) {}, onError: (Object _) {});
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         // 类别胶囊不吸顶：吸顶行只能排在全部正文之前，而这一页先要放大卡与磁贴。
@@ -178,7 +178,7 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (shown.isEmpty)
-                    RucMessage(text: all.isEmpty ? l10n.activitiesEmpty : l10n.activitiesFilteredEmpty)
+                    all.isEmpty ? RucMessage(text: l10n.activitiesEmpty) : _filteredEmpty()
                   else
                     for (final a in shown) _card(a, now, joined: coming.any((j) => j.id == a.id)),
                   if (filter.includeEnded) _past(filter, now),
@@ -188,6 +188,16 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// 全被条件筛掉了：就地给「重置」，不用再去筛选面板里找是哪一项。
+  Widget _filteredEmpty() {
+    final l10n = L10n.of(context);
+    return RucMessage(
+      text: l10n.activitiesFilteredEmpty,
+      actionLabel: l10n.filterClear,
+      onAction: () => ref.read(activityFilterProvider.notifier).set(const ActivityFilter()),
     );
   }
 

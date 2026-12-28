@@ -15,6 +15,7 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/settings.dart' show AuthScope;
+import '../../plugins/points.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../auth_prompt.dart';
@@ -23,6 +24,7 @@ import 'balance_card.dart';
 import 'card_format.dart';
 import 'card_rail.dart';
 import 'scan_session.dart';
+import 'trades_page.dart';
 
 /// 校园卡页上余额那张卡的位置，以及「它被拿起来了」这件事。扫一扫从校园卡页打开
 /// 时才有：卡从这里被拿起，付完落回这里。
@@ -345,6 +347,13 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// 说不清扣没扣：卡落回去以后打开流水，让人自己核对。
+  Future<void> _viewTrades() async {
+    final navigator = Navigator.of(context);
+    await _finish();
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => AppPages.trades(const TradesPage()))));
+  }
+
   /// 没成以后再扫：与拿起卡那一下正好倒过来——这一层重新铺满成取景框，卡落回原
   /// 处，圆环散开成取景角标回到取景框。结果留在原地随这一层淡出，不先跳回转圈。
   Future<void> _rescan() async {
@@ -494,6 +503,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
                                 },
                                 onFinish: _finish,
                                 onRescan: _rescan,
+                                onViewTrades: _viewTrades,
                               ),
                             ),
                         ],
@@ -644,6 +654,7 @@ class _SheetContent extends StatelessWidget {
     required this.onDelete,
     required this.onFinish,
     required this.onRescan,
+    required this.onViewTrades,
   });
 
   /// 内容顶端离这一层上沿多远。这一层压住卡底 [Gap.l]，露出来的空白要够，看着
@@ -663,6 +674,7 @@ class _SheetContent extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onFinish;
   final VoidCallback onRescan;
+  final VoidCallback onViewTrades;
 
   @override
   Widget build(BuildContext context) {
@@ -697,18 +709,6 @@ class _SheetContent extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        Positioned(
-          top: Gap.s,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-        ),
         if (!showPassword || collapse > 0)
           Positioned(
             top: ringTop,
@@ -769,6 +769,10 @@ class _SheetContent extends StatelessWidget {
                 if (stage == ScanStage.declined) ...[
                   // 这一层是白底，白底按钮看不出是按钮，用浅灰底。
                   RucButton(label: l10n.scanAgain, muted: true, onPressed: onRescan),
+                  const SizedBox(height: Gap.s + 2),
+                ],
+                if (stage == ScanStage.unknown) ...[
+                  RucButton(label: l10n.feeViewTrades, muted: true, onPressed: onViewTrades),
                   const SizedBox(height: Gap.s + 2),
                 ],
                 RucButton(label: l10n.scanDone, primary: true, onPressed: onFinish),

@@ -148,6 +148,9 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
   double _largeH = 0;
   double _pinnedH = 0;
 
+  /// [RucPage.bottomBar] 那一块，提示条停在它上方，见 [snackFloors]。
+  final _floor = GlobalKey();
+
   /// [RucPage.pinned] 那一行实际有多高，列表里要给它留出同样高的一段。
   final _pinnedHeight = ValueNotifier<double>(0);
 
@@ -400,12 +403,16 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         ),
       ],
     );
+    final scaffold = Scaffold.maybeOf(context);
+    if (scaffold != null && (widget.bottomBar != null || snackFloors[scaffold] == _floor)) {
+      snackFloors[scaffold] = widget.bottomBar == null ? null : _floor;
+    }
     if (widget.bottomBar case final bar?) {
       page = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: page),
-          SafeArea(top: false, child: bar),
+          SafeArea(key: _floor, top: false, child: bar),
         ],
       );
     }

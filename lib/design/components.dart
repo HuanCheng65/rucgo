@@ -802,9 +802,13 @@ class RucButton extends StatelessWidget {
     this.hug = false,
     this.danger = false,
     this.pill = false,
+    this.incomplete = false,
   });
 
   final String label;
+
+  /// 要填的还没填完：与按不了的一样淡下去，但仍能按，按了由 [onPressed] 说明还差什么。
+  final bool incomplete;
 
   /// 清空、删除这类，字用人大红。
   final bool danger;
@@ -835,7 +839,7 @@ class RucButton extends StatelessWidget {
     final enabled = onPressed != null && !busy;
 
     return AnimatedOpacity(
-      opacity: onPressed == null ? 0.4 : 1,
+      opacity: onPressed == null || (incomplete && !busy) ? 0.4 : 1,
       duration: Motion.press,
       curve: Motion.pressCurve,
       child: RucPressScale(

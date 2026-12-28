@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -91,6 +92,16 @@ class TabBarSettingsPage extends ConsumerWidget {
                   onTap: full ? null : () => unawaited(notifier.set([...mid, choice.id])),
                 ),
               ),
+            // 灰掉的几行点不了，说一声怎么才能添加。
+            RucExpand(
+              open: full,
+              builder: (_) => Container(
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.s, pageInset + Gap.xs, 0),
+                child: Text(l10n.settingsTabBarFull,
+                    style: context.type.rowMeta.copyWith(color: context.colors.textTertiary)),
+              ),
+            ),
           ],
         ],
       ),

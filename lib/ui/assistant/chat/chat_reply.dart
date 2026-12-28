@@ -114,8 +114,12 @@ class ChatReply extends StatelessWidget {
     required this.onRetry,
     required this.onAnswer,
     required this.onOther,
+    this.onAskAgain,
     this.answerable = false,
   });
+
+  /// 这一问没答成，再问一遍。为空就不给「重试」。
+  final VoidCallback? onAskAgain;
 
   /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
   final bool answerable;
@@ -242,6 +246,7 @@ class ChatReply extends StatelessWidget {
             padding: inset.copyWith(top: Gap.s),
             child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
           ),
+        if (onAskAgain case final again?) AskAgain(onTap: again),
       ],
     );
   }
@@ -362,6 +367,22 @@ Future<void> verifySearch(BuildContext context, WidgetRef ref, String site, {req
   final BlockedSite? blocked = ref.read(blockedSitesProvider).where((s) => s.name == site).firstOrNull;
   // 已经在设置里验证过的，直接接着问。
   if (blocked == null || await verifySite(context, blocked) && context.mounted) onDone();
+}
+
+/// 没答成的那一问下面的「重试」。
+class AskAgain extends StatelessWidget {
+  const AskAgain({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ChatOption(label: L10n.of(context).actionRetry, height: 44, onTap: onTap),
+        ),
+      );
 }
 
 class _VerifyButton extends ConsumerWidget {
