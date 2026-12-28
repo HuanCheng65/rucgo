@@ -209,9 +209,15 @@ class RucSheetFrame extends StatelessWidget {
               children: [
                 if (back != null) _SheetBack(shown: back.shown, onTap: back.onTap),
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(text: title, children: [?titleSuffix]),
-                    style: t.heading,
+                  // 面板里换了一步（换银行卡、返回），标题跟着交替。
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(text: title, children: [?titleSuffix]),
+                      key: ValueKey(title),
+                      style: t.heading,
+                    ),
                   ),
                 ),
                 if (note case final note?)
