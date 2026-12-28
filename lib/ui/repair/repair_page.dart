@@ -141,7 +141,9 @@ class _OpenTicketsState extends State<_OpenTickets> {
       // 页宽是一张卡加间距；首页贴着左边距，靠 padEnds 为假实现。
       final fraction = (width - pageInset - _peek + Gap.s) / width;
       if (_controller == null || fraction != _fraction) {
-        _controller?.dispose();
+        final old = _controller;
+        // 还挂在这一帧的 PageView 上，拆下来以后再收。
+        WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
         _fraction = fraction;
         _controller = PageController(viewportFraction: fraction, initialPage: _page);
       }

@@ -346,7 +346,13 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
       if (Motion.reduced(context)) return;
       final running = _moving[day] ??= AnimationController(vsync: this, value: opening ? 0 : 1);
       unawaited(
-        running.animateTo(opening ? 1 : 0, duration: Motion.enter, curve: Motion.enterCurve).then((_) {
+        running
+            .animateTo(
+              opening ? 1 : 0,
+              duration: opening ? Motion.enter : Motion.exit,
+              curve: opening ? Motion.enterCurve : Motion.exitCurve,
+            )
+            .then((_) {
           // 途中又点了一下的，由后一次收尾。
           if (!mounted || running.isAnimating || _moving[day] != running) return;
           setState(() => _moving.remove(day));
@@ -446,8 +452,10 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
     )),
   };
 
-  Widget _unrolling(int week, Widget row) =>
-      _fresh.contains(week) ? FadeTransition(opacity: _unrolled, child: row) : row;
+  /// 展开过的周一直套着这一层：再展开别的周时拆掉它，行里的状态会丢。
+  Widget _unrolling(int week, Widget row) => _shown.contains(week)
+      ? FadeTransition(opacity: _fresh.contains(week) ? _unrolled : kAlwaysCompleteAnimation, child: row)
+      : row;
 }
 
 /// 登记自己在哪，滚动时量得到。

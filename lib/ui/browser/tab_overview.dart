@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -183,13 +185,14 @@ class _TabOverviewState extends State<TabOverview>
     );
   }
 
-  /// 两列。标签页一般就几张，一次全建好；关掉一张，后面的滑过去补上。
+  /// 手机上两列，宽屏按宽度多排几列。标签页一般就几张，一次全建好；关掉一张，后面的滑过去补上。
   Widget _grid(double width) {
     final duration = Motion.of(context, Motion.enter);
     final active = widget.browser.active;
-    final w = (width - Gap.m) / 2;
+    final columns = math.max(2, width ~/ 220);
+    final w = (width - Gap.m * (columns - 1)) / columns;
     final h = w / 0.62;
-    final rows = (_tabs.length + 1) ~/ 2;
+    final rows = (_tabs.length / columns).ceil();
     return AnimatedContainer(
       // 转屏时整份按新的宽度重新摆，不滑。
       key: ValueKey(width),
@@ -204,8 +207,8 @@ class _TabOverviewState extends State<TabOverview>
               key: ValueKey(tab.id),
               duration: duration,
               curve: Motion.enterCurve,
-              left: i.isEven ? 0 : w + Gap.m,
-              top: (i ~/ 2) * (h + Gap.l),
+              left: (i % columns) * (w + Gap.m),
+              top: (i ~/ columns) * (h + Gap.l),
               width: w,
               height: h,
               child: _Slot(

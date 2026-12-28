@@ -334,9 +334,13 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   // ---- 退场 ----
 
+  /// 已经在退场：再点一下关闭或返回，不能把底下那一页也带走。
+  bool _leaving = false;
+
   /// 扫描中关掉：取景框收回按钮。
   Future<void> _close() async {
-    if (_session.stage != ScanStage.scanning) return;
+    if (_leaving || _session.stage != ScanStage.scanning) return;
+    _leaving = true;
     // 从整屏收回一个按钮，走的路与面板收起一样长。
     await _open.animateBack(0, duration: _d(Motion.sheetExit), curve: Motion.exitCurve);
     if (mounted) Navigator.of(context).pop();
@@ -344,6 +348,8 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   /// 这一层退下，卡落回原处。
   Future<void> _finish() async {
+    if (_leaving) return;
+    _leaving = true;
     await _put.animateTo(1, duration: _d(Motion.page), curve: Motion.pageCurve);
     widget.slot?.lifted.value = false;
     if (mounted) Navigator.of(context).pop();
@@ -351,6 +357,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   /// 说不清扣没扣：卡落回去以后打开流水，让人自己核对。
   Future<void> _viewTrades() async {
+    if (_leaving) return;
     final navigator = Navigator.of(context);
     await _finish();
     unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => AppPages.trades(const TradesPage()))));
@@ -359,12 +366,14 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
   /// 没成以后再扫：与拿起卡那一下正好倒过来——这一层重新铺满成取景框，卡落回原
   /// 处，圆环散开成取景角标回到取景框。结果留在原地随这一层淡出，不先跳回转圈。
   Future<void> _rescan() async {
+    if (_leaving) return;
     // 角标从圆环回到取景框，不回上一个码的位置。
     setState(() => _codeRect = null);
     unawaited(_camera.resume());
     unawaited(_lock.animateBack(0, duration: _d(Motion.page), curve: Motion.pageCurve));
     await _lift.animateBack(0, duration: _d(Motion.page), curve: Motion.pageCurve);
-    if (!mounted) return;
+    // 途中按了返回：不再扫。
+    if (!mounted || _leaving) return;
     widget.slot?.lifted.value = false;
     _settle.value = 0;
     _collapse.value = 0;
@@ -392,7 +401,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   /// 被拿起的卡悬停的位置：横向居中，在状态栏下面。
   Rect _stageRect(Size size, EdgeInsets padding) {
-    final card = _home?.size ?? CardRail.restSize(size.width);
+    final card = _home?.size ?? CardRail.restSize(math.min(size.width, maxContentWidth));
     return Rect.fromLTWH((size.width - card.width) / 2, padding.top + Gap.xxl, card.width, card.height);
   }
 

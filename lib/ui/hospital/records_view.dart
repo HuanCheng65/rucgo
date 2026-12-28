@@ -305,9 +305,12 @@ class _Paper extends StatelessWidget {
                     side: BorderSide(color: context.colors.border),
                   ),
                 ),
-                child: Hero(
-                  tag: image,
-                  child: RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                child: HeroMode(
+                  enabled: !Motion.reduced(context),
+                  child: Hero(
+                    tag: image,
+                    child: RawImage(image: image, fit: BoxFit.fill, filterQuality: FilterQuality.medium),
+                  ),
                 ),
               ),
             ),

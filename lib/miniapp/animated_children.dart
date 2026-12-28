@@ -35,12 +35,18 @@ class MiniAnimatedColumn extends StatefulWidget {
 }
 
 /// 认人：有 key 按 key；没有的按「第几个这种组件」。运行时给的编号在条件渲染前后
-/// 会变，不能拿来认。
+/// 会变，不能拿来认。小程序给重了 key 的，后面的按第几次出现另算。
 List<Object> _identities(List<MiniNode> items) {
-  final seen = <String, int>{};
+  final seen = <Object, int>{};
   return [
     for (final n in items)
-      n.key ?? '${n.type}#${seen.update(n.type, (v) => v + 1, ifAbsent: () => 0)}',
+      switch (n.key) {
+        null => (n.type, seen.update((n.type,), (v) => v + 1, ifAbsent: () => 0)),
+        final key => switch (seen.update(key, (v) => v + 1, ifAbsent: () => 0)) {
+            0 => key,
+            final again => (key, #again, again),
+          },
+      },
   ];
 }
 
@@ -110,7 +116,7 @@ class _MiniAnimatedColumnState extends State<MiniAnimatedColumn> with TickerProv
       if (!e.exiting) {
         e.exiting = true;
         e.controller.reverse().whenCompleteOrCancel(() {
-          if (!mounted || !e.exiting) return;
+          if (!mounted || !e.exiting || !_entries.contains(e)) return;
           setState(() => _entries.remove(e));
           e.controller.dispose();
         });

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -137,7 +139,7 @@ class AssistantComposer extends StatelessWidget {
           final multi = (lines.length > 1 && !speaking) || top != null;
           painter.dispose();
           // 一行时字在条里竖直居中。
-          final vertical = (composerMinHeight - lineHeight) / 2;
+          final vertical = math.max(Gap.s, (composerMinHeight - lineHeight) / 2);
           // 玻璃垫在底下、内容叠在上面，不让玻璃裁切：按住上滑时麦克风要跟着手指走出输入条，
           // 随音量鼓起的外圈也比输入条高。
           return Stack(
@@ -301,11 +303,14 @@ class _Sideways extends StatelessWidget {
           children: [
             SizedBox(width: rest * (1 - t)),
             if (t > 0)
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                widthFactor: t,
-                heightFactor: 1,
-                child: Opacity(opacity: t, child: child),
+              ClipRect(
+                clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: t,
+                  heightFactor: 1,
+                  child: Opacity(opacity: t, child: child),
+                ),
               ),
           ],
         ),

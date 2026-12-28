@@ -1258,7 +1258,8 @@ class _Badge extends StatelessWidget {
           duration: duration,
           curve: curve,
           child: AnimatedScale(
-            scale: shown ? 1 : 0.6,
+            // 减少动态效果时只淡，不缩。
+            scale: shown || Motion.reduced(context) ? 1 : 0.6,
             alignment: alignment,
             duration: Motion.of(context, duration),
             curve: curve,

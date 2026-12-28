@@ -226,8 +226,8 @@ Future<void> downloadFile(
   return (
     onProgress: (received, total) => progress.value = (received, total),
     close: () {
+      // [progress] 不在这里释放：提示条还要淡出一会儿，那时还听着它。
       if (open) bar.close();
-      progress.dispose();
     },
   );
 }

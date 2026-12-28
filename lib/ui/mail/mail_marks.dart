@@ -100,18 +100,20 @@ class _MarksPainter extends CustomPainter {
   final TextDirection direction;
   final double trailing;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (marks.isEmpty || fade.value == 0) return;
+  /// 色块的位置，按这么宽排出来的。淡入淡出期间不变，一封长信只排一次。
+  List<RRect>? _blocks;
+  double? _width;
+
+  List<RRect> _layOut(double width) {
     final painter = TextPainter(
       text: TextSpan(text: text, style: style),
       textDirection: direction,
       textScaler: scaler,
       strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
-    )..layout(maxWidth: size.width - trailing);
+    )..layout(maxWidth: width - trailing);
     // 色块比字高出一点，行与行之间留着空。
     final half = scaler.scale(style.fontSize!) * 0.68;
-    final paint = Paint()..color = color.withValues(alpha: color.a * fade.value);
+    final blocks = <RRect>[];
     for (final m in marks) {
       final boxes = painter.getBoxesForSelection(
         TextSelection(baseOffset: m.start.clamp(0, text.length), extentOffset: m.end.clamp(0, text.length)),
@@ -128,13 +130,27 @@ class _MarksPainter extends CustomPainter {
       }
       for (final r in lines) {
         if (r.width <= 0) continue;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(Rect.fromLTRB(r.left - 1, r.center.dy - half, r.right + 1, r.center.dy + half), const Radius.circular(4)),
-          paint,
-        );
+        blocks.add(RRect.fromRectAndRadius(
+          Rect.fromLTRB(r.left - 1, r.center.dy - half, r.right + 1, r.center.dy + half),
+          const Radius.circular(4),
+        ));
       }
     }
     painter.dispose();
+    return blocks;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (marks.isEmpty || fade.value == 0) return;
+    if (_width != size.width) {
+      _blocks = _layOut(size.width);
+      _width = size.width;
+    }
+    final paint = Paint()..color = color.withValues(alpha: color.a * fade.value);
+    for (final block in _blocks!) {
+      canvas.drawRRect(block, paint);
+    }
   }
 
   @override

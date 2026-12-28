@@ -65,12 +65,13 @@ class _WorkListState extends State<WorkList> {
                     // 收起途中不展开各项。
                     all: !running && open && !widget.stopped,
                   ),
-                RucExpand(
-                  open: loose != null,
-                  builder: (context) => Padding(
-                    padding: const EdgeInsetsDirectional.only(start: _textStart),
-                    child: loose == null ? const SizedBox.shrink() : _Line(loose),
-                  ),
+                RucMaybe(
+                  child: loose == null
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsetsDirectional.only(start: _textStart),
+                          child: _Line(loose),
+                        ),
                 ),
               ],
             ),
@@ -198,14 +199,15 @@ class _ItemState extends State<_Item> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                RucExpand(
-                  open: hidden > 0,
-                  builder: (context) => FoldRow(
-                    label: L10n.of(context).jobEarlierSteps(lines.take(hidden).fold(0, (n, s) => n + s.count)),
-                    open: _earlier,
-                    small: true,
-                    onTap: () => setState(() => _earlier = !_earlier),
-                  ),
+                RucMaybe(
+                  child: hidden == 0
+                      ? null
+                      : FoldRow(
+                          label: L10n.of(context).jobEarlierSteps(lines.take(hidden).fold(0, (n, s) => n + s.count)),
+                          open: _earlier,
+                          small: true,
+                          onTap: () => setState(() => _earlier = !_earlier),
+                        ),
                 ),
                 for (final (i, line) in lines.indexed)
                   _Slot(key: ValueKey(i), shown: _earlier || i >= hidden, animate: _built, child: _Line(line)),

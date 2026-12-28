@@ -500,10 +500,15 @@ class _ValueChevron extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (dot) ...[
-          RucUnreadDot(color: c.brand, shown: true),
-          const SizedBox(width: Gap.s - 2),
-        ],
+        // 挨着取值，没有时不留空。
+        RucSwitcher(
+          child: dot
+              ? Padding(
+                  padding: const EdgeInsets.only(right: Gap.s - 2),
+                  child: RucUnreadDot(color: c.brand, shown: true),
+                )
+              : const SizedBox.shrink(),
+        ),
         // 取值可能很长（自己填的模型名）：多的省略，不挤掉名称。二级页的行里名称
         // 可能很长，取值至多占半行。改完回来，新旧取值交替。
         Flexible(

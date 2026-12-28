@@ -350,16 +350,11 @@ class _DepartmentSheetState extends ConsumerState<DepartmentSheet> {
           : alarm.at.day == now.day
               ? l10n.hospitalRemindToday
               : l10n.hospitalRemindTomorrow,
-      // 黑键变成灰键：整个键交替，底色不会一下子跳过去。
-      button: RucSwitcher(
-        fast: true,
-        child: RucButton(
-          key: ValueKey(on),
-          label: on ? l10n.hospitalRemindOff : l10n.hospitalRemind,
-          primary: !on,
-          muted: on,
-          onPressed: _remind,
-        ),
+      button: RucButton(
+        label: on ? l10n.hospitalRemindOff : l10n.hospitalRemind,
+        primary: !on,
+        muted: true,
+        onPressed: _remind,
       ),
     );
   }

@@ -124,7 +124,9 @@ class _WhatsNewViewState extends State<WhatsNewView> with SingleTickerProviderSt
     } else if (_pages == null || _c.status == AnimationStatus.reverse) {
       final width = (_stack.currentContext!.findRenderObject()! as RenderBox).size.width - Gap.m * 2;
       setState(() {
-        _pages?.dispose();
+        final old = _pages;
+        // 还挂在这一帧的 PageView 上，拆下来以后再收。
+        WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
         _pages = PageController(initialPage: to);
         _page = to;
         _from = to < _features.length ? _rectOf(_tileKeys[to]) : null;

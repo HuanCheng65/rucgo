@@ -230,9 +230,15 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                 scale: _selecting ? 0 : 1,
                 duration: Motion.of(context, _selecting ? Motion.exit : Motion.enter),
                 curve: _selecting ? Motion.exitCurve : Motion.enterCurve,
-                child: _WriteButton(
-                  label: l10n.mailWrite,
-                  onTap: () => unawaited(writeMail(context, account: _place.account)),
+                child: IgnorePointer(
+                  ignoring: _selecting,
+                  child: ExcludeSemantics(
+                    excluding: _selecting,
+                    child: _WriteButton(
+                      label: l10n.mailWrite,
+                      onTap: () => unawaited(writeMail(context, account: _place.account)),
+                    ),
+                  ),
                 ),
               ),
         body: RucMenuFocus(

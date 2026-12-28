@@ -279,12 +279,13 @@ class _SavedPlacePageState extends ConsumerState<SavedPlacePage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: missing != null,
-                builder: (_) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
-                  child: Text(missing ?? '', style: t.rowMeta.copyWith(color: c.brand)),
-                ),
+              RucMaybe(
+                child: missing == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
+                        child: Text(missing, style: t.rowMeta.copyWith(color: c.brand)),
+                      ),
               ),
               RucButton(label: l10n.savedPlaceSave, primary: true, incomplete: gap != null, onPressed: _save),
             ],

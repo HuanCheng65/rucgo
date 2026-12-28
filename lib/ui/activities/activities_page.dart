@@ -57,9 +57,6 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
   final _morePast = <ActivityKind?, List<ActivitySummary>>{};
   bool _loadingPast = false;
 
-  /// 最近一次显示的「下一个活动」。没有了以后大卡收起，收起的途中还画它。
-  JoinedActivity? _next;
-
   Future<void> _loadMorePast(ActivityKind? kind, int loaded) async {
     setState(() => _loadingPast = true);
     final page = loaded ~/ ActivitiesRepository.pageSize + 1;
@@ -95,7 +92,6 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
       for (final a in joined.value ?? const <JoinedActivity>[])
         if (a.end.isAfter(now)) a,
     ]..sort((a, b) => a.begin.compareTo(b.begin));
-    if (coming.isNotEmpty) _next = coming.first;
     final breakdown = ref.watch(scoreBreakdownProvider);
     final upcoming = ref.watch(upcomingActivitiesProvider);
 
@@ -137,12 +133,13 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
         children: [
           // 这一页的主角：下一个要去的活动（深色大卡）。没有就不占位置；取到以后展开，
           // 不是一下子插在最上面、把下面整页顶下去。
-          RucExpand(
-            open: coming.isNotEmpty,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(bottom: Gap.m),
-              child: _NextActivity(activity: _next!, count: coming.length),
-            ),
+          RucMaybe(
+            child: coming.isEmpty
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.m),
+                    child: _NextActivity(activity: coming.first, count: coming.length),
+                  ),
           ),
           // 形势与政策讲座、研讨各自的积分：毕业要求两类分别够数。
           Padding(

@@ -150,10 +150,15 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
   late final _opacity = ReverseAnimation(_curve.drive(CurveTween(curve: const Interval(0, 0.6))));
   bool _busy = false;
 
+  /// 入场只有一次：收走以后换了主题、转了屏，不能又弹回来。
+  bool _entered = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_out.isCompleted || !widget.entering) return;
+    if (_entered) return;
+    _entered = true;
+    if (!widget.entering) return;
     Motion.reduced(context) ? _out.value = 0 : _out.reverse();
   }
 

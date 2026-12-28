@@ -12,9 +12,11 @@ import 'motion_kit.dart';
 /// 读不出来的（日期、时刻）按 [value] 比，都没有就当涨。只排一行，字体要是等宽数字
 /// （`figure` 几种样式本身就是）。
 ///
+/// 写法也变了的（`—` 换成分数、MB 换成 GB、小数位数不同）对不上位，整行新旧交替，不逐位滚。
+///
 /// 停着的时候就是一个普通的 [Text]；滚的时候只重画自己这一块，不重新排版。减少动态效果时
 /// 直接换。读屏只念终值。
-class RucNumberText extends StatefulWidget {
+class RucNumberText extends StatelessWidget {
   const RucNumberText(this.text, {super.key, this.style, this.value, this.textAlign, this.suffix, this.suffixStyle});
 
   final String text;
@@ -26,8 +28,35 @@ class RucNumberText extends StatefulWidget {
   final String? suffix;
   final TextStyle? suffixStyle;
 
+  static final _figure = RegExp(r'[-−+]?\d[\d,]*(?:\.(\d+))?');
+
+  /// 这行字的写法：数换成记号，只留小数有几位。
+  static String _shapeOf(String s) => s.replaceAllMapped(_figure, (m) => '#${'.' * (m.group(1)?.length ?? 0)}');
+
   @override
-  State<RucNumberText> createState() => _RucNumberTextState();
+  Widget build(BuildContext context) {
+    final direction = Directionality.of(context);
+    return RucSwitcher(
+      fast: true,
+      alignment: switch (textAlign) {
+        TextAlign.center => Alignment.topCenter,
+        TextAlign.right => Alignment.topRight,
+        TextAlign.left => Alignment.topLeft,
+        TextAlign.end => AlignmentDirectional.topEnd.resolve(direction),
+        _ => AlignmentDirectional.topStart.resolve(direction),
+      },
+      child: _Rolling(this, key: ValueKey(_shapeOf(text))),
+    );
+  }
+}
+
+class _Rolling extends StatefulWidget {
+  const _Rolling(this.of, {super.key});
+
+  final RucNumberText of;
+
+  @override
+  State<_Rolling> createState() => _RollingState();
 }
 
 /// 一位的竖带。[at] 是此刻滚到哪一格（可以是半格），[to] 是要去的那一格。
@@ -51,7 +80,7 @@ class _Reel {
   void hold(double t) => from = at(t);
 }
 
-class _RucNumberTextState extends State<RucNumberText> with SingleTickerProviderStateMixin {
+class _RollingState extends State<_Rolling> with SingleTickerProviderStateMixin {
   late final _controller = AnimationController(vsync: this, duration: Motion.enter, value: 1)
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed && mounted) setState(() => _reels = null);
@@ -59,6 +88,27 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
 
   /// 从右往左的每一位。没在滚时为空。
   List<_Reel>? _reels;
+
+  /// 滚之前的那行字；上一次还没滚完时，是那时候画到了多宽。
+  (String, double?) _before = ('', null);
+  _ReelPainter? _painter;
+
+  /// 位数变了，这一行的左边动不动要看外面怎么摆它：靠左的不动，靠右的整段挪。量一次滚之前
+  /// 与之后的左边，才知道各位原来在哪。1 是左边没动，0 是右边没动。
+  double? _leftBefore;
+  double? _follow;
+
+  double? _left() {
+    final box = context.findRenderObject();
+    return box is RenderBox && box.attached && box.hasSize ? box.localToGlobal(Offset.zero).dx : null;
+  }
+
+  double _followOf(double shrunk) {
+    if (_follow case final follow?) return follow;
+    final before = _leftBefore, now = _left();
+    if (shrunk == 0 || before == null || now == null) return 1;
+    return _follow = (1 - (now - before) / shrunk).clamp(0.0, 1.0);
+  }
 
   static List<String> _split(String s) => s.characters.toList().reversed.toList();
 
@@ -70,8 +120,10 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
   }
 
   @override
-  void didUpdateWidget(RucNumberText old) {
-    super.didUpdateWidget(old);
+  void didUpdateWidget(_Rolling was) {
+    super.didUpdateWidget(was);
+    final old = was.of;
+    final widget = this.widget.of;
     if (old.text == widget.text) return;
     if (Motion.reduced(context)) {
       _controller.value = 1;
@@ -95,6 +147,9 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
         reel.roll(char, up, t);
       }
     }
+    _before = (old.text, _reels == null ? null : _painter?.widthAt(t));
+    _leftBefore = _left();
+    _follow = null;
     _reels = reels;
     _controller.forward(from: 0);
   }
@@ -107,6 +162,7 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
+    final widget = this.widget.of;
     final reels = _reels;
     final inherited = DefaultTextStyle.of(context).style;
     final style = inherited.merge(widget.style);
@@ -120,10 +176,12 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
             );
     // 滚的时候这一行字还在，只是不画出来：大小、基线、读屏都照它。
     return CustomPaint(
-      foregroundPainter: reels == null
+      foregroundPainter: _painter = reels == null
           ? null
           : _ReelPainter(
               reels: reels,
+              before: _before,
+              follow: _followOf,
               turn: _controller,
               text: widget.text,
               suffix: widget.suffix == null ? null : TextSpan(text: widget.suffix, style: suffixStyle),
@@ -138,7 +196,10 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
             text: widget.text,
             style: reels == null ? widget.style : style.copyWith(color: Colors.transparent),
           ),
-          if (widget.suffix case final suffix?) TextSpan(text: suffix, style: suffixStyle),
+          if (widget.suffix case final suffix?) TextSpan(
+              text: suffix,
+              style: reels == null ? suffixStyle : suffixStyle.copyWith(color: Colors.transparent),
+            ),
         ]),
         maxLines: 1,
         softWrap: false,
@@ -154,6 +215,8 @@ class _RucNumberTextState extends State<RucNumberText> with SingleTickerProvider
 class _ReelPainter extends CustomPainter {
   _ReelPainter({
     required this.reels,
+    required this.before,
+    required this.follow,
     required this.turn,
     required this.text,
     required this.suffix,
@@ -164,6 +227,8 @@ class _ReelPainter extends CustomPainter {
   }) : super(repaint: turn);
 
   final List<_Reel> reels;
+  final (String, double?) before;
+  final double Function(double shrunk) follow;
   final Animation<double> turn;
   final String text;
   final TextSpan? suffix;
@@ -193,6 +258,17 @@ class _ReelPainter extends CustomPainter {
   ];
   final _still = <String, TextPainter>{};
 
+  /// 单位单独画：位数变了时它跟着数一起挪。
+  late final TextPainter? _unit = suffix == null
+      ? null
+      : (TextPainter(text: suffix, textDirection: direction, textScaler: scaler, maxLines: 1)..layout());
+
+  /// 数占多宽（不含单位）：滚完以后，与开始滚的时候。
+  late final double _now = _whole.getOffsetForCaret(TextPosition(offset: text.length), Rect.zero).dx;
+  late final double _then = before.$2 ?? _glyph(before.$1).width;
+
+  double widthAt(double t) => _now + (_then - _now) * (1 - t);
+
   static Iterable<(int, String)> _offsets(String s) sync* {
     var at = 0;
     for (final c in s.characters) {
@@ -206,7 +282,9 @@ class _ReelPainter extends CustomPainter {
     final t = Motion.enterCurve.transform(turn.value);
     // 排不下、要省略号的极窄处不逐位滚。
     if (_whole.width > size.width + 0.5) {
-      final cut = _glyph(text, suffix)..layout(maxWidth: size.width);
+      final cut = _glyph(text, suffix)
+        ..ellipsis = '…'
+        ..layout(maxWidth: size.width);
       cut.paint(canvas, Offset.zero);
       cut.dispose();
       return;
@@ -221,6 +299,12 @@ class _ReelPainter extends CustomPainter {
     };
     final height = _whole.height;
     final base = _whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    // 位数变了：各位从原来的地方滑到新的地方，不是先跳过去再滚。
+    final moved = widthAt(t) - _now;
+    canvas.translate(moved * (free < 0.5 ? follow(_then - _now) : 1 - left / free), 0);
+    if (_unit case final unit?) {
+      unit.paint(canvas, Offset(left + _now, base - unit.computeDistanceToActualBaseline(TextBaseline.alphabetic)));
+    }
     // 多出来、正在退场的几位接着往左排。
     var edge = left;
     for (final (i, reel) in reels.indexed) {

@@ -1046,7 +1046,7 @@ class _BarRow extends StatelessWidget {
               child: RucSwitcher(
                 alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
                 child: ValueListenableBuilder<double>(
-                key: ValueKey((title, onClose != null, child != null)),
+                key: ValueKey((onClose != null, child != null)),
                 valueListenable: titleOpacity,
                 builder: (context, opacity, child) {
                   // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题念两遍。
@@ -1058,12 +1058,17 @@ class _BarRow extends StatelessWidget {
                 child: child ?? Row(
                   children: [
                     if (leading != null) ...[leading!, const SizedBox(width: Gap.s)],
+                    // 只换了标题时只换字，旁边的 [leading] 不动。
                     Flexible(
-                      child: Text(
-                        title,
-                        style: context.type.barTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: RucSwitcher(
+                        alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                        child: Text(
+                          title,
+                          key: ValueKey(title),
+                          style: context.type.barTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ],
@@ -1326,7 +1331,9 @@ class _RenderMeasureHeight extends RenderProxyBox {
     if (h != _last) {
       _last = h;
       // 布局阶段不能改别人的状态，挪到这一帧画完之后。
-      WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(h));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (attached) onHeight(h);
+      });
     }
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../net/disk_image.dart';
@@ -65,11 +66,13 @@ class RucSwitcher extends StatelessWidget {
       switchInCurve: fast ? Motion.pressCurve : Motion.enterCurve,
       switchOutCurve: fast ? Motion.pressCurve.flipped : Motion.backCurve,
       // 约束原样交给内容：换成默认的放宽约束，原本被撑满的内容会缩回去。
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.passthrough,
-        alignment: alignment,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) => resize
+          ? _LatestSize(alignment: alignment, children: [...previous, ?current])
+          : Stack(
+              fit: StackFit.passthrough,
+              alignment: alignment,
+              children: [...previous, ?current],
+            ),
       transitionBuilder: (child, animation) {
         final live = _UntilLeaving(animation: animation, child: child);
         final faded = glass
@@ -84,6 +87,39 @@ class RucSwitcher extends StatelessWidget {
       child: child,
     );
     return resize ? RucResize(alignment: alignment, fast: fast, child: switcher) : switcher;
+  }
+}
+
+/// 几块叠放，大小只看最后一块。旧的一块更高时，若还照它留着位置，外框要等它淡完才开始收。
+class _LatestSize extends Stack {
+  const _LatestSize({required super.alignment, required super.children}) : super(fit: StackFit.passthrough);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderLatestSize(
+        alignment: alignment,
+        textDirection: Directionality.maybeOf(context),
+        fit: fit,
+        clipBehavior: Clip.none,
+      );
+}
+
+class _RenderLatestSize extends RenderStack {
+  _RenderLatestSize({super.alignment, super.textDirection, super.fit, super.clipBehavior});
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      lastChild?.getDryLayout(constraints) ?? constraints.smallest;
+
+  @override
+  void performLayout() {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      child.layout(constraints, parentUsesSize: true);
+    }
+    size = lastChild?.size ?? constraints.smallest;
+    final at = alignment.resolve(textDirection);
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      (child.parentData! as StackParentData).offset = at.alongOffset(size - child.size as Offset);
+    }
   }
 }
 
@@ -613,6 +649,9 @@ class RucPressScale extends StatefulWidget {
 }
 
 class _RucPressScaleState extends State<RucPressScale> {
+  /// 最近一次按下是谁接的。套在卡片里的按钮先收到，外面的卡片不再跟着缩。
+  static int? _taken;
+
   bool _down = false;
   Offset? _origin;
 
@@ -625,6 +664,8 @@ class _RucPressScaleState extends State<RucPressScale> {
   Widget build(BuildContext context) => Listener(
         onPointerDown: widget.enabled
             ? (e) {
+                if (_taken == e.pointer) return;
+                _taken = e.pointer;
                 _origin = e.position;
                 if (widget.haptic) HapticFeedback.selectionClick();
                 _set(true);

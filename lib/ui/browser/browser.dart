@@ -154,7 +154,11 @@ class BrowserRoute extends PageRoute<void> {
   @override
   TickerFuture didPush() {
     final future = super.didPush();
-    future.whenComplete(() => fromPill = false);
+    future.whenComplete(() {
+      fromPill = false;
+      // 换回平常的转场：侧滑返回、预测性返回都在那一套里。
+      if (isActive) changedInternalState();
+    });
     return future;
   }
 

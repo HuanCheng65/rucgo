@@ -914,8 +914,13 @@ class RucButton extends StatelessWidget {
                           Icon(icon, size: 20, color: fg),
                           const SizedBox(width: Gap.s + 2),
                         ],
-                        Text(label,
-                            style: context.type.button.copyWith(color: fg)),
+                        // 窄屏又放大字号时排不下：省略，不溢出。
+                        Flexible(
+                          child: Text(label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: context.type.button.copyWith(color: fg)),
+                        ),
                         if (detail case final detail?) ...[
                           const SizedBox(width: Gap.s),
                           Flexible(

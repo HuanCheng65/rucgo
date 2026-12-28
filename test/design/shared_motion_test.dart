@@ -366,4 +366,101 @@ void main() {
     });
     expect(spans.lastWhere((s) => s.text == ' 门未提交').style!.letterSpacing, greaterThanOrEqualTo(0));
   });
+
+  group('审阅后补的', () {
+    Widget app(Widget child) => MaterialApp(home: Material(child: child));
+
+    testWidgets('位数变少：靠左、靠右摆着的，第一帧各位都还在原来的地方', (tester) async {
+      Widget at(Alignment a, String s) =>
+          app(Align(alignment: a, child: RepaintBoundary(child: RucNumberText(s, style: const TextStyle(fontSize: 20, letterSpacing: 0)))));
+      for (final a in [Alignment.centerLeft, Alignment.centerRight]) {
+        await tester.pumpWidget(at(a, '100'));
+        await tester.pumpWidget(at(a, '99'));
+        // 测试字体每个字 20 见方。旧的三位正好铺满原来的 60。
+        final box = find.descendant(of: find.byType(RucNumberText), matching: find.byType(CustomPaint));
+        final left = tester.getTopLeft(box).dx;
+        final was = a == Alignment.centerLeft ? 0.0 : 800.0 - 60;
+        expect(
+          box,
+          paints
+            ..something((method, args) =>
+                method == #translate && ((args[0] as double) - (was + 20 - left)).abs() < 0.01),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('写法变了（占位、单位、小数位数）整行交替，不逐位滚', (tester) async {
+      for (final (a, b, rolls) in [('—', '3.85', false), ('1.2 MB', '1 GB', false), ('2 tabs', '1 tab', false), ('12:05', '9:59', true)]) {
+        await tester.pumpWidget(app(RucNumberText(a, key: ValueKey(a))));
+        await tester.pumpWidget(app(RucNumberText(b, key: ValueKey(a))));
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(find.text(a), rolls ? findsNothing : findsOneWidget, reason: a);
+        expect(find.text(b), findsOneWidget);
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('换成矮的一块：外框马上开始收，不等旧的淡完', (tester) async {
+      Widget at(double h) => app(Column(children: [
+            RucSwitcher(resize: true, child: SizedBox(key: ValueKey(h), width: 100, height: h)),
+            const Text('下面'),
+          ]));
+      await tester.pumpWidget(at(300));
+      await tester.pumpWidget(at(100));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(tester.getTopLeft(find.text('下面')).dy, lessThan(260));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('下面')).dy, 100);
+    });
+
+    testWidgets('按卡片里的按钮：只有按钮缩，卡片不动；按卡片别处照常', (tester) async {
+      await tester.pumpWidget(app(Center(
+        child: RucPressScale(
+          key: const ValueKey('card'),
+          child: Container(
+            width: 200,
+            height: 200,
+            alignment: Alignment.topLeft,
+            color: Colors.white,
+            child: const RucPressScale(key: ValueKey('button'), child: ColoredBox(color: Colors.red, child: SizedBox.square(dimension: 40))),
+          ),
+        ),
+      )));
+      double scale(String key) => tester
+          .widget<AnimatedScale>(find.descendant(of: find.byKey(ValueKey(key)), matching: find.byType(AnimatedScale)).first)
+          .scale;
+      var g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('button'))));
+      await tester.pump();
+      expect((scale('button') < 1, scale('card')), (true, 1.0));
+      await g.up();
+      g = await tester.startGesture(tester.getCenter(find.byKey(const ValueKey('card'))));
+      await tester.pump();
+      expect((scale('button'), scale('card') < 1), (1.0, true));
+      await g.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('长列表：删掉一条、没收完又撤销，不出错，别的行不重建', (tester) async {
+      Widget at(List<int> ids) => app(CustomScrollView(slivers: [
+            RucSliverChanges<int>(
+              items: ids,
+              idOf: (i) => i,
+              builder: (_, i, _, _) => SizedBox(height: 40, child: Text('第$i条')),
+            ),
+          ]));
+      await tester.pumpWidget(at([1, 2, 3, 4]));
+      final last = tester.element(find.text('第4条'));
+      await tester.pumpWidget(at([1, 3, 4]));
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpWidget(at([1, 2, 3, 4]));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(find.text('第2条'), findsOneWidget);
+      expect(tester.element(find.text('第4条')), same(last));
+    });
+  });
 }
