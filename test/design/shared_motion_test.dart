@@ -266,4 +266,85 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     }
   });
+
+  testWidgets('按钮从次要变主要：底色途中是两者之间的颜色', (tester) async {
+    Color bg() => tester.widget<Material>(find.descendant(of: find.byType(RucButton), matching: find.byType(Material)).first).color!;
+    Widget page(bool primary) => MaterialApp(
+          theme: rucTheme(Brightness.light),
+          home: Scaffold(body: RucButton(label: '提交', primary: primary, onPressed: () {})),
+        );
+    await tester.pumpWidget(page(false));
+    final from = bg();
+    await tester.pumpWidget(page(true));
+    await tester.pump(const Duration(milliseconds: 40));
+    final mid = bg();
+    await tester.pumpAndSettle();
+    expect(mid, isNot(from));
+    expect(mid, isNot(bg()));
+  });
+
+  testWidgets('长列表换一份：新旧叠着淡，点得到的只有新的，走完旧的拿掉', (tester) async {
+    final hits = <String>[];
+    Widget page(String on, int count) => MaterialApp(
+          theme: rucTheme(Brightness.light),
+          home: Scaffold(
+            body: CustomScrollView(slivers: [
+              RucSliverSwitcher(on: on, slivers: [
+                SliverList.builder(
+                  itemCount: count,
+                  itemBuilder: (_, i) => SizedBox(
+                    height: 60,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => hits.add('$on$i'),
+                      child: Text('$on$i'),
+                    ),
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        );
+    await tester.pumpWidget(page('旧', 40));
+    await tester.pumpWidget(page('新', 3));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('旧0'), findsOneWidget);
+    expect(find.text('新0'), findsOneWidget);
+    await tester.tapAt(const Offset(100, 30));
+    expect(hits, ['新0']);
+    await tester.pumpAndSettle();
+    expect(find.text('旧0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('正在退场的旧内容点不到：换掉的按钮、收起的一块、删掉的一条', (tester) async {
+    var hits = 0;
+    Widget button(String key) => SizedBox(
+          key: ValueKey(key),
+          height: 60,
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => hits++, child: Text(key)),
+        );
+    Widget page({required bool on}) => MaterialApp(
+          home: Column(children: [
+            SizedBox(height: 60, child: RucSwitcher(child: on ? button('交替') : const SizedBox(key: ValueKey('空')))),
+            SizedBox(height: 60, child: RucMaybe(child: on ? button('收起') : null)),
+            SizedBox(height: 60, child: SingleChildScrollView(child: RucColumnChanges(children: [if (on) button('删掉')]))),
+          ]),
+        );
+    await tester.pumpWidget(page(on: true));
+    for (final (i, y) in const [(1, 10.0), (2, 70.0), (3, 130.0)]) {
+      await tester.tapAt(Offset(400, y));
+      expect(hits, i, reason: '平时都点得到');
+    }
+    await tester.pumpWidget(page(on: false));
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pump(const Duration(milliseconds: 16));
+    for (final (name, y) in const [('交替', 10.0), ('收起', 65.0), ('删掉', 125.0)]) {
+      expect(find.text(name), findsOneWidget, reason: '$name 还在退场');
+      await tester.tapAt(Offset(400, y));
+    }
+    expect(hits, 3);
+    await tester.pumpAndSettle();
+    expect(find.text('收起'), findsNothing);
+  });
 }

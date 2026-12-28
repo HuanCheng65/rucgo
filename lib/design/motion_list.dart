@@ -47,6 +47,7 @@ class _RucListEntryState extends State<RucListEntry> {
         animation: _curve,
         builder: (context, child) {
           final t = _curve.value;
+          final leaving = widget.animation.status == AnimationStatus.reverse;
           return ClipRect(
             clipBehavior: t >= 1 ? Clip.none : Clip.hardEdge,
             child: Align(
@@ -55,7 +56,14 @@ class _RucListEntryState extends State<RucListEntry> {
               // Align 给的是放松的宽度：撑满，保持原来占满整行的样子。
               child: SizedBox(
                 width: double.infinity,
-                child: Opacity(opacity: _fade.transform(t), child: child),
+                child: Opacity(
+                  opacity: _fade.transform(t),
+                  // 正在离开的不接触摸、读屏也不念。
+                  child: IgnorePointer(
+                    ignoring: leaving,
+                    child: ExcludeSemantics(excluding: leaving, child: child),
+                  ),
+                ),
               ),
             ),
           );
@@ -173,11 +181,7 @@ class _RucColumnChangesState extends State<RucColumnChanges> with TickerProvider
             RucListEntry(
               key: ValueKey(e.key),
               animation: e.controller,
-              // 正在收起的不再接点击，读屏也不念。
-              child: IgnorePointer(
-                ignoring: e.leaving,
-                child: ExcludeSemantics(excluding: e.leaving, child: e.child),
-              ),
+              child: e.child,
             ),
         ],
       );
@@ -243,7 +247,7 @@ class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
       list.removeItem(
         i,
         (context, animation) =>
-            _entry(before[i], animation, leaving: true, child: old.builder(context, item, i, count)),
+            _entry(before[i], animation, old.builder(context, item, i, count)),
         duration: still ? Duration.zero : Motion.exit,
       );
     }
@@ -261,11 +265,8 @@ class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
   }
 
   /// 离开前后是同一个 key、同一种层级：收起的途中行里的状态（滑开的位置、没淡完的标记）还在。
-  Widget _entry(Object id, Animation<double> animation, {bool leaving = false, required Widget child}) => RucListEntry(
-        key: ValueKey(id),
-        animation: animation,
-        child: IgnorePointer(ignoring: leaving, child: ExcludeSemantics(excluding: leaving, child: child)),
-      );
+  Widget _entry(Object id, Animation<double> animation, Widget child) =>
+      RucListEntry(key: ValueKey(id), animation: animation, child: child);
 
   @override
   Widget build(BuildContext context) => SliverAnimatedList(
@@ -280,7 +281,7 @@ class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
           // 排版可能赶在这一帧更新之前要一条已经没了的。
           if (i >= widget.items.length) return const SizedBox.shrink();
           final item = widget.items[i];
-          return _entry(widget.idOf(item), animation, child: widget.builder(context, item, i, widget.items.length));
+          return _entry(widget.idOf(item), animation, widget.builder(context, item, i, widget.items.length));
         },
       );
 }

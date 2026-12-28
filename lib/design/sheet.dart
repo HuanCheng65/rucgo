@@ -202,7 +202,7 @@ class RucSheetFrame extends StatelessWidget {
         if (title != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
-                back == null ? Gap.xl : 0, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
+                back == null ? Gap.xl : 0, Gap.l, Gap.s, Gap.m),
             child: Row(
               crossAxisAlignment: note == null ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
@@ -220,17 +220,25 @@ class RucSheetFrame extends StatelessWidget {
                           fontWeight: FontWeight.w400,
                           color: c.textTertiary,
                           fontFeatures: const [FontFeature.tabularFigures()])),
-                if (trailing != null)
-                  TextButton(
-                    onPressed: trailing.onTap,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(trailing.label,
-                        style: t.button.copyWith(color: c.textSecondary)),
-                  ),
+                // 「重置」要选了东西才有：淡入，标题那一行跟着让。
+                RucSwitcher(
+                  fast: true,
+                  resize: true,
+                  alignment: Alignment.centerRight,
+                  child: trailing == null
+                      ? const SizedBox(width: Gap.xl - Gap.s)
+                      : TextButton(
+                          key: ValueKey(trailing.label),
+                          onPressed: trailing.onTap,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(trailing.label,
+                              style: t.button.copyWith(color: c.textSecondary)),
+                        ),
+                ),
               ],
             ),
           ),
@@ -427,11 +435,16 @@ class RucSheetOption extends StatelessWidget {
                 if (value != null) ...[
                   const SizedBox(width: Gap.m),
                   Expanded(
-                    child: Text(value,
-                        style: t.body,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end),
+                    child: RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: Text(value,
+                          key: ValueKey(value),
+                          style: t.body,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end),
+                    ),
                   ),
                 ],
                 if (chevron) ...[

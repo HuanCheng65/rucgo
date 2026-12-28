@@ -86,7 +86,12 @@ class RucTextButton extends StatelessWidget {
         overlayColor: style.color?.withValues(alpha: 0.10),
         shape: rucShape(Radii.inner),
       ),
-      child: Text(label, style: style),
+      child: RucSwitcher(
+        fast: true,
+        resize: true,
+        alignment: Alignment.center,
+        child: Text(label, key: ValueKey(label), style: style),
+      ),
     );
   }
 }
@@ -540,6 +545,7 @@ class RucChip extends StatelessWidget {
             // 胶囊上的字可能换（课程查询的学期胶囊显示所选学期）：新旧交替，不硬切。
             child: RucSwitcher(
               fast: true,
+              resize: true,
               alignment: Alignment.center,
               child: Text(
                 label,
@@ -851,8 +857,6 @@ class RucButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bg = primary ? c.textPrimary : (muted ? c.surfaceMuted : c.surface);
-    final fg = primary ? c.surface : (danger ? c.brand : c.textPrimary);
     final enabled = onPressed != null && !busy;
 
     return AnimatedOpacity(
@@ -862,60 +866,73 @@ class RucButton extends StatelessWidget {
       child: RucPressScale(
         scale: 0.97,
         enabled: enabled,
-        child: Material(
-          color: bg,
-          shape: pill ? const StadiumBorder() : rucShape(Radii.control),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),
-            onTap: enabled ? onPressed : null,
-            child: SizedBox(
-              height: actionHeight,
-              child: Center(
-                widthFactor: hug ? 1 : null,
-                // 字与转圈在原地交替淡入淡出，按钮的大小不变。
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : 0),
-                  child: RucSwitcher(
-                    fast: true,
-                    alignment: Alignment.center,
-                    child: busy
-                      ? RucSpinner(
-                          key: const ValueKey('busy'),
-                          size: 20,
-                          color: fg,
-                        )
-                      : Row(
-                          // 按钮改口（「预约」变成「取消预约」）与换成转圈同样交替。
-                          key: ValueKey((label, icon)),
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (icon != null) ...[
-                              Icon(icon, size: 20, color: fg),
-                              const SizedBox(width: Gap.s + 2),
-                            ],
-                            Text(label,
-                                style: context.type.button.copyWith(color: fg)),
-                            if (detail case final detail?) ...[
-                              const SizedBox(width: Gap.s),
-                              Flexible(
-                                child: Text(detail,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
-                              ),
-                            ],
-                          ],
-                        ),
-                  ),
-                ),
+        child: TweenAnimationBuilder<double>(
+          // 0 是次要，1 是主要：办完了从「提交」变成「已提交」这类，底色与字色一起过渡。
+          tween: Tween(end: primary ? 1 : 0),
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          builder: (context, on, _) => _face(
+            context,
+            bg: Color.lerp(muted ? c.surfaceMuted : c.surface, c.textPrimary, on)!,
+            fg: Color.lerp(danger ? c.brand : c.textPrimary, c.surface, on)!,
+            enabled: enabled,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _face(BuildContext context, {required Color bg, required Color fg, required bool enabled}) => Material(
+      color: bg,
+      shape: pill ? const StadiumBorder() : rucShape(Radii.control),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),
+        onTap: enabled ? onPressed : null,
+        child: SizedBox(
+          height: actionHeight,
+          child: Center(
+            widthFactor: hug ? 1 : null,
+            // 字与转圈在原地交替淡入淡出，按钮的大小不变。
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : 0),
+              child: RucSwitcher(
+                fast: true,
+                alignment: Alignment.center,
+                child: busy
+                  ? RucSpinner(
+                      key: const ValueKey('busy'),
+                      size: 20,
+                      color: fg,
+                    )
+                  : Row(
+                      // 按钮改口（「预约」变成「取消预约」）与换成转圈同样交替。
+                      key: ValueKey((label, icon)),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (icon != null) ...[
+                          Icon(icon, size: 20, color: fg),
+                          const SizedBox(width: Gap.s + 2),
+                        ],
+                        Text(label,
+                            style: context.type.button.copyWith(color: fg)),
+                        if (detail case final detail?) ...[
+                          const SizedBox(width: Gap.s),
+                          Flexible(
+                            child: Text(detail,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
+                          ),
+                        ],
+                      ],
+                    ),
               ),
             ),
           ),
         ),
       ),
     );
-  }
 }
 
 /// 分页取的列表：已取到的一条条，末尾一个「加载更多」。
@@ -1213,6 +1230,8 @@ class RucGroupedItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: Material(
         color: context.colors.surface,
+        // 前后加了、删了一行，这一行成了头一行或末一行：圆角与留白一起过渡。
+        animationDuration: Motion.of(context, Motion.enter),
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(
             top: first ? r : Radius.zero,
@@ -1220,7 +1239,9 @@ class RucGroupedItem extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Padding(
+        child: AnimatedPadding(
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
           padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
           child: child,
         ),

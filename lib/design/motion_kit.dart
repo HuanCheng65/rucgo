@@ -10,6 +10,7 @@ import 'tokens.dart';
 
 export 'motion_list.dart';
 export 'motion_number.dart';
+export 'motion_sliver.dart';
 
 /// 几种反复出现的状态变化，各做成一个组件，调用处不再自己拼 AnimatedSwitcher、
 /// AnimatedSize 与曲线。时长与曲线都取 [Motion]。
@@ -67,9 +68,10 @@ class RucSwitcher extends StatelessWidget {
         children: [...previous, ?current],
       ),
       transitionBuilder: (child, animation) {
+        final live = _UntilLeaving(animation: animation, child: child);
         final faded = glass
-            ? FadeWhileMoving(opacity: animation, child: child)
-            : FadeTransition(opacity: animation, child: child);
+            ? FadeWhileMoving(opacity: animation, child: live)
+            : FadeTransition(opacity: animation, child: live);
         if (!scale || reduced) return faded;
         return ScaleTransition(
           scale: Tween(begin: 0.92, end: 1.0).animate(animation),
@@ -78,8 +80,55 @@ class RucSwitcher extends StatelessWidget {
       },
       child: child,
     );
-    return resize ? RucResize(alignment: alignment, child: switcher) : switcher;
+    return resize ? RucResize(alignment: alignment, fast: fast, child: switcher) : switcher;
   }
+}
+
+/// 正在退场的旧内容只画、不接触摸、读屏也不念：淡出的途中又点一下旧按钮，不会再办一次。
+class _UntilLeaving extends StatefulWidget {
+  const _UntilLeaving({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_UntilLeaving> createState() => _UntilLeavingState();
+}
+
+class _UntilLeavingState extends State<_UntilLeaving> {
+  late bool _leaving = widget.animation.status == AnimationStatus.reverse;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didUpdateWidget(_UntilLeaving old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    old.animation.removeStatusListener(_onStatus);
+    widget.animation.addStatusListener(_onStatus);
+    _leaving = widget.animation.status == AnimationStatus.reverse;
+  }
+
+  void _onStatus(AnimationStatus status) {
+    final leaving = status == AnimationStatus.reverse;
+    if (mounted && leaving != _leaving) setState(() => _leaving = leaving);
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        ignoring: _leaving,
+        child: ExcludeSemantics(excluding: _leaving, child: widget.child),
+      );
 }
 
 /// 内容的大小变了，外框滑过去，不是一下子跳到新的大小。
@@ -264,7 +313,13 @@ class _RucExpandState extends State<RucExpand>
   Widget build(BuildContext context) {
     // 收着时（open 为假且已完全收回）不建子树；展开或动画途中只建一次、交给
     // AnimatedBuilder.child，避免展开/收起每一帧重跑 widget.builder。
-    final child = !widget.open && _controller.isDismissed ? null : widget.builder(context);
+    // 正在收起的不接触摸、读屏也不念：收到一半又点一下里面的按钮，不会再办一次。
+    final child = !widget.open && _controller.isDismissed
+        ? null
+        : IgnorePointer(
+            ignoring: !widget.open,
+            child: ExcludeSemantics(excluding: !widget.open, child: widget.builder(context)),
+          );
     return AnimatedBuilder(
       animation: _controller,
       child: child,
