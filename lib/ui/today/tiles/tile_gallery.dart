@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,7 @@ import '../../entries.dart';
 import '../../../miniapp/apps.dart' show miniAppByCaller;
 import '../../../design/components.dart';
 import '../../../design/motion.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/identity.dart';
@@ -55,8 +58,9 @@ class TileGallery extends StatefulWidget {
           {required Set<String> placed, TileDropController? drop}) =>
       Navigator.of(context).push(PageRouteBuilder<TileChoice>(
         opaque: false,
-        transitionDuration: Motion.page,
-        reverseTransitionDuration: Motion.enter,
+        // 与底部面板同一套进出；减少动态效果时直接出现、直接消失。
+        transitionDuration: Motion.of(context, Motion.page),
+        reverseTransitionDuration: Motion.of(context, Motion.sheetExit),
         pageBuilder: (context, animation, _) =>
             TileGallery(placed: placed, drop: drop, animation: animation),
       ));
@@ -156,7 +160,7 @@ const _featured = [
   ('applications', 2, 2),
 ];
 
-class _TileGalleryState extends State<TileGallery> {
+class _TileGalleryState extends State<TileGallery> with SingleTickerProviderStateMixin {
   final _stack = GlobalKey();
   final _search = TextEditingController();
   String _query = '';
@@ -164,9 +168,13 @@ class _TileGalleryState extends State<TileGallery> {
   /// 详情页：标题与各页。为空时在首屏。
   (String, List<_Item>, int)? _detail;
 
-  /// 往下拉面板的距离。
-  double _pull = 0;
-  bool _pulling = false;
+  /// 往下拉面板的距离。拉着时跟手，松手没拉够就用弹簧弹回去。
+  late final _pull = AnimationController.unbounded(vsync: this);
+
+  late CurvedAnimation _shown = _curve();
+
+  CurvedAnimation _curve() =>
+      CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
 
   // 按住预览拖到页面上。
   _Item? _ghost;
@@ -176,7 +184,23 @@ class _TileGalleryState extends State<TileGallery> {
   bool _landing = false;
 
   @override
+  void initState() {
+    super.initState();
+    _pull.value = 0;
+  }
+
+  @override
+  void didUpdateWidget(TileGallery old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _shown.dispose();
+    _shown = _curve();
+  }
+
+  @override
   void dispose() {
+    _shown.dispose();
+    _pull.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -246,7 +270,7 @@ class _TileGalleryState extends State<TileGallery> {
     final media = MediaQuery.of(context);
     final height = media.size.height - media.padding.top - Gap.s;
     final dragging = _ghost != null;
-    final curved = CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve);
+    final reduced = Motion.reduced(context);
 
     final sheet = Material(
       color: c.background,
@@ -258,30 +282,29 @@ class _TileGalleryState extends State<TileGallery> {
         child: Column(
           children: [
             _Handle(
-              onDrag: (dy) => setState(() {
-                _pulling = true;
-                _pull = (_pull + dy).clamp(0, height);
-              }),
+              // 按住就停在手下，弹到一半也接得住。
+              onStart: _pull.stop,
+              onDrag: (dy) => _pull.value = (_pull.value + dy).clamp(0, height),
               onEnd: (v) {
-                if (_pull > 120 || v > 700) {
+                if (_pull.value > 120 || v > 700) {
                   _close();
+                } else if (reduced || _pull.value == 0) {
+                  _pull.value = 0;
                 } else {
-                  setState(() {
-                    _pulling = false;
-                    _pull = 0;
-                  });
+                  unawaited(_pull.animateWith(SpringSimulation(Motion.spring, _pull.value, 0, v)));
                 }
               },
             ),
             Expanded(
               child: AnimatedSwitcher(
-                duration: Motion.of(context, Motion.enter),
-                reverseDuration: Motion.of(context, Motion.exit),
+                duration: Motion.enter,
+                reverseDuration: Motion.exit,
                 switchInCurve: Motion.enterCurve,
                 switchOutCurve: Motion.backCurve,
                 transitionBuilder: (child, animation) {
                   // 详情从右边推进来，回到首屏时首屏从左边回来。
                   final isDetail = child.key == const ValueKey('detail');
+                  if (reduced) return FadeTransition(opacity: animation, child: child);
                   return SlideTransition(
                     position: Tween(
                       begin: Offset(isDetail ? 1 : -0.25, 0),
@@ -335,10 +358,11 @@ class _TileGalleryState extends State<TileGallery> {
               child: GestureDetector(
                 onTap: _close,
                 child: FadeTransition(
-                  opacity: curved,
+                  opacity: _shown,
                   child: AnimatedOpacity(
                     opacity: dragging ? 0 : 1,
-                    duration: Motion.of(context, Motion.enter),
+                    duration: Motion.enter,
+                    curve: Motion.enterCurve,
                     child: ColoredBox(color: context.colors.scrim),
                   ),
                 ),
@@ -347,13 +371,18 @@ class _TileGalleryState extends State<TileGallery> {
             Align(
               alignment: Alignment.bottomCenter,
               child: SlideTransition(
-                position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(curved),
+                position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(_shown),
                 child: AnimatedSlide(
                   // 拖起来以后面板退到屏幕外，让出整个页面。
-                  offset: Offset(0, dragging ? 1.05 : _pull / height),
-                  duration: _pulling && !dragging ? Duration.zero : Motion.of(context, Motion.enter),
+                  offset: Offset(0, dragging ? 1.05 : 0),
+                  duration: Motion.of(context, Motion.enter),
                   curve: Motion.enterCurve,
-                  child: sheet,
+                  child: AnimatedBuilder(
+                    animation: _pull,
+                    builder: (context, child) =>
+                        Transform.translate(offset: Offset(0, math.max(0, _pull.value)), child: child),
+                    child: sheet,
+                  ),
                 ),
               ),
             ),
@@ -364,10 +393,13 @@ class _TileGalleryState extends State<TileGallery> {
                 left: _ghostAt.dx,
                 top: _ghostAt.dy,
                 child: IgnorePointer(
+                  // 落稳以后随这一页淡掉，露出底下真的那一块。
+                  child: FadeTransition(
+                  opacity: widget.animation,
                   child: AnimatedScale(
                     scale: _ghostScale,
                     alignment: Alignment.topLeft,
-                    duration: Motion.of(context, Motion.press * 2),
+                    duration: Motion.of(context, Motion.enter),
                     curve: Motion.enterCurve,
                     child: DecoratedBox(
                       decoration: ShapeDecoration(
@@ -378,6 +410,7 @@ class _TileGalleryState extends State<TileGallery> {
                       ),
                       child: TilePreview(spec: g.$1, w: g.$2, h: g.$3, level: TileLevel.calm),
                     ),
+                  ),
                   ),
                 ),
               ),
@@ -390,16 +423,20 @@ class _TileGalleryState extends State<TileGallery> {
 
 /// 面板顶上的把手：往下拉关掉。
 class _Handle extends StatelessWidget {
-  const _Handle({required this.onDrag, required this.onEnd});
+  const _Handle({required this.onStart, required this.onDrag, required this.onEnd});
 
+  final VoidCallback onStart;
   final ValueChanged<double> onDrag;
   final ValueChanged<double> onEnd;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
         behavior: HitTestBehavior.opaque,
+        onVerticalDragDown: (_) => onStart(),
         onVerticalDragUpdate: (d) => onDrag(d.delta.dy),
         onVerticalDragEnd: (d) => onEnd(d.velocity.pixelsPerSecond.dy),
+        // 弹回途中点了一下、没有拖：接着弹回去。
+        onVerticalDragCancel: () => onEnd(0),
         child: SizedBox(
           height: Gap.xl,
           width: double.infinity,
@@ -535,12 +572,16 @@ class _Home extends StatelessWidget {
       children: [
         top,
         Expanded(
-          child: ListView(
+          // 搜起来时「推荐」与分类换成结果；边打边筛的结果本身直接换。
+          child: RucSwitcher(
+            child: ListView(
+            key: ValueKey(query.isNotEmpty),
+            primary: false,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: EdgeInsets.fromLTRB(
                 pageInset, 0, pageInset, Gap.xxl + MediaQuery.paddingOf(context).bottom),
             children: body,
-          ),
+          )),
         ),
       ],
     );
@@ -608,8 +649,11 @@ class _Featured extends StatelessWidget {
         button: true,
         label: spec.label(L10n.of(context)),
         excludeSemantics: true,
-        child: _Pressable(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          child: RucPressScale(
+          scale: 0.97,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -620,40 +664,7 @@ class _Featured extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      );
-}
-
-/// 按下略缩，松开回弹：即时反馈。
-class _Pressable extends StatefulWidget {
-  const _Pressable({required this.onTap, required this.child});
-
-  final VoidCallback onTap;
-  final Widget child;
-
-  @override
-  State<_Pressable> createState() => _PressableState();
-}
-
-class _PressableState extends State<_Pressable> {
-  bool _down = false;
-
-  void _set(bool v) {
-    if (v != _down) setState(() => _down = v);
-  }
-
-  @override
-  Widget build(BuildContext context) => GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => _set(true),
-        onTapUp: (_) => _set(false),
-        onTapCancel: () => _set(false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _down ? 0.97 : 1,
-          duration: Motion.of(context, Motion.press),
-          curve: Motion.pressCurve,
-          child: widget.child,
+          ),
         ),
       );
 }
@@ -923,8 +934,10 @@ class _DetailState extends State<_Detail> {
               if (widget.canDrag)
                 Padding(
                   padding: const EdgeInsets.only(top: Gap.s),
-                  child: Opacity(
+                  child: AnimatedOpacity(
                     opacity: added ? 0 : 1,
+                    duration: Motion.press,
+                    curve: Motion.pressCurve,
                     child: Text(l10n.tileGalleryDragHint, style: t.rowMeta),
                   ),
                 ),

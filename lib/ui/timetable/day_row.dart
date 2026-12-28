@@ -172,13 +172,24 @@ class DayRow extends StatelessWidget {
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 3,
                       children: [
-                        for (final e in timed)
-                          if (DayPart.of(minuteOn(day, e.start)) == part) _EventCell(event: e, day: day, plan: plan, now: now),
-                        for (final t in todos)
-                          if (partOf(t) == part) _TodoCell(todo: t, onTap: () => plan.onTodo(t)),
-                        if (adding == part) _AddHere(onTap: () => _addIn(part)),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          spacing: 3,
+                          children: [
+                            for (final e in timed)
+                              if (DayPart.of(minuteOn(day, e.start)) == part) _EventCell(event: e, day: day, plan: plan, now: now),
+                            for (final t in todos)
+                              if (partOf(t) == part) _TodoCell(todo: t, onTap: () => plan.onTodo(t)),
+                          ],
+                        ),
+                        _AddHere(
+                          shown: adding == part,
+                          gap: timed.any((e) => DayPart.of(minuteOn(day, e.start)) == part) || todos.any((t) => partOf(t) == part)
+                              ? 3
+                              : 0,
+                          onTap: () => _addIn(part),
+                        ),
                       ],
                     ),
                   ),
@@ -227,30 +238,24 @@ class DayRow extends StatelessWidget {
       children: [
         if (timed.isNotEmpty) _DayBar(day: day, events: timed, plan: plan, now: now),
         for (final row in rows) Padding(padding: const EdgeInsets.only(bottom: 3), child: row),
-        // 勾掉以后这一行会撤走，下面的跟着收上来。
-        if (todos.isNotEmpty)
-          AnimatedSize(
-            duration: Motion.of(context, Motion.enter),
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
-            child: RucMenuFocus(
-              child: Column(
-                children: [
-                  for (final todo in todos)
-                    Padding(
-                      key: ValueKey(todo.id),
-                      padding: const EdgeInsets.only(bottom: 3),
-                      child: Material(
-                        type: MaterialType.transparency,
-                        shape: _outline(context, Radii.control),
-                        clipBehavior: Clip.antiAlias,
-                        child: TodoRow(todo: todo),
-                      ),
-                    ),
-                ],
-              ),
-            ),
+        // 勾掉以后这一行从原位收起，下面的跟着收上来。最后一条也是，所以没有时也留着这一层。
+        RucMenuFocus(
+          child: RucColumnChanges(
+            children: [
+              for (final todo in todos)
+                Padding(
+                  key: ValueKey(todo.id),
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    shape: _outline(context, Radii.control),
+                    clipBehavior: Clip.antiAlias,
+                    child: TodoRow(todo: todo),
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -544,20 +549,86 @@ class _TodoCell extends StatelessWidget {
 }
 
 /// 点过空处以后摆在那里的加号，再点一下才添加：滚动时误碰不会弹出面板。
-class _AddHere extends StatelessWidget {
-  const _AddHere({required this.onTap});
+///
+/// 每天三栏各有一个，绝大多数从来不出现：没出现过的什么都不建。
+class _AddHere extends StatefulWidget {
+  const _AddHere({required this.shown, required this.gap, required this.onTap});
 
+  final bool shown;
+
+  /// 离上面那一块多远，上面没有东西时是 0。
+  final double gap;
   final VoidCallback onTap;
 
   @override
+  State<_AddHere> createState() => _AddHereState();
+}
+
+class _AddHereState extends State<_AddHere> with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+  CurvedAnimation? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.shown) _start(1);
+  }
+
+  void _start(double value) {
+    final c = _c = AnimationController(vsync: this, value: value, duration: Motion.exit)
+      ..addStatusListener((status) {
+        // 收完把它从树上拿掉。
+        if (status == AnimationStatus.dismissed && mounted) setState(() {});
+      });
+    _t = CurvedAnimation(parent: c, curve: Motion.enterCurve, reverseCurve: Motion.backCurve);
+  }
+
+  @override
+  void didUpdateWidget(_AddHere old) {
+    super.didUpdateWidget(old);
+    if (old.shown == widget.shown) return;
+    if (_c == null) _start(0);
+    widget.shown ? _c!.forward() : _c!.reverse();
+  }
+
+  @override
+  void dispose() {
+    _t?.dispose();
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final t = _t;
+    if (t == null || (!widget.shown && _c!.isDismissed)) return const SizedBox.shrink();
     final c = context.colors;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: Motion.of(context, Motion.exit),
-      curve: Motion.enterCurve,
-      builder: (context, t, child) => Opacity(opacity: t, child: Transform.scale(scale: 0.94 + 0.06 * t, child: child)),
-      child: Semantics(
+    // 减少动态效果时只淡入淡出，不长高、不缩放。
+    final reduced = Motion.reduced(context);
+    return AnimatedBuilder(
+      animation: t,
+      builder: (context, child) => Align(
+        alignment: Alignment.topCenter,
+        heightFactor: reduced ? 1 : t.value,
+        child: Opacity(
+          opacity: t.value,
+          child: Transform.scale(scale: reduced ? 1 : 0.94 + 0.06 * t.value, child: child),
+        ),
+      ),
+      child: IgnorePointer(
+        ignoring: !widget.shown,
+        child: Padding(
+          padding: EdgeInsets.only(top: widget.gap),
+          child: _button(context, c),
+        ),
+      ),
+    );
+  }
+
+  Widget _button(BuildContext context, RucColors c) {
+    final onTap = widget.onTap;
+    return Semantics(
+
         button: true,
         label: L10n.of(context).agendaAdd,
         excludeSemantics: true,
@@ -574,7 +645,6 @@ class _AddHere extends StatelessWidget {
             ),
           ),
         ),
-      ),
     );
   }
 }

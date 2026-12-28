@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agenda/agenda.dart';
 import '../../auth/topology.dart';
 import '../../design/components.dart';
+import '../../design/motion_list.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../net/http_client.dart';
@@ -48,7 +49,8 @@ class AgendaSourceNotes extends ConsumerWidget {
     for (final (:system, :name) in also) {
       needs(system, name);
     }
-    void row(String text, String label, VoidCallback onPressed) => rows.add(Row(
+    void row(Object id, String text, String label, VoidCallback onPressed) => rows.add(Row(
+          key: ValueKey(id),
           children: [
             Expanded(child: Text(text, style: context.type.rowMeta)),
             RucTextButton(label: label, onPressed: onPressed),
@@ -81,22 +83,24 @@ class AgendaSourceNotes extends ConsumerWidget {
             case SessionExpired(:final system):
               needs(system, note.$3 ?? note.$1);
             default:
-              row(note.$1, l10n.actionRetry, note.$2);
+              row(s.source, note.$1, l10n.actionRetry, note.$2);
           }
         }
       }
       if (s.source == AgendaSource.exams && s.unreadable.isNotEmpty) {
-        row(l10n.agendaExamsUnreadable('${s.unreadable.length}'), l10n.agendaOpenExams,
+        row('unreadable', l10n.agendaExamsUnreadable('${s.unreadable.length}'), l10n.agendaOpenExams,
             () => ref.read(appEntriesProvider).feature('exams')?.open(context));
       }
     }
-    for (final (:system, :names) in signIns.values) {
+    for (final MapEntry(key: provider, value: (:system, :names)) in signIns.entries) {
       row(
+        ('signIn', provider),
         l10n.agendaSignInFor(names.join(l10n.listSeparator)),
         l10n.actionLogin,
         () => unawaited(system == null ? ObeSignInPage.open(context) : signIn(context, ref, system)),
       );
     }
-    return Column(children: rows);
+    // 重试成了、登录上了，那一行收起。
+    return RucColumnChanges(children: rows);
   }
 }

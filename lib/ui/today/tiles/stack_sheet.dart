@@ -66,14 +66,44 @@ class _StackSheetState extends ConsumerState<StackSheet> {
   /// 刚移除的一层。提示条会被面板挡住，撤销写在面板里。
   ({String name, Future<void> Function() undo})? _removed;
 
+  /// 正在收起的几层：先从原位收起，收完再真的移走。
+  final _going = <String>{};
+
+  /// 收起 [member] 那一行。移走以后只剩一层的不收：面板自己就关了。
+  Future<void> _fold(String member, {required bool last}) async {
+    if (last) return;
+    final wait = Motion.of(context, Motion.exit);
+    setState(() => _going.add(member));
+    await Future<void>.delayed(wait);
+  }
+
+  Future<void> _takeOut(String member) async {
+    if (_going.contains(member)) return;
+    final tiles = ref.read(todayTilesProvider.notifier);
+    final (w, h) = ref.read(appEntriesProvider).tile(member).size;
+    await _fold(member, last: ref.read(todayTilesProvider).firstWhere((s) => s.key == slotKey).members.length <= 2);
+    try {
+      await tiles.takeOut(slotKey, member, w: w, h: h);
+    } finally {
+      if (mounted) setState(() => _going.remove(member));
+    }
+  }
+
   Future<void> _remove(String member) async {
+    if (_going.contains(member)) return;
     final l10n = L10n.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final tiles = ref.read(todayTilesProvider.notifier);
     final name = ref.read(appEntriesProvider).tile(member).label(l10n);
     // 只剩一层时面板自己关掉，改由提示条说。
     final last = ref.read(todayTilesProvider).firstWhere((s) => s.key == slotKey).members.length <= 2;
-    final undo = await tiles.remove(slotKey, member);
+    await _fold(member, last: last);
+    final Future<void> Function() undo;
+    try {
+      undo = await tiles.remove(slotKey, member);
+    } finally {
+      if (mounted) setState(() => _going.remove(member));
+    }
     if (last) {
       _sayRemoved(messenger, l10n, name, undo);
     } else if (mounted) {
@@ -127,11 +157,7 @@ class _StackSheetState extends ConsumerState<StackSheet> {
         // 各层合成一块，一层一行。
         Padding(
           padding: const EdgeInsets.only(bottom: Gap.m),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.enter),
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
-            child: ReorderableListView(
+          child: ReorderableListView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
@@ -169,32 +195,30 @@ class _StackSheetState extends ConsumerState<StackSheet> {
                   ReorderableDelayedDragStartListener(
                     key: ValueKey(member),
                     index: i,
-                    child: RucSheetGroupItem(
-                      first: i == 0,
-                      last: i == members.length - 1,
-                      child: _LayerRow(
-                        spec: entries.tile(member),
-                        rect: slot.rect,
-                        config: configs.of(slotKey, member),
-                        index: i,
-                        onSettings: entries.tile(member).options.isEmpty
-                            ? null
-                            : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
-                        onTakeOut: () {
-                          final (w, h) = entries.tile(member).size;
-                          tiles.takeOut(slotKey, member, w: w, h: h);
-                        },
-                        onRemove: () => unawaited(_remove(member)),
+                    child: RucExpand(
+                      open: !_going.contains(member),
+                      builder: (context) => RucSheetGroupItem(
+                        first: i == 0,
+                        last: i == members.length - 1,
+                        child: _LayerRow(
+                          spec: entries.tile(member),
+                          rect: slot.rect,
+                          config: configs.of(slotKey, member),
+                          index: i,
+                          onSettings: entries.tile(member).options.isEmpty
+                              ? null
+                              : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
+                          onTakeOut: () => unawaited(_takeOut(member)),
+                          onRemove: () => unawaited(_remove(member)),
+                        ),
                       ),
                     ),
                   ),
               ],
             ),
-          ),
         ),
-        RucExpand(
-          open: _removed != null,
-          builder: (_) => Padding(
+        RucMaybe(
+          child: _removed == null ? null : Padding(
             padding: const EdgeInsets.fromLTRB(Gap.s, 0, 0, Gap.s),
             child: Row(
               children: [

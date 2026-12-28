@@ -199,26 +199,46 @@ class _TodoSheetState extends ConsumerState<TodoSheet> {
               label: link.to.startsWith(courseId('')) ? l10n.todoCourse : l10n.todoAbout,
               value: link.title,
             ),
-          RucSheetOption(
-            label: l10n.repeatTitle,
-            value: repeatText(l10n, repeat, term: ref.watch(agendaTermProvider)),
-            chevron: true,
-            onTap: () => unawaited(_editRepeat(repeat)),
+          // 设了重复才有「跳过这次」：连同它上面的线一起展开、收起。
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              RucSheetOption(
+                label: l10n.repeatTitle,
+                value: repeatText(l10n, repeat, term: ref.watch(agendaTermProvider)),
+                chevron: true,
+                onTap: () => unawaited(_editRepeat(repeat)),
+              ),
+              if (shown.change case final change?) ...[
+                const Divider(),
+                RucSheetOption(label: l10n.agendaFieldChangedBy, value: appName(change.app)),
+              ],
+              RucMaybe(
+                child: repeat == null || repeat is AfterDone
+                    ? null
+                    : Column(
+                        children: [
+                          const Divider(),
+                          RucSheetOption(
+                            label: l10n.repeatSkip,
+                            value: next == null ? null : l10n.repeatNext(dueText(l10n, next, now, short: true)!),
+                            onTap: () => _finish(SkipTodo(_todo.id), settledText(l10n, _todo, skipped: true)),
+                          ),
+                        ],
+                      ),
+              ),
+            ],
           ),
-          if (shown.change case final change?)
-            RucSheetOption(label: l10n.agendaFieldChangedBy, value: appName(change.app)),
-          if (repeat != null && repeat is! AfterDone)
-            RucSheetOption(
-              label: l10n.repeatSkip,
-              value: next == null ? null : l10n.repeatNext(dueText(l10n, next, now, short: true)!),
-              onTap: () => _finish(SkipTodo(_todo.id), settledText(l10n, _todo, skipped: true)),
-            ),
         ]),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-            child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
-          ),
+        RucMaybe(
+          child: switch (_error) {
+            final error? => Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
+              ),
+            null => null,
+          },
+        ),
         PluginSlot(point: todoDetail, data: shown),
         if (quote != null)
           Padding(

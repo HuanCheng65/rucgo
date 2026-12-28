@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../entries.dart';
 import '../../../design/menu.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/activities.dart';
@@ -136,14 +137,22 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
       }
     }
     return RucMenuFocus(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, card) in cards.indexed) ...[
-            if (i > 0) const SizedBox(width: tileGap),
-            Expanded(child: _Card(card: card)),
+      // 一条与两条是两种排法，整块交替；同样两张时哪张换了哪张自己交替。
+      child: RucSwitcher(
+        child: Row(
+          key: ValueKey(cards.length),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (i, card) in cards.indexed) ...[
+              if (i > 0) const SizedBox(width: tileGap),
+              Expanded(
+                child: RucSwitcher(
+                  child: _Card(key: ValueKey(card.kind ?? card.habitFeature ?? card.reason), card: card),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -161,7 +170,7 @@ class _SuggestionsTileState extends ConsumerState<SuggestionsTile> {
 }
 
 class _Card extends ConsumerWidget {
-  const _Card({required this.card});
+  const _Card({super.key, required this.card});
 
   final Suggestion card;
 

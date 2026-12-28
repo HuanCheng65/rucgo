@@ -11,6 +11,7 @@ import '../../agenda/school.dart';
 import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -574,7 +575,7 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
         barChild: _BarTitle(title: l10n.tabTimetable),
         onRefresh: _refreshAll,
         padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.xxl),
-        children: [_blank(l10n)],
+        children: [RucSwitcher(child: KeyedSubtree(key: ValueKey(_blankState), child: _blank(l10n)))],
       );
     }
 
@@ -622,7 +623,8 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
       scroller: TweenAnimationBuilder<double>(
         key: ValueKey((timetable.term.code, timetable.firstMonday)),
         tween: Tween(begin: 0, end: 1),
-        duration: Motion.of(context, Motion.enter),
+        duration: Motion.enter,
+        curve: Motion.enterCurve,
         builder: (context, t, child) => Opacity(opacity: t, child: child),
         child: ScheduleTimeline(
           key: _timeline,
@@ -691,6 +693,11 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// 屏幕上这份是不是旧的：有课表在，而最近一次跑完的刷新没成功。
   bool get _stale =>
       _shown != null && _refresh != null && _refresh is! AsyncData;
+
+  /// [_blank] 摆的是哪一种，换了一种才交替。
+  Object? get _blankState => _refreshing || _refresh is! AsyncError && _refresh is! AsyncData
+      ? (_refreshing && _pulling)
+      : (_refresh.runtimeType, _refresh?.error);
 
   /// 一份都没有的时候：直接把刷新的状态摆出来。
   Widget _blank(L10n l10n) {
@@ -774,15 +781,21 @@ class _TimetablePageState extends ConsumerState<_TimetableView> {
   /// 哪里没取到，写在今天那一行里。都好好的时候什么都没有。
   Widget _notice(_Shown shown, Timetable timetable) {
     final l10n = L10n.of(context);
-    final lines = [
-      ?_caption(l10n),
-      ?_failureNote(l10n),
-      if (shown.timetable.firstMonday != null) ?_notesFailure(l10n, shown.timetable),
-    ];
+    final lines = {
+      'caption': ?_caption(l10n),
+      'failure': ?_failureNote(l10n),
+      if (shown.timetable.firstMonday != null) 'notes': ?_notesFailure(l10n, shown.timetable),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final line in lines) Padding(padding: const EdgeInsets.symmetric(vertical: Gap.xs), child: line),
+        // 写在今天那一行最上面：出现与取好以后撤掉都有来有去，下面的课不会被一下子顶开。
+        RucColumnChanges(
+          children: [
+            for (final MapEntry(:key, value: line) in lines.entries)
+              Padding(key: ValueKey(key), padding: const EdgeInsets.symmetric(vertical: Gap.xs), child: line),
+          ],
+        ),
         if (timetable.firstMonday != _nowhere)
           AgendaSourceNotes(
             sources: ref.watch(agendaOthersProvider(_range(timetable))).sources,

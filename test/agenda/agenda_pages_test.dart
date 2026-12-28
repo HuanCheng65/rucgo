@@ -445,6 +445,69 @@ void main() {
     expect(find.text('已完成 1'), findsOneWidget);
   });
 
+  testWidgets('待办页：勾掉的一条从原位收起，下面的跟着上来；减少动态效果时直接让位', (tester) async {
+    for (final reduced in [false, true]) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduced);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(const SizedBox());
+      final store = await _show(tester, const TodosPage());
+      final row = find.ancestor(of: find.text('提交班级信息表'), matching: find.byType(TodoRow));
+      final below = tester.getTopLeft(find.text('归还借阅的图书')).dy;
+      await tester.tap(find.descendant(of: row, matching: find.byType(TodoTick)));
+      // 圈画满、存好以后才动。
+      while (store.book.todos['personal:1']!.doneAt == null) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final moving = tester.getTopLeft(find.text('归还借阅的图书')).dy;
+      if (reduced) {
+        expect(row, findsNothing);
+      } else {
+        expect(row, findsOneWidget);
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(row, findsNothing);
+      final end = tester.getTopLeft(find.text('归还借阅的图书')).dy;
+      expect(end, lessThan(below));
+      expect(moving, reduced ? end : greaterThan(end));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('重复：从每周换成每天，星期与周次收起的途中还是原来的样子', (tester) async {
+    await _show(
+        tester,
+        Builder(
+            builder: (context) => Center(
+                child: TextButton(onPressed: () => EventEditor.add(context, _today), child: const Text('开')))),
+        book: const AgendaBook());
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text).last);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('开');
+    await tap('重复');
+    await tap('每周');
+    expect(find.text('周次'), findsOneWidget);
+    await tester.tap(find.text('每天'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('周次'), findsOneWidget);
+    expect(find.text('结束'), findsWidgets);
+    await tester.pumpAndSettle();
+    expect(find.text('周次'), findsNothing);
+    // 不重复：下面一整组收起，也不是先空掉。
+    await tester.tap(find.text('不重复').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('学期末'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('学期末'), findsNothing);
+  });
+
   testWidgets('待办页：欠费与退回的报修，各去各的页面，能隐藏', (tester) async {
     final year = DateTime.now().year - 1;
     final store = await _show(tester, const TodosPage(),

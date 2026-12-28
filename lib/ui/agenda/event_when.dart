@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../agenda/repeat.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -91,7 +93,25 @@ List<Widget> eventWhenRows(
             children: [
               Expanded(child: Text(label, style: t.rowTitle)),
               _Value(text: fullDayText(l10n, at, now), onTap: () => unawaited(pick(at, change, time: false))),
-              if (!when.allDay) _Value(text: clockText(at), onTap: () => unawaited(pick(at, change, time: true))),
+              // 改成全天：钟点往行尾收掉，日期跟着靠过去。
+              TweenAnimationBuilder<double>(
+                tween: Tween(end: when.allDay ? 0 : 1),
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
+                builder: (context, t, clock) => t == 0
+                    ? const SizedBox.shrink()
+                    : ClipRect(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          widthFactor: t,
+                          child: Opacity(opacity: t, child: clock),
+                        ),
+                      ),
+                child: IgnorePointer(
+                  ignoring: when.allDay,
+                  child: _Value(text: clockText(at), onTap: () => unawaited(pick(at, change, time: true))),
+                ),
+              ),
             ],
           ),
         ),
@@ -123,7 +143,18 @@ class _Value extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 44),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.s),
-            child: Center(widthFactor: 1, child: Text(text, style: context.type.body.copyWith(color: context.colors.textPrimary))),
+            child: Center(
+              widthFactor: 1,
+              child: RucSwitcher(
+                resize: true,
+                alignment: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+                child: Text(
+                  text,
+                  key: ValueKey(text),
+                  style: context.type.body.copyWith(color: context.colors.textPrimary),
+                ),
+              ),
+            ),
           ),
         ),
       );

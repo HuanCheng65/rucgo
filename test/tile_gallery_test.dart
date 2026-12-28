@@ -173,6 +173,46 @@ void main() {
     expect(find.text('已在「今天」'), findsOneWidget);
   });
 
+  testWidgets('往下拉一点松手：面板跟手，弹回途中再按住就停在手下，拉够了才关', (tester) async {
+    await _show(tester, []);
+    final title = find.text('¥86.30');
+    final rest = tester.getTopLeft(title).dy;
+    final top = tester.getTopLeft(find.byType(TileGallery)).dy;
+    // 把手在面板最上面。
+    final panel = find.ancestor(of: title, matching: find.byType(AnimatedSlide)).first;
+    final grip = Offset(195, tester.getTopLeft(panel).dy + 10);
+    expect(grip.dy, greaterThan(top));
+
+    var gesture = await tester.startGesture(grip);
+    await gesture.moveBy(const Offset(0, 30));
+    await gesture.moveBy(const Offset(0, 50));
+    await tester.pump();
+    final pulled = tester.getTopLeft(title).dy - rest;
+    expect(pulled, greaterThan(40));
+    // 停一下再松手，不带速度。
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.moveBy(Offset.zero, timeStamp: const Duration(seconds: 1));
+    await gesture.up(timeStamp: const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final back = tester.getTopLeft(title).dy - rest;
+    expect(back, inExclusiveRange(0, pulled));
+
+    gesture = await tester.startGesture(grip + Offset(0, back));
+    await tester.pump(const Duration(milliseconds: 100));
+    final held = tester.getTopLeft(title).dy;
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.getTopLeft(title).dy, held);
+    // 没拖就松开：接着弹回去。
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(title).dy, moreOrLessEquals(rest, epsilon: 0.5));
+
+    await tester.dragFrom(grip, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(TileGallery), findsNothing);
+  });
+
   testWidgets('按住预览拖到页面上，放在松手的地方', (tester) async {
     final chosen = <TileChoice?>[];
     final container = await _show(tester, chosen);

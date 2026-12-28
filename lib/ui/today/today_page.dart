@@ -171,25 +171,30 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         header: const TodayGlance(),
         onRefresh: _refresh,
         actions: [
-          if (_editing)
-            RucTextButton(
-              label: l10n.actionDone,
-              onPressed: () => _setEditing(false),
-            )
-          else ...[
-            // 头像进设置：账号在设置首页最上面一张卡里。
-            Tooltip(
-              message: l10n.settingsTitle,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => SettingsPage.open(context),
-                child: const SizedBox.square(
-                  dimension: 44,
-                  child: Center(child: ProfileAvatar(size: 36)),
-                ),
-              ),
-            ),
-          ],
+          // 头像与「完成」在同一个位置上交替。
+          RucSwitcher(
+            fast: true,
+            alignment: Alignment.centerRight,
+            child: _editing
+                ? RucTextButton(
+                    key: const ValueKey('done'),
+                    label: l10n.actionDone,
+                    onPressed: () => _setEditing(false),
+                  )
+                // 头像进设置：账号在设置首页最上面一张卡里。
+                : Tooltip(
+                    key: const ValueKey('settings'),
+                    message: l10n.settingsTitle,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => SettingsPage.open(context),
+                      child: const SizedBox.square(
+                        dimension: 44,
+                        child: Center(child: ProfileAvatar(size: 36)),
+                      ),
+                    ),
+                  ),
+          ),
         ],
         // 「此刻」那一排左右出血到屏幕边，页面边距由下面各块自己留。
         padding: const EdgeInsets.only(bottom: Gap.xxl),
@@ -219,30 +224,42 @@ class _TodayPageState extends ConsumerState<TodayPage> {
             ),
           ),
           const SizedBox(height: Gap.xl),
-          if (_editing)
-            Row(
-              children: [
-                Expanded(
-                  child: RucButton(
-                    label: l10n.tileAdd,
-                    icon: Icons.add_rounded,
-                    primary: true,
-                    onPressed: _add,
-                  ),
-                ),
-                const SizedBox(width: Gap.m - 2),
-                Expanded(
-                  child: RucButton(label: l10n.tileReset, onPressed: _reset),
-                ),
-              ],
-            )
-          else
-            Center(
-              child: RucTextButton(
-                label: l10n.tileEdit,
-                onPressed: () => _setEditing(true),
-              ),
+          // 两种一高一矮。不用 [RucSwitcher.resize]：它会裁，按钮的下沿在途中是平的。
+          AnimatedSize(
+            // AnimatedSize 不收零时长，见 [RucResize]。
+            duration: Motion.reduced(context) ? const Duration(microseconds: 1) : Motion.enter,
+            curve: Motion.enterCurve,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
+            child: RucSwitcher(
+              fast: true,
+              child: _editing
+                  ? Row(
+                      key: const ValueKey('editing'),
+                      children: [
+                        Expanded(
+                          child: RucButton(
+                            label: l10n.tileAdd,
+                            icon: Icons.add_rounded,
+                            primary: true,
+                            onPressed: _add,
+                          ),
+                        ),
+                        const SizedBox(width: Gap.m - 2),
+                        Expanded(
+                          child: RucButton(label: l10n.tileReset, onPressed: _reset),
+                        ),
+                      ],
+                    )
+                  : Center(
+                      key: const ValueKey('viewing'),
+                      child: RucTextButton(
+                        label: l10n.tileEdit,
+                        onPressed: () => _setEditing(true),
+                      ),
+                    ),
             ),
+          ),
         ],
       );
 }

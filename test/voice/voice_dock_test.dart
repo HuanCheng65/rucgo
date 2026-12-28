@@ -65,7 +65,6 @@ Future<_Dock> _pump(WidgetTester tester, {String key = 'sk'}) async {
                 height: 62,
                 voice: d.session,
                 held: d.held,
-                buttonKey: GlobalKey(),
                 onOpen: ({bool listen = false}) => d.opens.add(listen),
                 tabBar: const ColoredBox(color: Colors.white, child: Center(child: Text('标签栏'))),
               ),

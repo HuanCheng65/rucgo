@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../agenda/agenda.dart';
 import '../../design/components.dart';
 import '../../design/menu.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -100,41 +101,73 @@ class _TodosAboutState extends ConsumerState<TodosAbout> {
       for (final t in about(all.done))
         if (_seen.contains(t.id)) t,
     ];
+    // 勾掉的留在原处，不挪到最后去；新添加的接在输入框上面。
+    final order = {for (final (i, id) in _seen.indexed) id: i};
+    rows.sort((a, b) => order[a.id]!.compareTo(order[b.id]!));
     return RucMenuFocus(child: RucSheetGroup(
       label: l10n.todosTitle,
       children: [
-        for (final todo in rows) TodoRow(key: ValueKey(todo.id), todo: todo, quiet: true, showCourse: false),
-        Row(
+        // 合成一项，各行自己带着线：行增减时线跟着一起收放。
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              width: TodoTick.width,
-              height: RucSheetOption.height,
-              child: Icon(Icons.add_rounded, size: 22, color: c.textSecondary),
+            RucColumnChanges(
+              children: [
+                for (final todo in rows)
+                  Column(
+                    key: ValueKey(todo.id),
+                    children: [TodoRow(todo: todo, quiet: true, showCourse: false), const Divider()],
+                  ),
+              ],
             ),
-            Expanded(
-              child: RucTextField.inline(
-                controller: _text,
-                hint: l10n.todoAdd,
-                textInputAction: TextInputAction.done,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => unawaited(_add()),
-              ),
+            Row(
+              children: [
+                SizedBox(
+                  width: TodoTick.width,
+                  height: RucSheetOption.height,
+                  child: Icon(Icons.add_rounded, size: 22, color: c.textSecondary),
+                ),
+                Expanded(
+                  child: RucTextField.inline(
+                    controller: _text,
+                    hint: l10n.todoAdd,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => unawaited(_add()),
+                  ),
+                ),
+                RucSwitcher(
+                  fast: true,
+                  scale: true,
+                  alignment: Alignment.center,
+                  child: _text.text.trim().isNotEmpty
+                      ? IconButton(
+                          key: const ValueKey('send'),
+                          icon: Icon(Icons.arrow_upward_rounded, size: 22, color: c.textPrimary),
+                          tooltip: l10n.todoAdd,
+                          onPressed: _add,
+                        )
+                      : const SizedBox(key: ValueKey('none'), width: Gap.l),
+                ),
+              ],
             ),
-            if (_text.text.trim().isNotEmpty)
-              IconButton(
-                icon: Icon(Icons.arrow_upward_rounded, size: 22, color: c.textPrimary),
-                tooltip: l10n.todoAdd,
-                onPressed: _add,
-              )
-            else
-              const SizedBox(width: Gap.l),
+            RucMaybe(
+              child: switch (_error) {
+                final error? => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
+                        child: Text(error, style: context.type.rowMeta.copyWith(color: c.brand)),
+                      ),
+                    ],
+                  ),
+                null => null,
+              },
+            ),
           ],
         ),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, 0, Gap.l, Gap.m),
-            child: Text(error, style: context.type.rowMeta.copyWith(color: c.brand)),
-          ),
       ],
     ));
   }

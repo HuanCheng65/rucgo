@@ -53,7 +53,11 @@ class TodayGlance extends ConsumerWidget {
           height: height,
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
+            // 校历取到以后补上第几周：交替淡入淡出。
+            child: RucSwitcher(
+              alignment: Alignment.centerLeft,
+              child: Text(text, key: ValueKey(text), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.label),
+            ),
           ),
         ),
       ),

@@ -7,6 +7,7 @@ import '../../agenda/agenda.dart';
 import '../../agenda/book.dart';
 import '../../agenda/repeat.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -320,14 +321,17 @@ class _EventEditorState extends ConsumerState<EventEditor> {
             ),
           ],
         ),
-        if (!_when.ordered || never || _error != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-            child: Text(
-              !_when.ordered ? l10n.agendaEndBeforeStart : (never ? l10n.repeatNothing : _error!),
-              style: t.rowMeta.copyWith(color: c.brand),
-            ),
-          ),
+        RucMaybe(
+          child: _when.ordered && !never && _error == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                  child: Text(
+                    !_when.ordered ? l10n.agendaEndBeforeStart : (never ? l10n.repeatNothing : _error!),
+                    style: t.rowMeta.copyWith(color: c.brand),
+                  ),
+                ),
+        ),
       ],
     ));
   }

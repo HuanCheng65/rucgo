@@ -1078,7 +1078,6 @@ class _ShellLike extends ConsumerStatefulWidget {
 
 class _ShellLikeState extends ConsumerState<_ShellLike> {
   final _held = ValueNotifier(false);
-  final _button = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -1124,7 +1123,6 @@ class _ShellLikeState extends ConsumerState<_ShellLike> {
                   height: bar,
                   voice: ref.read(voiceSessionProvider),
                   held: _held,
-                  buttonKey: _button,
                   onOpen: ({bool listen = false}) {},
                   tabBar: GlassTabBar.bottom(
                     selectedIndex: 0,

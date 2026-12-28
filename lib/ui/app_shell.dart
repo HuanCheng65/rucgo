@@ -176,14 +176,11 @@ class _AppShellState extends ConsumerState<AppShell>
   /// 语音输入：底栏圆钮长按与助手页的输入条共用一个，见 [VoiceSession]。
   late final VoiceSession _voice = ref.read(voiceSessionProvider);
 
-  /// 底栏长按录下的那一段已经交给助手页了几次：多了一次就从圆钮展开助手页。
+  /// 底栏长按录下的那一段已经交给助手页了几次：多了一次就切到助手页。
   int _handoffs = 0;
 
-  /// 底栏上的录音条在助手页展开、盖住它之前一直留着，展开完再收。
+  /// 底栏上的录音条留到助手页画出来的那一帧再收，中间不闪回标签栏。
   final _pillHeld = ValueNotifier<bool>(false);
-
-  /// 圆钮的位置：助手页从这里展开。量的是没跟手位移的那一层。
-  final _buttonKey = GlobalKey();
 
   @override
   void initState() {
@@ -367,8 +364,8 @@ class _AppShellState extends ConsumerState<AppShell>
     super.dispose();
   }
 
-  /// 底栏长按松手、录音交给了助手页：助手页从圆钮展开，输入条一出现就是「正在识
-  /// 别」；底栏的录音条等展开盖住以后再收。
+  /// 底栏长按松手、录音交给了助手页：切过去，输入条一出现就是「正在识别」。切标签页
+  /// 没有转场。
   void _onVoice() {
     if (_voice.handoffs == _handoffs || !mounted) return;
     _handoffs = _voice.handoffs;
@@ -727,7 +724,7 @@ class _AppShellState extends ConsumerState<AppShell>
     // 顶部吸顶区后面和底栏后面的两块渐进模糊共用一次背景读取，每帧少拷一遍整屏
     // （见 [ProgressiveBlurGroup]）。两块不重叠，中间画的东西（顶栏的字和按钮）
     // 也不落在底部那块里；浮在底栏上方的浏览器胶囊、语音提示画在底部模糊之后。
-    // 在 Remi 页按返回：回到刚才那个标签，和以前从圆钮展开的页按返回收回去一样。
+    // 在 Remi 页按返回：回到刚才那个标签。
     return PopScope(
       canPop: !_onRemi,
       onPopInvokedWithResult: (didPop, _) {
@@ -854,7 +851,6 @@ class _AppShellState extends ConsumerState<AppShell>
             height: _barHeight,
             voice: _voice,
             held: _pillHeld,
-            buttonKey: _buttonKey,
             onOpen: ({bool listen = false}) => _openAssistant(listen: listen),
             tabBar: GlassTabBar.bottom(
               quality: DebugRender.premiumGlass.value && DebugRender.premiumLens.value ? null : GlassQuality.standard,

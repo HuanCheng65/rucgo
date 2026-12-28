@@ -192,8 +192,8 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
       (groups[name] ??= []).add(todo);
     }
 
-    Widget grouped(List<AgendaTodo> list) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    // 做完、隐藏、改了截止的从原位收起，在去的那一组里展开。
+    Widget grouped(List<AgendaTodo> list) => RucColumnChanges(
           children: [
             for (final (i, todo) in list.indexed)
               RucGroupedItem(
@@ -252,44 +252,70 @@ class _TodosPageState extends ConsumerState<TodosPage> with TickerProviderStateM
               padding: const EdgeInsets.symmetric(horizontal: pageInset),
               child: AgendaSourceNotes(sources: todos.sources),
             ),
-            if (todos.open.isEmpty) RucMessage(text: l10n.todosEmpty),
-            for (final (i, MapEntry(:key, :value)) in groups.entries.indexed) ...[
-              RucSectionLabel(text: key, first: i == 0),
-              grouped(value),
-            ],
-            if (todos.done.isNotEmpty) ...[
-              const SizedBox(height: Gap.m),
-              _FoldHeader(
-                label: l10n.todoDoneCount('${todos.done.length}'),
-                open: _showDone,
-                onTap: () => setState(() => _showDone = !_showDone),
-              ),
-              RucExpand(open: _showDone, builder: (_) => grouped(todos.done)),
-            ],
-            // 隐藏错了要找得回来。没有隐藏的就不出现。
-            if (todos.hidden.isNotEmpty) ...[
-              if (todos.done.isEmpty) const SizedBox(height: Gap.m),
-              _FoldHeader(
-                label: l10n.todoHiddenCount(todos.hidden.length),
-                open: _showHidden,
-                onTap: () => setState(() => _showHidden = !_showHidden),
-              ),
-              RucExpand(
-                open: _showHidden,
-                builder: (_) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (i, todo) in todos.hidden.indexed)
-                      RucGroupedItem(
-                        key: ValueKey(todo.id),
-                        first: i == 0,
-                        last: i == todos.hidden.length - 1,
-                        child: _HiddenRow(todo: todo),
+            // 一组的最后一条走了，组名跟着一起收起；第一条来了，连组名一起展开。
+            RucColumnChanges(
+              children: [
+                if (todos.open.isEmpty)
+                  KeyedSubtree(key: const ValueKey('#empty'), child: RucMessage(text: l10n.todosEmpty)),
+                for (final (i, MapEntry(:key, :value)) in groups.entries.indexed)
+                  Column(
+                    key: ValueKey(key),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 上面那组没了，这组成了第一组：顶上的留白收掉，不跳。
+                      AnimatedPadding(
+                        padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.xl),
+                        duration: Motion.of(context, Motion.enter),
+                        curve: Motion.enterCurve,
+                        child: RucSectionLabel(text: key, first: true),
                       ),
-                  ],
-                ),
-              ),
-            ],
+                      grouped(value),
+                    ],
+                  ),
+                if (todos.done.isNotEmpty)
+                  Column(
+                    key: const ValueKey('#done'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: Gap.m),
+                      _FoldHeader(
+                        label: l10n.todoDoneCount('${todos.done.length}'),
+                        open: _showDone,
+                        onTap: () => setState(() => _showDone = !_showDone),
+                      ),
+                      RucExpand(open: _showDone, builder: (_) => grouped(todos.done)),
+                    ],
+                  ),
+                // 隐藏错了要找得回来。没有隐藏的就不出现。
+                if (todos.hidden.isNotEmpty)
+                  Column(
+                    key: const ValueKey('#hidden'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (todos.done.isEmpty) const SizedBox(height: Gap.m),
+                      _FoldHeader(
+                        label: l10n.todoHiddenCount(todos.hidden.length),
+                        open: _showHidden,
+                        onTap: () => setState(() => _showHidden = !_showHidden),
+                      ),
+                      RucExpand(
+                        open: _showHidden,
+                        builder: (_) => RucColumnChanges(
+                          children: [
+                            for (final (i, todo) in todos.hidden.indexed)
+                              RucGroupedItem(
+                                key: ValueKey(todo.id),
+                                first: i == 0,
+                                last: i == todos.hidden.length - 1,
+                                child: _HiddenRow(todo: todo),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
             const SizedBox(height: Gap.xl),
           ],
         ],
@@ -370,11 +396,15 @@ class _FoldHeader extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: pageInset + Gap.xs),
             child: Row(
               children: [
-                Text(label, style: context.type.label),
+                RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.centerLeft,
+                  child: Text(label, key: ValueKey(label), style: context.type.label),
+                ),
                 const SizedBox(width: Gap.xs),
                 AnimatedRotation(
                   turns: open ? 0.5 : 0,
-                  duration: Motion.enter,
+                  duration: Motion.of(context, Motion.enter),
                   curve: Motion.enterCurve,
                   child: Icon(Icons.expand_more_rounded, size: 18, color: c.textSecondary),
                 ),

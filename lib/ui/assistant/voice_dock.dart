@@ -34,7 +34,6 @@ class AssistantDock extends ConsumerStatefulWidget {
     required this.height,
     required this.voice,
     required this.held,
-    required this.buttonKey,
     required this.onOpen,
     required this.tabBar,
   });
@@ -46,7 +45,6 @@ class AssistantDock extends ConsumerStatefulWidget {
 
   /// 录音已经交给 Remi 页，那一页的输入条还没画出来：录音条先留着。
   final ValueListenable<bool> held;
-  final GlobalKey buttonKey;
   final void Function({bool listen}) onOpen;
   final Widget tabBar;
 
@@ -199,73 +197,70 @@ class _AssistantDockState extends ConsumerState<AssistantDock> with TickerProvid
                     top: 0,
                     width: widget.height,
                     height: widget.height,
-                    child: KeyedSubtree(
-                      key: widget.buttonKey,
-                      child: Semantics(
-                        button: true,
-                        label: l10n.assistantTitle,
-                        excludeSemantics: true,
-                        onTap: widget.onOpen,
-                        // 读屏没法长按：在圆钮上另给一个「语音提问」，打开助手页并开始轻点录音。
-                        customSemanticsActions: {
-                          CustomSemanticsAction(label: l10n.voiceAsk): () => widget.onOpen(listen: true),
-                        },
-                        child: Listener(
-                          behavior: HitTestBehavior.opaque,
-                          onPointerDown: _down,
-                          onPointerMove: _move,
-                          onPointerUp: (e) => _up(e, cancelled: false),
-                          onPointerCancel: (e) => _up(e, cancelled: true),
-                          child: AnimatedBuilder(
-                            animation: _shift.controller,
-                            builder: (context, child) =>
-                                Transform.translate(offset: Offset(0, _shift.controller.value), child: child),
-                            child: AnimatedScale(
-                              scale: _pressed && !reduced ? 0.92 : 1,
-                              duration: Motion.press,
-                              curve: Motion.pressCurve,
-                              child: Stack(
-                                alignment: Alignment.center,
-                                clipBehavior: Clip.none,
-                                children: [
-                                  VoiceRing(meter: _meter, shown: recording && !cancel, size: widget.height),
-                                  GlassContainer(
-                                    useOwnLayer: true,
-                                    settings: floatingGlassSettings(context),
-                                    quality: floatingGlassQuality,
-                                    width: widget.height,
-                                    height: widget.height,
-                                    shape: const LiquidOval(),
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        // 上滑过了线：浅红底，与输入条上麦克风的取消同一种。
-                                        AnimatedOpacity(
-                                          opacity: cancel ? 1 : 0,
-                                          duration: Motion.enter,
-                                          curve: Motion.enterCurve,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: Color.alphaBlend(c.brand.withValues(alpha: 0.16), c.surface),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const SizedBox.expand(),
+                    child: Semantics(
+                      button: true,
+                      label: l10n.assistantTitle,
+                      excludeSemantics: true,
+                      onTap: widget.onOpen,
+                      // 读屏没法长按：在圆钮上另给一个「语音提问」，打开助手页并开始轻点录音。
+                      customSemanticsActions: {
+                        CustomSemanticsAction(label: l10n.voiceAsk): () => widget.onOpen(listen: true),
+                      },
+                      child: Listener(
+                        behavior: HitTestBehavior.opaque,
+                        onPointerDown: _down,
+                        onPointerMove: _move,
+                        onPointerUp: (e) => _up(e, cancelled: false),
+                        onPointerCancel: (e) => _up(e, cancelled: true),
+                        child: AnimatedBuilder(
+                          animation: _shift.controller,
+                          builder: (context, child) =>
+                              Transform.translate(offset: Offset(0, _shift.controller.value), child: child),
+                          child: AnimatedScale(
+                            scale: _pressed && !reduced ? 0.92 : 1,
+                            duration: Motion.press,
+                            curve: Motion.pressCurve,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              clipBehavior: Clip.none,
+                              children: [
+                                VoiceRing(meter: _meter, shown: recording && !cancel, size: widget.height),
+                                GlassContainer(
+                                  useOwnLayer: true,
+                                  settings: floatingGlassSettings(context),
+                                  quality: floatingGlassQuality,
+                                  width: widget.height,
+                                  height: widget.height,
+                                  shape: const LiquidOval(),
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      // 上滑过了线：浅红底，与输入条上麦克风的取消同一种。
+                                      AnimatedOpacity(
+                                        opacity: cancel ? 1 : 0,
+                                        duration: Motion.enter,
+                                        curve: Motion.enterCurve,
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: Color.alphaBlend(c.brand.withValues(alpha: 0.16), c.surface),
+                                            shape: BoxShape.circle,
                                           ),
+                                          child: const SizedBox.expand(),
                                         ),
-                                        PluginWrap(
-                                          point: remiButton,
-                                          data: RemiButtonProps(listening: recording),
-                                          child: Remi(
-                                            size: 38,
-                                            mood: recording ? RemiMood.listening : RemiMood.idle,
-                                            level: _meter,
-                                          ),
+                                      ),
+                                      PluginWrap(
+                                        point: remiButton,
+                                        data: RemiButtonProps(listening: recording),
+                                        child: Remi(
+                                          size: 38,
+                                          mood: recording ? RemiMood.listening : RemiMood.idle,
+                                          level: _meter,
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),

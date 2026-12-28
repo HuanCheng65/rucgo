@@ -194,7 +194,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
     await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    // 从松手的地方收进那一块，不先弹回原处。
+    final merging = find.byKey(const ValueKey('#leaving:grades'));
+    expect((tester.getCenter(merging) - onto).distance, lessThan(20));
     await tester.pumpAndSettle();
+    expect(merging, findsNothing);
 
     final slots = container.read(todayTilesProvider);
     expect(slots.map((s) => s.key), ['booking', 'scan']);
@@ -294,6 +300,35 @@ void main() {
     expect(_rect(container, 'grades'), const GridRect('grades', 0, 0, 2, 2));
     expect(_rect(container, 'booking').y, greaterThanOrEqualTo(0));
     expect(_rect(container, 'scan').y, 2);
+  });
+
+  testWidgets('改大小换了排法：两种样子交替，各按自己的大小排，不挤爆', (tester) async {
+    final container = await _show(tester, editing: true);
+    final tiles = container.read(todayTilesProvider.notifier);
+    await tiles.arrange([
+      for (final s in container.read(todayTilesProvider))
+        s.key == 'scan' ? s.rect.copyWith(w: 4, h: 2) : s.rect,
+    ]);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('扫一扫'), findsNWidgets(2));
+    await tester.pumpAndSettle();
+    expect(find.text('扫一扫'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('减少动态效果：移除一块直接没了，网格直接变矮', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final container = await _show(tester, editing: true);
+    final before = tester.getSize(find.byType(TileBoard)).height;
+    await container.read(todayTilesProvider.notifier).remove('scan', 'scan');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(find.text('扫一扫'), findsNothing);
+    expect(tester.getSize(find.byType(TileBoard)).height, lessThan(before));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('点左上角移除', (tester) async {

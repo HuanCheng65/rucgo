@@ -270,7 +270,12 @@ void main() {
     expect(find.bySemanticsLabel('添加日程'), findsOneWidget);
     expect(added, isEmpty);
     await tester.tapAt(afternoon + const Offset(-110, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    // 淡掉的途中还画着。
+    expect(find.byIcon(Icons.add_rounded), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
     expect(find.bySemanticsLabel('添加日程'), findsNothing);
     await tester.tapAt(afternoon);
     await tester.pumpAndSettle();
