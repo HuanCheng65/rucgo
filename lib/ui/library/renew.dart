@@ -61,7 +61,10 @@ class _RenewButtonState extends ConsumerState<RenewButton> {
     // 没续成也重取：可能在别处续过、还过。
     container.invalidate(libraryLoansProvider);
     final loans = await AsyncValue.guard(() => container.read(libraryLoansProvider.future));
-    if (mounted) setState(() => _busy = false);
+    final after = loans.value?.loans.where((l) => l.loanId == loan.loanId).firstOrNull;
+    // 续成了，这个按钮正在淡出：转圈留着，不在淡出的途中变回「续借」。
+    final leaving = loans.hasValue && !(after?.canRenew(now) ?? false);
+    if (mounted && !leaving) setState(() => _busy = false);
     switch (sent) {
       case AsyncError(error: ActionDeclined()):
         break;
@@ -74,7 +77,7 @@ class _RenewButtonState extends ConsumerState<RenewButton> {
           close: l10n.actionGotIt,
         );
       default:
-        final due = loans.value?.loans.where((l) => l.loanId == loan.loanId).firstOrNull?.due;
+        final due = after?.due;
         messenger.showRucSnackBar(
             due == null ? l10n.libraryRenewed : l10n.libraryRenewedTo(formatNearDate(l10n, due, now: now)));
     }

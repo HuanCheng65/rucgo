@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -16,7 +15,6 @@ import '../../state/graduate.dart';
 import '../../systems/evaluation.dart';
 import '../async_view.dart';
 import '../browser/browser.dart';
-import '../card/card_format.dart';
 import '../failure.dart';
 import '../format.dart';
 import 'evaluation_form_page.dart';
@@ -95,10 +93,14 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       if (list.length > 1) _BatchPicker(batches: list, current: batch, onPick: _pick),
-                      RucAsync(
-                        value: round!,
-                        onRetry: () => ref.invalidate(evaluationRoundProvider(batch)),
-                        data: (round) => _round(context, round, now, editable, named: list.length == 1),
+                      // 换了批次是另一份清单：整块交替，不让上一批的课一门门收走。
+                      RucSwitcher(
+                        child: RucAsync(
+                          key: ValueKey(batch),
+                          value: round!,
+                          onRetry: () => ref.invalidate(evaluationRoundProvider(batch)),
+                          data: (round) => _round(context, round, now, editable, named: list.length == 1),
+                        ),
                       ),
                     ],
                   ),
@@ -144,52 +146,70 @@ class _EvaluationPageState extends ConsumerState<EvaluationPage> {
       children: [
         _Summary(round: round, now: now, status: status, named: named),
         if (!round.forbidden && round.courses.isEmpty) RucMessage(text: l10n.evaluationEmpty),
-        if (editable && unsaved.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-            child: RucButton(
-              label: l10n.evaluationSaveAll(unsaved.length),
-              icon: Icons.thumb_up_alt_outlined,
-              busy: _savingAll,
-              onPressed: _submitting ? null : () => _saveAll(batch, unsaved),
-            ),
-          ),
-        if (submittable.isNotEmpty)
-          _Section(
-            label: l10n.evaluationSectionSaved,
-            action: editable
-                ? RucTextButton(
-                    label: allSelected ? l10n.evaluationSelectNone : l10n.evaluationSelectAll,
-                    onPressed: () {
-                      HapticFeedback.selectionClick();
-                      setState(() => allSelected
-                          ? _skipped.addAll([for (final c in submittable) '${c.id}'])
-                          : _skipped.clear());
-                    },
-                  )
-                : null,
-            courses: submittable,
-            selected: editable
-                ? {for (final c in submittable) if (!_skipped.contains('${c.id}')) '${c.id}'}
-                : null,
-            onToggle: (c) {
-              HapticFeedback.selectionClick();
-              setState(() => _skipped.contains('${c.id}') ? _skipped.remove('${c.id}') : _skipped.add('${c.id}'));
-            },
-            onOpen: (c) => _open(batch, c, editable),
-          ),
-        if (unsaved.isNotEmpty)
-          _Section(
-            label: l10n.evaluationSectionUnsaved,
-            courses: unsaved,
-            onOpen: (c) => _open(batch, c, editable),
-          ),
-        if (submitted.isNotEmpty)
-          _Section(
-            label: l10n.evaluationSectionSubmitted,
-            courses: submitted,
-            onOpen: (c) => _open(batch, c, false),
-          ),
+        // 保存、提交以后课从一组挪到另一组：原来那里收起，新的那里展开；一组空了整组收起。
+        RucMaybe(
+          child: editable && unsaved.isNotEmpty
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                  child: RucButton(
+                    label: l10n.evaluationSaveAll(unsaved.length),
+                    icon: Icons.thumb_up_alt_outlined,
+                    busy: _savingAll,
+                    onPressed: _submitting ? null : () => _saveAll(batch, unsaved),
+                  ),
+                )
+              : null,
+        ),
+        RucMaybe(
+          child: submittable.isEmpty
+              ? null
+              : _Section(
+                  label: l10n.evaluationSectionSaved,
+                  action: editable
+                      ? RucSwitcher(
+                          fast: true,
+                          alignment: Alignment.centerRight,
+                          child: RucTextButton(
+                            key: ValueKey(allSelected),
+                            label: allSelected ? l10n.evaluationSelectNone : l10n.evaluationSelectAll,
+                            onPressed: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => allSelected
+                                  ? _skipped.addAll([for (final c in submittable) '${c.id}'])
+                                  : _skipped.clear());
+                            },
+                          ),
+                        )
+                      : null,
+                  courses: submittable,
+                  selected: editable
+                      ? {for (final c in submittable) if (!_skipped.contains('${c.id}')) '${c.id}'}
+                      : null,
+                  onToggle: (c) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _skipped.contains('${c.id}') ? _skipped.remove('${c.id}') : _skipped.add('${c.id}'));
+                  },
+                  onOpen: (c) => _open(batch, c, editable),
+                ),
+        ),
+        RucMaybe(
+          child: unsaved.isEmpty
+              ? null
+              : _Section(
+                  label: l10n.evaluationSectionUnsaved,
+                  courses: unsaved,
+                  onOpen: (c) => _open(batch, c, editable),
+                ),
+        ),
+        RucMaybe(
+          child: submitted.isEmpty
+              ? null
+              : _Section(
+                  label: l10n.evaluationSectionSubmitted,
+                  courses: submitted,
+                  onOpen: (c) => _open(batch, c, false),
+                ),
+        ),
       ],
     );
   }
@@ -382,11 +402,11 @@ class _Summary extends StatelessWidget {
               Expanded(
                 child: round.forbidden
                     ? Text(status!, style: t.heading.copyWith(color: c.surface))
-                    : FigureWithUnit(
-                        figure: '${round.pending.length}',
-                        unit: l10n.evaluationPendingUnit,
+                    : RucNumberText(
+                        '${round.pending.length}',
                         style: t.figureXL.copyWith(color: c.surface),
-                        color: c.surface,
+                        suffix: ' ${l10n.evaluationPendingUnit}',
+                        suffixStyle: t.unit.copyWith(color: c.surface),
                       ),
               ),
               Column(
@@ -449,17 +469,22 @@ class _Section extends StatelessWidget {
             ],
           ),
         ),
-        for (final (i, course) in courses.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == courses.length - 1,
-            child: _CourseRow(
-              course: course,
-              checked: selected?.contains('${course.id}'),
-              onToggle: onToggle == null ? null : () => onToggle!(course),
-              onTap: () => onOpen(course),
-            ),
-          ),
+        RucColumnChanges(
+          children: [
+            for (final (i, course) in courses.indexed)
+              RucGroupedItem(
+                key: ValueKey('${course.id}'),
+                first: i == 0,
+                last: i == courses.length - 1,
+                child: _CourseRow(
+                  course: course,
+                  checked: selected?.contains('${course.id}'),
+                  onToggle: onToggle == null ? null : () => onToggle!(course),
+                  onTap: () => onOpen(course),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -498,7 +523,7 @@ class _CourseRow extends StatelessWidget {
                   child: SizedBox(
                     width: 44,
                     height: 44,
-                    child: Center(child: _Check(on: on)),
+                    child: Center(child: RucTick(on: on)),
                   ),
                 ),
               ),
@@ -521,35 +546,6 @@ class _CourseRow extends StatelessWidget {
               Icon(Icons.chevron_right_rounded, color: c.textTertiary),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 勾选圈：选中是黑底白勾，与选中的格子、开关同一种；没选是一圈描边。
-class _Check extends StatelessWidget {
-  const _Check({required this.on});
-
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return AnimatedContainer(
-      duration: Motion.of(context, Motion.press),
-      curve: Motion.pressCurve,
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: on ? c.textPrimary : Colors.transparent,
-        border: Border.all(color: on ? c.textPrimary : c.textTertiary, width: 1.6),
-      ),
-      child: RucSwitcher(
-        fast: true,
-        child: on
-            ? Icon(Icons.check_rounded, key: const ValueKey(true), size: 15, color: c.surface)
-            : const SizedBox.shrink(key: ValueKey(false)),
       ),
     );
   }

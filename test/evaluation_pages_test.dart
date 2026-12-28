@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/design/motion_kit.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -242,6 +243,30 @@ void main() {
     expect(answers.where((a) => '${a['answer']}'.endsWith('A')), hasLength(11));
     expect(find.text('已保存 1 门'), findsOneWidget);
   });
+
+  for (final reduce in [false, true]) {
+    testWidgets('保存后「未评」那一组${reduce ? '直接收走（减少动态效果）' : '收起，途中还看得见'}', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await show(tester, _Jw(), const EvaluationPage(), graduate: _Yjs());
+      final button = find.textContaining('全部好评并保存');
+      double height() => button.evaluate().isEmpty
+          ? 0
+          : tester.getSize(find.ancestor(of: button, matching: find.byType(RucMaybe)).first).height;
+      final full = height();
+      await tester.tap(button);
+      final seen = <double>{};
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        seen.add(height());
+      }
+      expect(seen.any((h) => h > 0 && h < full), !reduce);
+      await tester.pumpAndSettle();
+      expect(button, findsNothing);
+      expect(find.text('未评'), findsNothing);
+    });
+  }
 
   testWidgets('全部好评并保存：学校没配问卷的那门单独说明，其余照常保存', (tester) async {
     final jw = _Jw(emptyCourse: true);

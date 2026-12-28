@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -235,6 +236,16 @@ void main() {
     expect(find.text(day(14)), findsOneWidget);
     await shot(tester, 'renew');
     await tester.tap(find.text('续借').last);
+    // 一路转圈到淡成「已续借」，途中不变回能点的「续借」。
+    var spun = false;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final row = find.ancestor(of: find.text('置身事内'), matching: find.byType(RucGroupedItem));
+      final spinning = find.descendant(of: row, matching: find.byType(CircularProgressIndicator)).evaluate().isNotEmpty;
+      final offered = find.descendant(of: row, matching: find.text('续借')).evaluate().isNotEmpty;
+      if (spun && !spinning) expect(offered, isFalse);
+      spun |= spinning;
+    }
     await tester.pumpAndSettle();
     expect(find.text('已续借至 ${day(14)}'), findsOneWidget);
     expect(find.text('已续借'), findsNWidgets(2));

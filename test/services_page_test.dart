@@ -67,8 +67,7 @@ Future<void> _show(WidgetTester tester, {List<Override> overrides = const []}) a
           body: ServicesPage(nav: TodayNav(openCard: () {}, openTimetable: () {}))),
     ),
   ));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pumpAndSettle();
 }
 
 /// 只认屏幕上的这段字：find.text 也会算上搜索框里输入的字。
@@ -111,10 +110,30 @@ void main() {
     await _show(tester);
 
     await tester.enterText(find.byType(TextField), '电费');
-    await tester.pump();
+    // 首页与结果交替，等首页淡完。
+    await tester.pumpAndSettle();
 
     expect(find.text('功能'), findsOneWidget);
     expect(_label('电费'), findsOneWidget);
+  });
+
+  testWidgets('开始搜：首页淡出的途中结果已经在了；途中又清空，停下来只剩首页', (tester) async {
+    await _show(tester);
+    await tester.enterText(find.byType(TextField), '电费');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('功能'), findsOneWidget);
+    expect(find.text('学业'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // 点到的是新的那一份，不是正在淡出的。
+    expect(find.text('缴费').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('功能'), findsNothing);
+    expect(find.text('学业'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('搜「提醒」列出在别处的提醒，并说明在哪', (tester) async {

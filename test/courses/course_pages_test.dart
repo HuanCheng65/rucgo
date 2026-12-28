@@ -241,7 +241,7 @@ void main() {
 
     // 输入的文字和粘贴的一样，交给识别：没设置模型时，核对面板说要先设置。
     await tester.enterText(find.byType(TextField), '周五交实验报告');
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('添加').last);
     await tester.pumpAndSettle();
     expect(find.text('或直接输入'), findsNothing);

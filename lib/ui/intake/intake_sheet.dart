@@ -373,64 +373,64 @@ class _IntakeSheetState extends ConsumerState<IntakeSheet> {
       [] => l10n.intakeNone,
       _ => l10n.intakeFoundCount(entries.length),
     };
-    return AnimatedSize(
-      duration: Motion.reduced(context) ? Duration.zero : Motion.enter,
-      curve: Motion.enterCurve,
-      alignment: Alignment.topCenter,
-      child: RucSheetFrame(
-        header: Row(
-          children: [
-            Remi(
-              size: 28,
-              mood: busy
-                  ? RemiMood.working
-                  : entries != null
-                      ? RemiMood.done
-                      : RemiMood.idle,
-            ),
-            const SizedBox(width: Gap.m),
-            Expanded(
+    return RucSheetFrame(
+      header: Row(
+        children: [
+          Remi(
+            size: 28,
+            mood: busy
+                ? RemiMood.working
+                : entries != null
+                    ? RemiMood.done
+                    : RemiMood.idle,
+          ),
+          const SizedBox(width: Gap.m),
+          Expanded(
+            child: RucSwitcher(
+              alignment: Alignment.centerLeft,
               child: title == null
                   ? RucShimmerText(l10n.intakeReading, style: t.heading, base: c.textTertiary, highlight: c.textPrimary)
-                  : Text(title, style: t.heading),
+                  : Text(title, key: ValueKey(title), style: t.heading),
             ),
-          ],
-        ),
-        action: entries == null || entries.isEmpty
-            ? null
-            : RucButton(
-                label: chosen == 0 ? l10n.intakeNoneSelected : l10n.intakeAddCount(chosen),
-                primary: true,
-                busy: _saving,
-                onPressed: chosen == 0 || _saving || reading ? null : () => unawaited(_save()),
-              ),
-        children: [
-          _SourceView(source: widget.source),
-          if (busy)
-            const SizedBox(height: 120)
-          else if (_blocked case final blocked?)
-            RucMessage(
-              text: blocked == _Blocked.model ? l10n.intakeNeedsModel : l10n.intakeNeedsVision,
-              actionLabel: l10n.locationOpenSettings,
-              onAction: _settings,
-            )
-          else if (error is _UnreadableImage)
-            RucMessage(text: l10n.intakeImageUnreadable)
-          else if (error != null)
-            RucFailure(error: error, onRetry: () => unawaited(_read()))
-          else if (entries!.isEmpty)
-            const SizedBox(height: Gap.xl)
-          else
-            RucSheetGroup(children: [
-              for (final e in entries)
-                _Row(
-                  entry: e,
-                  onFlip: () => e.draft.ready ? e.change(() => e.on = !e.on) : unawaited(_edit(e)),
-                  onEdit: () => unawaited(_edit(e)),
-                ),
-            ]),
+          ),
         ],
       ),
+      action: entries == null || entries.isEmpty
+          ? null
+          : RucButton(
+              label: chosen == 0 ? l10n.intakeNoneSelected : l10n.intakeAddCount(chosen),
+              primary: true,
+              busy: _saving,
+              onPressed: chosen == 0 || _saving || reading ? null : () => unawaited(_save()),
+            ),
+      children: [
+        _SourceView(source: widget.source),
+        RucSwitcher(
+          child: busy
+              ? const SizedBox(key: ValueKey(#busy), height: 120)
+              : _blocked != null
+                  ? RucMessage(
+                      text: _blocked == _Blocked.model ? l10n.intakeNeedsModel : l10n.intakeNeedsVision,
+                      actionLabel: l10n.locationOpenSettings,
+                      onAction: _settings,
+                    )
+                  : error is _UnreadableImage
+                      ? RucMessage(text: l10n.intakeImageUnreadable)
+                      : error != null
+                          ? RucFailure(error: error, onRetry: () => unawaited(_read()))
+                          : entries!.isEmpty
+                              ? const SizedBox(key: ValueKey(#none), height: Gap.xl)
+                              : RucSheetGroup(children: [
+                                  for (final e in entries)
+                                    _Row(
+                                      entry: e,
+                                      onFlip: () =>
+                                          e.draft.ready ? e.change(() => e.on = !e.on) : unawaited(_edit(e)),
+                                      onEdit: () => unawaited(_edit(e)),
+                                    ),
+                                ]),
+        ),
+      ],
     );
   }
 }
@@ -523,11 +523,20 @@ class _Row extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(e.item.title, style: t.rowTitle),
-                          if (second != null) ...[
-                            const SizedBox(height: 2),
-                            Text(second,
-                                style: t.rowMeta.copyWith(color: !e.saved && e.saveError != null ? c.warning : null)),
-                          ],
+                          // 改好了回来、存好了、没存下，这一句在原处换。
+                          RucSwitcher(
+                            resize: true,
+                            alignment: Alignment.topLeft,
+                            child: second == null
+                                ? const SizedBox(width: double.infinity)
+                                : Padding(
+                                    key: ValueKey(second),
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(second,
+                                        style: t.rowMeta
+                                            .copyWith(color: !e.saved && e.saveError != null ? c.warning : null)),
+                                  ),
+                          ),
                         ],
                       ),
                     ),
@@ -544,7 +553,15 @@ class _Row extends StatelessWidget {
         ),
       ],
     );
-    return e.saved ? IgnorePointer(child: Opacity(opacity: 0.5, child: row)) : row;
+    return IgnorePointer(
+      ignoring: e.saved,
+      child: AnimatedOpacity(
+        opacity: e.saved ? 0.5 : 1,
+        duration: Motion.enter,
+        curve: Motion.enterCurve,
+        child: row,
+      ),
+    );
   }
 }
 
@@ -664,16 +681,27 @@ class _EntrySheetState extends State<_EntrySheet> {
           action: RucButton(label: l10n.actionDone, primary: true, onPressed: () => Navigator.of(context).pop()),
           children: [
             RucSheetGroup(children: [
-              if (entry.reading)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.l - 2),
-                  child: RucShimmerText(l10n.intakeReading,
-                      style: t.rowTitle, base: c.textTertiary, highlight: c.textPrimary),
-                )
-              else
-                // 换了类别是另外几行，输入框不能接着用上一类的。
-                for (final (i, row) in entry.draft.rows(context, entry.item, entry.setDraft).indexed)
-                  KeyedSubtree(key: ValueKey((entry.kind.spec.id, i)), child: row),
+              // 换了类别是另外几行，重读的途中是一句「正在整理」：整块交替。
+              RucSwitcher(
+                child: entry.reading
+                    ? Padding(
+                        key: const ValueKey(#reading),
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.l - 2),
+                        child: RucShimmerText(l10n.intakeReading,
+                            style: t.rowTitle, base: c.textTertiary, highlight: c.textPrimary),
+                      )
+                    : Column(
+                        // 输入框不能接着用上一类的。
+                        key: ValueKey(entry.kind.spec.id),
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final (i, row) in entry.draft.rows(context, entry.item, entry.setDraft).indexed) ...[
+                            if (i > 0) const Divider(),
+                            row,
+                          ],
+                        ],
+                      ),
+              ),
               RucSheetOption(
                 label: l10n.todoCourse,
                 value: entry.item.course?.title ?? l10n.intakeCourseNone,
@@ -687,16 +715,20 @@ class _EntrySheetState extends State<_EntrySheet> {
                 onTap: entry.reading ? null : () => unawaited(_pickKind()),
               ),
             ]),
-            if (entry.readError case final error?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.s, 0, 0, Gap.m),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(errorReason(l10n, error), style: t.rowMeta.copyWith(color: c.warning))),
-                    RucTextButton(label: l10n.actionRetry, onPressed: widget.onReread),
-                  ],
-                ),
-              ),
+            RucMaybe(
+              child: switch (entry.readError) {
+                null => null,
+                final error => Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.s, 0, 0, Gap.m),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(errorReason(l10n, error), style: t.rowMeta.copyWith(color: c.warning))),
+                        RucTextButton(label: l10n.actionRetry, onPressed: widget.onReread),
+                      ],
+                    ),
+                  ),
+              },
+            ),
             if (entry.item.quote case final quote?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),

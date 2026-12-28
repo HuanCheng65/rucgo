@@ -41,9 +41,10 @@ class _ActivitySearchPageState extends ConsumerState<ActivitySearchPage> {
     super.dispose();
   }
 
-  Future<void> _loadMore() async {
+  /// [query] 是哪一份结果要的：换了词，正在淡出的那一份也可能刚好滚到底，它要的不取。
+  Future<void> _loadMore(String query) async {
+    if (query != _query) return;
     setState(() => _loadingMore = true);
-    final query = _query;
     final page = 2 + (_more[query]?.length ?? 0);
     final result =
         await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).browse(query: query, page: page));
@@ -88,54 +89,58 @@ class _ActivitySearchPageState extends ConsumerState<ActivitySearchPage> {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
           // 没输入时不列全部两万多条：那不是搜索，是另一个列表。
-          if (_query.isNotEmpty)
-            RucAsync(
-              value: ref.watch(activitySearchProvider(_query)),
-              onRetry: () => ref.invalidate(activitySearchProvider(_query)),
-              data: (first) {
-                final more = _more[_query] ?? const [];
-                final all = [...first.activities, for (final page in more) ...page];
-                final hasMore = all.length < first.total && (more.isEmpty || more.last.isNotEmpty);
-                if (all.isEmpty) return RucMessage(text: l10n.activitiesSearchEmpty);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
-                      child: Text(l10n.activitiesSearchCount(first.total), style: context.type.label),
-                    ),
-                    RucNearEnd(
-                      onReach: hasMore && !_loadingMore && !_moreFailed ? _loadMore : null,
-                      child: RucLoadMore(
-                        key: ValueKey(_query),
-                        hasMore: hasMore,
-                        busy: _loadingMore,
-                        label: l10n.activitiesLoadMore,
-                        onLoadMore: _loadMore,
-                        buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+          RucSwitcher(
+            child: _query.isEmpty
+                ? const SizedBox(width: double.infinity)
+                : RucAsync(
+                    key: ValueKey(_query),
+                    value: ref.watch(activitySearchProvider(_query)),
+                    onRetry: () => ref.invalidate(activitySearchProvider(_query)),
+                    data: (first) {
+                      final query = _query;
+                      final more = _more[query] ?? const [];
+                      final all = [...first.activities, for (final page in more) ...page];
+                      final hasMore = all.length < first.total && (more.isEmpty || more.last.isNotEmpty);
+                      if (all.isEmpty) return RucMessage(text: l10n.activitiesSearchEmpty);
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final a in all)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
-                              child: ActivityCard(
-                                id: a.id,
-                                name: a.name,
-                                begin: a.begin,
-                                end: a.end,
-                                location: a.location,
-                                poster: a.poster,
-                                now: now,
-                                seats: a.seats,
-                                points: a.points,
-                              ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+                            child: Text(l10n.activitiesSearchCount(first.total), style: context.type.label),
+                          ),
+                          RucNearEnd(
+                            onReach: hasMore && !_loadingMore && !_moreFailed ? () => _loadMore(query) : null,
+                            child: RucLoadMore(
+                              hasMore: hasMore,
+                              busy: _loadingMore,
+                              label: l10n.activitiesLoadMore,
+                              onLoadMore: () => _loadMore(query),
+                              buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                              children: [
+                                for (final a in all)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                                    child: ActivityCard(
+                                      id: a.id,
+                                      name: a.name,
+                                      begin: a.begin,
+                                      end: a.end,
+                                      location: a.location,
+                                      poster: a.poster,
+                                      now: now,
+                                      seats: a.seats,
+                                      points: a.points,
+                                    ),
+                                  ),
+                              ],
                             ),
+                          ),
                         ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      );
+                    },
+                  ),
+          ),
         ],
       ),
     );

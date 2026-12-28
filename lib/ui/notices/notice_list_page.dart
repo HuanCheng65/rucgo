@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -102,28 +103,33 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
           onRefresh: _refresh,
           // [_loaded] 要 watch 后面几页，直接在 build 里调用，订阅记在这一页上。
           slivers: [
-            if (!first.showsValue)
-              SliverToBoxAdapter(
-                child: RucAsync(
-                  value: first,
-                  onRetry: () =>
-                      ref.invalidate(noticePageProvider((1, _query))),
-                  data: (_) => const SizedBox.shrink(),
-                ),
-              )
-            else if (loaded == null)
-              SliverToBoxAdapter(
-                child: _query.isEmpty
-                    ? RucMessage(text: l10n.noticesEmpty)
-                    : RucMessage(
-                        icon: Icons.search_off_rounded,
-                        text: l10n.noticesNoMatch,
-                        actionLabel: l10n.filterClear,
-                        onAction: _clear,
-                      ),
-              )
-            else
-              _list(context, first.requireValue, loaded),
+            RucSliverSwitcher(
+              on: (_query, !first.showsValue ? #waiting : loaded == null ? #empty : #list),
+              slivers: [
+                if (!first.showsValue)
+                  SliverToBoxAdapter(
+                    child: RucAsync(
+                      value: first,
+                      onRetry: () =>
+                          ref.invalidate(noticePageProvider((1, _query))),
+                      data: (_) => const SizedBox.shrink(),
+                    ),
+                  )
+                else if (loaded == null)
+                  SliverToBoxAdapter(
+                    child: _query.isEmpty
+                        ? RucMessage(text: l10n.noticesEmpty)
+                        : RucMessage(
+                            icon: Icons.search_off_rounded,
+                            text: l10n.noticesNoMatch,
+                            actionLabel: l10n.filterClear,
+                            onAction: _clear,
+                          ),
+                  )
+                else
+                  ..._list(context, first.requireValue, loaded),
+              ],
+            ),
           ],
         ),
       ),
@@ -144,29 +150,32 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
           ),
         ),
         // 清单取不到就只剩搜索，不摆一排点不动的空胶囊。
-        if (filters != null)
-          SizedBox(
-            height: 44 + Gap.m,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-              children: [
-                RucChip(
-                  label: l10n.filterAll,
-                  selected: _query.category == null,
-                  onPressed: () => _apply(_query.withCategory(null)),
-                ),
-                for (final category in filters.categories) ...[
-                  const SizedBox(width: Gap.s),
-                  RucChip(
-                    label: category.name,
-                    selected: _query.category?.id == category.id,
-                    onPressed: () => _apply(_query.withCategory(category)),
+        RucMaybe(
+          child: filters == null
+              ? null
+              : SizedBox(
+                  height: 44 + Gap.m,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+                    children: [
+                      RucChip(
+                        label: l10n.filterAll,
+                        selected: _query.category == null,
+                        onPressed: () => _apply(_query.withCategory(null)),
+                      ),
+                      for (final category in filters.categories) ...[
+                        const SizedBox(width: Gap.s),
+                        RucChip(
+                          label: category.name,
+                          selected: _query.category?.id == category.id,
+                          onPressed: () => _apply(_query.withCategory(category)),
+                        ),
+                      ],
+                    ],
                   ),
-                ],
-              ],
-            ),
-          ),
+                ),
+        ),
       ],
     );
   }
@@ -214,59 +223,58 @@ class _NoticeListPageState extends ConsumerState<NoticeListPage> {
     }
   }
 
-  Widget _list(BuildContext context, NoticePage first, _Loaded loaded) {
+  List<Widget> _list(BuildContext context, NoticePage first, _Loaded loaded) {
     final l10n = L10n.of(context);
     final (:items, :fetched, :pending, :pendingPage, shown: _) = loaded;
-    return SliverPadding(
-      padding: const EdgeInsets.only(bottom: Gap.xxl),
-      sliver: SliverList.builder(
-        itemCount: items.length + 1,
-        itemBuilder: (context, index) {
-          if (index < items.length) {
-            final notice = items[index];
-            // 已经取到的连成一组白底；后面还有页时，底边先不收圆角。
-            return RucGroupedItem(
-              first: index == 0,
-              last: index == items.length - 1 && fetched >= first.total,
-              child: PluginWrap.item(
-                point: noticeItem,
-                rowInset: Gap.l,
-                data: notice,
-                onOpen: () => openNotice(context, notice),
-                builder: (context, item) => RucListRow(
-                  title: item.text('title', notice.title),
-                  titleStyle: item.title(context.type.rowTitle),
-                  titleEnd: item.titleEnd(),
-                  below: item.belowInfo(),
-                  meta: l10n.noticeMeta(
-                      item.text('org', notice.org), formatMoment(l10n, notice.publishedAt)),
-                  badge: notice.pinned ? l10n.noticePinned : null,
-                  marked: !notice.read,
-                  onTap: () => openNotice(context, notice),
-                ),
-              ),
-            );
-          }
-          if (pending != null) {
-            return RucAsync(
-              value: pending,
-              onRetry: () =>
-                  ref.invalidate(noticePageProvider((pendingPage, _query))),
-              data: (_) => const SizedBox.shrink(),
-            );
-          }
-          if (fetched >= first.total) {
-            return Padding(
-              padding: const EdgeInsets.all(Gap.l),
-              child: Text(l10n.noticesAllLoaded(first.total),
-                  style: context.type.rowMeta, textAlign: TextAlign.center),
-            );
-          }
-          // 还有下一页，但滚动还没触发取数。占位而不是放按钮：下一页是自动来的。
-          return RucMessage.loading();
-        },
+    return [
+      // 刷新后新来的几条从顶上展开；接着取的一页直接续上，原来的行不动。
+      RucSliverChanges(
+        items: items,
+        idOf: (n) => n.id,
+        builder: (context, notice, index, count) => RucGroupedItem(
+          first: index == 0,
+          // 已经取到的连成一组白底；后面还有页时，底边先不收圆角。
+          last: index == count - 1 && fetched >= first.total,
+          child: PluginWrap.item(
+            point: noticeItem,
+            rowInset: Gap.l,
+            data: notice,
+            onOpen: () => openNotice(context, notice),
+            builder: (context, item) => RucListRow(
+              title: item.text('title', notice.title),
+              titleStyle: item.title(context.type.rowTitle),
+              titleEnd: item.titleEnd(),
+              below: item.belowInfo(),
+              meta: l10n.noticeMeta(
+                  item.text('org', notice.org), formatMoment(l10n, notice.publishedAt)),
+              badge: notice.pinned ? l10n.noticePinned : null,
+              marked: !notice.read,
+              onTap: () => openNotice(context, notice),
+            ),
+          ),
+        ),
       ),
-    );
+      SliverPadding(
+        padding: const EdgeInsets.only(bottom: Gap.xxl),
+        sliver: SliverToBoxAdapter(
+          child: RucSwitcher(
+            child: pending == null && fetched >= first.total
+                ? Padding(
+                    padding: const EdgeInsets.all(Gap.l),
+                    child: Text(l10n.noticesAllLoaded(first.total),
+                        style: context.type.rowMeta, textAlign: TextAlign.center),
+                  )
+                // 还有下一页，但滚动还没触发取数时也画转圈，不放按钮：下一页是自动来的。
+                : RucAsync(
+                    value: pending ?? const AsyncLoading<NoticePage>(),
+                    onRetry: () =>
+                        ref.invalidate(noticePageProvider((pendingPage, _query))),
+                    data: (_) => const SizedBox.shrink(),
+                  ),
+          ),
+        ),
+      ),
+    ];
   }
 }
 

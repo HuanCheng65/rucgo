@@ -64,6 +64,9 @@ class _HandinPageState extends ConsumerState<HandinPage> {
   /// 点了「重新提交」。
   bool _again = false;
 
+  /// 这次打开以后填过表：接着出现的「已发送」是刚刚发生的，那个勾才长出来。
+  bool _filled = false;
+
   /// 材料读出来以后外面才包得上一层，用它把页面原样挪进去，切换的淡入淡出不断。
   final _page = GlobalKey();
 
@@ -82,9 +85,11 @@ class _HandinPageState extends ConsumerState<HandinPage> {
       page = _SentView(
         key: const ValueKey('sent'),
         handin: handin,
+        fresh: _filled,
         onAgain: () => setState(() => _again = true),
       );
     } else {
+      _filled = true;
       final me = account.value?.current;
       page = _HandinForm(
         key: const ValueKey('form'),
@@ -95,12 +100,7 @@ class _HandinPageState extends ConsumerState<HandinPage> {
     }
     final shown = Scaffold(
       key: _page,
-      body: AnimatedSwitcher(
-        duration: Motion.of(context, Motion.page),
-        switchInCurve: Motion.enterCurve,
-        switchOutCurve: Motion.backCurve,
-        child: page,
-      ),
+      body: RucSwitcher(child: page),
     );
     return handin == null ? shown : AppPages.handin.of(shown, data: HomeworkProps.handin(handin));
   }
@@ -138,8 +138,9 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
 
   bool _quote = false;
 
-  /// 底部那块多高，内容要让出这么多。
-  double _barHeight = 84;
+  /// 底部那块多高，内容要让出这么多。说明展开收起时每帧都在变，只让用到它的地方跟着变，
+  /// 不重建整张表。
+  final _barHeight = ValueNotifier(84.0);
 
   /// 按过发送、还差东西：按钮上方写差哪几项。
   bool _pressed = false;
@@ -177,6 +178,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _sending?.removeListener(_onSending);
+    _barHeight.dispose();
     for (final c in [..._values.values, _to, _cc, _subject, _body]) {
       c.dispose();
     }
@@ -406,10 +408,17 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                     padding: EdgeInsets.zero,
                     child: QuoteRow(text: quote, open: _quote, onTap: () => setState(() => _quote = !_quote)),
                   ),
-                if (need.slots.isNotEmpty || _fill.extra.isNotEmpty) ...[
-                  RucSectionLabel(text: l10n.handinFiles, first: quote == null),
-                  ..._files(l10n),
-                ],
+                RucMaybe(
+                  child: need.slots.isEmpty && _fill.extra.isEmpty
+                      ? null
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            RucSectionLabel(text: l10n.handinFiles, first: quote == null),
+                            RucColumnChanges(children: _files(l10n)),
+                          ],
+                        ),
+                ),
                 if (_values.isNotEmpty) ...[
                   RucSectionLabel(text: l10n.handinFields),
                   HandinCard(
@@ -437,9 +446,9 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (accounts.length > 1) _from(l10n, accounts, account!),
+                      RucMaybe(child: accounts.length > 1 ? _from(l10n, accounts, account!) : null),
                       _Line(label: l10n.mailTo, child: _people(_to, cc: false)),
-                      if (showCc) _Line(label: l10n.mailCc, child: _people(_cc, cc: true)),
+                      RucMaybe(child: showCc ? _Line(label: l10n.mailCc, child: _people(_cc, cc: true)) : null),
                       _Line(
                         label: l10n.mailSubject,
                         child: RucTextField.inline(
@@ -469,24 +478,25 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
                   ),
                 ),
                 PluginSlot(point: homeworkDetail, data: HomeworkProps.handin(handin)),
-                RucExpand(
-                  open: _draft.complete && _checks(l10n).isNotEmpty,
-                  builder: (_) => Padding(
-                    padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, 0),
-                    child: Column(
-                      spacing: Gap.s,
-                      children: [
-                        for (final line in _checks(l10n))
-                          Row(
+                RucMaybe(
+                  child: !_draft.complete || _checks(l10n).isEmpty
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, 0),
+                          child: Column(
+                            spacing: Gap.s,
                             children: [
-                              Icon(Icons.check_rounded, size: 18, color: c.positive),
-                              const SizedBox(width: Gap.s),
-                              Expanded(child: Text(line, style: t.label)),
+                              for (final line in _checks(l10n))
+                                Row(
+                                  children: [
+                                    Icon(Icons.check_rounded, size: 18, color: c.positive),
+                                    const SizedBox(width: Gap.s),
+                                    Expanded(child: Text(line, style: t.label)),
+                                  ],
+                                ),
                             ],
                           ),
-                      ],
-                    ),
-                  ),
+                        ),
                 ),
               ],
             ),
@@ -504,25 +514,32 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
     return Stack(
       children: [
         Positioned.fill(
-          child: MediaQuery(
-            data: media.copyWith(padding: media.padding.copyWith(bottom: _barHeight)),
+          child: ValueListenableBuilder(
+            valueListenable: _barHeight,
+            builder: (_, height, child) => MediaQuery(
+              data: media.copyWith(padding: media.padding.copyWith(bottom: height)),
+              child: child!,
+            ),
             child: page,
           ),
         ),
         // 按钮淡着的时候透得出后面的字，所以按钮这一段底色是实的，只在上沿渐隐。
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: _barHeight + Gap.xl,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [background.withValues(alpha: 0), background],
-                  stops: [0, Gap.xl / (_barHeight + Gap.xl)],
+        ValueListenableBuilder(
+          valueListenable: _barHeight,
+          builder: (_, height, _) => Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: height + Gap.xl,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [background.withValues(alpha: 0), background],
+                    stops: [0, Gap.xl / (height + Gap.xl)],
+                  ),
                 ),
               ),
             ),
@@ -534,7 +551,7 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
           bottom: 0,
           child: MeasureHeight(
             onHeight: (h) {
-              if (mounted) setState(() => _barHeight = h);
+              if (mounted) _barHeight.value = h;
             },
             child: Padding(padding: EdgeInsets.only(bottom: media.padding.bottom), child: bar),
           ),
@@ -546,6 +563,12 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
   String _formats(L10n l10n, HandinSlot slot) => slot.formats.join(l10n.handinOr);
 
   List<Widget> _files(L10n l10n) {
+    // 选上、换掉、改名都在原处交替，一行变两行时下面的跟着滑。
+    Widget spaced(Object id, int i, Widget child) => Padding(
+          key: ValueKey(id),
+          padding: EdgeInsets.only(top: i == 0 ? 0 : Gap.s),
+          child: RucSwitcher(resize: true, child: child),
+        );
     Widget filled(HandinFile f, String name, {int? slot, String? warning}) => HandinCard(
           key: ValueKey(f),
           padding: EdgeInsets.zero,
@@ -558,10 +581,15 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
             ),
           ),
         );
-    final all = [
-      for (final (i, slot) in widget.handin.need.slots.indexed)
-        RucSwitcher(
-          child: switch (_fill.files[i]) {
+    final slots = widget.handin.need.slots;
+    // 同一个文件加了两回的按先后分开。
+    final seen = <String, int>{};
+    return [
+      for (final (i, slot) in slots.indexed)
+        spaced(
+          i,
+          i,
+          switch (_fill.files[i]) {
             final f? => filled(
                 f,
                 _draft.nameOf(i, f),
@@ -575,10 +603,12 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
               ),
           },
         ),
-      for (final f in _fill.extra) filled(f, f.rename ?? f.name),
-    ];
-    return [
-      for (final (i, w) in all.indexed) ...[if (i > 0) const SizedBox(height: Gap.s), w],
+      for (final (i, f) in _fill.extra.indexed)
+        spaced(
+          (f.path, seen.update(f.path, (n) => n + 1, ifAbsent: () => 0)),
+          slots.length + i,
+          filled(f, f.rename ?? f.name),
+        ),
     ];
   }
 
@@ -637,44 +667,42 @@ class _HandinFormState extends ConsumerState<_HandinForm> with WidgetsBindingObs
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          RucSwitcher(
-            fast: true,
-            alignment: Alignment.center,
+          RucMaybe(
             child: note == null
-                ? const SizedBox(width: double.infinity)
+                ? null
                 : Padding(
-                    key: ValueKey(note),
                     padding: const EdgeInsets.only(bottom: Gap.s + 2),
-                    child: Text(
-                      note,
-                      style: t.rowMeta.copyWith(color: context.colors.brand),
-                      textAlign: TextAlign.center,
+                    // 补上一项，「还差」里少一项：字交替，按钮不跳。
+                    child: RucSwitcher(
+                      resize: true,
+                      child: Text(
+                        note,
+                        key: ValueKey(note),
+                        style: t.rowMeta.copyWith(color: context.colors.brand),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
           ),
           // 没齐也能按：按了才知道还差什么。
-          AnimatedOpacity(
-            opacity: ready ? 1 : 0.4,
-            duration: Motion.press,
-            curve: Motion.pressCurve,
-            child: RucButton(
-              label: account == null
-                  ? l10n.handinAddMail
-                  : state == MailDraftState.waiting
-                      ? l10n.handinCountdown(_sending!.remaining)
-                      : l10n.mailSend,
-              primary: true,
-              busy: state == MailDraftState.sending,
-              onPressed: () {
-                if (account == null) {
-                  unawaited(MailSettingsGroup.add(context));
-                } else if (state == MailDraftState.waiting) {
-                  _sending!.cancelSend();
-                } else {
-                  unawaited(_send(account));
-                }
-              },
-            ),
+          RucButton(
+            label: account == null
+                ? l10n.handinAddMail
+                : state == MailDraftState.waiting
+                    ? l10n.handinCountdown(_sending!.remaining)
+                    : l10n.mailSend,
+            primary: true,
+            busy: state == MailDraftState.sending,
+            incomplete: !ready,
+            onPressed: () {
+              if (account == null) {
+                unawaited(MailSettingsGroup.add(context));
+              } else if (state == MailDraftState.waiting) {
+                _sending!.cancelSend();
+              } else {
+                unawaited(_send(account));
+              }
+            },
           ),
         ],
       ),
@@ -718,9 +746,13 @@ class _DueLine extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-          child: Text(
-            handin.course == null ? due : l10n.handinCourseDue(handin.course!.title, due),
-            style: context.type.label.copyWith(color: late ? context.colors.brand : null),
+          child: RucSwitcher(
+            alignment: Alignment.topLeft,
+            child: Text(
+              handin.course == null ? due : l10n.handinCourseDue(handin.course!.title, due),
+              key: ValueKey(due),
+              style: context.type.label.copyWith(color: late ? context.colors.brand : null),
+            ),
           ),
         ),
       ),

@@ -174,15 +174,20 @@ class _ActivitiesPageState extends ConsumerState<ActivitiesPage> {
             onRetry: () => ref.invalidate(upcomingActivitiesProvider),
             data: (all) {
               final shown = [for (final a in all) if (filter.admits(a)) a];
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (shown.isEmpty)
-                    all.isEmpty ? RucMessage(text: l10n.activitiesEmpty) : _filteredEmpty()
-                  else
-                    for (final a in shown) _card(a, now, joined: coming.any((j) => j.id == a.id)),
-                  if (filter.includeEnded) _past(filter, now),
-                ],
+              // 换了筛选是另一份清单，整块交替。
+              return RucSwitcher(
+                child: Column(
+                  key: ValueKey(
+                      (filter.kind, filter.campus, filter.seatsLeftOnly, filter.pointsOnly, filter.includeEnded)),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (shown.isEmpty)
+                      all.isEmpty ? RucMessage(text: l10n.activitiesEmpty) : _filteredEmpty()
+                    else
+                      for (final a in shown) _card(a, now, joined: coming.any((j) => j.id == a.id)),
+                    if (filter.includeEnded) _past(filter, now),
+                  ],
+                ),
               );
             },
           ),
@@ -295,37 +300,42 @@ class _KindChips extends ConsumerWidget {
 
     return SizedBox(
       height: 44 + Gap.m,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
-        children: [
-          RucChip(label: label(l10n.filterAll, all), selected: filter.kind == null, onPressed: () => choose(null)),
-          // 类别名没取到时只剩「全部」，出错在胶囊里说明，点一下重取。
-          ...switch (names) {
-            AsyncValue(:final Map<ActivityKind, String> value) => [
-                for (final kind in kinds) ...[
+      // 类别与条数是取到以后才有的：整排淡入，不一个个冒出来。
+      child: RucSwitcher(
+        child: ListView(
+          key: ValueKey((names.hasValue, names.hasError, upcoming == null)),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.m),
+          children: [
+            RucChip(label: label(l10n.filterAll, all), selected: filter.kind == null, onPressed: () => choose(null)),
+            // 类别名没取到时只剩「全部」，出错在胶囊里说明，点一下重取。
+            ...switch (names) {
+              AsyncValue(:final Map<ActivityKind, String> value) => [
+                  for (final kind in kinds) ...[
+                    const SizedBox(width: Gap.s),
+                    RucChip(
+                      key: ValueKey(kind),
+                      label: label(
+                        value[kind] ?? (throw StateError('类别 $kind 不在学校给的类别表里')),
+                        counts[kind]!,
+                      ),
+                      selected: filter.kind == kind,
+                      onPressed: () => choose(kind),
+                    ),
+                  ],
+                ],
+              AsyncValue(hasError: true) => [
                   const SizedBox(width: Gap.s),
                   RucChip(
-                    label: label(
-                      value[kind] ?? (throw StateError('类别 $kind 不在学校给的类别表里')),
-                      counts[kind]!,
-                    ),
-                    selected: filter.kind == kind,
-                    onPressed: () => choose(kind),
+                    label: l10n.activitiesKindsFailed,
+                    selected: false,
+                    onPressed: () => ref.invalidate(activityTypeNamesProvider),
                   ),
                 ],
-              ],
-            AsyncValue(hasError: true) => [
-                const SizedBox(width: Gap.s),
-                RucChip(
-                  label: l10n.activitiesKindsFailed,
-                  selected: false,
-                  onPressed: () => ref.invalidate(activityTypeNamesProvider),
-                ),
-              ],
-            _ => const <Widget>[],
-          },
-        ],
+              _ => const <Widget>[],
+            },
+          ],
+        ),
       ),
     );
   }
@@ -367,12 +377,15 @@ class _FigureTile extends StatelessWidget {
               const SizedBox(height: Gap.s),
               SizedBox(
                 height: 40,
-                child: failed && figure == null
-                    ? Align(
-                        alignment: Alignment.bottomLeft,
-                        child: Text(L10n.of(context).stateFailed, style: t.body.copyWith(color: c.textSecondary)),
-                      )
-                    : RucRollingNumber(value: figure, style: t.figureL, unit: unit, unitStyle: t.unit),
+                child: RucSwitcher(
+                  alignment: Alignment.topLeft,
+                  child: failed && figure == null
+                      ? Align(
+                          alignment: Alignment.bottomLeft,
+                          child: Text(L10n.of(context).stateFailed, style: t.body.copyWith(color: c.textSecondary)),
+                        )
+                      : RucRollingNumber(value: figure, style: t.figureL, unit: unit, unitStyle: t.unit),
+                ),
               ),
             ],
           ),
@@ -503,6 +516,7 @@ class ActivityCard extends StatelessWidget {
                       height: 74,
                       fit: BoxFit.cover,
                       cacheWidth: 168,
+                      placeholder: ColoredBox(color: c.surfaceMuted),
                       errorBuilder: (_, _, _) => Container(width: 56, height: 74, color: c.surfaceMuted),
                     ),
                   ),
@@ -549,25 +563,31 @@ class _NextActivity extends StatelessWidget {
           onTap: () => _open(context, a.id, a.name),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.xl),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  count > 1
-                      ? l10n.activitiesNextOf(DateFormat.MMMEd(locale).format(a.begin), count)
-                      : l10n.activitiesNext(DateFormat.MMMEd(locale).format(a.begin)),
-                  style: t.label.copyWith(color: ink.textSecondary),
-                ),
-                const SizedBox(height: Gap.s),
-                Text(DateFormat.Hm(locale).format(a.begin), style: t.figureXL.copyWith(color: ink.textPrimary)),
-                const SizedBox(height: Gap.s),
-                Text(a.name,
-                    style: t.heading.copyWith(color: ink.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
-                if (a.location.isNotEmpty) ...[
-                  const SizedBox(height: Gap.xs),
-                  Text(a.location, style: t.rowMeta.copyWith(color: ink.textSecondary)),
+            // 取消了这一场，换成再下一场：深色底不动，里面的字交替。
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.topLeft,
+              child: Column(
+                key: ValueKey((a.id, count > 1)),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    count > 1
+                        ? l10n.activitiesNextOf(DateFormat.MMMEd(locale).format(a.begin), count)
+                        : l10n.activitiesNext(DateFormat.MMMEd(locale).format(a.begin)),
+                    style: t.label.copyWith(color: ink.textSecondary),
+                  ),
+                  const SizedBox(height: Gap.s),
+                  Text(DateFormat.Hm(locale).format(a.begin), style: t.figureXL.copyWith(color: ink.textPrimary)),
+                  const SizedBox(height: Gap.s),
+                  Text(a.name,
+                      style: t.heading.copyWith(color: ink.textPrimary), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  if (a.location.isNotEmpty) ...[
+                    const SizedBox(height: Gap.xs),
+                    Text(a.location, style: t.rowMeta.copyWith(color: ink.textSecondary)),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

@@ -153,6 +153,23 @@ void main() {
     expect(find.text('求是0120'), findsOneWidget);
   });
 
+  testWidgets('换日子：没取到时旧的淡着垫在下面、点不动，取到了再接上', (tester) async {
+    final repo = await show(tester);
+    final hold = repo.hold = Completer<void>();
+    await tester.tap(find.text('明天'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(repo.asked, hasLength(2));
+    expect(find.text('空闲 74/79'), findsOneWidget);
+    expect(find.text('求是楼').hitTestable(), findsNothing);
+    hold.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('求是楼').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('求是楼'));
+    await tester.pumpAndSettle();
+    expect(find.text('求是0120'), findsOneWidget);
+  });
+
   testWidgets('自己所在的校区排在最前，不管哪边空得多', (tester) async {
     final repo = await show(tester);
     repo.first = const BuildingVacancy(id: 'x', name: '通州一号楼', campus: '通州校区', free: 99, total: 99);

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../net/http_client.dart';
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -77,23 +78,29 @@ class _NewsFeedPageState extends ConsumerState<NewsFeedPage> {
               ? null
               : _chips(context, subscriptions, only),
           slivers: [
-            if (subscriptions.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: Gap.xxl),
-                  child: RucMessage(
-                    text: l10n.newsEmpty,
-                    actionLabel: l10n.newsChooseSources,
-                    onAction: () => _manage(context),
+            RucSliverSwitcher(
+              on: (subscriptions.isEmpty, only, items.isEmpty),
+              slivers: [
+                if (subscriptions.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: Gap.xxl),
+                      child: RucMessage(
+                        text: l10n.newsEmpty,
+                        actionLabel: l10n.newsChooseSources,
+                        onAction: () => _manage(context),
+                      ),
+                    ),
+                  )
+                else ...[
+                  SliverToBoxAdapter(
+                    child: RucMaybe(child: feed.failures.isEmpty ? null : _failures(context, feed, labels)),
                   ),
-                ),
-              )
-            else ...[
-              if (feed.failures.isNotEmpty)
-                SliverToBoxAdapter(child: _failures(context, feed, labels)),
-              ..._days(context, items, labels, read, since),
-              SliverToBoxAdapter(child: _footer(context, feed)),
-            ],
+                  ..._days(context, items, labels, read, since),
+                  SliverToBoxAdapter(child: _footer(context, feed)),
+                ],
+              ],
+            ),
           ],
         ),
       ),
@@ -211,15 +218,19 @@ class _NewsFeedPageState extends ConsumerState<NewsFeedPage> {
 
   Widget _footer(BuildContext context, NewsFeedState feed) {
     final view = feed.view;
-    if (view.complete && feed.loading.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(Gap.l),
-        child: Text(L10n.of(context).newsAllLoaded,
-            style: context.type.rowMeta, textAlign: TextAlign.center),
-      );
-    }
-    if (view.next.isEmpty && feed.loading.isEmpty) return const SizedBox(height: Gap.xxl);
-    return RucMessage.loading();
+    final idle = feed.loading.isEmpty;
+    return RucSwitcher(
+      child: view.complete && idle
+          ? Padding(
+              key: const ValueKey(#end),
+              padding: const EdgeInsets.all(Gap.l),
+              child: Text(L10n.of(context).newsAllLoaded,
+                  style: context.type.rowMeta, textAlign: TextAlign.center),
+            )
+          : view.next.isEmpty && idle
+              ? const SizedBox(key: ValueKey(#stopped), height: Gap.xxl)
+              : KeyedSubtree(key: const ValueKey(#loading), child: RucMessage.loading()),
+    );
   }
 
   static String _dayLabel(L10n l10n, DateTime day) {
@@ -250,7 +261,15 @@ class _Cover extends StatelessWidget {
           width: _size,
           height: _size,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          // 底色先淡掉再让出位置，不是一块灰忽然没了。
+          errorBuilder: (context, _, _) => TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1, end: 0),
+            duration: Motion.exit,
+            curve: Motion.exitCurve,
+            builder: (context, t, _) => t == 0
+                ? const SizedBox.shrink()
+                : Container(width: _size, height: _size, color: context.colors.surfaceMuted.withValues(alpha: t)),
+          ),
           placeholder: ColoredBox(color: context.colors.surfaceMuted),
         ),
       );

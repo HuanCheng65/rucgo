@@ -191,14 +191,14 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: problem != null,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
-                  child: problem == null
-                      ? const SizedBox.shrink()
-                      : Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
-                ),
+              RucMaybe(
+                child: problem == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                        child:
+                            Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
+                      ),
               ),
               RucButton(
                 label: _busy ? l10n.obeSigningIn : l10n.obeSignInAction,
@@ -241,8 +241,12 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
                 trailing: IconButton(
                   tooltip: _show ? l10n.obeHidePassword : l10n.obeShowPassword,
                   onPressed: () => setState(() => _show = !_show),
-                  icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      size: 20, color: c.textTertiary),
+                  icon: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        key: ValueKey(_show), size: 20, color: c.textTertiary),
+                  ),
                 ),
               ),
             ],
@@ -398,9 +402,14 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
                 title: work.finished ? l10n.obeFinished : work.marked ? l10n.obeMarked : l10n.obeUnfinished,
                 trailing: work.finished
                     ? const SizedBox.shrink()
-                    : RucTextButton(
-                        label: work.marked ? l10n.obeUnmark : l10n.obeMark,
-                        onPressed: () => unawaited(markObeWork(context, ref, work, done: !work.marked)),
+                    : RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.centerRight,
+                        child: RucTextButton(
+                          key: ValueKey(work.marked),
+                          label: work.marked ? l10n.obeUnmark : l10n.obeMark,
+                          onPressed: () => unawaited(markObeWork(context, ref, work, done: !work.marked)),
+                        ),
                       ),
               ),
             ],

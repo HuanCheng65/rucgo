@@ -18,6 +18,7 @@ import '../../systems/graduate/timetable.dart';
 import '../../systems/portal/identity.dart';
 import '../../systems/undergraduate/transcript.dart';
 import '../async_view.dart';
+import 'course_figure.dart';
 import 'evaluation_page.dart';
 
 /// 「成绩」：按学期排，新的在上。从服务页「应用」里的「成绩」进来。
@@ -99,11 +100,9 @@ class _GraduateGrades extends ConsumerWidget {
       onRetry: () => ref.invalidate(gradesProvider),
       data: (terms) => terms.isEmpty
           ? RucMessage(text: l10n.gradesEmpty)
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          : RucColumnChanges(
               children: [
-                for (final (term, list) in terms)
-                  _TermGrades(term: term, grades: list),
+                for (final (term, list) in terms) _TermGrades(key: ValueKey(term.code), term: term, grades: list),
               ],
             ),
     );
@@ -132,12 +131,24 @@ class _UndergradGrades extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Summary(transcript: transcript),
-                if (transcript.withheld > 0) _Withheld(count: transcript.withheld),
-                for (final term in transcript.terms) _UndergradTerm(term: term),
+                // 评完教回来刷新：这一行收起，新出的几门在各自的学期里展开。
+                RucMaybe(child: transcript.withheld > 0 ? _Withheld(count: transcript.withheld) : null),
+                RucColumnChanges(
+                  children: [
+                    for (final (i, term) in transcript.terms.indexed)
+                      _UndergradTerm(key: _nth(transcript.terms, i, (t) => t.name), term: term),
+                  ],
+                ),
               ],
             ),
     );
   }
+}
+
+/// 按名字认，同名的（重修、同一门课两位老师）按先后分开。
+Key _nth<T>(List<T> all, int i, Object Function(T) nameOf) {
+  final name = nameOf(all[i]);
+  return ValueKey((name, all.take(i).where((x) => nameOf(x) == name).length));
 }
 
 Future<void> _evaluate(BuildContext context) => Navigator.of(context)
@@ -206,7 +217,7 @@ class _Summary extends StatelessWidget {
                 Text(l10n.gradesGpa,
                     style: t.label.copyWith(color: c.textSecondary)),
                 const SizedBox(height: Gap.s),
-                Text(gpa == null ? '—' : gpa.toStringAsFixed(2),
+                RucNumberText(gpa == null ? '—' : gpa.toStringAsFixed(2),
                     style: t.figureXL.copyWith(color: c.textPrimary)),
               ],
             ),
@@ -214,8 +225,8 @@ class _Summary extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(credits(transcript.earnedCredits.toDouble()),
-                  style: t.figureM.copyWith(color: c.textPrimary)),
+              CourseFigure(credits(transcript.earnedCredits.toDouble()),
+                  alignment: Alignment.centerRight, style: t.figureM.copyWith(color: c.textPrimary)),
               Text(l10n.gradesEarned,
                   style: t.rowMeta.copyWith(color: c.textSecondary)),
             ],
@@ -227,7 +238,7 @@ class _Summary extends StatelessWidget {
 }
 
 class _UndergradTerm extends StatelessWidget {
-  const _UndergradTerm({required this.term});
+  const _UndergradTerm({super.key, required this.term});
 
   final UndergradTerm term;
 
@@ -251,33 +262,38 @@ class _UndergradTerm extends StatelessWidget {
             ],
           ),
         ),
-        for (final (i, course) in term.courses.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == term.courses.length - 1,
-            child: PluginWrap.item(
-              point: gradeBlock,
-              rowInset: Gap.l + 2,
-              data: (term: term.name, course: course),
-              builder: (_, item) => _CourseRow(
-                item: item,
-                title: course.name.trim(),
-                meta: l10n.gradesRowMeta(
-                    course.category, credits(course.credits.toDouble())),
-                score: course.score,
-                data: (term: term.name, course: course),
-                details: [
-                  (l10n.gradeTeacher, course.teacher),
-                  (l10n.gradeDepartment, course.department),
-                  (l10n.gradeNature, course.nature),
-                  (l10n.gradeExam, course.exam),
-                  ...course.components,
-                  (l10n.gradePoint, course.gradePoint?.toString() ?? ''),
-                  (l10n.gradeFlag, course.flag),
-                ],
+        RucColumnChanges(
+          children: [
+            for (final (i, course) in term.courses.indexed)
+              RucGroupedItem(
+                key: _nth(term.courses, i, (c) => c.name),
+                first: i == 0,
+                last: i == term.courses.length - 1,
+                child: PluginWrap.item(
+                  point: gradeBlock,
+                  rowInset: Gap.l + 2,
+                  data: (term: term.name, course: course),
+                  builder: (_, item) => _CourseRow(
+                    item: item,
+                    title: course.name.trim(),
+                    meta: l10n.gradesRowMeta(
+                        course.category, credits(course.credits.toDouble())),
+                    score: course.score,
+                    data: (term: term.name, course: course),
+                    details: [
+                      (l10n.gradeTeacher, course.teacher),
+                      (l10n.gradeDepartment, course.department),
+                      (l10n.gradeNature, course.nature),
+                      (l10n.gradeExam, course.exam),
+                      ...course.components,
+                      (l10n.gradePoint, course.gradePoint?.toString() ?? ''),
+                      (l10n.gradeFlag, course.flag),
+                    ],
+                  ),
+                ),
               ),
-            ),
-          ),
+          ],
+        ),
       ],
     );
   }
@@ -285,7 +301,7 @@ class _UndergradTerm extends StatelessWidget {
 
 /// 一个学期：学期名与拿到的学分，下面一门一行。
 class _TermGrades extends StatelessWidget {
-  const _TermGrades({required this.term, required this.grades});
+  const _TermGrades({super.key, required this.term, required this.grades});
 
   final Term term;
   final List<Grade> grades;
@@ -311,17 +327,22 @@ class _TermGrades extends StatelessWidget {
             ],
           ),
         ),
-        for (final (i, grade) in grades.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == grades.length - 1,
-            child: PluginWrap.item(
-              point: gradeBlock,
-              rowInset: Gap.l + 2,
-              data: (term: term.name, course: grade),
-              builder: (_, item) => _GradeRow(item: item, grade: grade, term: term.name),
-            ),
-          ),
+        RucColumnChanges(
+          children: [
+            for (final (i, grade) in grades.indexed)
+              RucGroupedItem(
+                key: _nth(grades, i, (g) => g.course),
+                first: i == 0,
+                last: i == grades.length - 1,
+                child: PluginWrap.item(
+                  point: gradeBlock,
+                  rowInset: Gap.l + 2,
+                  data: (term: term.name, course: grade),
+                  builder: (_, item) => _GradeRow(item: item, grade: grade, term: term.name),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -421,9 +442,14 @@ class _CourseRowState extends State<_CourseRow> {
                   ),
                 ),
                 const SizedBox(width: Gap.m),
-                Text(item.text('score', widget.score),
-                    style: t.figureM.copyWith(
-                        color: widget.failed ? c.brand : c.textPrimary)),
+                RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.centerRight,
+                  child: Text(item.text('score', widget.score),
+                      key: ValueKey(item.text('score', widget.score)),
+                      style: t.figureM.copyWith(
+                          color: widget.failed ? c.brand : c.textPrimary)),
+                ),
               ],
             ),
             RucExpand(

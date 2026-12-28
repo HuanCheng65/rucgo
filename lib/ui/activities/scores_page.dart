@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -47,11 +48,11 @@ class ScoresPage extends ConsumerWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.xl),
-                    child: Text.rich(
-                      TextSpan(children: [
-                        TextSpan(text: '${breakdown.total}', style: t.figureXL),
-                        TextSpan(text: ' ${l10n.activitiesScoreUnit}', style: t.unit),
-                      ]),
+                    child: RucNumberText(
+                      '${breakdown.total}',
+                      style: t.figureXL,
+                      suffix: ' ${l10n.activitiesScoreUnit}',
+                      suffixStyle: t.unit,
                     ),
                   ),
                   for (final (i, k) in kinds.indexed)

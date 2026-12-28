@@ -317,7 +317,15 @@ void main() {
     await tester.tap(find.text('终稿.docx'));
     await _settle(tester);
     await tester.tap(find.text('移除文件'));
+    // 旧的淡出、空位淡入，途中两个都在。
+    var both = false;
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      both |= find.text('终稿.docx').evaluate().isNotEmpty && find.text('论文').evaluate().isNotEmpty;
+    }
+    expect(both, isTrue);
     await _settle(tester);
+    expect(find.text('终稿.docx'), findsNothing);
     expect(find.text('要求 PDF 格式'), findsNothing);
     expect(find.text('论文'), findsOneWidget);
     await _end(tester);

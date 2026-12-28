@@ -7,6 +7,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:html/parser.dart' as html;
 
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -262,11 +263,13 @@ main { padding: ${Gap.l}px ${Gap.l}px ${Gap.xxl}px; overflow-x: auto; }
 .file svg, .file i { flex: none; box-sizing: border-box; width: 20px; height: 20px; }
 .file svg { fill: ${cssColor(c.textSecondary)}; }
 .file i {
-  display: none; border: 2px solid ${cssColor(c.textSecondary)}; border-top-color: transparent;
-  border-radius: 50%; animation: spin 0.8s linear infinite;
+  margin-left: -${20 + Gap.m}px;
+  border: 2px solid ${cssColor(c.textSecondary)}; border-top-color: transparent;
+  border-radius: 50%; opacity: 0; animation: spin 0.8s linear infinite paused;
 }
-.file.busy svg { display: none; }
-.file.busy i { display: block; }
+.file svg, .file i { transition: opacity ${Motion.press.inMilliseconds}ms cubic-bezier(0.215, 0.61, 0.355, 1); }
+.file.busy svg { opacity: 0; }
+.file.busy i { opacity: 1; animation-play-state: running; }
 @keyframes spin { to { transform: rotate(1turn); } }
 p { margin: 0 0 0.9em; }
 a { color: ${cssColor(c.brand)}; }

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -66,30 +67,36 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         pinned: _header(context),
         slivers: [
-          ..._list(context, {
-            for (final MapEntry(:key, :value) in sources.entries)
-              key: ?value.value,
-          }, settled: sources.values.every((s) => s.hasValue)),
-          // 一类取不到，不耽误别的几类先列出来。
-          for (final MapEntry(key: kind, value: source) in sources.entries)
-            if (!source.hasValue)
-              SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (kinds.length > 1) _title(_kindLabel(l10n, kind)),
-                    RucAsync(
-                      value: source,
-                      onRetry: () => switch (kind) {
-                        NewsSourceKind.site => ref.invalidate(siteCatalogProvider),
-                        NewsSourceKind.wechat => ref.invalidate(wechatAccountsProvider),
-                        NewsSourceKind.column => ref.invalidate(portalColumnsProvider),
-                      },
-                      data: (_) => const SizedBox.shrink(),
+          // 换一类、开始搜、取到了，整块交替；接着打字时结果直接换。
+          RucSliverSwitcher(
+            on: (_searched.isEmpty ? _kind : null, sources.values.where((s) => s.hasValue).length),
+            slivers: [
+              ..._list(context, {
+                for (final MapEntry(:key, :value) in sources.entries)
+                  key: ?value.value,
+              }, settled: sources.values.every((s) => s.hasValue)),
+              // 一类取不到，不耽误别的几类先列出来。
+              for (final MapEntry(key: kind, value: source) in sources.entries)
+                if (!source.hasValue)
+                  SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (kinds.length > 1) _title(_kindLabel(l10n, kind)),
+                        RucAsync(
+                          value: source,
+                          onRetry: () => switch (kind) {
+                            NewsSourceKind.site => ref.invalidate(siteCatalogProvider),
+                            NewsSourceKind.wechat => ref.invalidate(wechatAccountsProvider),
+                            NewsSourceKind.column => ref.invalidate(portalColumnsProvider),
+                          },
+                          data: (_) => const SizedBox.shrink(),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+            ],
+          ),
           const SliverToBoxAdapter(child: SizedBox(height: Gap.xxl)),
         ],
       ),
@@ -118,8 +125,9 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
           ),
         ),
         // 写了词就三类一起找，这时分类没有用。
-        if (_searched.isEmpty)
-          SizedBox(
+        RucExpand(
+          open: _searched.isEmpty,
+          builder: (_) => SizedBox(
             height: 44 + Gap.m,
             child: ListView(
               scrollDirection: Axis.horizontal,
@@ -139,6 +147,7 @@ class _NewsSourcesPageState extends ConsumerState<NewsSourcesPage> {
               ],
             ),
           ),
+        ),
       ],
     );
   }
@@ -234,10 +243,17 @@ class _SubscribeButton extends StatelessWidget {
       button: true,
       label: subscribed ? l10n.newsUnsubscribeLabel(name) : l10n.newsSubscribeLabel(name),
       excludeSemantics: true,
-      child: Material(
-        color: subscribed ? Colors.transparent : c.surfaceMuted,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
+      child: TweenAnimationBuilder<double>(
+        // 0 是没订阅，有浅灰底；1 是订阅了，底淡掉。
+        tween: Tween(end: subscribed ? 1 : 0),
+        duration: Motion.press,
+        curve: Motion.pressCurve,
+        builder: (context, on, child) => Material(
+          color: c.surfaceMuted.withValues(alpha: c.surfaceMuted.a * (1 - on)),
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
         child: InkWell(
           onTap: () {
             HapticFeedback.selectionClick();
@@ -247,23 +263,29 @@ class _SubscribeButton extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 36, minWidth: 64),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-              child: RucSwitcher(
+              // 「已订阅」比「订阅」宽：右边不动，往左让出来。
+              child: RucResize(
                 fast: true,
-                child: Row(
-                  key: ValueKey(subscribed),
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    if (subscribed) ...[
-                      Icon(Icons.check_rounded, size: 16, color: c.textSecondary),
-                      const SizedBox(width: Gap.xs),
+                alignment: Alignment.centerRight,
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: Row(
+                    key: ValueKey(subscribed),
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (subscribed) ...[
+                        Icon(Icons.check_rounded, size: 16, color: c.textSecondary),
+                        const SizedBox(width: Gap.xs),
+                      ],
+                      Text(
+                        subscribed ? l10n.newsSubscribed : l10n.newsSubscribe,
+                        style: t.button.copyWith(
+                            color: subscribed ? c.textSecondary : c.textPrimary),
+                      ),
                     ],
-                    Text(
-                      subscribed ? l10n.newsSubscribed : l10n.newsSubscribe,
-                      style: t.button.copyWith(
-                          color: subscribed ? c.textSecondary : c.textPrimary),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

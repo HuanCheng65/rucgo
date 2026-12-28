@@ -133,17 +133,27 @@ class _AddSheetState extends State<_AddSheet> {
                       onSubmitted: (_) => _submit(),
                     ),
                   ),
-                  if (_text.text.trim().isNotEmpty)
-                    IconButton.filled(
-                      onPressed: _submit,
-                      tooltip: l10n.courseAdd,
-                      style: IconButton.styleFrom(
-                        backgroundColor: c.textPrimary,
-                        foregroundColor: c.surface,
-                        fixedSize: const Size(44, 44),
-                      ),
-                      icon: const Icon(Icons.arrow_upward_rounded, size: 22),
+                  RucResize(
+                    fast: true,
+                    alignment: Alignment.centerRight,
+                    child: RucSwitcher(
+                      fast: true,
+                      scale: true,
+                      alignment: Alignment.centerRight,
+                      child: _text.text.trim().isEmpty
+                          ? const SizedBox.shrink()
+                          : IconButton.filled(
+                              onPressed: _submit,
+                              tooltip: l10n.courseAdd,
+                              style: IconButton.styleFrom(
+                                backgroundColor: c.textPrimary,
+                                foregroundColor: c.surface,
+                                fixedSize: const Size(44, 44),
+                              ),
+                              icon: const Icon(Icons.arrow_upward_rounded, size: 22),
+                            ),
                     ),
+                  ),
                 ],
               ),
             ),

@@ -89,9 +89,13 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
             onPage: true,
           ),
         ),
-        slivers: _query.isEmpty
-            ? _hub(context, apps)
-            : _results(context, apps),
+        // 开始搜、清空时整块交替；接着打字时结果直接换，每个字都淡一遍反而看不清。
+        slivers: [
+          RucSliverSwitcher(
+            on: _query.isEmpty,
+            slivers: _query.isEmpty ? _hub(context, apps) : _results(context, apps),
+          ),
+        ],
       ),
     );
   }
@@ -261,46 +265,55 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         sliver: SliverList.list(children: [
           _SectionLabel(text: featureGroupLabel(l10n, FeatureGroup.mine)),
-          _FeatureGrid(features: _mine(), badges: const {}),
+          _FeatureGrid(features: _mine(), badges: const {}, changes: true),
           for (final group in FeatureGroup.values)
             if (group != FeatureGroup.mine) ...[
             _SectionLabel(text: featureGroupLabel(l10n, group)),
             _FeatureGrid(
                 features: [for (final f in _features()) if (f.group == group) f],
-                badges: _badges),
+                badges: _badges,
+                changes: true),
           ],
-          _SectionLabel(
-            text: l10n.servicesSchool,
-            trailing: mine == null
-                ? null
-                : RucTextButton(
-                    label: l10n.servicesAllCount(mine.length),
-                    onPressed: () => push(ServiceListPage(services: mine)),
+          // 目录取到了，右边多出「全部」，这一行跟着变高。
+          RucSwitcher(
+            resize: true,
+            child: _SectionLabel(
+              key: ValueKey(mine == null),
+              text: l10n.servicesSchool,
+              trailing: mine == null
+                  ? null
+                  : RucTextButton(
+                      label: l10n.servicesAllCount(mine.length),
+                      onPressed: () => push(ServiceListPage(services: mine)),
+                    ),
+            ),
+          ),
+          RucAsync(
+            value: appsAsync,
+            onRetry: () => ref.invalidate(serviceAppsProvider),
+            data: (_) => favorites.isEmpty
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < favorites.length; i++)
+                        RucGroupedItem(
+                          first: i == 0,
+                          last: i == favorites.length - 1,
+                          child: ServiceRow(service: favorites[i]),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                            pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
+                        child: Text(
+                          l10n.servicesFavoritesNote,
+                          style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ],
                   ),
           ),
-          if (!appsAsync.showsValue)
-            RucAsync(
-              value: appsAsync,
-              onRetry: () => ref.invalidate(serviceAppsProvider),
-              data: (_) => const SizedBox.shrink(),
-            )
-          else if (favorites.isNotEmpty) ...[
-            for (var i = 0; i < favorites.length; i++)
-              RucGroupedItem(
-                first: i == 0,
-                last: i == favorites.length - 1,
-                child: ServiceRow(service: favorites[i]),
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.l, pageInset + Gap.xs, 0),
-              child: Text(
-                l10n.servicesFavoritesNote,
-                style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ],
         ]),
       ),
     ];
@@ -309,7 +322,7 @@ class _ServicesPageState extends ConsumerState<ServicesPage> {
 
 /// 分组名，可带一个右侧动作（「全部 303」）。
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.text, this.trailing});
+  const _SectionLabel({super.key, required this.text, this.trailing});
 
   final String text;
   final Widget? trailing;
@@ -334,17 +347,20 @@ class _SectionLabel extends StatelessWidget {
 /// 长按一枚：固定到「今天」，成为那里的一块磁贴。没有磁贴的功能长按不出菜单，见
 /// [AppFeature.pinnable]。
 class _FeatureGrid extends StatelessWidget {
-  const _FeatureGrid({required this.features, required this.badges});
+  const _FeatureGrid({required this.features, required this.badges, this.changes = false});
 
   final List<AppFeature> features;
 
   /// 按功能 id 标在图标右上角的数，见 [_ServicesPageState._badges]。
   final Map<String, int> badges;
 
+  /// 多一枚、少一枚时新旧两排交替，块的高度跟着过渡。搜索时随打字在变，不用。
+  final bool changes;
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final l10n = L10n.of(context);
+    final icons = _icons(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: Material(
@@ -353,17 +369,58 @@ class _FeatureGrid extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: Gap.m),
-          child: Wrap(
-        runSpacing: Gap.s,
-        children: [
-          for (final feature in features)
-            FractionallySizedBox(
-              widthFactor: 0.25,
-              child: feature.pinnable
-                  ? PinMenu(
-                      id: feature.id,
-                      name: feature.label(l10n),
-                      builder: (context, open) => _FeatureIcon(
+          child: changes ? RucSwitcher(resize: true, child: icons) : icons,
+        ),
+      ),
+    );
+  }
+
+  Widget _icons(BuildContext context) {
+    final l10n = L10n.of(context);
+    return Wrap(
+      key: ValueKey([for (final f in features) f.id].join('\n')),
+      runSpacing: Gap.s,
+      children: [
+        for (final feature in features)
+          FractionallySizedBox(
+            widthFactor: 0.25,
+            child: feature.pinnable
+                ? PinMenu(
+                    id: feature.id,
+                    name: feature.label(l10n),
+                    builder: (context, open) => _FeatureIcon(
+                      icon: feature.icon,
+                      label: feature.label(l10n),
+                      badge: badges[feature.id],
+                      onTap: () {
+                        recordOpen(context, feature.id);
+                        feature.open(context);
+                      },
+                      onLongPress: open,
+                    ),
+                  )
+                : feature.menu != null
+                ? RucLongPressMenu(
+                    semanticLabel: feature.label(l10n),
+                    groups: () => feature.menu!(context),
+                    builder: (context, open) => _FeatureIcon(
+                      icon: feature.icon,
+                      label: feature.label(l10n),
+                      unfinished: feature.unfinished,
+                      faded: feature.faded,
+                      onTap: () {
+                        recordOpen(context, feature.id);
+                        feature.open(context);
+                      },
+                      onLongPress: open,
+                    ),
+                  )
+                // 自成一个读屏节点：一组里只有这一枚时，不圈出来就会与整块合并，读屏
+                // 点它的中心点到空白处。
+                : Semantics(
+                    container: true,
+                    child: RucMenuBystander(
+                      child: _FeatureIcon(
                         icon: feature.icon,
                         label: feature.label(l10n),
                         badge: badges[feature.id],
@@ -371,46 +428,11 @@ class _FeatureGrid extends StatelessWidget {
                           recordOpen(context, feature.id);
                           feature.open(context);
                         },
-                        onLongPress: open,
-                      ),
-                    )
-                  : feature.menu != null
-                  ? RucLongPressMenu(
-                      semanticLabel: feature.label(l10n),
-                      groups: () => feature.menu!(context),
-                      builder: (context, open) => _FeatureIcon(
-                        icon: feature.icon,
-                        label: feature.label(l10n),
-                        unfinished: feature.unfinished,
-                        faded: feature.faded,
-                        onTap: () {
-                          recordOpen(context, feature.id);
-                          feature.open(context);
-                        },
-                        onLongPress: open,
-                      ),
-                    )
-                  // 自成一个读屏节点：一组里只有这一枚时，不圈出来就会与整块合并，读屏
-                  // 点它的中心点到空白处。
-                  : Semantics(
-                      container: true,
-                      child: RucMenuBystander(
-                        child: _FeatureIcon(
-                          icon: feature.icon,
-                          label: feature.label(l10n),
-                          badge: badges[feature.id],
-                          onTap: () {
-                            recordOpen(context, feature.id);
-                            feature.open(context);
-                          },
-                        ),
                       ),
                     ),
-            ),
-        ],
-      ),
-    ),
-    ),
+                  ),
+          ),
+      ],
     );
   }
 }
@@ -469,24 +491,31 @@ class _FeatureIcon extends StatelessWidget {
                     child: Icon(icon, size: 22, color: c.textPrimary),
                   ),
                 // 骑在圆的右上沿：左边从圆心往右 12，上边比圆高出 4。
-                if (badge case final int count)
-                  Positioned(
-                    left: 36,
-                    top: -4,
-                    child: Container(
-                      constraints:
-                          const BoxConstraints(minWidth: 18, minHeight: 18),
-                      padding: const EdgeInsets.symmetric(horizontal: 5),
-                      alignment: Alignment.center,
-                      decoration: ShapeDecoration(
-                          color: c.brand, shape: const StadiumBorder()),
-                      // 字用页面底色而不是白：深色主题下 brand 提亮成了粉色，压白字
-                      // 读不清。
-                      child: Text('$count',
-                          style: context.type.figureS.copyWith(
-                              fontSize: 11, height: 1, color: c.surface)),
-                    ),
+                Positioned(
+                  left: 36,
+                  top: -4,
+                  child: RucSwitcher(
+                    fast: true,
+                    scale: true,
+                    alignment: Alignment.centerLeft,
+                    child: switch (badge) {
+                      null => const SizedBox.shrink(),
+                      final count => Container(
+                          constraints:
+                              const BoxConstraints(minWidth: 18, minHeight: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                              color: c.brand, shape: const StadiumBorder()),
+                          // 字用页面底色而不是白：深色主题下 brand 提亮成了粉色，压白字
+                          // 读不清。
+                          child: RucNumberText('$count',
+                              style: context.type.figureS.copyWith(
+                                  fontSize: 11, height: 1, color: c.surface)),
+                        ),
+                    },
                   ),
+                ),
                 // 骑在圆的右下沿，与右上角的数同一个位置关系。
                 if (unfinished)
                   Positioned(
