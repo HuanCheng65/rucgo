@@ -364,42 +364,52 @@ class _PowerTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(
-                      child: Text(l10n.cardElectricity, style: t.label)),
-                  RucSwitcher(
+                  Text(l10n.cardElectricity, maxLines: 1, style: t.label),
+                  const SizedBox(width: Gap.s),
+                  Expanded(child: RucSwitcher(
                     alignment: Alignment.centerRight,
                     child: switch (power.value) {
                       DormPower(dorm: final dorm?) =>
-                        Text(dormLabel(dorm), key: ValueKey(dormLabel(dorm)), style: t.rowMeta),
+                        Text(
+                          dormLabel(dorm),
+                          key: ValueKey(dormLabel(dorm)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: t.rowMeta,
+                        ),
                       _ => const SizedBox.shrink(),
                     },
-                  ),
+                  )),
                 ],
               ),
-              RucSwitcher(
-                alignment: Alignment.bottomLeft,
-                child: switch (power) {
-                  AsyncValue(error: SessionExpired(), isLoading: false) =>
-                    Text(l10n.cardSignInToSee, key: const ValueKey(#signIn), style: t.heading),
-                  AsyncValue(hasError: true, isLoading: false) => Icon(
-                      Icons.error_outline_rounded,
-                      key: const ValueKey(#error),
-                      color: c.textSecondary,
-                      size: 32),
-                  AsyncValue(value: DormPower(power: final p?)) => FittedBox(
-                      key: const ValueKey(#value),
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: FigureWithUnit(
-                        figure: kwh(p.kwh),
-                        unit: l10n.unitKwh,
-                        style: t.figureXL,
+              // 字号放大时下面这一块让着上面那行，缩小，不溢出。
+              Flexible(
+                child: RucSwitcher(
+                  alignment: Alignment.bottomLeft,
+                  child: switch (power) {
+                    AsyncValue(error: SessionExpired(), isLoading: false) =>
+                      Text(l10n.cardSignInToSee, key: const ValueKey(#signIn), style: t.heading),
+                    AsyncValue(hasError: true, isLoading: false) => Icon(
+                        Icons.error_outline_rounded,
+                        key: const ValueKey(#error),
+                        color: c.textSecondary,
+                        size: 32),
+                    AsyncValue(value: DormPower(power: final p?)) => FittedBox(
+                        key: const ValueKey(#value),
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: FigureWithUnit(
+                          figure: kwh(p.kwh),
+                          unit: l10n.unitKwh,
+                          style: t.figureXL,
+                        ),
                       ),
-                    ),
-                  AsyncValue(hasValue: true) =>
-                    Text(l10n.dormChoose, key: const ValueKey(#choose), style: t.heading),
-                  _ => Text('—', key: const ValueKey(#loading), style: t.figureXL),
-                },
+                    AsyncValue(hasValue: true) =>
+                      Text(l10n.dormChoose, key: const ValueKey(#choose), style: t.heading),
+                    _ => Text('—', key: const ValueKey(#loading), style: t.figureXL),
+                  },
+                ),
               ),
             ],
           ),

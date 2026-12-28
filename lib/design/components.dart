@@ -384,14 +384,11 @@ class RucFieldRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: wrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
           children: [
-            // 换行时栏目名也可能很长（办事大厅的栏目动辄十几个字），让它也能折行。
-            if (wrap)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
-                child: Text(label, style: t.rowTitle),
-              )
-            else
-              Text(label, style: t.rowTitle),
+            // 栏目名也可能很长（办事大厅的栏目动辄十几个字，窄屏又放大了字号），让它也能折行。
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (wrap ? 0.4 : 0.55)),
+              child: Text(label, style: t.rowTitle),
+            ),
             const SizedBox(width: Gap.l),
             // 选好回来，新的取值换掉旧的：交替淡入淡出，看得出是这一项变了。
             Expanded(
@@ -895,7 +892,7 @@ class RucButton extends StatelessWidget {
             widthFactor: hug ? 1 : null,
             // 字与转圈在原地交替淡入淡出，按钮的大小不变。
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : 0),
+              padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : Gap.s),
               child: RucSwitcher(
                 fast: true,
                 alignment: Alignment.center,
@@ -905,32 +902,25 @@ class RucButton extends StatelessWidget {
                       size: 20,
                       color: fg,
                     )
-                  : Row(
+                  : FittedBox(
                       // 按钮改口（「预约」变成「取消预约」）与换成转圈同样交替。
                       key: ValueKey((label, icon)),
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (icon != null) ...[
-                          Icon(icon, size: 20, color: fg),
-                          const SizedBox(width: Gap.s + 2),
+                      // 窄屏又放大字号时排不下：整个缩小一点。省略了就看不出这个键做什么。
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 20, color: fg),
+                            const SizedBox(width: Gap.s + 2),
+                          ],
+                          Text(label, style: context.type.button.copyWith(color: fg)),
+                          if (detail case final detail?) ...[
+                            const SizedBox(width: Gap.s),
+                            Text(detail, style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
+                          ],
                         ],
-                        // 窄屏又放大字号时排不下：省略，不溢出。
-                        Flexible(
-                          child: Text(label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.type.button.copyWith(color: fg)),
-                        ),
-                        if (detail case final detail?) ...[
-                          const SizedBox(width: Gap.s),
-                          Flexible(
-                            child: Text(detail,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
               ),
             ),

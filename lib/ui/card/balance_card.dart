@@ -52,34 +52,37 @@ class BalanceCard extends StatelessWidget {
               ),
             ],
           ),
-          RucSwitcher(
-            alignment: Alignment.bottomLeft,
-            child: switch (account) {
-              // 没登录不是故障，不画错误图标。登录在下面流水那一块里。
-              AsyncValue(error: SessionExpired(), isLoading: false) => Text(
-                l10n.cardSignInToSee,
-                key: const ValueKey(#signIn),
-                style: t.heading.copyWith(color: fg),
-              ),
-              AsyncValue(hasError: true, isLoading: false) => Icon(
-                Icons.error_outline_rounded,
-                key: const ValueKey(#error),
-                color: fg,
-                size: 32,
-              ),
-              // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
-              AsyncValue(:final value?) => FittedBox(
-                key: const ValueKey(#value),
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: RucNumberText(
-                  yuanSign(shownBalance ?? value.balance),
-                  value: shownBalance ?? value.balance,
-                  style: t.figureXL.copyWith(color: fg),
+          // 字号放大时下面这一块让着上面那行，缩小，不溢出。
+          Flexible(
+            child: RucSwitcher(
+              alignment: Alignment.bottomLeft,
+              child: switch (account) {
+                // 没登录不是故障，不画错误图标。登录在下面流水那一块里。
+                AsyncValue(error: SessionExpired(), isLoading: false) => Text(
+                  l10n.cardSignInToSee,
+                  key: const ValueKey(#signIn),
+                  style: t.heading.copyWith(color: fg),
                 ),
-              ),
-              _ => Text('—', key: const ValueKey(#loading), style: t.figureXL.copyWith(color: fg)),
-            },
+                AsyncValue(hasError: true, isLoading: false) => Icon(
+                  Icons.error_outline_rounded,
+                  key: const ValueKey(#error),
+                  color: fg,
+                  size: 32,
+                ),
+                // 余额四位数以上时 56 号排不下一行，缩小而不是折行。
+                AsyncValue(:final value?) => FittedBox(
+                  key: const ValueKey(#value),
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: RucNumberText(
+                    yuanSign(shownBalance ?? value.balance),
+                    value: shownBalance ?? value.balance,
+                    style: t.figureXL.copyWith(color: fg),
+                  ),
+                ),
+                _ => Text('—', key: const ValueKey(#loading), style: t.figureXL.copyWith(color: fg)),
+              },
+            ),
           ),
         ],
       ),

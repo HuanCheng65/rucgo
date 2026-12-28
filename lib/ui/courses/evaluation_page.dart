@@ -396,19 +396,20 @@ class _Summary extends StatelessWidget {
             Text(batch.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.label.copyWith(color: soft)),
             const SizedBox(height: Gap.s),
           ],
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          // 一行放不下（窄屏又放大了字号）时截止日期换到下一行，不省略件数的单位。
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: Gap.m,
             children: [
-              Expanded(
-                child: round.forbidden
-                    ? Text(status!, style: t.heading.copyWith(color: c.surface))
-                    : RucNumberText(
-                        '${round.pending.length}',
-                        style: t.figureXL.copyWith(color: c.surface),
-                        suffix: ' ${l10n.evaluationPendingUnit}',
-                        suffixStyle: t.unit.copyWith(color: c.surface),
-                      ),
-              ),
+              round.forbidden
+                  ? Text(status!, style: t.heading.copyWith(color: c.surface))
+                  : RucNumberText(
+                      '${round.pending.length}',
+                      style: t.figureXL.copyWith(color: c.surface),
+                      suffix: ' ${l10n.evaluationPendingUnit}',
+                      suffixStyle: t.unit.copyWith(color: c.surface),
+                    ),
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
