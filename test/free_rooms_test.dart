@@ -156,7 +156,10 @@ void main() {
   testWidgets('换日子：没取到时旧的淡着垫在下面、点不动，取到了再接上', (tester) async {
     final repo = await show(tester);
     final hold = repo.hold = Completer<void>();
-    await tester.tap(find.text('明天'));
+    // 今天的课都上完以后，一打开就是明天。
+    final now = DateTime.now();
+    final late = Duration(hours: now.hour, minutes: now.minute) >= const Duration(hours: 21, minutes: 10);
+    await tester.tap(find.text(late ? '今天' : '明天'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(repo.asked, hasLength(2));
