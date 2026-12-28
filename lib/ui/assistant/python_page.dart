@@ -90,30 +90,37 @@ class _PythonPageState extends ConsumerState<PythonPage> {
         title: l10n.pythonTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (_python.downloading.value case final at?)
-            ..._missing(l10n, _progress(l10n, at))
-          else
-            RucAsync(
-              value: ref.watch(pythonUsageProvider),
-              onRetry: () => ref.invalidate(pythonUsageProvider),
-              data: (usage) => Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: usage.total > 0
-                    ? _downloaded(l10n, usage)
-                    : _missing(
-                        l10n,
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: pageInset),
-                          child: RucButton(
-                            label: l10n.pythonDownload,
-                            detail: formatBytes(_python.bundle.size),
-                            primary: true,
-                            onPressed: _download,
+          // 开始下载、下完、清掉：几种样子之间淡换。
+          RucSwitcher(
+            child: switch (_python.downloading.value) {
+              final at? => Column(
+                  key: const ValueKey('downloading'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: _missing(l10n, _progress(l10n, at)),
+                ),
+              null => RucAsync(
+                  value: ref.watch(pythonUsageProvider),
+                  onRetry: () => ref.invalidate(pythonUsageProvider),
+                  data: (usage) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: usage.total > 0
+                        ? _downloaded(l10n, usage)
+                        : _missing(
+                            l10n,
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: pageInset),
+                              child: RucButton(
+                                label: l10n.pythonDownload,
+                                detail: formatBytes(_python.bundle.size),
+                                primary: true,
+                                onPressed: _download,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-              ),
-            ),
+                  ),
+                ),
+            },
+          ),
         ],
       ),
     );
@@ -187,13 +194,20 @@ class _PythonPageState extends ConsumerState<PythonPage> {
         SettingsGroup(
           label: l10n.pythonLibraries,
           children: [
-            for (final library in libraries.take(_all ? libraries.length : few)) row(library),
-            if (!_all && few < libraries.length)
-              SettingsTile(
-                title: l10n.pythonShowAll(libraries.length),
-                trailing: const SizedBox.shrink(),
-                onTap: () => setState(() => _all = true),
-              ),
+            // 点「全部显示」：其余的在原处展开。
+            RucColumnChanges(
+              children: [
+                for (final library in libraries.take(_all ? libraries.length : few))
+                  KeyedSubtree(key: ValueKey(library.name), child: row(library)),
+                if (!_all && few < libraries.length)
+                  SettingsTile(
+                    key: const ValueKey(#all),
+                    title: l10n.pythonShowAll(libraries.length),
+                    trailing: const SizedBox.shrink(),
+                    onTap: () => setState(() => _all = true),
+                  ),
+              ],
+            ),
           ],
         ),
       SettingsGroup(

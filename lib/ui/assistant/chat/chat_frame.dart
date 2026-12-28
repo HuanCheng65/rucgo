@@ -188,13 +188,11 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
     final over = widget.over;
     final above = over == null ? widget.above : null;
     if (over == null && above == null && input.files.isEmpty) return null;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return RucColumnChanges(
       children: [
-        ?above,
-        if (over != null) QuotedBar(over),
-        if (input.files.isNotEmpty) PendingFilesView(files: input.files),
+        if (above != null) KeyedSubtree(key: const ValueKey('above'), child: above),
+        if (over != null) QuotedBar(over, key: const ValueKey('over')),
+        if (input.files.isNotEmpty) PendingFilesView(key: const ValueKey('files'), files: input.files),
       ],
     );
   }
@@ -270,6 +268,7 @@ class _ChatFrameState extends ConsumerState<ChatFrame> with SingleTickerProvider
                             largeTitle: AnimatedOpacity(
                               opacity: empty ? 0 : 1,
                               duration: Motion.enter,
+                              curve: Motion.enterCurve,
                               child: ChatTitleLink(link: widget.onTitle, child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [

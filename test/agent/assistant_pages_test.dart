@@ -25,7 +25,6 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/terms.dart';
-import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/agent/chat_store.dart';
@@ -40,6 +39,7 @@ import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
+import 'package:rucgo/ui/assistant/chat_history_sheet.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/assistant_model_page.dart';
@@ -453,6 +453,49 @@ void main() {
     expect(model.requests.last.where((m) => m.role == ChatRole.user), hasLength(1));
   });
 
+  for (final reduced in [false, true]) {
+    testWidgets('对话记录：删掉一段，那一行收起、下面的补上来（减少动态效果：$reduced）', (tester) async {
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      }
+      final store = MemoryChatStore();
+      for (final (i, title) in ['最早的', '中间的', '最近的'].indexed) {
+        await store.append(
+          'c$i',
+          ChatTurnEntry(DateTime(2026, 12, 1, 8 + i), question: title, answer: '好。', steps: const [], cards: const [], status: ChatTurnStatus.done),
+        );
+      }
+      await _show(
+        tester,
+        Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => showChatHistory(context), child: const Text('打开')))),
+        chats: store,
+      );
+      await _open(tester, '打开');
+      double gap() => tester.getTopLeft(find.text('最早的')).dy - tester.getTopLeft(find.text('最近的')).dy;
+      final before = gap();
+      await tester.tap(find.byTooltip('更多').at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      // 等到开始收：确认框退场、记录删掉要几帧。
+      for (var i = 0; i < 40 && gap() == before; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final during = gap();
+      expect(find.text('中间的'), reduced ? anything : findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('中间的'), findsNothing);
+      if (reduced) {
+        expect(during, gap(), reason: '直接到位，不滑');
+      } else {
+        expect(during, inExclusiveRange(gap(), before));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('设置页：缩短保存期限要删对话时先确认，取消则不变', (tester) async {
     final store = MemoryChatStore();
     await store.append(
@@ -727,40 +770,6 @@ void main() {
     expect(tester.widgetList<Remi>(find.byType(Remi)).where((r) => r.size > 24 && r.size < 88), isEmpty);
     expect(find.byTooltip('新对话'), findsOneWidget);
     expect(find.text('下午有空的研讨间吗'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('从圆钮展开：圆形裁切从圆钮长到全屏，底下那页缩小压暗；返回时收回', (tester) async {
-    final origin = const Rect.fromLTWH(300, 760, 62, 62);
-    await tester.pumpWidget(MaterialApp(
-      theme: rucTheme(Brightness.light),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              onPressed: () => Navigator.of(context).push(RucRevealRoute<void>(
-                origin: origin,
-                builder: (_) => const Scaffold(body: Text('上面')),
-              )),
-              child: const Text('底下'),
-            ),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.text('底下'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    final clip = tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first);
-    expect(clip.clipBehavior, Clip.antiAlias);
-    final shrunk = tester.widgetList<Transform>(find.ancestor(of: find.text('底下'), matching: find.byType(Transform)));
-    expect(shrunk.any((t) => t.transform.entry(0, 0) < 1), isTrue);
-    await tester.pumpAndSettle();
-    expect(tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first).clipBehavior,
-        Clip.none);
-    Navigator.of(tester.element(find.text('上面'))).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('上面'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

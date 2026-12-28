@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../../agent/agents.dart';
 import '../../agent/tasks/task_result.dart' show TaskResults;
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -208,45 +207,42 @@ class ChildProgress extends ConsumerWidget {
     if (look == null) return const SizedBox.shrink();
     final now = switch (look.now) { final now? => ref.watch(now(part.id)), null => null };
     final working = now?.stage == ChildStage.working;
-    return AnimatedSize(
-      duration: Motion.of(context, Motion.enter),
-      curve: Motion.enterCurve,
-      alignment: Alignment.topCenter,
-      child: RucSwitcher(
-        alignment: Alignment.topLeft,
-        child: Builder(
-          key: ValueKey(working),
-          builder: (context) {
-            void open() => look.open(context, ref, part);
-            return working
-                ? RucPressScale(
-                    child: ChildProgressCard(
-                      icon: const Remi(size: 36, mood: RemiMood.working),
-                      name: part.name,
-                      status: childStatus(L10n.of(context), now!),
-                      working: true,
-                      onTap: open,
-                      trailing: Row(
-                        spacing: Gap.s,
-                        children: [
-                          if (now.progress case (:final at, :final of, text: _))
-                            Text(
-                              '$at/$of',
-                              style: context.type.label.copyWith(
-                                fontWeight: FontWeight.w600,
-                                height: 20 / 14,
-                                color: context.colors.textSecondary,
-                                fontFeatures: const [FontFeature.tabularFigures()],
-                              ),
+    return RucSwitcher(
+      resize: true,
+      alignment: Alignment.topLeft,
+      child: Builder(
+        key: ValueKey(working),
+        builder: (context) {
+          void open() => look.open(context, ref, part);
+          return working
+              ? RucPressScale(
+                  child: ChildProgressCard(
+                    icon: const Remi(size: 36, mood: RemiMood.working),
+                    name: part.name,
+                    status: childStatus(L10n.of(context), now!),
+                    working: true,
+                    onTap: open,
+                    trailing: Row(
+                      spacing: Gap.s,
+                      children: [
+                        if (now.progress case (:final at, :final of, text: _))
+                          RucNumberText(
+                            '$at/$of',
+                            value: at,
+                            style: context.type.label.copyWith(
+                              fontWeight: FontWeight.w600,
+                              height: 20 / 14,
+                              color: context.colors.textSecondary,
+                              fontFeatures: const [FontFeature.tabularFigures()],
                             ),
-                          Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textTertiary),
-                        ],
-                      ),
+                          ),
+                        Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textTertiary),
+                      ],
                     ),
-                  )
-                : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), live: now?.telling ?? false, onTap: open);
-          },
-        ),
+                  ),
+                )
+              : _ChildLine(name: part.name, status: now == null ? '' : childStatus(L10n.of(context), now), live: now?.telling ?? false, onTap: open);
+        },
       ),
     );
   }
@@ -284,11 +280,19 @@ class _ChildLine extends StatelessWidget {
                   Flexible(
                     child: Text(name, style: style.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  if (status.isNotEmpty) const SizedBox(width: Gap.s - 2),
-                  if (live)
-                    RucShimmerText(status, style: style, base: c.textTertiary, highlight: c.textPrimary)
-                  else
-                    Text(status, style: style.copyWith(color: c.textTertiary)),
+                  RucSwitcher(
+                    resize: true,
+                    alignment: Alignment.centerLeft,
+                    child: status.isEmpty
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            key: ValueKey((status, live)),
+                            padding: const EdgeInsets.only(left: Gap.s - 2),
+                            child: live
+                                ? RucShimmerText(status, style: style, base: c.textTertiary, highlight: c.textPrimary)
+                                : Text(status, style: style.copyWith(color: c.textTertiary)),
+                          ),
+                  ),
                   Icon(Icons.chevron_right_rounded, size: 16, color: c.textTertiary),
                 ],
               ),

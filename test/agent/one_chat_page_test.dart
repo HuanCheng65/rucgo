@@ -21,6 +21,7 @@ import 'package:rucgo/agent/speech.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/agent/tasks/task_store.dart';
+import 'package:rucgo/design/menu.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/plugins/builtin/ally/handoff.dart';
@@ -255,6 +256,56 @@ void main() {
       );
     }
   }
+
+  testWidgets('右滑回复：弹回途中又按住，从此刻的位置接着拉', (tester) async {
+    var replied = 0;
+    Future<void> show({required bool reduced}) => tester.pumpWidget(MaterialApp(
+          theme: rucTheme(Brightness.light),
+          localizationsDelegates: L10n.localizationsDelegates,
+          supportedLocales: L10n.supportedLocales,
+          locale: const Locale('zh'),
+          home: MediaQuery(
+            data: MediaQueryData(disableAnimations: reduced),
+            child: Scaffold(
+              body: RucMenuFocus(
+                child: Center(
+                  child: Bubble(actions: BubbleActions(onReply: (_) => replied++), child: const Text('在这')),
+                ),
+              ),
+            ),
+          ),
+        ));
+    await show(reduced: false);
+    double x() => tester.getTopLeft(find.text('在这')).dx;
+    final home = x();
+    final at = tester.getCenter(find.text('在这'));
+    final hand = await tester.startGesture(at);
+    await hand.moveBy(const Offset(30, 0));
+    await hand.moveBy(const Offset(60, 0));
+    await tester.pump();
+    final out = x();
+    expect(out, greaterThan(home + 30));
+    await hand.up();
+    expect(replied, 1);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    final half = x();
+    expect(half, inExclusiveRange(home, out));
+
+    final again = await tester.startGesture(at);
+    await again.moveBy(const Offset(20, 0));
+    await tester.pump();
+    expect(x(), closeTo(half, 21), reason: '没有跳回原处再开始');
+    expect(x(), greaterThan(home + 5));
+    await again.up();
+    await tester.pumpAndSettle();
+    expect(x(), closeTo(home, 0.5));
+
+    await show(reduced: true);
+    await tester.drag(find.text('在这'), const Offset(40, 0));
+    await tester.pump();
+    expect(x(), home);
+  });
 
   testWidgets('一句都没说过：照旧是空页的大 Remi 与示例', (tester) async {
     await show(tester, const []);

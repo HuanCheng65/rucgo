@@ -97,15 +97,17 @@ class ViewComponent extends StatelessWidget {
     if (swaps.isNotEmpty && swaps.length == items.length) {
       return ListenableBuilder(
         listenable: Listenable.merge({for (final (_, b) in swaps) b}.toList()),
-        builder: (context, _) => swaps.every((s) => s.$2.swapped.contains(s.$1))
-            ? const SizedBox.shrink()
-            : RucCard(
-                title: title,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [for (final item in items) ItemRow(item: item)],
+        builder: (context, _) => RucMaybe(
+          child: swaps.every((s) => s.$2.swapped.contains(s.$1))
+              ? null
+              : RucCard(
+                  title: title,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [for (final item in items) ItemRow(item: item)],
+                  ),
                 ),
-              ),
+        ),
       );
     }
     return RucCard(
@@ -269,7 +271,6 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.colors;
     final t = context.type;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs + 2, Gap.l, Gap.xs + 2),
@@ -279,20 +280,44 @@ class _Row extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: t.rowTitle.copyWith(
-                    color: faded ? c.textTertiary : null,
-                    decoration: faded ? TextDecoration.lineThrough : null,
-                  ),
-                ),
-                if (meta case final String m when m.isNotEmpty) Text(m, style: t.rowMeta),
+                _StruckTitle(title, struck: faded),
+                if (meta case final String m when m.isNotEmpty)
+                  RucSwitcher(alignment: Alignment.topLeft, child: Text(m, key: ValueKey(m), style: t.rowMeta)),
               ],
             ),
           ),
           if (trailing != null) ...[const SizedBox(width: Gap.m), trailing!],
         ],
       ),
+    );
+  }
+}
+
+/// 撤销、完成以后划掉的标题：字色变灰，横线同时显出来。
+class _StruckTitle extends StatelessWidget {
+  const _StruckTitle(this.text, {required this.struck});
+
+  final String text;
+  final bool struck;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = context.type.rowTitle;
+    final normal = style.color ?? context.colors.textPrimary;
+    return FadedTint(
+      faded: struck,
+      builder: (context, tint) {
+        // 横线与变灰走同一段：没有灰就没有线。
+        final line = tint(const Color(0x00000000));
+        return Text(
+          text,
+          style: style.copyWith(
+            color: tint(normal),
+            decoration: line.a > 0 ? TextDecoration.lineThrough : null,
+            decorationColor: line,
+          ),
+        );
+      },
     );
   }
 }
@@ -338,24 +363,32 @@ class _PageRow extends StatelessWidget {
 
 /// 刚约下的预约旁边的「撤销」；撤销中转圈，撤完或不能撤时不占位。
 class _UndoButton extends ConsumerWidget {
-  const _UndoButton({required this.booking});
+  const _UndoButton({required this.booking, this.resize = true});
 
   final SpaceBooking booking;
+
+  /// 见 [CardCorner.resize]。
+  final bool resize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    if (booking.busy) return const Padding(padding: EdgeInsets.all(Gap.s), child: RucDelayedSpinner(size: 16));
-    if (!booking.canUndo) return const SizedBox.shrink();
-    return RucTextButton(
-      label: l10n.assistantUndo,
-      onPressed: () async {
-        try {
-          await booking.undo();
-        } on Object catch (error) {
-          if (context.mounted) await reportCardError(context, ref, error, title: l10n.assistantUndoFailed);
-        }
-      },
+    return CardCorner(
+      resize: resize,
+      booking.busy
+          ? const Padding(padding: EdgeInsets.all(Gap.s), child: RucDelayedSpinner(size: 16))
+          : booking.canUndo
+          ? RucTextButton(
+              label: l10n.assistantUndo,
+              onPressed: () async {
+                try {
+                  await booking.undo();
+                } on Object catch (error) {
+                  if (context.mounted) await reportCardError(context, ref, error, title: l10n.assistantUndoFailed);
+                }
+              },
+            )
+          : null,
     );
   }
 }
@@ -385,14 +418,16 @@ class _SpaceRow extends ConsumerWidget {
     return ListenableBuilder(
       listenable: booking,
       builder: (context, _) {
-        // 已经换过来了：这一行不再列。
-        if (booking.swapped.contains(target)) return const SizedBox.shrink();
-        return _Row(
-          title: space.place,
-          meta: meta,
-          trailing: booking.busy
-              ? const Padding(padding: EdgeInsets.all(Gap.s), child: RucDelayedSpinner(size: 16))
-              : booking.canSwapTo(target)
+        // 已经换过来了：这一行收起。
+        if (booking.swapped.contains(target)) return const RucMaybe(child: null);
+        return RucMaybe(
+          child: _Row(
+            title: space.place,
+            meta: meta,
+            trailing: CardCorner(
+              booking.busy
+                  ? const Padding(padding: EdgeInsets.all(Gap.s), child: RucDelayedSpinner(size: 16))
+                  : booking.canSwapTo(target)
                   ? RucTextButton(
                       label: l10n.assistantSwapTo,
                       onPressed: () async {
@@ -410,6 +445,8 @@ class _SpaceRow extends ConsumerWidget {
                       },
                     )
                   : null,
+            ),
+          ),
         );
       },
     );
@@ -464,7 +501,8 @@ class _TimelineEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final item = this.item;
     if (item is BookedItem) {
-      return ListenableBuilder(listenable: item.booking, builder: (context, _) => _entry(context));
+      // 里面按固有高度排版，撤销键没了以后的高度只能在外面这一层滑过去。
+      return ListenableBuilder(listenable: item.booking, builder: (context, _) => RucResize(child: _entry(context)));
     }
     return _entry(context);
   }
@@ -524,17 +562,13 @@ class _TimelineEntry extends StatelessWidget {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: t.rowTitle.copyWith(
-            color: undone ? c.textTertiary : null,
-            decoration: undone ? TextDecoration.lineThrough : null,
-          ),
-        ),
+        _StruckTitle(title, struck: undone),
         Row(
           children: [
-            Expanded(child: Text(meta, style: t.rowMeta)),
-            if (item is BookedItem) _UndoButton(booking: item.booking),
+            Expanded(
+              child: RucSwitcher(alignment: Alignment.topLeft, child: Text(meta, key: ValueKey(meta), style: t.rowMeta)),
+            ),
+            if (item is BookedItem) _UndoButton(booking: item.booking, resize: false),
           ],
         ),
       ],

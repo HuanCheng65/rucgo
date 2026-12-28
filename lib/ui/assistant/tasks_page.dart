@@ -9,6 +9,7 @@ import '../../agent/tasks/task.dart';
 import '../../agent/tasks/task_brief.dart';
 import '../../agent/tasks/task_log.dart' show TaskRunEnd;
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -65,8 +66,9 @@ class _TasksPageState extends ConsumerState<TasksPage> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (all.any((b) => b.task.active && b.task.exact)) const BackgroundBanner(),
-                      ..._groups(l10n, nav, all),
+                      RucMaybe(child: all.any((b) => b.task.active && b.task.exact) ? const BackgroundBanner() : null),
+                      // 办完的从一组收起、到另一组展开；空了的一组连名字一起收走。
+                      RucColumnChanges(children: _groups(l10n, nav, all)),
                     ],
                   ),
           ),
@@ -83,18 +85,34 @@ class _TasksPageState extends ConsumerState<TasksPage> {
       if (group == TaskGroup.later) briefs.sort(_soonest);
       final folded = group == TaskGroup.done && !_all && briefs.length > _doneShown;
       groups.add(
-        SettingsGroup(
-          label: switch (group) {
-            TaskGroup.todo => l10n.tasksToDo,
-            TaskGroup.working => l10n.tasksWorking,
-            TaskGroup.later => l10n.tasksLater,
-            TaskGroup.done => l10n.tasksDone,
-          },
-          first: groups.isEmpty,
-          children: [
-            for (final b in folded ? briefs.take(_doneShown) : briefs) _TaskRow(b, nav: nav, key: ValueKey(b.task.id)),
-            if (folded) SettingsTile(title: l10n.tasksShowAll(briefs.length), onTap: () => setState(() => _all = true)),
-          ],
+        // 上面那一组收走、这一组成了第一组：顶上的间距跟着收，不跳。
+        AnimatedPadding(
+          key: ValueKey(group),
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
+          padding: EdgeInsets.only(top: groups.isEmpty ? 0 : Gap.xl),
+          child: SettingsGroup(
+            label: switch (group) {
+              TaskGroup.todo => l10n.tasksToDo,
+              TaskGroup.working => l10n.tasksWorking,
+              TaskGroup.later => l10n.tasksLater,
+              TaskGroup.done => l10n.tasksDone,
+            },
+            first: true,
+            children: [
+              RucColumnChanges(
+                children: [
+                  for (final b in folded ? briefs.take(_doneShown) : briefs) _TaskRow(b, nav: nav, key: ValueKey(b.task.id)),
+                  if (folded)
+                    SettingsTile(
+                      key: const ValueKey('all'),
+                      title: l10n.tasksShowAll(briefs.length),
+                      onTap: () => setState(() => _all = true),
+                    ),
+                ],
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -182,7 +200,13 @@ class _TaskRow extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (trailing != null) ...[const SizedBox(width: Gap.m), trailing],
+              RucSwitcher(
+                resize: true,
+                alignment: Alignment.centerRight,
+                child: trailing == null
+                    ? const SizedBox.shrink()
+                    : Padding(key: ValueKey((group, end)), padding: const EdgeInsets.only(left: Gap.m), child: trailing),
+              ),
             ],
           ),
         ),

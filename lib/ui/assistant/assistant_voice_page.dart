@@ -179,6 +179,7 @@ class _VoicePageState extends ConsumerState<AssistantVoicePage> {
                             onPressed: () => setState(() => _showKey = !_showKey),
                             icon: RucSwitcher(
                               fast: true,
+                              scale: true,
                               alignment: Alignment.center,
                               child: Icon(
                                 _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,

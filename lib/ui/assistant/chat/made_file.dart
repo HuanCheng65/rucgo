@@ -97,11 +97,16 @@ class _DocRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (doc.updated)
-                  Text(
-                    L10n.of(context).jobResultUpdated,
-                    style: t.rowMeta.copyWith(color: c.positive, fontWeight: FontWeight.w600),
-                  ),
+                RucSwitcher(
+                  resize: true,
+                  alignment: Alignment.centerRight,
+                  child: doc.updated
+                      ? Text(
+                          L10n.of(context).jobResultUpdated,
+                          style: t.rowMeta.copyWith(color: c.positive, fontWeight: FontWeight.w600),
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
               ],
             ),
@@ -179,11 +184,14 @@ class _MadeFileState extends State<MadeFile> {
     if (_image == null) return _tile(context);
     return FutureBuilder(
       future: _image,
-      builder: (context, loaded) => switch (loaded) {
-        AsyncSnapshot(:final data?) => _photo(context, data),
-        AsyncSnapshot(connectionState: ConnectionState.done) => _tile(context),
-        _ => const SizedBox(height: 80),
-      },
+      // 高度不过渡：旧对话里往回翻时每张图都会重读，每读一次就伸缩一次，页面会一直动。
+      builder: (context, loaded) => RucSwitcher(
+        child: switch (loaded) {
+          AsyncSnapshot(:final data?) => _photo(context, data),
+          AsyncSnapshot(connectionState: ConnectionState.done) => _tile(context),
+          _ => const SizedBox(height: 80),
+        },
+      ),
     );
   }
 

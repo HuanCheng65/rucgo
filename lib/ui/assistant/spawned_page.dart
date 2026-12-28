@@ -212,6 +212,11 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     }
   }
 
+  /// 点了一个选项或「继续」。按钮收起的途中还点得到，说过一句就不再说第二遍。
+  void _answer(String text) {
+    if (_said.isEmpty) _send(text);
+  }
+
   Future<void> _send(String text) async {
     if (!_input.sendable(text)) return;
     final files = _input.files.take();
@@ -293,7 +298,7 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
     final talk = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_failed case final error?) RucFailure(error: error, onRetry: _load),
+        RucMaybe(child: switch (_failed) { final error? => RucFailure(error: error, onRetry: _load), null => null }),
         for (final (n, turn) in turns.indexed) ...[
           if (n == cancelledBefore) _Note(l10n.taskDeleted),
           if (turn case TaskAskTurn(:final entry))
@@ -371,32 +376,40 @@ class _SpawnedPageState extends ConsumerState<SpawnedPage> with TickerProviderSt
         if (_said.isNotEmpty) ...[
           _Run(words: _said, fileAt: _fileAt, nav: widget.nav),
         ],
-        if (waits && stage == ChildStage.asking && last != null && last.options.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(_inset, Gap.m, _inset, 0),
-            child: AskOptions(
-              ask: AskView(callId: '', question: last.text, options: last.options),
-              onAnswer: _send,
-              onOther: _input.focus.requestFocus,
-              height: 44,
-            ),
-          ),
-        if (halted)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Wrap(
-                spacing: Gap.s,
-                runSpacing: Gap.s,
-                children: [
-                  ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _send(l10n.jobContinue)),
-                  if (last?.error case final error?)
-                    ChatOption(label: l10n.actionCopyError, height: 44, onTap: () => copyError(context, error)),
-                ],
-              ),
-            ),
-          ),
+        // 答了、按了「继续」以后收起，不是一下子不见。
+        RucMaybe(
+          child: waits && stage == ChildStage.asking && last != null && last.options.isNotEmpty
+              ? Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(_inset, Gap.m, _inset, 0),
+                  child: AskOptions(
+                    ask: AskView(callId: '', question: last.text, options: last.options),
+                    onAnswer: _answer,
+                    onOther: _input.focus.requestFocus,
+                    height: 44,
+                  ),
+                )
+              : null,
+        ),
+        RucMaybe(
+          child: halted
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(_inset, Gap.l, _inset, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(
+                      spacing: Gap.s,
+                      runSpacing: Gap.s,
+                      children: [
+                        ChatOption(label: l10n.jobContinue, height: 44, primary: true, onTap: () => _answer(l10n.jobContinue)),
+                        if (last?.error case final error?)
+                          ChatOption(label: l10n.actionCopyError, height: 44, onTap: () => copyError(context, error)),
+                      ],
+                    ),
+                  ),
+                )
+              : null,
+        ),
         SizedBox(key: _scroll.endKey, height: Gap.l),
       ],
     );
@@ -549,9 +562,11 @@ class _Stage extends StatelessWidget {
     final planned = !busy && brief?.group == TaskGroup.later;
     return RucSwitcher(
       fast: true,
+      resize: true,
       alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
       child: Align(
         key: ValueKey(label),
+        heightFactor: 1,
         alignment: AlignmentDirectional.centerStart,
         child: planned
             ? Semantics(
@@ -809,16 +824,26 @@ class _Run extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(_inset, Gap.s, _inset, 0),
             child: SourcesRow(citations: citations),
           ),
-        if (undo case final undo?)
-          Padding(
-            padding: EdgeInsets.fromLTRB(undo.onTap == null ? _inset : pageInset, Gap.s, _inset, 0),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: undo.onTap == null
-                  ? Text(l10n.assistantUndone, style: context.type.rowMeta.copyWith(color: context.colors.textSecondary))
-                  : ChatOption(label: l10n.assistantUndo, height: 44, onTap: undo.onTap!),
-            ),
-          ),
+        RucMaybe(
+          child: switch (undo) {
+            null => null,
+            // 按了「撤销」，原地换成「已撤销」。
+            _Undo(:final onTap) => RucSwitcher(
+                resize: true,
+                alignment: Alignment.topLeft,
+                child: Padding(
+                  key: ValueKey(onTap == null),
+                  padding: EdgeInsets.fromLTRB(onTap == null ? _inset : pageInset, Gap.s, _inset, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: onTap == null
+                        ? Text(l10n.assistantUndone, style: context.type.rowMeta.copyWith(color: context.colors.textSecondary))
+                        : ChatOption(label: l10n.assistantUndo, height: 44, onTap: onTap),
+                  ),
+                ),
+              ),
+          },
+        ),
         ?cards,
       ],
     );

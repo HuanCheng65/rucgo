@@ -40,6 +40,7 @@ import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/ui/assistant/action_cards.dart' show TaskCardView, TaskEditScope, classTriggerText, taskRows;
+import 'package:rucgo/ui/assistant/chat/chat_reply.dart' show AskOptions;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
 import 'package:rucgo/ui/assistant/result_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
@@ -515,7 +516,11 @@ void main() {
     expect(find.textContaining('开始办理'), findsOneWidget);
     expect(find.text('旧任务'), findsNothing);
     await tester.tap(find.text('查看全部 4 项'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text('查看全部 4 项'), findsOneWidget, reason: '这一行收起的途中还在');
     await _settle(tester);
+    expect(find.text('查看全部 4 项'), findsNothing);
     expect(find.text('已停止，需重新创建'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -626,6 +631,27 @@ void main() {
     await _settle(tester);
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('改到上午'), findsNothing);
+  });
+
+  testWidgets('点了一个选项：那一排收起，途中再点不会发第二遍', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, once('3', '周日研讨室'), TaskRunEnd.asking, '改到上午吗？', options: ['改到上午']);
+    final model = ScriptedModel([
+      [const TextDelta('好，改到上午。'), done],
+      [const TextDelta('又办了一遍。'), done],
+    ]);
+    await _show(tester, SpawnedPage(nav: _nav, id: '3', name: '周日研讨室'), store: store, model: model);
+    final option = tester.getCenter(find.text('改到上午'));
+    await tester.tapAt(option);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('改到上午'), findsNWidgets(2), reason: '气泡出来了，选项还在收起');
+    await tester.tapAt(tester.getCenter(find.byType(AskOptions)));
+    await _until(tester, () => find.text('好，改到上午。').evaluate().isNotEmpty);
+    expect(find.byType(AskOptions), findsNothing);
+    expect(find.text('改到上午'), findsOneWidget);
+    expect(model.requests, hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('以前在任务对话里问的一问一答照样看得到', (tester) async {

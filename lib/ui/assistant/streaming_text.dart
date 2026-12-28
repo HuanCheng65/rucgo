@@ -396,6 +396,7 @@ class PickFrame extends StatelessWidget {
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
         tween: Tween(end: picked ? 1 : 0),
         duration: Motion.press,
+        curve: Motion.pressCurve,
         builder: (context, t, child) => CustomPaint(
           painter: _PickPainter(context.colors.background.withValues(alpha: t)),
           child: child,

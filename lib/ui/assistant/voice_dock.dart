@@ -23,8 +23,8 @@ import 'voice_widgets.dart';
 /// 圆钮直径等于底栏高度，与底栏同一种玻璃（见 [floatingGlassSettings]），里面是 [Remi]。
 /// 轻点打开助手；按满 300 毫秒直接录音：一条同材质的玻璃从圆钮往左长出来（从圆钮宽
 /// 到整条，[Motion.page]）盖住标签栏，标签栏淡出并缩到 0.96；里面是计时与波形。按住
-/// 往上滑取消，与输入条上的麦克风一样：圆钮跟手、过了线变浅红底。松手后助手页从圆钮
-/// 展开接着识别，录音条等展开盖住以后再收；取消或太短时录音条收回圆钮。
+/// 往上滑取消，与输入条上的麦克风一样：圆钮跟手、过了线变浅红底。松手后直接切到 Remi
+/// 页接着识别，录音条留到那一页画出输入条再收；取消或太短时录音条收回圆钮。
 ///
 /// 300 毫秒比系统的长按（约 400 毫秒）略短，比轻点长得多。按压用全应用统一的缩到
 /// 0.92，长按一开始录就回到原大。
@@ -44,7 +44,7 @@ class AssistantDock extends ConsumerStatefulWidget {
 
   final VoiceSession voice;
 
-  /// 录音已经交给助手页、录音条还要留着。
+  /// 录音已经交给 Remi 页，那一页的输入条还没画出来：录音条先留着。
   final ValueListenable<bool> held;
   final GlobalKey buttonKey;
   final void Function({bool listen}) onOpen;
@@ -303,7 +303,7 @@ class _VoicePill extends StatelessWidget {
       builder: (context, width, child) => AnimatedOpacity(
         opacity: open ? 1 : 0,
         duration: open ? Motion.press : duration,
-        curve: open ? Curves.linear : Motion.exitCurve,
+        curve: open ? Motion.pressCurve : Motion.exitCurve,
         child: width <= height && !open
             ? SizedBox(width: height)
             : GlassContainer(

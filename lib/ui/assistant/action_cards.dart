@@ -84,6 +84,44 @@ class _Status extends StatelessWidget {
   }
 }
 
+/// 卡片标题行右侧那一格：「待确认」办成「撤销」、按下以后转圈、撤完没有了，都在原地淡换，
+/// 标题行的高度跟着滑过去。没有东西时也要放着它，最后那一样才有得退场。
+class CardCorner extends StatelessWidget {
+  const CardCorner(this.child, {super.key, this.resize = true});
+
+  final Widget? child;
+
+  /// 外面按固有高度排版（时间线的一段）时关掉，由外面那层改高度。
+  final bool resize;
+
+  @override
+  Widget build(BuildContext context) => RucSwitcher(
+        resize: resize,
+        alignment: Alignment.centerRight,
+        child: child ?? const SizedBox.shrink(),
+      );
+}
+
+/// 撤销、作废以后整张变灰：字色一起过渡，不是一下子暗掉。[builder] 拿到的 `tint` 把平常的
+/// 颜色换成此刻的。过渡的是「灰了多少」，换深浅色时颜色照旧直接换。
+class FadedTint extends StatelessWidget {
+  const FadedTint({super.key, required this.faded, required this.builder});
+
+  final bool faded;
+  final Widget Function(BuildContext context, Color Function(Color normal) tint) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final grey = context.colors.textTertiary;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: faded ? 1 : 0),
+      duration: Motion.enter,
+      curve: Motion.enterCurve,
+      builder: (context, t, _) => builder(context, (normal) => Color.lerp(normal, grey, t)!),
+    );
+  }
+}
+
 /// 待确认卡片标题行右侧的状态：警示色的「待确认」。
 class _PendingTag extends StatelessWidget {
   const _PendingTag();
@@ -134,18 +172,7 @@ class _AlwaysAllow extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s + 2),
               child: Row(
                 children: [
-                  AnimatedContainer(
-                    duration: Motion.of(context, Motion.press),
-                    width: 20,
-                    height: 20,
-                    decoration: ShapeDecoration(
-                      color: pending.allow ? c.textPrimary : Colors.transparent,
-                      shape: rucShape(Radii.mark).copyWith(
-                        side: pending.allow ? BorderSide.none : BorderSide(color: c.textTertiary, width: 1.5),
-                      ),
-                    ),
-                    child: pending.allow ? Icon(Icons.check_rounded, size: 14, color: c.surface) : null,
-                  ),
+                  RucTick(on: pending.allow, size: 20, square: true),
                   const SizedBox(width: Gap.m),
                   Expanded(
                     child: Column(
@@ -209,25 +236,32 @@ class _SlotBody extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final slot = this.slot;
-    final main = faded ? c.textTertiary : c.textPrimary;
     final people = slot?.people;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (slot != null)
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(_range(slot.from, slot.to), style: t.figureL.copyWith(color: main)),
-            )
-          else if (periodText case final String text when text.isNotEmpty)
-            Text(text, style: t.heading.copyWith(color: main)),
-          const SizedBox(height: Gap.s),
-          Text(
-            people == null ? place : l10n.assistantCardPlacePeople(place, people),
-            style: t.rowTitle.copyWith(color: main),
+          FadedTint(
+            faded: faded,
+            builder: (context, tint) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (slot != null)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(_range(slot.from, slot.to), style: t.figureL.copyWith(color: tint(c.textPrimary))),
+                  )
+                else if (periodText case final String text when text.isNotEmpty)
+                  Text(text, style: t.heading.copyWith(color: tint(c.textPrimary))),
+                const SizedBox(height: Gap.s),
+                Text(
+                  people == null ? place : l10n.assistantCardPlacePeople(place, people),
+                  style: t.rowTitle.copyWith(color: tint(c.textPrimary)),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: Gap.m),
           bottom,
@@ -255,7 +289,7 @@ class SpaceBookedView extends ConsumerWidget {
         final undone = booking.state == SpaceBookingState.undone;
         return RucCard(
           title: _dayLabel(l10n, booking.slot)!,
-          action: switch (booking.state) {
+          action: CardCorner(switch (booking.state) {
             SpaceBookingState.booked when booking.canUndo => RucTextButton(
                 label: l10n.assistantUndo,
                 onPressed: () async {
@@ -271,7 +305,7 @@ class SpaceBookedView extends ConsumerWidget {
                 child: RucDelayedSpinner(size: 16),
               ),
             _ => null,
-          },
+          }),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -280,6 +314,7 @@ class SpaceBookedView extends ConsumerWidget {
                 place: booking.slot.place,
                 faded: undone,
                 bottom: RucSwitcher(
+                  resize: true,
                   alignment: Alignment.centerLeft,
                   child: _Status(
                     key: ValueKey(undone),
@@ -288,15 +323,19 @@ class SpaceBookedView extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (booking.purpose case final PurposeChoice purpose when !undone)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
-                  child: RucFieldRow(
-                    label: l10n.assistantPurpose,
-                    value: purpose.current.name,
-                    onTap: booking.canChangePurpose ? () => _pickPurpose(context, ref, booking, purpose) : null,
-                  ),
-                ),
+              RucMaybe(
+                child: switch (booking.purpose) {
+                  final PurposeChoice purpose when !undone => Padding(
+                      padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.s),
+                      child: RucFieldRow(
+                        label: l10n.assistantPurpose,
+                        value: purpose.current.name,
+                        onTap: booking.canChangePurpose ? () => _pickPurpose(context, ref, booking, purpose) : null,
+                      ),
+                    ),
+                  _ => null,
+                },
+              ),
             ],
           ),
         );
@@ -315,74 +354,86 @@ class PendingBookingView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final booking = card.booking;
+    return ListenableBuilder(
+      listenable: booking,
+      // 办成以后整张换成约下的那张：原地淡换，高度滑过去。
+      builder: (context, _) => RucSwitcher(resize: true, child: _content(context, ref)),
+    );
+  }
+
+  Widget _content(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final booking = card.booking;
-    return ListenableBuilder(
-      listenable: booking,
-      builder: (context, _) {
-        if (booking.result case final ToolOutput output) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, card) in output.cards.indexed) ...[
-                if (i > 0) const SizedBox(height: Gap.m),
-                ResultCard(card: card),
-              ],
-            ],
-          );
-        }
-        final declined = booking.state == PendingBookingState.declined;
-        final meta = [
-          if (booking.participants.isNotEmpty) l10n.assistantWith(booking.participants.join(l10n.listSeparator)),
-          if (booking.purpose case final String purpose) l10n.assistantPurposeIs(purpose),
-        ].join(' · ');
-        return RucCard(
-          title: _dayLabel(l10n, booking.slot)!,
-          action: declined ? null : const _PendingTag(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _SlotBody(
-                slot: booking.slot,
-                place: booking.slot.place,
-                faded: declined,
-                bottom: meta.isEmpty
-                    ? const SizedBox.shrink()
-                    : Text(meta, style: t.rowMeta.copyWith(color: declined ? c.textTertiary : c.textSecondary)),
-              ),
-              if (booking.confirm.scope != null && !declined) _AlwaysAllow(pending: booking.confirm, enabled: !booking.busy),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                child: RucSwitcher(
-                  alignment: Alignment.centerLeft,
-                  child: declined
-                      ? Padding(
-                          key: const ValueKey('declined'),
-                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                          child: _Status(text: l10n.assistantNotBooked, positive: false),
-                        )
-                      : _ConfirmButtons(
-                          key: const ValueKey('buttons'),
-                          confirm: l10n.assistantBook,
-                          decline: l10n.assistantNotNowBook,
-                          busy: booking.busy,
-                          onConfirm: () async {
-                            try {
-                              await booking.book();
-                            } on Object catch (error) {
-                              if (context.mounted) await _report(context, ref, error, title: l10n.assistantBookFailed);
-                            }
-                          },
-                          onDecline: booking.decline,
-                        ),
-                ),
-              ),
-            ],
+    if (booking.result case final ToolOutput output) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, card) in output.cards.indexed) ...[
+            if (i > 0) const SizedBox(height: Gap.m),
+            ResultCard(card: card),
+          ],
+        ],
+      );
+    }
+    final declined = booking.state == PendingBookingState.declined;
+    final meta = [
+      if (booking.participants.isNotEmpty) l10n.assistantWith(booking.participants.join(l10n.listSeparator)),
+      if (booking.purpose case final String purpose) l10n.assistantPurposeIs(purpose),
+    ].join(' · ');
+    return RucCard(
+      title: _dayLabel(l10n, booking.slot)!,
+      action: CardCorner(declined ? null : const _PendingTag()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _SlotBody(
+            slot: booking.slot,
+            place: booking.slot.place,
+            faded: declined,
+            bottom: meta.isEmpty
+                ? const SizedBox.shrink()
+                : FadedTint(
+                    faded: declined,
+                    builder: (context, tint) => Text(meta, style: t.rowMeta.copyWith(color: tint(c.textSecondary))),
+                  ),
           ),
-        );
-      },
+          RucMaybe(
+            child: booking.confirm.scope != null && !declined
+                ? _AlwaysAllow(pending: booking.confirm, enabled: !booking.busy)
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerLeft,
+              child: declined
+                  ? Padding(
+                      key: const ValueKey('declined'),
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                      child: _Status(text: l10n.assistantNotBooked, positive: false),
+                    )
+                  : _ConfirmButtons(
+                      key: const ValueKey('buttons'),
+                      confirm: l10n.assistantBook,
+                      decline: l10n.assistantNotNowBook,
+                      busy: booking.busy,
+                      onConfirm: () async {
+                        try {
+                          await booking.book();
+                        } on Object catch (error) {
+                          if (context.mounted) await _report(context, ref, error, title: l10n.assistantBookFailed);
+                        }
+                      },
+                      onDecline: booking.decline,
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -529,16 +580,19 @@ class _Lines extends StatelessWidget {
     final t = context.type;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: t.heading.copyWith(color: faded ? c.textTertiary : c.textPrimary)),
-          for (final line in lines)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: Text(line, style: t.rowMeta.copyWith(color: faded ? c.textTertiary : c.textSecondary)),
-            ),
-        ],
+      child: FadedTint(
+        faded: faded,
+        builder: (context, tint) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: t.heading.copyWith(color: tint(c.textPrimary))),
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.only(top: Gap.xs),
+                child: Text(line, style: t.rowMeta.copyWith(color: tint(c.textSecondary))),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -553,62 +607,71 @@ class PendingActionView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final action = card.action;
+    return ListenableBuilder(
+      listenable: action,
+      // 办成以后整张换成结果：原地淡换，高度滑过去。
+      builder: (context, _) => RucSwitcher(resize: true, child: _content(context, ref)),
+    );
+  }
+
+  Widget _content(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final action = card.action;
     final labels = actionLabels(l10n, action.kind);
-    return ListenableBuilder(
-      listenable: action,
-      builder: (context, _) {
-        if (action.result case final ToolOutput output) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final (i, inner) in output.cards.indexed) ...[
-                if (i > 0) const SizedBox(height: Gap.m),
-                ResultCard(card: inner),
-              ],
-            ],
-          );
-        }
-        final declined = action.state == PendingActionState.declined;
-        return RucCard(
-          title: _actionCardTitle(l10n, action.kind),
-          action: declined ? null : const _PendingTag(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Lines(title: action.title, lines: action.lines, faded: declined),
-              if (action.confirm.scope != null && !declined) _AlwaysAllow(pending: action.confirm, enabled: !action.busy),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                child: RucSwitcher(
-                  alignment: Alignment.centerLeft,
-                  child: declined
-                      ? Padding(
-                          key: const ValueKey('declined'),
-                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                          child: _Status(text: l10n.assistantActionNotDone, positive: false),
-                        )
-                      : _ConfirmButtons(
-                          key: const ValueKey('buttons'),
-                          confirm: action.confirmLabel ?? labels.confirm,
-                          decline: labels.decline,
-                          busy: action.busy,
-                          onConfirm: () async {
-                            try {
-                              await action.run();
-                            } on Object catch (error) {
-                              if (context.mounted) await _report(context, ref, error, title: labels.failed);
-                            }
-                          },
-                          onDecline: action.decline,
-                        ),
-                ),
-              ),
-            ],
+    if (action.result case final ToolOutput output) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, inner) in output.cards.indexed) ...[
+            if (i > 0) const SizedBox(height: Gap.m),
+            ResultCard(card: inner),
+          ],
+        ],
+      );
+    }
+    final declined = action.state == PendingActionState.declined;
+    return RucCard(
+      title: _actionCardTitle(l10n, action.kind),
+      action: CardCorner(declined ? null : const _PendingTag()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Lines(title: action.title, lines: action.lines, faded: declined),
+          RucMaybe(
+            child: action.confirm.scope != null && !declined
+                ? _AlwaysAllow(pending: action.confirm, enabled: !action.busy)
+                : null,
           ),
-        );
-      },
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerLeft,
+              child: declined
+                  ? Padding(
+                      key: const ValueKey('declined'),
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                      child: _Status(text: l10n.assistantActionNotDone, positive: false),
+                    )
+                  : _ConfirmButtons(
+                      key: const ValueKey('buttons'),
+                      confirm: action.confirmLabel ?? labels.confirm,
+                      decline: labels.decline,
+                      busy: action.busy,
+                      onConfirm: () async {
+                        try {
+                          await action.run();
+                        } on Object catch (error) {
+                          if (context.mounted) await _report(context, ref, error, title: labels.failed);
+                        }
+                      },
+                      onDecline: action.decline,
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -630,14 +693,14 @@ class TaskConfirmView extends StatelessWidget {
         final state = confirm.state;
         return RucCard(
           title: confirm.inTask ? l10n.taskCardTitle : _confirmCardTitle(l10n, confirm.tool),
-          action: switch (state) {
+          action: CardCorner(switch (state) {
             TaskConfirmState.pending => const _PendingTag(),
             TaskConfirmState.expired => Padding(
                 padding: const EdgeInsets.only(right: Gap.xl - Gap.s),
                 child: Text(l10n.assistantExpired, style: context.type.rowMeta.copyWith(color: context.colors.textTertiary)),
               ),
             _ => null,
-          },
+          }),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -649,6 +712,7 @@ class TaskConfirmView extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
                 child: RucSwitcher(
+                  resize: true,
                   alignment: Alignment.centerLeft,
                   child: switch (state) {
                     TaskConfirmState.pending => _ConfirmButtons(
@@ -739,7 +803,7 @@ class ActionResultView extends ConsumerWidget {
         final undone = result.state == ActionResultState.undone;
         return RucCard(
           title: _actionCardTitle(l10n, result.kind),
-          action: switch (result.state) {
+          action: CardCorner(switch (result.state) {
             ActionResultState.done when result.canUndo => RucTextButton(
                 label: labels.undo!,
                 onPressed: () async {
@@ -755,7 +819,7 @@ class ActionResultView extends ConsumerWidget {
                 child: RucDelayedSpinner(size: 16),
               ),
             _ => null,
-          },
+          }),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -763,6 +827,7 @@ class ActionResultView extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.m, Gap.xl, Gap.s),
                 child: RucSwitcher(
+                  resize: true,
                   alignment: Alignment.centerLeft,
                   child: _Status(
                     key: ValueKey(undone),
@@ -789,98 +854,112 @@ class RepairFillView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final filling = card.filling;
+    return ListenableBuilder(
+      listenable: filling,
+      // 后来又放了一张时，这张原地收成一句话。
+      builder: (context, _) => RucSwitcher(resize: true, child: _content(context, ref)),
+    );
+  }
+
+  Widget _content(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final filling = card.filling;
-    return ListenableBuilder(
-      listenable: filling,
-      builder: (context, _) {
-        if (card.version != filling.version) {
-          return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
-        }
-        final submitted = filling.state == RepairFillState.submitted;
-        final pending = filling.pending;
-        final missing = [for (final f in filling.missing) f.label];
-        Future<void> submit() async {
-          try {
-            await filling.submit();
-          } on Object catch (error) {
-            if (context.mounted) await _report(context, ref, error, title: l10n.assistantSubmitFailed);
-          }
-        }
+    if (card.version != filling.version) {
+      return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
+    }
+    final submitted = filling.state == RepairFillState.submitted;
+    final pending = filling.pending;
+    final missing = [for (final f in filling.missing) f.label];
+    Future<void> submit() async {
+      try {
+        await filling.submit();
+      } on Object catch (error) {
+        if (context.mounted) await _report(context, ref, error, title: l10n.assistantSubmitFailed);
+      }
+    }
 
-        return RucCard(
-          title: filling.form.department,
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (pending != null && !submitted) const _PendingTag(),
-              Padding(
-                padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
-                child: RucBadge(label: l10n.assistantTesting),
-              ),
-            ],
+    return RucCard(
+      title: filling.form.department,
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CardCorner(pending != null && !submitted ? const _PendingTag() : null),
+          AnimatedPadding(
+            duration: Motion.of(context, Motion.enter),
+            curve: Motion.enterCurve,
+            padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
+            child: RucBadge(label: l10n.assistantTesting),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
-                child: Text(filling.form.name, style: t.heading),
-              ),
-              if (pending != null && !submitted)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
-                  child: Text(l10n.assistantSubmitAsYou, style: t.rowMeta.copyWith(color: c.textSecondary)),
-                ),
-              for (final f in filling.fillable)
-                RucFieldRow(label: f.label, value: filling.textOf(f) ?? '', placeholder: l10n.assistantNotFilled, wrap: true),
-              for (final f in filling.photoFields)
-                if (!submitted || filling.photosOf(f).isNotEmpty) _RepairPhotos(filling: filling, field: f, locked: submitted || filling.busy),
-              RucExpand(
-                open: missing.isNotEmpty && !submitted,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
-                  child: SizedBox(
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
+            child: Text(filling.form.name, style: t.heading),
+          ),
+          RucMaybe(
+            child: pending != null && !submitted
+                ? Container(
                     width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+                    child: Text(l10n.assistantSubmitAsYou, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  )
+                : null,
+          ),
+          for (final f in filling.fillable)
+            RucFieldRow(label: f.label, value: filling.textOf(f) ?? '', placeholder: l10n.assistantNotFilled, wrap: true),
+          for (final f in filling.photoFields)
+            RucMaybe(
+              child: !submitted || filling.photosOf(f).isNotEmpty
+                  ? _RepairPhotos(filling: filling, field: f, locked: submitted || filling.busy)
+                  : null,
+            ),
+          RucMaybe(
+            child: missing.isNotEmpty && !submitted
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
                     child: Text(l10n.assistantStillMissing(missing.join(l10n.listSeparator)),
                         style: t.rowMeta.copyWith(color: c.textSecondary)),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                child: RucSwitcher(
-                  alignment: Alignment.centerLeft,
-                  child: submitted
-                      ? Padding(
-                          key: const ValueKey('done'),
-                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                          child: _Status(text: l10n.assistantRepairSubmitted(filling.form.department), positive: true),
-                        )
-                      : pending == null
-                      ? RucButton(
-                          key: const ValueKey('button'),
-                          label: l10n.assistantRepairSubmit,
-                          primary: true,
-                          busy: filling.busy,
-                          onPressed: missing.isEmpty && !filling.busy ? submit : null,
-                        )
-                      : _ConfirmButtons(
-                          key: const ValueKey('buttons'),
-                          confirm: l10n.assistantRepairSubmit,
-                          decline: l10n.assistantNotNowSubmit,
-                          busy: filling.busy,
-                          onConfirm: missing.isEmpty ? submit : null,
-                          onDecline: filling.decline,
-                        ),
-                ),
-              ),
-            ],
+                  )
+                : null,
           ),
-        );
-      },
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerLeft,
+              child: submitted
+                  ? Padding(
+                      key: const ValueKey('done'),
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                      child: _Status(text: l10n.assistantRepairSubmitted(filling.form.department), positive: true),
+                    )
+                  : pending == null
+                  ? RucButton(
+                      key: const ValueKey('button'),
+                      label: l10n.assistantRepairSubmit,
+                      primary: true,
+                      busy: filling.busy,
+                      onPressed: missing.isEmpty && !filling.busy ? submit : null,
+                    )
+                  : _ConfirmButtons(
+                      key: const ValueKey('buttons'),
+                      confirm: l10n.assistantRepairSubmit,
+                      decline: l10n.assistantNotNowSubmit,
+                      busy: filling.busy,
+                      onConfirm: missing.isEmpty ? submit : null,
+                      onDecline: filling.decline,
+                    ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -966,19 +1045,25 @@ class TaskCardView extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, 0),
-                child: Row(
-                  children: [
-                    Icon(deleted ? Icons.remove_circle_outline_rounded : Icons.schedule_rounded,
-                        size: 16, color: deleted ? c.textTertiary : c.positive),
-                    const SizedBox(width: Gap.xs + 2),
-                    Text(deleted ? l10n.taskDeleted : card.updated ? l10n.taskUpdated : l10n.taskCreated,
-                        style: t.rowMeta.copyWith(color: deleted ? c.textTertiary : c.positive)),
-                  ],
+                child: RucSwitcher(
+                  child: Row(
+                    key: ValueKey(deleted),
+                    children: [
+                      Icon(deleted ? Icons.remove_circle_outline_rounded : Icons.schedule_rounded,
+                          size: 16, color: deleted ? c.textTertiary : c.positive),
+                      const SizedBox(width: Gap.xs + 2),
+                      Text(deleted ? l10n.taskDeleted : card.updated ? l10n.taskUpdated : l10n.taskCreated,
+                          style: t.rowMeta.copyWith(color: deleted ? c.textTertiary : c.positive)),
+                    ],
+                  ),
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.xs),
-                child: Text(task.name, style: t.heading.copyWith(color: deleted ? c.textTertiary : c.textPrimary)),
+                child: FadedTint(
+                  faded: deleted,
+                  builder: (context, tint) => Text(task.name, style: t.heading.copyWith(color: tint(c.textPrimary))),
+                ),
               ),
               for (final (i, r) in rows.indexed)
                 Container(
@@ -1007,35 +1092,43 @@ class TaskCardView extends ConsumerWidget {
                     ],
                   ),
                 ),
-              if (task.exact && !deleted) const BackgroundNotice(padding: EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, 0)),
-              if (!deleted)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                  child: Row(
-                    children: [
-                      Expanded(child: RucButton(label: l10n.taskEdit, muted: true, onPressed: () => TaskEditScope.of(context)(task))),
-                      const SizedBox(width: Gap.s),
-                      Expanded(
-                        child: RucButton(
-                          label: l10n.taskDelete,
-                          muted: true,
-                          danger: true,
-                          busy: handle.busy,
-                          onPressed: handle.busy
-                              ? null
-                              : () async {
-                                  if (!await confirmTaskCancel(context, task)) return;
-                                  try {
-                                    await handle.delete();
-                                  } on Object catch (error) {
-                                    if (context.mounted) await _report(context, ref, error, title: l10n.taskDeleteFailed);
-                                  }
-                                },
-                        ),
+              RucMaybe(
+                child: deleted
+                    ? null
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (task.exact) const BackgroundNotice(padding: EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, 0)),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+                            child: Row(
+                              children: [
+                                Expanded(child: RucButton(label: l10n.taskEdit, muted: true, onPressed: () => TaskEditScope.of(context)(task))),
+                                const SizedBox(width: Gap.s),
+                                Expanded(
+                                  child: RucButton(
+                                    label: l10n.taskDelete,
+                                    muted: true,
+                                    danger: true,
+                                    busy: handle.busy,
+                                    onPressed: handle.busy
+                                        ? null
+                                        : () async {
+                                            if (!await confirmTaskCancel(context, task)) return;
+                                            try {
+                                              await handle.delete();
+                                            } on Object catch (error) {
+                                              if (context.mounted) await _report(context, ref, error, title: l10n.taskDeleteFailed);
+                                            }
+                                          },
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
+              ),
             ],
           ),
         );
@@ -1151,7 +1244,7 @@ class DeclarationView extends ConsumerWidget {
             (filling.declared && filling.declarationDigest == declaration.record.digest);
         return RucCard(
           title: declaration.filling.matter.name,
-          action: done ? null : const _PendingTag(),
+          action: CardCorner(done ? null : const _PendingTag()),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1163,6 +1256,7 @@ class DeclarationView extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
                 child: RucSwitcher(
+                  resize: true,
                   alignment: Alignment.centerLeft,
                   child: done
                       ? Padding(
@@ -1266,13 +1360,14 @@ class CancelBookingView extends ConsumerWidget {
 
         return RucCard(
           title: _dayLabel(l10n, cancellation.slot) ?? l10n.assistantCardBooking,
-          action: waiting ? const _PendingTag() : null,
+          action: CardCorner(waiting ? const _PendingTag() : null),
           child: _SlotBody(
             slot: cancellation.slot,
             place: cancellation.place,
             periodText: cancellation.periodText,
             faded: done,
             bottom: RucSwitcher(
+              resize: true,
               alignment: Alignment.centerLeft,
               child: done
                   ? _Status(key: const ValueKey('done'), text: l10n.assistantBookingCancelled, positive: false)
@@ -1380,175 +1475,204 @@ class _HallFillViewState extends ConsumerState<HallFillView> {
 
   @override
   Widget build(BuildContext context) {
+    final filling = _filling;
+    return ListenableBuilder(
+      listenable: filling,
+      // 后来又放了一张时，这张原地收成一句话。
+      builder: (context, _) => RucSwitcher(resize: true, child: _content(context)),
+    );
+  }
+
+  Widget _content(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
     final filling = _filling;
-    return ListenableBuilder(
-      listenable: filling,
-      builder: (context, _) {
-        // 同一份申请后来又放了一张卡：这张让位，免得两张各有一个提交按钮。
-        if (widget.card.version != filling.version) {
-          return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
-        }
-        // 已提交（含撤回中、已撤回）：各栏只读。
-        final submitted = filling.state.index >= HallFillState.submitted.index;
-        final facts = _facts(filling);
-        final inputs = _inputs(filling);
-        final gaps = _gaps(l10n, filling);
-        final web = filling.needsWeb && !submitted;
-        final confirms = filling.declarationItems;
-        final pending = filling.pending;
-        final revoked = filling.state == HallFillState.revoked;
-        final departments = filling.matter.departments.join('、');
-        final all = _systemFields(filling).length +
-            inputs.length +
-            filling.tables.length +
-            [for (final a in filling.attachments) if (a.table == null) a].length;
-        return RucCard(
-          title: l10n.assistantCardApplication,
-          // 代填后提交还没用真实账号走通过：标题旁标「测试中」。卡片标题行右边距按文字按钮留的，角标补齐到正文边距。
-          action: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (pending != null && !submitted) const _PendingTag(),
-              Padding(
-                padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
-                child: RucBadge(label: l10n.assistantTesting),
-              ),
-            ],
+    // 同一份申请后来又放了一张卡：这张让位，免得两张各有一个提交按钮。
+    if (widget.card.version != filling.version) {
+      return Text(l10n.assistantCardSuperseded, style: t.rowMeta.copyWith(color: c.textTertiary));
+    }
+    // 已提交（含撤回中、已撤回）：各栏只读。
+    final submitted = filling.state.index >= HallFillState.submitted.index;
+    final facts = _facts(filling);
+    final inputs = _inputs(filling);
+    final gaps = _gaps(l10n, filling);
+    final web = filling.needsWeb && !submitted;
+    final confirms = filling.declarationItems;
+    final pending = filling.pending;
+    final revoked = filling.state == HallFillState.revoked;
+    final departments = filling.matter.departments.join('、');
+    final all = _systemFields(filling).length +
+        inputs.length +
+        filling.tables.length +
+        [for (final a in filling.attachments) if (a.table == null) a].length;
+    return RucCard(
+      title: l10n.assistantCardApplication,
+      // 代填后提交还没用真实账号走通过：标题旁标「测试中」。卡片标题行右边距按文字按钮留的，角标补齐到正文边距。
+      action: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CardCorner(pending != null && !submitted ? const _PendingTag() : null),
+          AnimatedPadding(
+            duration: Motion.of(context, Motion.enter),
+            curve: Motion.enterCurve,
+            padding: EdgeInsets.only(left: Gap.s, right: pending != null && !submitted ? Gap.l : Gap.xl - Gap.s),
+            child: RucBadge(label: l10n.assistantTesting),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
-                child: Text(filling.matter.name, style: t.heading),
-              ),
-              // 还没提交：写明以用户的名义交给哪个部门。
-              if (!submitted)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
-                  child: Text(
-                    departments.isEmpty ? l10n.assistantSubmitAsYou : l10n.assistantSubmitTo(departments),
-                    style: t.rowMeta.copyWith(color: c.textSecondary),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xs, Gap.xl, Gap.s),
+            child: Text(filling.matter.name, style: t.heading),
+          ),
+          // 还没提交：写明以用户的名义交给哪个部门。
+          RucMaybe(
+            child: submitted
+                ? null
+                : Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+                    child: Text(
+                      departments.isEmpty ? l10n.assistantSubmitAsYou : l10n.assistantSubmitTo(departments),
+                      style: t.rowMeta.copyWith(color: c.textSecondary),
+                    ),
                   ),
-                ),
-              if (filling.stepped)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
-                  child: Text(
-                    l10n.assistantStepOf(filling.launch.step + 1, filling.launch.stepNames.length, filling.stepName!),
-                    style: t.rowMeta.copyWith(color: c.textTertiary),
-                  ),
-                ),
-              // 前面交过的几步选了什么：用户据此决定要不要让助手退回重选。
-              for (final s in filling.previous)
-                RucFieldRow(label: s.name, value: [for (final c in s.choices) c.value].join(l10n.listSeparator), wrap: true),
-              if (filling.previous.isEmpty)
-                for (final name in filling.launch.stepNames.take(filling.launch.step))
-                  RucFieldRow(label: name, value: l10n.assistantStepDoneEarlier, wrap: true),
-              // 摘要：系统带出的事实（空间、时段），主要两栏，各张重复表。点任一行进全表。
-              for (final f in facts) RucFieldRow(label: f.label, value: filling.textOf(f)!, wrap: true),
-              for (final f in inputs.take(2))
-                RucFieldRow(
-                  label: f.label,
-                  value: filling.textOf(f) ?? '',
-                  placeholder: l10n.assistantNotFilled,
-                  // 提交前要能逐字核对，长的换行显示全。
-                  wrap: true,
-                  onTap: _openForm,
-                ),
-              for (final table in filling.tables)
-                if (table.editable || filling.rowsOf(table).isNotEmpty)
-                  _TableSummary(filling: filling, table: table, onTap: _openForm),
-              if (gaps.isNotEmpty && !submitted)
-                _SummaryRow(
-                  label: l10n.assistantToFill,
-                  onTap: _openForm,
-                  child: Text(gaps.join(l10n.listSeparator), textAlign: TextAlign.end, style: t.rowTitle.copyWith(color: c.brand)),
-                ),
-              if (confirms.isNotEmpty && (!submitted || filling.declared))
-                _Confirmations(
-                  items: confirms,
-                  heading: submitted || filling.declared
-                      ? l10n.assistantNoticesConfirmed(confirms.length)
-                      : l10n.assistantNoticesOnSubmit(confirms.length),
-                  collapsed: true,
-                ),
-              if (all > 0)
-                Center(child: RucTextButton(label: l10n.assistantViewAll(all), onPressed: _openForm)),
-              if (web)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-                  child: _WebExit(filling: filling),
-                ),
-              if (pending?.scope != null && !submitted) _AlwaysAllow(pending: pending!, enabled: !filling.busy),
-              RucExpand(
-                open: _problems.isNotEmpty && !submitted,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
-                  child: Text(_problems.join('\n'), style: t.rowMeta.copyWith(color: c.brand)),
-                ),
+          ),
+          if (filling.stepped)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.xl, 0, Gap.xl, Gap.s),
+              child: Text(
+                l10n.assistantStepOf(filling.launch.step + 1, filling.launch.stepNames.length, filling.stepName!),
+                style: t.rowMeta.copyWith(color: c.textTertiary),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
-                child: RucSwitcher(
-                  alignment: Alignment.centerLeft,
-                  child: !filling.lastStep && !submitted
-                      ? const SizedBox(key: ValueKey('step'), width: double.infinity)
-                      : revoked
-                      ? Padding(
-                          key: const ValueKey('revoked'),
-                          padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                          child: _Status(text: l10n.assistantRevoked, positive: false),
-                        )
-                      : submitted || filling.state == HallFillState.revoking
-                      ? Row(
-                          key: const ValueKey('done'),
-                          children: [
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
-                                child: _Status(
-                                  text: departments.isEmpty
-                                      ? l10n.assistantSubmitted
-                                      : l10n.assistantSubmittedReviewer(departments),
-                                  positive: true,
-                                ),
-                              ),
+            ),
+          // 前面交过的几步选了什么：用户据此决定要不要让助手退回重选。
+          for (final s in filling.previous)
+            RucFieldRow(label: s.name, value: [for (final c in s.choices) c.value].join(l10n.listSeparator), wrap: true),
+          if (filling.previous.isEmpty)
+            for (final name in filling.launch.stepNames.take(filling.launch.step))
+              RucFieldRow(label: name, value: l10n.assistantStepDoneEarlier, wrap: true),
+          // 摘要：系统带出的事实（空间、时段），主要两栏，各张重复表。点任一行进全表。
+          for (final f in facts) RucFieldRow(label: f.label, value: filling.textOf(f)!, wrap: true),
+          for (final f in inputs.take(2))
+            RucFieldRow(
+              label: f.label,
+              value: filling.textOf(f) ?? '',
+              placeholder: l10n.assistantNotFilled,
+              // 提交前要能逐字核对，长的换行显示全。
+              wrap: true,
+              onTap: _openForm,
+            ),
+          for (final table in filling.tables)
+            if (table.editable || filling.rowsOf(table).isNotEmpty)
+              _TableSummary(filling: filling, table: table, onTap: _openForm),
+          RucMaybe(
+            child: gaps.isNotEmpty && !submitted
+                ? _SummaryRow(
+                    label: l10n.assistantToFill,
+                    onTap: _openForm,
+                    child: Text(
+                      gaps.join(l10n.listSeparator),
+                      key: ValueKey(gaps.join()),
+                      textAlign: TextAlign.end,
+                      style: t.rowTitle.copyWith(color: c.brand),
+                    ),
+                  )
+                : null,
+          ),
+          if (confirms.isNotEmpty && (!submitted || filling.declared))
+            _Confirmations(
+              items: confirms,
+              heading: submitted || filling.declared
+                  ? l10n.assistantNoticesConfirmed(confirms.length)
+                  : l10n.assistantNoticesOnSubmit(confirms.length),
+              collapsed: true,
+            ),
+          if (all > 0)
+            Center(child: RucTextButton(label: l10n.assistantViewAll(all), onPressed: _openForm)),
+          RucMaybe(
+            child: web
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+                    child: _WebExit(filling: filling),
+                  )
+                : null,
+          ),
+          RucMaybe(
+            child: pending?.scope != null && !submitted ? _AlwaysAllow(pending: pending!, enabled: !filling.busy) : null,
+          ),
+          RucMaybe(
+            child: _problems.isNotEmpty && !submitted
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, 0),
+                    child: Text(_problems.join('\n'), style: t.rowMeta.copyWith(color: c.brand)),
+                  )
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.m, Gap.l, Gap.xs),
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerLeft,
+              child: !filling.lastStep && !submitted
+                  ? const SizedBox(key: ValueKey('step'), width: double.infinity)
+                  : revoked
+                  ? Padding(
+                      key: const ValueKey('revoked'),
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                      child: _Status(text: l10n.assistantRevoked, positive: false),
+                    )
+                  : submitted || filling.state == HallFillState.revoking
+                  ? Row(
+                      key: const ValueKey('done'),
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.xs),
+                            child: _Status(
+                              text: departments.isEmpty
+                                  ? l10n.assistantSubmitted
+                                  : l10n.assistantSubmittedReviewer(departments),
+                              positive: true,
                             ),
-                            if (filling.canRevoke)
-                              RucTextButton(label: l10n.assistantRevoke, onPressed: _revoke)
-                            else if (filling.state == HallFillState.revoking)
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
-                                child: RucDelayedSpinner(size: 16),
-                              ),
-                          ],
-                        )
-                      : pending == null
-                      ? RucButton(
-                          key: const ValueKey('button'),
-                          label: l10n.assistantSubmitApplication,
-                          primary: true,
-                          busy: filling.busy,
-                          onPressed: gaps.isEmpty && !web && !filling.busy ? _submit : null,
-                        )
-                      : _ConfirmButtons(
-                          key: const ValueKey('buttons'),
-                          confirm: l10n.assistantSubmitApplication,
-                          decline: l10n.assistantNotNowSubmit,
-                          busy: filling.busy,
-                          onConfirm: gaps.isEmpty && !web ? _submit : null,
-                          onDecline: filling.decline,
+                          ),
                         ),
-                ),
-              ),
-            ],
+                        CardCorner(
+                          filling.canRevoke
+                              ? RucTextButton(label: l10n.assistantRevoke, onPressed: _revoke)
+                              : filling.state == HallFillState.revoking
+                              ? const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
+                                  child: RucDelayedSpinner(size: 16),
+                                )
+                              : null,
+                        ),
+                      ],
+                    )
+                  : pending == null
+                  ? RucButton(
+                      key: const ValueKey('button'),
+                      label: l10n.assistantSubmitApplication,
+                      primary: true,
+                      busy: filling.busy,
+                      onPressed: gaps.isEmpty && !web && !filling.busy ? _submit : null,
+                    )
+                  : _ConfirmButtons(
+                      key: const ValueKey('buttons'),
+                      confirm: l10n.assistantSubmitApplication,
+                      decline: l10n.assistantNotNowSubmit,
+                      busy: filling.busy,
+                      onConfirm: gaps.isEmpty && !web ? _submit : null,
+                      onDecline: filling.decline,
+                    ),
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -1639,35 +1763,44 @@ class _AttachmentSlot extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!locked && !full)
-                RucTextButton(
-                  label: files.isEmpty ? l10n.assistantPickFile : l10n.assistantPickAnother,
-                  onPressed: () => _pick(context),
+              CardCorner(
+                locked || full
+                    ? null
+                    : RucTextButton(
+                        key: ValueKey(files.isEmpty),
+                        label: files.isEmpty ? l10n.assistantPickFile : l10n.assistantPickAnother,
+                        onPressed: () => _pick(context),
+                      ),
+              ),
+            ],
+          ),
+          RucColumnChanges(
+            children: [
+              for (final f in files)
+                Padding(
+                  key: ObjectKey(f),
+                  padding: const EdgeInsets.only(top: Gap.xs),
+                  child: Row(
+                    children: [
+                      Icon(Icons.description_outlined, size: 18, color: c.textTertiary),
+                      const SizedBox(width: Gap.s),
+                      Expanded(
+                        child: Text(f.name, style: t.body.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ),
+                      if (!locked)
+                        IconButton(
+                          tooltip: l10n.hallFileRemove,
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                          onPressed: () => filling.unpick(slot, f),
+                        )
+                      else
+                        const SizedBox(height: 40),
+                    ],
+                  ),
                 ),
             ],
           ),
-          for (final f in files)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: Row(
-                children: [
-                  Icon(Icons.description_outlined, size: 18, color: c.textTertiary),
-                  const SizedBox(width: Gap.s),
-                  Expanded(
-                    child: Text(f.name, style: t.body.copyWith(color: c.textSecondary), maxLines: 1, overflow: TextOverflow.ellipsis),
-                  ),
-                  if (!locked)
-                    IconButton(
-                      tooltip: l10n.hallFileRemove,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
-                      onPressed: () => filling.unpick(slot, f),
-                    )
-                  else
-                    const SizedBox(height: 40),
-                ],
-              ),
-            ),
         ],
       ),
     );
@@ -1761,6 +1894,7 @@ class _ConfirmationsState extends State<_Confirmations> {
                       AnimatedRotation(
                         turns: _open.contains(i) ? 0.5 : 0,
                         duration: Motion.of(context, Motion.enter),
+                        curve: Motion.enterCurve,
                         child: Icon(Icons.expand_more_rounded, size: 18, color: c.textTertiary),
                       ),
                   ],
@@ -1986,37 +2120,40 @@ class _FillSheetState extends State<_FillSheet> {
             radius: Radii.concentric(Radii.sheet, Gap.m),
             minHeight: 52,
           ),
-          if (_people.isNotEmpty)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(top: Gap.m),
-              padding: const EdgeInsets.all(Gap.m),
-              decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.sheet, Gap.m))),
-              child: Wrap(
-                spacing: Gap.s,
-                runSpacing: Gap.s,
-                children: [
-                  for (final row in _people.take(12))
-                    RucChip(
-                      label: [row['name'], row['college'] ?? row['number']]
-                          .where((v) => '${v ?? ''}'.trim().isNotEmpty)
-                          .join(' · '),
-                      selected: false,
-                      onPressed: () => _pickPerson(row),
+          RucMaybe(
+            child: _people.isEmpty
+                ? null
+                : Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(top: Gap.m),
+                    padding: const EdgeInsets.all(Gap.m),
+                    decoration: ShapeDecoration(color: c.surfaceMuted, shape: rucShape(Radii.concentric(Radii.sheet, Gap.m))),
+                    child: Wrap(
+                      spacing: Gap.s,
+                      runSpacing: Gap.s,
+                      children: [
+                        for (final row in _people.take(12))
+                          RucChip(
+                            label: [row['name'], row['college'] ?? row['number']]
+                                .where((v) => '${v ?? ''}'.trim().isNotEmpty)
+                                .join(' · '),
+                            selected: false,
+                            onPressed: () => _pickPerson(row),
+                          ),
+                      ],
                     ),
-                ],
-              ),
-            ),
+                  ),
+          ),
         ],
-        AnimatedSize(
-          duration: Motion.of(context, Motion.enter),
-          curve: Motion.enterCurve,
-          child: _error == null
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, 0),
-                  child: Text(_error!, style: t.rowMeta.copyWith(color: c.brand)),
-                ),
+        RucMaybe(
+          child: switch (_error) {
+            final String error => Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, 0),
+                child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
+              ),
+            null => null,
+          },
         ),
       ],
     );

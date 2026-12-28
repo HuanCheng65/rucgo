@@ -70,14 +70,18 @@ class WebSettingsPage extends ConsumerWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (blocked != null)
-            SettingsBanner(
-              icon: Icons.shield_outlined,
-              title: l10n.webBlocked(blocked.name),
-              body: l10n.webBlockedNote,
-              actionLabel: l10n.webVerify,
-              onAction: () => verifySite(context, blocked),
-            ),
+          // 验证通过以后收起，下面的补上来。
+          RucMaybe(
+            child: blocked == null
+                ? null
+                : SettingsBanner(
+                    icon: Icons.shield_outlined,
+                    title: l10n.webBlocked(blocked.name),
+                    body: l10n.webBlockedNote,
+                    actionLabel: l10n.webVerify,
+                    onAction: () => verifySite(context, blocked),
+                  ),
+          ),
           SettingsGroup(
             first: true,
             footer: l10n.webAllowNote,
@@ -104,27 +108,38 @@ class WebSettingsPage extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (engines)
-                  SettingsGroup(
-                    label: l10n.webEngines,
-                    footer: l10n.webEnginesHow,
-                    children: [
-                      for (final e in searchEngines) toggle([for (final e in searchEngines) e.id], e.id, e.name),
-                    ],
-                  )
-                else
-                  const _DeepSeek(),
+                RucSwitcher(
+                  resize: true,
+                  child: engines
+                      ? SettingsGroup(
+                          key: const ValueKey('engines'),
+                          label: l10n.webEngines,
+                          footer: l10n.webEnginesHow,
+                          children: [
+                            for (final e in searchEngines) toggle([for (final e in searchEngines) e.id], e.id, e.name),
+                          ],
+                        )
+                      : const _DeepSeek(),
+                ),
                 SettingsGroup(
                   label: l10n.webPapers,
                   footer: l10n.webOpenAlexNote,
                   children: [
-                    for (final MapEntry(key: id, value: name) in paperSources.entries) toggle(paperSources.keys, id, name),
-                    if (!settings.off.contains('openalex'))
-                      _KeyRow(
-                        name: WebKeys.openAlexKey,
-                        label: l10n.webOpenAlexKey,
-                        hint: l10n.webOptional,
-                      ),
+                    // 放在一块里：Key 那一行收起以后，分组末尾的圆角还在。
+                    Column(
+                      children: [
+                        for (final MapEntry(key: id, value: name) in paperSources.entries)
+                          toggle(paperSources.keys, id, name),
+                        RucExpand(
+                          open: !settings.off.contains('openalex'),
+                          builder: (_) => _KeyRow(
+                            name: WebKeys.openAlexKey,
+                            label: l10n.webOpenAlexKey,
+                            hint: l10n.webOptional,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ],

@@ -10,6 +10,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../agent/sse.dart' show LlmError;
 import '../../design/floating.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../voice/voice_session.dart';
@@ -428,7 +429,7 @@ class _VoiceHintPillState extends State<VoiceHintPill> {
     final on = _hint != null;
     final hint = _shown;
     final reduced = Motion.reduced(context);
-    final duration = reduced ? Duration.zero : (on ? Motion.enter : Motion.exit);
+    final duration = on ? Motion.enter : Motion.exit;
     final curve = on ? Motion.enterCurve : Motion.exitCurve;
     return IgnorePointer(
       ignoring: !on || hint!.passive,
@@ -440,8 +441,9 @@ class _VoiceHintPillState extends State<VoiceHintPill> {
           if (!on && mounted) setState(() => _shown = null);
         },
         child: AnimatedSlide(
+          // 减少动态效果时只淡入淡出，不移动。
           offset: on || reduced ? Offset.zero : const Offset(0, 0.22),
-          duration: duration,
+          duration: Motion.of(context, duration),
           curve: curve,
           child: hint == null ? const SizedBox.shrink() : _Pill(
                   hint: hint,
@@ -480,46 +482,49 @@ class _Pill extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: height),
           child: Padding(
             padding: EdgeInsets.only(left: Gap.l, right: action == null ? Gap.l : Gap.xs, top: 7, bottom: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(end: tone ?? c.textPrimary),
-                    duration: Motion.enter,
-                    curve: Motion.enterCurve,
-                    // 服务端的原话可能很长：至多三行。
-                    builder: (context, color, _) => Text(
+            // 一句换成另一句（上滑到「松手取消」、报出剩几秒）：字淡换，胶囊的宽跟着滑过去。剩几秒
+            // 每秒在变，只换数字，不逐秒淡一遍。
+            child: RucSwitcher(
+              fast: true,
+              resize: true,
+              alignment: Alignment.center,
+              child: Row(
+                key: ValueKey(hint.runtimeType),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      // 服务端的原话可能很长：至多三行。
                       text,
-                      style: t.rowMeta.copyWith(color: color),
+                      style: t.rowMeta.copyWith(color: tone ?? c.textPrimary),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                if (action != null)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onAction,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      child: Text(action, style: t.action),
-                    ),
-                  ),
-                if (onClose case final close?)
-                  Semantics(
-                    button: true,
-                    label: L10n.of(context).actionClose,
-                    child: GestureDetector(
+                  if (action != null)
+                    GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: close,
+                      onTap: onAction,
                       child: Padding(
-                        padding: const EdgeInsets.only(left: Gap.xs, right: Gap.m),
-                        child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                        child: Text(action, style: t.action),
                       ),
                     ),
-                  ),
-              ],
+                  if (onClose case final close?)
+                    Semantics(
+                      button: true,
+                      label: L10n.of(context).actionClose,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: close,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: Gap.xs, right: Gap.m),
+                          child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

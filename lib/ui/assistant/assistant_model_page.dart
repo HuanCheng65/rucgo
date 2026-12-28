@@ -420,9 +420,8 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: result != null,
-                builder: (context) => Padding(
+              RucMaybe(
+                child: result == null ? null : Padding(
                   padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -445,7 +444,6 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                         message.isEmpty ? l10n.assistantTestIncomplete : l10n.assistantTestFailed(message),
                         style: t.rowMeta.copyWith(color: c.brand),
                       ),
-                    null => const SizedBox.shrink(),
                   },
                   if (_imageResult case final image?)
                     Padding(
@@ -543,6 +541,7 @@ class _ModelPageState extends ConsumerState<AssistantModelPage> {
                   onPressed: () => setState(() => _showKey = !_showKey),
                   icon: RucSwitcher(
                     fast: true,
+                    scale: true,
                     alignment: Alignment.center,
                     child: Icon(
                       _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
@@ -832,25 +831,34 @@ class _ModelSheetState extends ConsumerState<ModelSheet> {
       future: _models,
       builder: (context, snapshot) {
         final models = snapshot.data;
-        if (snapshot.connectionState != ConnectionState.done) {
-          return RucSheetFrame(title: widget.title, children: [RucMessage.loading()]);
-        }
-        if (models != null && models.isNotEmpty) {
+        final loading = snapshot.connectionState != ConnectionState.done;
+        if (loading || (models != null && models.isNotEmpty)) {
           return RucSheetFrame(
             title: widget.title,
-            body: ListView.builder(
-              shrinkWrap: true,
-              padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
-              itemCount: models.length,
-              itemBuilder: (context, i) => RucSheetGroupItem(
-                first: i == 0,
-                last: i == models.length - 1,
-                child: RucSheetOption(
-                  label: models[i],
-                  selected: models[i] == widget.current,
-                  onTap: () => Navigator.of(context).pop(models[i]),
-                ),
-              ),
+            // 清单取到以后原地淡换，面板的上沿滑上去。
+            body: RucSwitcher(
+              child: loading
+                  ? ListView(
+                      key: const ValueKey('loading'),
+                      primary: false,
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+                      children: [RucMessage.loading()],
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+                      itemCount: models!.length,
+                      itemBuilder: (context, i) => RucSheetGroupItem(
+                        first: i == 0,
+                        last: i == models.length - 1,
+                        child: RucSheetOption(
+                          label: models[i],
+                          selected: models[i] == widget.current,
+                          onTap: () => Navigator.of(context).pop(models[i]),
+                        ),
+                      ),
+                    ),
             ),
           );
         }

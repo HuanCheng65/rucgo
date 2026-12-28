@@ -209,12 +209,15 @@ class ChatReply extends StatelessWidget {
               ),
             ),
         // 搜索引擎要求验证，这一问没搜成：由用户去验证，回来接着问。
-        if (!running && answerable)
-          if (blockedSite(reply) case final String site)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-              child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
-            ),
+        RucMaybe(
+          child: switch (!running && answerable ? blockedSite(reply) : null) {
+            final String site => Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
+              ),
+            null => null,
+          },
+        ),
         // 模型问的问题：下面一排选项，答了以后这一排收起。
         if (reply.ask case final AskView ask)
           RucExpand(
@@ -241,12 +244,16 @@ class ChatReply extends StatelessWidget {
             key: const ValueKey('sources'),
             child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
           ),
-        if (status != null)
-          Padding(
-            padding: inset.copyWith(top: Gap.s),
-            child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
-          ),
-        if (onAskAgain case final again?) AskAgain(onTap: again),
+        RucMaybe(
+          child: status == null
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: inset.copyWith(top: Gap.s),
+                  child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
+                ),
+        ),
+        RucMaybe(child: switch (onAskAgain) { final again? => AskAgain(onTap: again), null => null }),
       ],
     );
   }

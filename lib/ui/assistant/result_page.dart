@@ -286,8 +286,11 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
                   onPick: (text) => setState(() => _picked = _picked == text ? null : text),
                   picked: _picked,
                 ),
-                if (!citations.isEmpty)
-                  Padding(padding: const EdgeInsets.only(top: Gap.s), child: SourcesRow(citations: citations)),
+                RucMaybe(
+                  child: citations.isEmpty
+                      ? null
+                      : Padding(padding: const EdgeInsets.only(top: Gap.s), child: SourcesRow(citations: citations)),
+                ),
                 SizedBox(key: _scroll.endKey, height: Gap.l),
               ],
             ),
@@ -356,23 +359,34 @@ class _ExchangeBar extends StatelessWidget {
               ),
             ),
           ),
-          if (onUndo != null)
-            Semantics(
-              button: true,
-              child: RucPressScale(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onUndo,
-                  child: SizedBox(
-                    height: 44,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      child: Center(widthFactor: 1, child: Text(l10n.assistantUndo, style: t.button.copyWith(fontSize: 15))),
+          // 撤销以后让出地方，左边的字跟着补上。淡出的途中再点不算。
+          IgnorePointer(
+            ignoring: onUndo == null,
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerRight,
+              child: switch (onUndo) {
+                null => const SizedBox.shrink(),
+                final undo =>
+                  Semantics(
+                    button: true,
+                    child: RucPressScale(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: undo,
+                        child: SizedBox(
+                          height: 44,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                            child: Center(widthFactor: 1, child: Text(l10n.assistantUndo, style: t.button.copyWith(fontSize: 15))),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+              },
             ),
+          ),
           const SizedBox(width: Gap.xs),
         ],
       ),

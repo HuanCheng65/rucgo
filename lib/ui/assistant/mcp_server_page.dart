@@ -247,9 +247,9 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: result != null,
-                builder: (context) => Padding(
+              RucMaybe(
+                child: result == null ? null : Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
                   child: switch (result) {
                     _TestOk(:final count) => Row(
@@ -263,7 +263,6 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
                     _TestFailed(:final message) =>
                       Text(l10n.amapTestFailed(message), style: t.rowMeta.copyWith(color: c.brand)),
                     _TestIncomplete() => Text(l10n.mcpTestNoUrl, style: t.rowMeta.copyWith(color: c.warning)),
-                    null => const SizedBox.shrink(),
                   },
                 ),
               ),
@@ -296,6 +295,7 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
                   onPressed: () => setState(() => _showToken = !_showToken),
                   icon: RucSwitcher(
                     fast: true,
+                    scale: true,
                     alignment: Alignment.center,
                     child: Icon(
                       _showToken ? Icons.visibility_off_outlined : Icons.visibility_outlined,
@@ -308,31 +308,41 @@ class _McpServerPageState extends ConsumerState<McpServerPage> {
               ),
             ],
           ),
-          if (server != null)
-            SettingsGroup(
-              children: [
-                SettingsSwitchTile(title: l10n.mcpEnabled, value: server.enabled, onChanged: _enable),
-              ],
-            ),
-          if (server != null && tools != null)
-            SettingsGroup(
-              label: l10n.mcpTools(tools.length),
-              footer: l10n.mcpToolsNote,
-              children: [
-                if (tools.isEmpty)
-                  SettingsTile(title: l10n.mcpNoTools)
-                else
-                  for (final tool in tools)
-                    SettingsSwitchTile(
-                      title: tool.title ?? tool.name,
-                      subtitle: tool.readOnly ? l10n.mcpToolReadOnly : l10n.mcpToolConfirm,
-                      value: !server.off.contains(tool.name),
-                      onChanged: server.enabled ? (on) => _toggle(tool, on) : null,
-                    ),
-              ],
-            ),
-          if (server != null)
-            SettingsGroup(children: [SettingsTile(title: l10n.mcpDelete, destructive: true, onTap: _delete)]),
+          // 新加的服务存下、连上以后，开关与工具在原处展开。
+          RucMaybe(
+            child: server == null
+                ? null
+                : SettingsGroup(
+                    children: [
+                      SettingsSwitchTile(title: l10n.mcpEnabled, value: server.enabled, onChanged: _enable),
+                    ],
+                  ),
+          ),
+          RucMaybe(
+            child: server == null || tools == null
+                ? null
+                : SettingsGroup(
+                    label: l10n.mcpTools(tools.length),
+                    footer: l10n.mcpToolsNote,
+                    children: [
+                      if (tools.isEmpty)
+                        SettingsTile(title: l10n.mcpNoTools)
+                      else
+                        for (final tool in tools)
+                          SettingsSwitchTile(
+                            title: tool.title ?? tool.name,
+                            subtitle: tool.readOnly ? l10n.mcpToolReadOnly : l10n.mcpToolConfirm,
+                            value: !server.off.contains(tool.name),
+                            onChanged: server.enabled ? (on) => _toggle(tool, on) : null,
+                          ),
+                    ],
+                  ),
+          ),
+          RucMaybe(
+            child: server == null
+                ? null
+                : SettingsGroup(children: [SettingsTile(title: l10n.mcpDelete, destructive: true, onTap: _delete)]),
+          ),
         ],
       ),
       ),
