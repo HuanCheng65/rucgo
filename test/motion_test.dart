@@ -41,6 +41,25 @@ class _ToggleState extends State<_Toggle> {
   Widget build(BuildContext context) => widget.builder(on);
 }
 
+class _Row extends StatefulWidget {
+  const _Row(this.i);
+  final int i;
+  static var made = 0;
+  @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> {
+  @override
+  void initState() {
+    super.initState();
+    _Row.made++;
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(height: 50, child: Text('第 ${widget.i} 行'));
+}
+
 const _half = Duration(milliseconds: 100);
 
 void main() {
@@ -374,6 +393,31 @@ void main() {
         expect(top(tester, 'd') - top(tester, 'a'), 80);
       });
     }
+  });
+
+  testWidgets('长列表：删一条、取下一页，别的行不重建，滚动位置不变', (tester) async {
+    final controller = ScrollController();
+    _Row.made = 0;
+    Future<void> show(Iterable<int> ids) => tester.pumpWidget(_app(CustomScrollView(controller: controller, slivers: [
+          RucSliverChanges<int>(items: [...ids], idOf: (i) => i, builder: (_, i, _, _) => _Row(i)),
+        ])));
+    final all = List.generate(40, (i) => i);
+    await show(all);
+    final before = _Row.made;
+    await show(all.where((i) => i != 1));
+    await tester.pump(const Duration(milliseconds: 60));
+    // 让出来的地方补进来一两行，原来看得见的一行都不重建。
+    expect(_Row.made - before, lessThanOrEqualTo(2));
+    await tester.pumpAndSettle();
+
+    controller.jumpTo(1000);
+    await tester.pumpAndSettle();
+    final paged = _Row.made;
+    await show(List.generate(100, (i) => i).where((i) => i != 1));
+    await tester.pumpAndSettle();
+    expect(controller.offset, 1000);
+    expect(_Row.made - paged, lessThanOrEqualTo(20), reason: '只建新露出来的，不从第 0 行重新排');
+    expect(tester.takeException(), isNull);
   });
 
   group('加载更多', () {

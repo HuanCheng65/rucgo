@@ -185,8 +185,8 @@ class _RucColumnChangesState extends State<RucColumnChanges> with TickerProvider
 
 /// [RucColumnChanges] 的长列表版：按需建行，放在 [CustomScrollView] 里。
 ///
-/// [idOf] 给每一条一个不变的编号。换了顺序、一次变动超过 [_most] 条（换了筛选、取了下一页）
-/// 时整份直接换：那不是「少了这一条」，一起收放只会乱。
+/// [idOf] 给每一条一个不变的编号。一次变动超过 [_most] 条（取了下一页）时直接增减，不逐条
+/// 收放：那不是「少了这一条」。换了顺序时整份直接换。其余的行始终不重建，状态与滚动位置都在。
 class RucSliverChanges<T> extends StatefulWidget {
   const RucSliverChanges({super.key, required this.items, required this.idOf, required this.builder});
 
@@ -202,6 +202,9 @@ class RucSliverChanges<T> extends StatefulWidget {
 
 /// 一次增减不超过这么多条才逐条交代。
 const _most = 8;
+
+/// 超过这么多条就是另一份列表了，整列重建比逐条增减快。
+const _all = 200;
 
 class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
   var _list = GlobalKey<SliverAnimatedListState>();
@@ -228,26 +231,24 @@ class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
     if (gone.isEmpty && come.isEmpty && _same(before, after)) return;
     final kept = _same([for (final id in before) if (has.contains(id)) id], [for (final id in after) if (had.contains(id)) id]);
     final list = _list.currentState;
-    if (list == null || !kept || had.length != before.length || has.length != after.length || gone.length + come.length > _most) {
+    if (list == null || !kept || had.length != before.length || has.length != after.length || gone.length + come.length > _all) {
       _list = GlobalKey();
       return;
     }
-    final reduced = Motion.reduced(context);
+    // 一次变得太多（取了下一页）：不逐条交代，但原来的行留着，不把整列重建一遍。
+    final still = Motion.reduced(context) || gone.length + come.length > _most;
     for (final i in gone.reversed) {
       final item = old.items[i];
       final count = before.length;
       list.removeItem(
         i,
-        (context, animation) => IgnorePointer(
-          child: ExcludeSemantics(
-            child: RucListEntry(animation: animation, child: old.builder(context, item, i, count)),
-          ),
-        ),
-        duration: reduced ? Duration.zero : Motion.exit,
+        (context, animation) =>
+            _entry(before[i], animation, leaving: true, child: old.builder(context, item, i, count)),
+        duration: still ? Duration.zero : Motion.exit,
       );
     }
     for (final i in come) {
-      list.insertItem(i, duration: reduced ? Duration.zero : Motion.enter);
+      list.insertItem(i, duration: still ? Duration.zero : Motion.enter);
     }
   }
 
@@ -259,19 +260,27 @@ class _RucSliverChangesState<T> extends State<RucSliverChanges<T>> {
     return true;
   }
 
+  /// 离开前后是同一个 key、同一种层级：收起的途中行里的状态（滑开的位置、没淡完的标记）还在。
+  Widget _entry(Object id, Animation<double> animation, {bool leaving = false, required Widget child}) => RucListEntry(
+        key: ValueKey(id),
+        animation: animation,
+        child: IgnorePointer(ignoring: leaving, child: ExcludeSemantics(excluding: leaving, child: child)),
+      );
+
   @override
   Widget build(BuildContext context) => SliverAnimatedList(
         key: _list,
         initialItemCount: widget.items.length,
+        // 上面少了、多了一条，下面的行跟着换位置，不重建。
+        findChildIndexCallback: (key) {
+          final i = _ids.indexOf((key as ValueKey<Object>).value);
+          return i < 0 ? null : i;
+        },
         itemBuilder: (context, i, animation) {
           // 排版可能赶在这一帧更新之前要一条已经没了的。
           if (i >= widget.items.length) return const SizedBox.shrink();
           final item = widget.items[i];
-          return RucListEntry(
-            key: ValueKey(widget.idOf(item)),
-            animation: animation,
-            child: widget.builder(context, item, i, widget.items.length),
-          );
+          return _entry(widget.idOf(item), animation, child: widget.builder(context, item, i, widget.items.length));
         },
       );
 }

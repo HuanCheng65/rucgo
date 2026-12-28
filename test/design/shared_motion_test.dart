@@ -1,0 +1,269 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/components.dart';
+import 'package:rucgo/design/dialogs.dart';
+import 'package:rucgo/design/motion.dart';
+import 'package:rucgo/design/motion_kit.dart';
+import 'package:rucgo/design/page.dart';
+import 'package:rucgo/design/page_transitions.dart';
+import 'package:rucgo/design/sheet.dart';
+import 'package:rucgo/design/theme.dart';
+import 'package:rucgo/l10n/l10n.dart';
+
+/// 公共层的状态变化：中途看得到过程，掉头接得上，减少动态效果时直接到位。
+
+Widget _app(Widget child, {bool reduce = false}) => MaterialApp(
+      localizationsDelegates: L10n.localizationsDelegates,
+      supportedLocales: L10n.supportedLocales,
+      locale: const Locale('zh'),
+      theme: rucTheme(Brightness.light),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+        child: child!,
+      ),
+      home: Scaffold(body: child),
+    );
+
+/// 换一个值就重建。
+class _Host<T> extends StatefulWidget {
+  const _Host(this.initial, this.builder, {super.key});
+  final T initial;
+  final Widget Function(T v) builder;
+  @override
+  State<_Host<T>> createState() => _HostState<T>();
+}
+
+class _HostState<T> extends State<_Host<T>> {
+  late T value = widget.initial;
+  void set(T v) => setState(() => value = v);
+  @override
+  Widget build(BuildContext context) => widget.builder(value);
+}
+
+const _frame = Duration(milliseconds: 16);
+
+void main() {
+  group('分段控件', () {
+    Widget bar(GlobalKey<_HostState<int>> key, {bool expanded = false}) => Center(
+          child: _Host<int>(
+            0,
+            (v) => RucSegmented(
+                labels: const ['对话', '预览', '更多内容'],
+                selected: v,
+                expanded: expanded,
+                onChanged: (i) => key.currentState!.set(i)),
+            key: key,
+          ),
+        );
+
+    Rect thumb(WidgetTester tester) => tester.getRect(find.descendant(
+        of: find.descendant(of: find.byType(RucSegmented), matching: find.byType(PositionedDirectional)),
+        matching: find.byType(DecoratedBox)));
+
+    for (final expanded in [false, true]) {
+      testWidgets('深色块滑到新的一段，中途改点从半路接着走（${expanded ? '占满整行' : '按字宽'}）', (tester) async {
+        final key = GlobalKey<_HostState<int>>();
+        await tester.pumpWidget(_app(bar(key, expanded: expanded)));
+        final start = thumb(tester);
+        await tester.tap(find.text('更多内容'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 48));
+        final mid = thumb(tester);
+        expect(mid.left, greaterThan(start.left));
+        await tester.tap(find.text('对话'));
+        await tester.pump();
+        expect(thumb(tester).left, closeTo(mid.left, 1), reason: '掉头不跳');
+        await tester.pumpAndSettle();
+        expect(thumb(tester), start);
+      });
+    }
+
+    testWidgets('减少动态效果：直接到位；大字号、窄屏不溢出', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey<_HostState<int>>();
+      await tester.pumpWidget(_app(
+        MediaQuery.withClampedTextScaling(minScaleFactor: 1.6, child: bar(key, expanded: true)),
+        reduce: true,
+      ));
+      key.currentState!.set(2);
+      await tester.pump();
+      final now = thumb(tester);
+      await tester.pumpAndSettle();
+      expect(thumb(tester), now);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('页面底部的那一块', () {
+    testWidgets('有了从下沿升上来、没了降下去；滚到的位置还在', (tester) async {
+      final key = GlobalKey<_HostState<bool>>();
+      await tester.pumpWidget(_app(_Host<bool>(
+        false,
+        (on) => RucPage(
+          title: '评教',
+          bottomBar: on ? const SizedBox(height: 80, child: Text('提交')) : null,
+          children: [for (var i = 0; i < 40; i++) SizedBox(height: 60, child: Text('第 $i 条'))],
+        ),
+        key: key,
+      )));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await tester.pumpAndSettle();
+      double offset() => tester.state<ScrollableState>(find.byType(Scrollable).first).position.pixels;
+      final at = offset();
+      expect(at, greaterThan(300));
+
+      key.currentState!.set(true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      final rising = tester.getTopLeft(find.text('提交')).dy;
+      await tester.pumpAndSettle();
+      expect(rising, greaterThan(tester.getTopLeft(find.text('提交')).dy));
+      expect(offset(), at, reason: '底部多了一块，页面不能重建、跳回顶上');
+
+      key.currentState!.set(false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(find.text('提交'), findsOneWidget, reason: '降下去的途中还在');
+      await tester.pumpAndSettle();
+      expect(find.text('提交'), findsNothing);
+      expect(offset(), at);
+    });
+  });
+
+  group('面板', () {
+    testWidgets('内容变高：上沿滑上去，底下的按钮不动', (tester) async {
+      final key = GlobalKey<_HostState<double>>();
+      await tester.pumpWidget(_app(Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showRucSheet<void>(
+            context: context,
+            builder: (_) => _Host<double>(
+              100,
+              (h) => RucSheetFrame(title: '标题', action: const Text('完成'), children: [SizedBox(height: h)]),
+              key: key,
+            ),
+          ),
+          child: const Text('打开'),
+        ),
+      )));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      final top = tester.getTopLeft(find.text('标题')).dy;
+      final button = tester.getTopLeft(find.text('完成')).dy;
+
+      key.currentState!.set(300);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(tester.getTopLeft(find.text('标题')).dy, inExclusiveRange(top - 200, top));
+      expect(tester.getTopLeft(find.text('完成')).dy, closeTo(button, 0.5));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.text('标题')).dy, closeTo(top - 200, 0.5));
+      expect(tester.getTopLeft(find.text('完成')).dy, closeTo(button, 0.5));
+    });
+
+    testWidgets('收起时第一帧就看得出在走', (tester) async {
+      await tester.pumpWidget(_app(Builder(
+        builder: (context) => TextButton(
+          onPressed: () => showRucSheet<void>(
+            context: context,
+            builder: (_) => const SizedBox(height: 400, child: Text('面板')),
+          ),
+          child: const Text('打开'),
+        ),
+      )));
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      final open = tester.getTopLeft(find.text('面板')).dy;
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 48));
+      expect(tester.getTopLeft(find.text('面板')).dy - open, greaterThan(100));
+      await tester.pumpAndSettle();
+    });
+  });
+
+  testWidgets('对话框还没放到原大就关上：大小不跳', (tester) async {
+    await tester.pumpWidget(_app(Builder(
+      builder: (context) => TextButton(
+        onPressed: () => showRucConfirm(context, title: '标题', body: '正文', confirm: '好', dismiss: '取消'),
+        child: const Text('打开'),
+      ),
+    )));
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    // 量屏幕上的宽：缩放算在里面。
+    double width() {
+      final box = tester.renderObject<RenderBox>(find.text('正文'));
+      return box.localToGlobal(Offset(box.size.width, 0)).dx - box.localToGlobal(Offset.zero).dx;
+    }
+
+    final mid = width();
+    await tester.tap(find.text('取消'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(_frame);
+    expect(width(), closeTo(mid, 0.2));
+    await tester.pumpAndSettle();
+    expect(find.text('正文'), findsNothing);
+  });
+
+  testWidgets('从卡片展开到一半就返回：从半路收回，不跳', (tester) async {
+    await tester.pumpWidget(_app(Builder(
+      builder: (context) => TextButton(
+        onPressed: () => Navigator.of(context).push(RucExpandRoute<void>(
+          origin: const Rect.fromLTWH(100, 300, 200, 100),
+          builder: (_) => const Scaffold(body: Center(child: Text('整页'))),
+        )),
+        child: const Text('打开'),
+      ),
+    )));
+    double shown() {
+      final clip = find.ancestor(of: find.text('整页'), matching: find.byType(ClipPath)).evaluate().first.widget as ClipPath;
+      return clip.clipper!.getClip(const Size(800, 600)).getBounds().height;
+    }
+
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    final mid = shown();
+    expect(mid, inExclusiveRange(100, 600));
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pump();
+    expect(shown(), closeTo(mid, 1));
+    await tester.pumpAndSettle();
+    expect(find.text('整页'), findsNothing);
+  });
+
+  testWidgets('可有可无的一块：没了以后，收起的途中画的还是原来那句', (tester) async {
+    final key = GlobalKey<_HostState<String?>>();
+    await tester.pumpWidget(_app(Column(children: [
+      _Host<String?>('还差联系电话', (v) => RucMaybe(child: v == null ? null : Text(v)), key: key),
+    ])));
+    key.currentState!.set(null);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 32));
+    expect(find.text('还差联系电话'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('还差联系电话'), findsNothing);
+  });
+
+  testWidgets('勾选框：点一下，勾长出来；减少动态效果时不缩放', (tester) async {
+    for (final reduce in [false, true]) {
+      final key = GlobalKey<_HostState<bool>>();
+      await tester.pumpWidget(_app(Center(child: _Host<bool>(false, (v) => RucTick(on: v), key: key)), reduce: reduce));
+      expect(find.byIcon(Icons.check_rounded), findsNothing);
+      key.currentState!.set(true);
+      await tester.pump();
+      await tester.pump(_frame);
+      final scale = tester
+          .widget<Transform>(find.ancestor(of: find.byIcon(Icons.check_rounded), matching: find.byType(Transform)).first)
+          .transform
+          .storage[0];
+      expect(scale, reduce ? 1 : inExclusiveRange(0.6, 1));
+      await tester.pump(Motion.press);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+}

@@ -64,21 +64,23 @@ void main() {
     expect(snapshotSurfaceActive(tester), isFalse);
   });
 
-  testWidgets('助手展开转场：展开与收回途中启用快照与坐标系隔离，停稳后恢复', (tester) async {
+  testWidgets('卡片展开转场：展开与收回途中启用快照与坐标系隔离，停稳后恢复', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     await tester.pumpWidget(MaterialApp(
       navigatorKey: nav,
       home: const Scaffold(body: Center(child: Text('首页'))),
     ));
 
-    nav.currentState!.push(RucRevealRoute<void>(
-      origin: const Rect.fromLTWH(300, 700, 56, 56),
-      builder: (_) => const Scaffold(body: Text('助手页')),
+    nav.currentState!.push(RucExpandRoute<void>(
+      origin: const Rect.fromLTWH(100, 300, 200, 100),
+      builder: (_) => const Scaffold(body: Text('整页')),
     ));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 80));
     expect(frozen(tester), isTrue);
     expect(snapshotSurfaceActive(tester), isTrue);
+    final below = tester.widgetList<Transform>(find.ancestor(of: find.text('首页'), matching: find.byType(Transform)));
+    expect(below.any((t) => t.transform.entry(0, 0) < 1), isTrue, reason: '底下那页缩小让开');
 
     await tester.pumpAndSettle();
     expect(frozen(tester), isFalse);

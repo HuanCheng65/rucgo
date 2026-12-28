@@ -40,8 +40,8 @@ abstract final class Motion {
   /// 底部面板收回去。比进来快，但走的路有大半屏长，取 [exit] 那一档就只剩两三帧看得见。
   static const sheetExit = Duration(milliseconds: 240);
 
-  /// 从一个圆钮展开成整页（进入助手）、再收回圆钮。与 [page] 同一条曲线，慢一档：
-  /// 圆要从圆钮那么大一直长到盖住整屏，走的路比横推长。
+  /// 从一张卡片展开成整页、再收回那张卡。与 [page] 同一条曲线，慢一档：从卡片那么大一直长到
+  /// 盖住整屏，走的路比横推长。
   static const reveal = Duration(milliseconds: 420);
 
   /// 进行中的一行字上那道光扫过一遍的时长（助手的过程行）。循环播放，不是进出。
