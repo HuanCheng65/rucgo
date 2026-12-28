@@ -139,7 +139,8 @@ void main() {
       await tap('早八标记');
       expect(find.text('连续出错，已停用'), findsOneWidget);
       expect(find.text('让 Remi 修复'), findsOneWidget);
-      expect(find.text('打开'), findsNothing);
+      // 位置留着，看不见也点不到。
+      expect(find.text('打开').hitTestable(), findsNothing);
       await shot('failed');
       await tap('启用');
       expect(PluginSwitches.isOn('app:early'), isTrue);
@@ -191,7 +192,7 @@ void main() {
       await tap('启用');
       expect(PluginSwitches.isOn('app:parcels'), isFalse);
       expect(AppPermissions.grant('app:parcels', 'sms')?.level, PermissionLevel.always);
-      expect(find.text('打开'), findsNothing);
+      expect(find.text('打开').hitTestable(), findsNothing);
     });
   }
 

@@ -432,6 +432,12 @@ class _MiniHandGestureState extends State<MiniHandGesture> {
     _scale0 = _m.cellOf(_pinch?['scale'])?.value ?? 1;
     _turn0 = _m.cellOf(_pinch?['rotate'])?.value ?? 0;
     _pinched = d.pointerCount > 1;
+    // 捏过头正在弹回的，手指一放上来就接住。
+    if (_pinched) {
+      for (final k in ['scale', 'rotate']) {
+        if (_m.cellOf(_pinch?[k]) case final cell?) _m.stop(cell);
+      }
+    }
     if (_drag != null) _start();
   }
 

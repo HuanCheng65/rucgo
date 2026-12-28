@@ -83,9 +83,12 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
         final background = backgroundLines(manifest);
         final on = PluginSwitches.isOn(app.caller);
         final failure = PluginSwitches.failure(app.caller);
+        final reclaimed = AppPermissions.reclaimed(app.caller);
         return [
-          if (failure != null)
-            _Notice(
+          // 重新启用后提示就没了：从原位收起，下面的跟着上来。与下面一组的间距跟提示一起收。
+          _notice(
+            gap: !reclaimed,
+            failure == null ? null : _Notice(
               icon: Icons.error_outline_rounded,
               title: '连续出错，已停用',
               detail: switch (failure.at) {
@@ -107,10 +110,14 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
                 null => null,
               },
             ),
-          if (AppPermissions.reclaimed(app.caller))
-            const _Notice(icon: Icons.hourglass_empty_rounded, title: '权限已收回', detail: '3 个月未使用，再次使用时重新询问'),
+          ),
+          _notice(
+            reclaimed
+                ? const _Notice(icon: Icons.hourglass_empty_rounded, title: '权限已收回', detail: '3 个月未使用，再次使用时重新询问')
+                : null,
+          ),
           SettingsGroup(
-            first: failure == null && !AppPermissions.reclaimed(app.caller),
+            first: true,
             children: [
               // 停用时「设置」收起。两行放在一起：收起以后分组末尾的圆角还在。
               Column(
@@ -182,9 +189,17 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
                 title: '占用空间',
                 trailing: FutureBuilder(
                   future: _bytes,
-                  builder: (context, snap) => Text(
-                    snap.hasData ? formatBytes(snap.data!) : '',
-                    style: t.rowMeta.copyWith(color: c.textSecondary),
+                  // 算好了淡入，更新后变了就滚过去。
+                  builder: (context, snap) => RucSwitcher(
+                    alignment: Alignment.centerRight,
+                    child: snap.hasData
+                        ? RucNumberText(
+                            formatBytes(snap.data!),
+                            key: const ValueKey(true),
+                            value: snap.data,
+                            style: t.rowMeta.copyWith(color: c.textSecondary, fontFeatures: const [FontFeature.tabularFigures()]),
+                          )
+                        : const SizedBox.shrink(key: ValueKey(false)),
                   ),
                 ),
               ),
@@ -197,6 +212,11 @@ class _MiniAppManagePageState extends ConsumerState<MiniAppManagePage> {
     );
   }
 }
+
+/// 最上面的提示：没了就收起。
+Widget _notice(Widget? notice, {bool gap = true}) => RucMaybe(
+  child: notice == null ? null : Padding(padding: EdgeInsets.only(bottom: gap ? Gap.l : 0), child: notice),
+);
 
 class _Head extends StatelessWidget {
   const _Head({required this.app});
@@ -222,10 +242,28 @@ class _Head extends StatelessWidget {
               ],
             ),
           ),
-          if (PluginSwitches.isOn(app.caller))
-            MiniPillButton(label: '打开', onTap: () => unawaited(openMiniApp(context, app))),
+          // 停用时淡掉，位置留着：宽度一让，说明就要重新折行。
+          _whenOn(MiniPillButton(label: '打开', onTap: () => unawaited(openMiniApp(context, app)))),
         ],
       ),
+    );
+  }
+}
+
+extension on _Head {
+  Widget _whenOn(Widget button) {
+    final on = PluginSwitches.isOn(app.caller);
+    return RucSwitcher(
+      fast: true,
+      scale: true,
+      alignment: Alignment.center,
+      child: on
+          ? KeyedSubtree(key: const ValueKey(true), child: button)
+          : Visibility.maintain(
+              key: const ValueKey(false),
+              visible: false,
+              child: IgnorePointer(child: ExcludeSemantics(child: ExcludeFocus(child: button))),
+            ),
     );
   }
 }

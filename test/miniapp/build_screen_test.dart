@@ -24,6 +24,7 @@ import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/build_screen.dart';
+import 'package:rucgo/miniapp/builder/build_scroll.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
@@ -118,6 +119,46 @@ class _NoKey extends AssistantConfigNotifier {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('对话停在最下面时跟着长高走；往上翻了不拽回去，翻回底下接着跟', (tester) async {
+    final scroll = BuildScroll();
+    addTearDown(scroll.dispose);
+    late StateSetter set;
+    late BuildContext context;
+    var height = 1000.0;
+    await tester.pumpWidget(MaterialApp(
+      home: StatefulBuilder(builder: (c, s) {
+        context = c;
+        set = s;
+        return BuildScrollArea(
+          scroll: scroll,
+          child: ListView(controller: scroll, children: [SizedBox(height: height), const SizedBox(height: 200)]),
+        );
+      }),
+    ));
+    Future<void> grow() async {
+      set(() => height += 60);
+      await tester.pump();
+      unawaited(scroll.catchUp(context));
+    }
+
+    expect(scroll.position.extentAfter, 0);
+    await grow();
+    // 长高的那一帧就贴着底，不等下一帧再滚。
+    expect(scroll.position.extentAfter, 0);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    final at = scroll.offset;
+    await grow();
+    await tester.pumpAndSettle();
+    expect(scroll.offset, at);
+
+    await tester.fling(find.byType(ListView), const Offset(0, -400), 2000);
+    await tester.pumpAndSettle();
+    await grow();
+    expect(scroll.position.extentAfter, 0);
+  });
 
   testWidgets('没填模型服务时，新建先请用户去设置，不给输入框', (tester) async {
     await tester.runAsync(_fonts);
@@ -358,7 +399,7 @@ export default function Home() {
 
       // 切到预览也能回答：问题浮在输入条上方。
       await tester.tap(find.text('预览'));
-      await _settle(tester, 4);
+      await _settle(tester, 8);
       expect(find.text('等待回答'), findsOneWidget);
       expect(find.text('电量低于多少时提醒'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-ask-preview');
@@ -374,7 +415,7 @@ export default function Home() {
       expect(buildResultNote(job, 10)!.actions.map((a) => a.label), ['预览', '添加']);
 
       await tester.tap(find.text('对话'));
-      await _settle(tester, 4);
+      await _settle(tester, 8);
       expect(find.text('检查通过'), findsOneWidget);
       expect(find.text('第 1 版'), findsOneWidget);
       // 回复按格式排，不露出标记。

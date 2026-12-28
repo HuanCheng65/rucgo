@@ -18,6 +18,7 @@ import 'dart:io';
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -668,6 +669,40 @@ String miniText(MiniNode n, [String prop = 'text']) =>
 
 const _tabular = [FontFeature.tabularFigures()];
 
+/// 换了图标（播放变成暂停）：在原处交替。
+Widget _swapIcon(Icon icon) =>
+    RucSwitcher(fast: true, scale: true, glass: true, alignment: Alignment.center, child: icon);
+
+/// 一个值：带数字的变了滚过去，别的（「晴」变成「多云」）交替。
+class MiniValueText extends StatelessWidget {
+  const MiniValueText(this.text, {super.key, this.style, this.suffix, this.suffixStyle});
+
+  final String text;
+  final TextStyle? style;
+
+  /// 紧跟在后面的单位。
+  final String? suffix;
+  final TextStyle? suffixStyle;
+
+  static final _digit = RegExp(r'\d');
+
+  @override
+  Widget build(BuildContext context) => RucSwitcher(
+        fast: true,
+        glass: true,
+        alignment: Alignment.centerLeft,
+        child: _digit.hasMatch(text)
+            ? RucNumberText(text, key: const ValueKey(true), style: style, suffix: suffix, suffixStyle: suffixStyle)
+            : Text.rich(
+                TextSpan(children: [
+                  TextSpan(text: text, style: style),
+                  if (suffix case final s?) TextSpan(text: s, style: suffixStyle),
+                ]),
+                key: ValueKey(text),
+              ),
+      );
+}
+
 // ---- 节点 ----
 
 /// 只有一个孩子就直接用它，几个就竖着排。
@@ -711,7 +746,18 @@ class _NodeView extends StatelessWidget {
         final value = n.str('value');
         final valueText = value == null
             ? null
-            : Text(value, style: t.body.copyWith(color: miniColor(c, n.str('valueTone')) ?? c.textSecondary));
+            // 值变了交替。长列表里一行滚出去、换成别的一行时标题跟着换，那不是变化，不交替。
+            : RucSwitcher(
+                key: ValueKey(n.str('title')),
+                fast: true,
+                glass: true,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  value,
+                  key: ValueKey(value),
+                  style: t.body.copyWith(color: miniColor(c, n.str('valueTone')) ?? c.textSecondary),
+                ),
+              );
         // 给了 selected（真或假）就是可选的一行：行尾一个勾选圈，同 Checklist。
         final selectable = n.props.containsKey('selected');
         final selected = n.flag('selected');
@@ -730,16 +776,7 @@ class _NodeView extends StatelessWidget {
                   children: [
                     ?statusTag,
                     ?valueText,
-                    if (selectable)
-                      RucSwitcher(
-                        fast: true,
-                        child: Icon(
-                          selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                          key: ValueKey(selected),
-                          size: 22,
-                          color: selected ? c.textPrimary : c.textTertiary,
-                        ),
-                      ),
+                    if (selectable) RucTick(on: selected),
                   ],
                 ),
           onTap: r.tap(n),
@@ -962,10 +999,13 @@ class _NodeView extends StatelessWidget {
           },
         );
       case 'Icon':
-        return Icon(miniIcon(n.str('name')) ?? Icons.help_outline,
-            size: n.number('size')?.toDouble() ??
-                switch (MiniInk.of(context)?.role) { MiniInkRole.cell => 12, MiniInkRole.meta => 16, _ => 20 },
-            color: MiniInk.of(context)?.tone(c, n.str('tone')) ?? miniColor(c, n.str('tone')) ?? c.textSecondary);
+        return _swapIcon(
+          Icon(miniIcon(n.str('name')) ?? Icons.help_outline,
+              key: ValueKey(n.str('name')),
+              size: n.number('size')?.toDouble() ??
+                  switch (MiniInk.of(context)?.role) { MiniInkRole.cell => 12, MiniInkRole.meta => 16, _ => 20 },
+              color: MiniInk.of(context)?.tone(c, n.str('tone')) ?? miniColor(c, n.str('tone')) ?? c.textSecondary),
+        );
       case 'Image':
         final src = Uri.tryParse(n.str('src') ?? '');
         final radius = miniRadius(n.str('radius'));
@@ -1044,11 +1084,16 @@ class _Section extends StatelessWidget {
             _Reorder(kids: kids, r: r, onMove: move)
           else
             MiniAnimatedColumn(items: kids, build: (k, first, last) => _item(k, first, last, r)),
-          if (n.str('note') case final note?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset + Gap.l, Gap.s, pageInset + Gap.l, 0),
-              child: Text(note, style: t.rowMeta.copyWith(color: c.textTertiary)),
-            ),
+          RucMaybe(
+            child: switch (n.str('note')) {
+              final note? => Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(pageInset + Gap.l, Gap.s, pageInset + Gap.l, 0),
+                  child: Text(note, style: t.rowMeta.copyWith(color: c.textTertiary)),
+                ),
+              null => null,
+            },
+          ),
         ],
       ),
     );
@@ -1113,10 +1158,15 @@ class _ReorderState extends State<_Reorder> {
       padding: EdgeInsets.zero,
       buildDefaultDragHandles: false,
       itemCount: _order.length,
-      proxyDecorator: (child, _, _) => Material(
-        color: Colors.transparent,
-        elevation: 6,
-        borderRadius: BorderRadius.circular(Radii.card),
+      // 拎起来时影子长出来，放下时收掉。
+      proxyDecorator: (child, _, animation) => AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) => Material(
+          color: Colors.transparent,
+          elevation: 6 * Motion.enterCurve.transform(animation.value),
+          borderRadius: BorderRadius.circular(Radii.card),
+          child: child,
+        ),
         child: child,
       ),
       onReorderItem: (from, to) {
@@ -1159,26 +1209,30 @@ class _Stat extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
             children: [
-              RucSwitcher(
-                fast: true,
-                alignment: Alignment.centerLeft,
-                child: Text(n.str('value') ?? '',
-                    key: ValueKey(n.props['value']), style: t.figureL.copyWith(fontFeatures: _tabular)),
-              ),
+              MiniValueText(n.str('value') ?? '', style: t.figureL.copyWith(fontFeatures: _tabular)),
               if (unit != null) ...[
                 const SizedBox(width: Gap.xs),
                 Text(unit, style: t.unit),
               ],
-              if (delta != null && delta != 0) ...[
-                const SizedBox(width: Gap.s),
-                Text(
-                  '${delta > 0 ? '+' : '−'}${_trim(delta.abs())}',
-                  style: t.rowMeta.copyWith(
-                    color: delta > 0 ? c.positive : c.warning,
-                    fontFeatures: _tabular,
-                  ),
-                ),
-              ],
+              RucSwitcher(
+                fast: true,
+                glass: true,
+                alignment: Alignment.centerLeft,
+                child: delta == null || delta == 0
+                    // 空的字，不用空盒子：这一行按基线对齐，放在 Grid 里要量高，没有基线会报错。
+                    ? const Text('')
+                    : Padding(
+                        key: ValueKey(delta),
+                        padding: const EdgeInsets.only(left: Gap.s),
+                        child: Text(
+                          '${delta > 0 ? '+' : '−'}${_trim(delta.abs())}',
+                          style: t.rowMeta.copyWith(
+                            color: delta > 0 ? c.positive : c.warning,
+                            fontFeatures: _tabular,
+                          ),
+                        ),
+                      ),
+              ),
             ],
           ),
           if (caption != null) Text(caption, style: t.rowMeta),
@@ -1203,6 +1257,15 @@ class _Slider extends StatefulWidget {
 
 class _SliderState extends State<_Slider> {
   double? _dragging;
+
+  /// 松手后等 JS 交回新值。等的时候又拖起来就不等了，不然拖到一半被放回旧值。
+  Timer? _answer;
+
+  @override
+  void dispose() {
+    _answer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1246,15 +1309,19 @@ class _SliderState extends State<_Slider> {
               min: min,
               max: max,
               divisions: step > 0 ? math.max(1, ((max - min) / step).round()) : null,
-              onChanged: onChange == null ? null : (v) => setState(() => _dragging = v),
+              onChanged: onChange == null
+                  ? null
+                  : (v) {
+                      _answer?.cancel();
+                      setState(() => _dragging = v);
+                    },
               onChangeEnd: onChange == null
                   ? null
                   : (v) {
                       onChange(step >= 1 ? v.round() : v);
                       // JS 交回新值之前先停在松手的位置，不跳回旧值。
-                      Future<void>.delayed(const Duration(milliseconds: 300), () {
-                        if (mounted) setState(() => _dragging = null);
-                      });
+                      _answer?.cancel();
+                      _answer = Timer(const Duration(milliseconds: 300), () => setState(() => _dragging = null));
                     },
             ),
           ),
@@ -1341,8 +1408,8 @@ class _Progress extends StatelessWidget {
           Row(
             children: [
               Expanded(child: Text(label ?? '', style: t.rowTitle)),
-              Text('${fmt(value)} / ${fmt(max)}',
-                  style: t.rowMeta.copyWith(fontFeatures: _tabular)),
+              RucNumberText('${fmt(value)} / ${fmt(max)}',
+                  value: value, style: t.rowMeta.copyWith(fontFeatures: _tabular)),
             ],
           ),
           ClipRRect(
@@ -1402,19 +1469,18 @@ class _Checklist extends StatelessWidget {
               child: Row(
                 spacing: Gap.m,
                 children: [
-                  RucSwitcher(
-                    fast: true,
-                    child: Icon(
-                      done.contains(v) ? Icons.check_circle : Icons.radio_button_unchecked,
-                      key: ValueKey(done.contains(v)),
-                      size: 22,
-                      color: done.contains(v) ? c.textPrimary : c.textTertiary,
-                    ),
-                  ),
+                  RucTick(on: done.contains(v)),
                   Expanded(
-                    child: Text(
-                      label,
-                      style: t.rowTitle.copyWith(color: done.contains(v) ? c.textTertiary : null),
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: done.contains(v) ? 1 : 0),
+                      duration: Motion.press,
+                      curve: Motion.pressCurve,
+                      builder: (context, at, _) => Text(
+                        label,
+                        style: t.rowTitle.copyWith(
+                          color: Color.lerp(t.rowTitle.color ?? c.textPrimary, c.textTertiary, at),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1478,16 +1544,14 @@ class _Chart extends StatelessWidget {
     final label = DefaultTextStyle.of(context).style.merge(t.rowMeta).copyWith(fontFeatures: _tabular);
     final chart = SizedBox(
       height: n.number('height')?.toDouble() ?? 160,
-      child: CustomPaint(
-        painter: _ChartPainter(
-          labels: labels,
-          series: series,
-          marks: marks,
-          line: n.str('kind') == 'line',
-          muted: c.surfaceMuted,
-          // CustomPaint 里的字不继承 DefaultTextStyle，字体要自己并进来。
-          label: label,
-        ),
+      child: _ChartBody(
+        labels: labels,
+        series: series,
+        marks: marks,
+        line: n.str('kind') == 'line',
+        muted: c.surfaceMuted,
+        // CustomPaint 里的字不继承 DefaultTextStyle，字体要自己并进来。
+        label: label,
       ),
     );
     final legend = series.length > 1 && series.any((s) => s.name.isNotEmpty);
@@ -1515,8 +1579,10 @@ class _Chart extends StatelessWidget {
   }
 }
 
-class _ChartPainter extends CustomPainter {
-  _ChartPainter({
+/// 换了数据：还是那几个标签、那几组，柱子、折线从此刻的样子长到新的高度；标签都换了（翻到
+/// 另一周）就整张交替，拿两组不相干的数对着变形只会看错。
+class _ChartBody extends StatefulWidget {
+  const _ChartBody({
     required this.labels,
     required this.series,
     required this.marks,
@@ -1533,8 +1599,142 @@ class _ChartPainter extends CustomPainter {
   final TextStyle label;
 
   @override
+  State<_ChartBody> createState() => _ChartBodyState();
+}
+
+class _ChartBodyState extends State<_ChartBody> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter, value: 1);
+
+  /// 从这一刻的样子出发。
+  late List<List<double?>> _from = [for (final s in widget.series) s.values];
+  late List<double> _fromMarks = [for (final m in widget.marks) m.y];
+
+  /// 换了一张：图的 key 跟着换。
+  int _sheet = 0;
+
+  @override
+  void didUpdateWidget(_ChartBody old) {
+    super.didUpdateWidget(old);
+    if (!_alike(old)) {
+      _sheet++;
+      _land();
+      return;
+    }
+    if (_same(old)) return;
+    if (Motion.reduced(context)) return _land();
+    final t = Motion.enterCurve.transform(_controller.value);
+    _from = [for (final (i, s) in old.series.indexed) _mix(_from[i], s.values, t)];
+    _fromMarks = [for (final (i, m) in old.marks.indexed) _fromMarks[i] + (m.y - _fromMarks[i]) * t];
+    _controller.forward(from: 0);
+  }
+
+  void _land() {
+    _from = [for (final s in widget.series) s.values];
+    _fromMarks = [for (final m in widget.marks) m.y];
+    _controller.value = 1;
+  }
+
+  /// 结构一样，只是数不同：哪里缺数也得一样，线才能一段对一段。
+  bool _alike(_ChartBody old) {
+    final a = old.series, b = widget.series;
+    if (old.line != widget.line || a.length != b.length || old.marks.length != widget.marks.length) return false;
+    if (!listEquals(old.labels, widget.labels)) return false;
+    for (var i = 0; i < a.length; i++) {
+      for (var k = 0; k < widget.labels.length; k++) {
+        if ((a[i].values[k] == null) != (b[i].values[k] == null)) return false;
+      }
+    }
+    return true;
+  }
+
+  bool _same(_ChartBody old) {
+    for (final (i, s) in widget.series.indexed) {
+      if (!listEquals(old.series[i].values, s.values)) return false;
+    }
+    for (final (i, m) in widget.marks.indexed) {
+      if (old.marks[i].y != m.y) return false;
+    }
+    return true;
+  }
+
+  static List<double?> _mix(List<double?> a, List<double?> b, double t) => [
+        for (var i = 0; i < b.length; i++)
+          if ((a[i], b[i]) case (final x?, final y?)) x + (y - x) * t else null,
+      ];
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RucSwitcher(
+        glass: true,
+        child: CustomPaint(
+          key: ValueKey(_sheet),
+          painter: _ChartPainter(
+            turn: _controller,
+            from: _from,
+            fromMarks: _fromMarks,
+            labels: widget.labels,
+            to: widget.series,
+            toMarks: widget.marks,
+            line: widget.line,
+            muted: widget.muted,
+            label: widget.label,
+          ),
+        ),
+      );
+}
+
+class _ChartPainter extends CustomPainter {
+  _ChartPainter({
+    required this.turn,
+    required this.from,
+    required this.fromMarks,
+    required this.labels,
+    required this.to,
+    required this.toMarks,
+    required this.line,
+    required this.muted,
+    required this.label,
+  }) : super(repaint: turn);
+
+  /// 从 [from] 变到 [to]，走到哪了。
+  final Animation<double> turn;
+  final List<List<double?>> from;
+  final List<double> fromMarks;
+
+  final List<String> labels;
+  final List<_Series> to;
+  final List<_Mark> toMarks;
+  final bool line;
+  final Color muted;
+  final TextStyle label;
+
+  /// 横轴的字动的时候不变，排一次就够。
+  late final _labels = [
+    for (final l in labels)
+      TextPainter(text: TextSpan(text: l, style: label), textDirection: TextDirection.ltr, maxLines: 1)..layout(),
+  ];
+
+  @override
   void paint(Canvas canvas, Size size) {
     if (labels.isEmpty) return;
+    final t = Motion.enterCurve.transform(turn.value);
+    final series = t >= 1
+        ? to
+        : [
+            for (final (i, s) in to.indexed)
+              (name: s.name, color: s.color, values: _ChartBodyState._mix(from[i], s.values, t)),
+          ];
+    final marks = t >= 1
+        ? toMarks
+        : [
+            for (final (i, m) in toMarks.indexed)
+              (y: fromMarks[i] + (m.y - fromMarks[i]) * t, label: m.label, color: m.color),
+          ];
     const labelHeight = 20.0;
     final h = size.height - labelHeight;
     final all = [
@@ -1550,10 +1750,7 @@ class _ChartPainter extends CustomPainter {
     final slot = size.width / labels.length;
 
     // 横轴的字只占一行：放不下时隔几个写一个，从最后一个往前数（最近的那个总在）。
-    final painters = [
-      for (final l in labels)
-        TextPainter(text: TextSpan(text: l, style: label), textDirection: TextDirection.ltr, maxLines: 1)..layout(),
-    ];
+    final painters = _labels;
     final widest = painters.map((p) => p.width).reduce(math.max) + 6;
     final step = math.max(1, (widest / slot).ceil());
     for (var i = 0; i < labels.length; i++) {
@@ -1630,19 +1827,12 @@ class _ChartPainter extends CustomPainter {
   bool shouldRepaint(_ChartPainter old) =>
       old.line != line ||
       old.label != label ||
-      !_listEquals(old.labels, labels) ||
-      old.series.length != series.length ||
-      [for (var i = 0; i < series.length; i++) old.series[i].color != series[i].color || !_listEquals(old.series[i].values, series[i].values)]
+      old.muted != muted ||
+      !listEquals(old.labels, labels) ||
+      old.to.length != to.length ||
+      [for (var i = 0; i < to.length; i++) old.to[i].color != to[i].color || !listEquals(old.to[i].values, to[i].values)]
           .any((x) => x) ||
-      !_listEquals(old.marks, marks);
-
-  static bool _listEquals<T>(List<T> a, List<T> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+      !listEquals(old.toMarks, toMarks);
 }
 
 class _Badge extends StatelessWidget {
@@ -1847,10 +2037,13 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
                 Expanded(child: input),
                 if (secret)
                   IconButton(
-                    icon: Icon(
-                      _revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      size: 20,
-                      color: c.textSecondary,
+                    icon: _swapIcon(
+                      Icon(
+                        _revealed ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        key: ValueKey(_revealed),
+                        size: 20,
+                        color: c.textSecondary,
+                      ),
                     ),
                     tooltip: _revealed ? '隐藏' : '显示',
                     onPressed: () => setState(() => _revealed = !_revealed),
@@ -1868,12 +2061,14 @@ class _InputFieldState extends State<_InputField> with _SyncedText<_InputField> 
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           body,
-          RucExpand(
-            open: error != null,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(bottom: Gap.m),
-              child: Text(error ?? '', style: t.rowMeta.copyWith(color: c.warning)),
-            ),
+          RucMaybe(
+            child: error == null
+                ? null
+                : Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.only(bottom: Gap.m),
+                    child: Text(error, style: t.rowMeta.copyWith(color: c.warning)),
+                  ),
           ),
         ],
       ),
@@ -1989,7 +2184,14 @@ class _IconButton extends StatelessWidget {
             onTap: onTap,
             child: SizedBox.square(
               dimension: 40,
-              child: Icon(miniIcon(n.str('icon')) ?? Icons.circle_outlined, size: 20, color: c.textPrimary),
+              child: _swapIcon(
+                Icon(
+                  miniIcon(n.str('icon')) ?? Icons.circle_outlined,
+                  key: ValueKey(n.str('icon')),
+                  size: 20,
+                  color: c.textPrimary,
+                ),
+              ),
             ),
           ),
         ),
@@ -2414,7 +2616,21 @@ class _MediaImageState extends State<_MediaImage> {
 
   @override
   Widget build(BuildContext context) => switch (_file) {
-        final f? => Image.file(f, height: widget.height, width: double.infinity, fit: BoxFit.cover),
+        final f? => Image.file(
+            f,
+            height: widget.height,
+            width: double.infinity,
+            fit: BoxFit.cover,
+            // 要等的才淡入，内存里现成的直接画。
+            frameBuilder: (context, child, frame, synchronous) => synchronous
+                ? child
+                : AnimatedOpacity(
+                    opacity: frame == null ? 0 : 1,
+                    duration: Motion.enter,
+                    curve: Motion.enterCurve,
+                    child: child,
+                  ),
+          ),
         null => SizedBox(height: widget.height),
       };
 }

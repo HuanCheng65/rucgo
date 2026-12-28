@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../design/motion.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../plugins/switches.dart';
@@ -43,32 +44,71 @@ class ManagePage extends ConsumerWidget {
     return Scaffold(
       body: ListenableBuilder(
         listenable: _manageChanges,
-        builder: (context, _) => RucPage(
-          title: title,
-          largeTitle: largeTitle,
-          header: header,
-          padding: const EdgeInsets.only(bottom: Gap.xxl),
-          children: manifests.showsValue
-              ? builder(context, manifests.requireValue)
-              : [
-                  RucAsync(
-                    value: manifests,
-                    onRetry: () => ref.invalidate(miniAppManifestsProvider),
-                    data: (_) => const SizedBox.shrink(),
-                  ),
-                ],
+        builder: (context, _) => _Arrive(
+          ready: manifests.showsValue,
+          builder: (context, arrive) => RucPage(
+            title: title,
+            largeTitle: largeTitle,
+            header: header,
+            padding: const EdgeInsets.only(bottom: Gap.xxl),
+            children: manifests.showsValue
+                ? [for (final w in builder(context, manifests.requireValue)) FadeTransition(opacity: arrive, child: w)]
+                : [
+                    RucAsync(
+                      value: manifests,
+                      onRetry: () => ref.invalidate(miniAppManifestsProvider),
+                      data: (_) => const SizedBox.shrink(),
+                    ),
+                  ],
+          ),
         ),
       ),
     );
   }
 }
 
+/// 内容读好了：各组一起淡入。各组仍是列表里各自的一项、按需建，所以不拿 RucSwitcher 整个包住。
+/// 一打开就有的直接显示。
+class _Arrive extends StatefulWidget {
+  const _Arrive({required this.ready, required this.builder});
+
+  final bool ready;
+  final Widget Function(BuildContext context, Animation<double> arrive) builder;
+
+  @override
+  State<_Arrive> createState() => _ArriveState();
+}
+
+class _ArriveState extends State<_Arrive> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter, value: widget.ready ? 1 : 0);
+  late final _opacity = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+
+  @override
+  void didUpdateWidget(_Arrive old) {
+    super.didUpdateWidget(old);
+    if (widget.ready == old.ready) return;
+    widget.ready ? _controller.forward(from: 0) : _controller.value = 0;
+  }
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _opacity);
+}
+
 void pushManage(BuildContext context, Widget page) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
 /// 停用的图标变淡。
-Widget manageIcon(MiniAppManifest app, double size, {bool faded = true}) => Opacity(
+Widget manageIcon(MiniAppManifest app, double size, {bool faded = true}) => AnimatedOpacity(
   opacity: faded && !PluginSwitches.isOn(app.caller) ? 0.45 : 1,
+  duration: Motion.press,
+  curve: Motion.pressCurve,
   child: MiniAppIcon(id: app.id, icon: app.iconName, size: size),
 );
 

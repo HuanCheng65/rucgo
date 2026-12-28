@@ -15,6 +15,7 @@ import '../design/tokens.dart';
 import 'engine.dart';
 import 'pages.dart';
 import 'render.dart';
+import 'tree.dart';
 
 class MiniAppView extends StatefulWidget {
   const MiniAppView({
@@ -271,13 +272,30 @@ class _MiniAppViewState extends State<MiniAppView> {
     final host = _host;
     final root = host?.rootOf(_surface);
     final error = host?.error;
+    // 还没画出来、画出来了、出错：原处交替，不硬切。
     if (widget.original case final original?) {
-      if (_failed || error != null) return original;
-      if (!_drawn) return ColoredBox(color: context.colors.background);
-      return _OriginalScope(original: original, child: _renderer.page(root!));
+      final failed = _failed || error != null;
+      return RucSwitcher(
+        glass: true,
+        child: KeyedSubtree(
+          // 出错换回原来的页面时不交替：应用那一页里可能就画着它，同一页不能同时在两处。
+          key: ValueKey(failed || _drawn),
+          child: failed
+              ? original
+              : _drawn
+              ? _OriginalScope(original: original, child: _renderer.page(root!))
+              : ColoredBox(color: context.colors.background),
+        ),
+      );
     }
+    final (kind, page) = _page(context, root, error);
+    return RucSwitcher(glass: true, child: KeyedSubtree(key: ValueKey(kind), child: page));
+  }
+
+  /// 应用自己的一页，与它是哪一种。
+  (String, Widget) _page(BuildContext context, MiniNode? root, String? error) {
     if (error != null) {
-      return Scaffold(
+      return ('error', Scaffold(
         body: RucPage(
           title: widget.title,
           actions: widget.menu,
@@ -296,15 +314,15 @@ class _MiniAppViewState extends State<MiniAppView> {
             ),
           ],
         ),
-      );
+      ));
     }
     // 应用还在读存储（根组件挂起）时，根是 Empty。
     if (root == null || root.type == 'Empty') {
-      return Scaffold(
+      return ('loading', Scaffold(
         body: RucPage(title: widget.title, children: [RucMessage.loading()]),
-      );
+      ));
     }
-    return Scaffold(body: _renderer.page(root, extra: widget.menu, banner: widget.banner));
+    return (_drawn ? 'page' : 'empty', Scaffold(body: _renderer.page(root, extra: widget.menu, banner: widget.banner)));
   }
 }
 

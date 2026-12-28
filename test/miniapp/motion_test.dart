@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/miniapp/app_view.dart';
 import 'package:rucgo/miniapp/engine.dart';
+import 'package:rucgo/miniapp/gestures.dart';
 import 'package:rucgo/miniapp/motion_values.dart';
 
 final _shots = Platform.environment['MINIAPP_SHOTS'];
@@ -212,6 +214,7 @@ void main() {
         top: r'var Y = { $m: "y", v: 0 }',
       ),
     );
+    await tester.pumpAndSettle();
     await tester.fling(find.byType(Scrollable).first, const Offset(0, -60), 600);
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -221,6 +224,85 @@ void main() {
     await tester.pumpAndSettle();
     await _close(tester);
   });
+
+  testWidgets('左滑的行一直跟手，划过一大半松手做第一个按钮的事', (tester) async {
+    final fired = <int>[];
+    await tester.pumpWidget(MaterialApp(
+      theme: rucTheme(Brightness.light),
+      home: Align(
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: 400,
+          child: MiniSwipeRow(
+            actions: const [MiniSwipeAction(label: '删除', handler: 1), MiniSwipeAction(label: '改', handler: 2)],
+            onAction: fired.add,
+            child: const SizedBox(height: 56, child: Text('行')),
+          ),
+        ),
+      ),
+    ));
+    final x0 = _at(tester, '行').dx;
+    final finger = await tester.startGesture(const Offset(390, 20));
+    await finger.moveBy(const Offset(-30, 0));
+    await tester.pump();
+    final x1 = _at(tester, '行').dx;
+    // 过了两个按钮的宽度也不变沉。
+    for (var i = 0; i < 5; i++) {
+      await finger.moveBy(const Offset(-50, 0));
+    }
+    await tester.pump();
+    expect(_at(tester, '行').dx - x1, moreOrLessEquals(-250, epsilon: .1));
+    expect(x1, lessThanOrEqualTo(x0));
+    await finger.up();
+    expect(fired, [1]);
+    await tester.pumpAndSettle();
+    // 应用没把行拿掉：收回原处。
+    expect(_at(tester, '行').dx, moreOrLessEquals(x0, epsilon: 1));
+  });
+
+  for (final reduced in [false, true]) {
+    testWidgets('图表换数据：${reduced ? '减少动态效果时直接到位' : '半路又变，从此刻接着走'}', (tester) async {
+      await _open(
+        tester,
+        _app(
+          'return h("Page", { title: "" }, h("Chart", { data: [{ label: "一", value: s.v }, { label: "二", value: 100 }] }),'
+          'h("Button", { label: "加", onPress: function () { s.v += 40; } }));',
+          top: 'var s = rucgo.state({ v: 0 })',
+        ),
+        reduced: reduced,
+      );
+      await tester.pumpAndSettle();
+      double shown() {
+        final p = tester
+            .widgetList<CustomPaint>(find.byType(CustomPaint))
+            .map((w) => w.painter)
+            .firstWhere((p) => '${p.runtimeType}' == '_ChartPainter') as dynamic;
+        final t = Motion.enterCurve.transform((p.turn as Animation<double>).value);
+        final from = (p.from as List<List<double?>>)[0][0]!;
+        final to = (p.to[0].values as List<double?>)[0]!;
+        return from + (to - from) * t;
+      }
+
+      expect(shown(), 0);
+      await tester.tap(find.text('加'));
+      await _js(tester);
+      if (reduced) {
+        expect(shown(), 40);
+        await _close(tester);
+        return;
+      }
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = shown();
+      expect(mid, inExclusiveRange(0, 40));
+      await tester.tap(find.text('加'));
+      await _js(tester);
+      expect(shown(), inInclusiveRange(mid - .01, 80));
+      await tester.pumpAndSettle();
+      expect(shown(), 80);
+      expect(tester.binding.hasScheduledFrame, isFalse);
+      await _close(tester);
+    });
+  }
 
   testWidgets('减少动态效果：直接到位，时间不走', (tester) async {
     await _open(

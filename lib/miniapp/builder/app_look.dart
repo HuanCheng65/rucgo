@@ -3,6 +3,8 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../agent/places/saved_places.dart' show placeHueCount;
 import '../../ui/settings/saved_place_page.dart' show placeHue;
@@ -290,21 +292,43 @@ class MiniPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Material(
-      color: c.textPrimary,
-      shape: const StadiumBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: height,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2),
-            child: Center(
-              widthFactor: 1,
-              child: busy
-                  ? SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: c.surface))
-                  : Text(label, style: context.type.button.copyWith(color: c.surface)),
+    final text = Text(label, style: context.type.button.copyWith(color: c.surface));
+    return RucPressScale(
+      scale: 0.97,
+      enabled: onTap != null,
+      child: Material(
+        color: c.textPrimary,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.l + 2),
+              child: Center(
+                widthFactor: 1,
+                // 「添加」变成「更新」：字交替，宽度跟着字走。
+                child: RucResize(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: busy
+                        // 转圈时字还占着宽，钮不缩。
+                        ? Stack(
+                            key: const ValueKey('busy'),
+                            alignment: Alignment.center,
+                            children: [
+                              Visibility.maintain(visible: false, child: ExcludeSemantics(child: text)),
+                              RucSpinner(size: 16, color: c.surface),
+                            ],
+                          )
+                        : KeyedSubtree(key: ValueKey(label), child: text),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

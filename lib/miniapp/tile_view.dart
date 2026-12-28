@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 import '../design/components.dart';
 import '../design/tokens.dart';
 import '../ui/today/tiles/tile_surface.dart';
-import 'render.dart' show miniColor, miniRole;
+import 'render.dart' show MiniValueText, miniColor, miniRole;
 import 'canvas.dart' show MiniRing, miniRingParts, miniRingMax;
 import 'time_text.dart';
 
@@ -161,10 +161,12 @@ class _Node extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.bottomLeft,
-              child: Text.rich(TextSpan(children: [
-                TextSpan(text: n.str('value') ?? '', style: t.figureL.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
-                if (unit != null) TextSpan(text: ' $unit', style: t.unit),
-              ])),
+              child: MiniValueText(
+                n.str('value') ?? '',
+                style: t.figureL.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                suffix: unit == null ? null : ' $unit',
+                suffixStyle: t.unit,
+              ),
             ),
           ],
         );

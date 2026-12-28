@@ -161,32 +161,47 @@ class _UserAppVersionsPageState extends ConsumerState<UserAppVersionsPage> {
         future: _versions,
         builder: (context, snap) => RucPage(
           title: '版本记录',
-          children: switch (snap.data) {
-            null => [
-              if (snap.error case final error?)
-                RucFailure(error: error, onRetry: () => setState(() { _versions = _load(); }))
-              else
-                RucMessage.loading(),
-            ],
-            [] => [const RucMessage(text: '暂无版本记录')],
-            final list => [
-              for (final (i, v) in list.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == list.length - 1,
-                  child: RucListRow(
-                    title: '第 ${v.number} 版',
-                    meta: [if (v.note.isNotEmpty) plainAnswer(v.note), format.format(v.at)].join('\n'),
-                    badge: v.number == _current ? '当前' : null,
-                    trailing: _restoring == v.number
-                        ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                        : null,
-                    onTap: v.number == _current || _restoring != null ? null : () => _restore(v),
+          children: [
+            // 读好了、读不出来、重试：原处交替。
+            RucSwitcher(
+              child: KeyedSubtree(
+                key: ValueKey(snap.data == null ? (snap.hasError ? 'error' : 'loading') : 'data'),
+                child: switch (snap.data) {
+                  null => switch (snap.error) {
+                    final error? => RucFailure(error: error, onRetry: () => setState(() { _versions = _load(); })),
+                    null => RucMessage.loading(),
+                  },
+                  [] => const RucMessage(text: '暂无版本记录'),
+                  final list => Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, v) in list.indexed)
+                        RucGroupedItem(
+                          key: ValueKey(v.number),
+                          first: i == 0,
+                          last: i == list.length - 1,
+                          child: RucListRow(
+                            title: '第 ${v.number} 版',
+                            meta: [if (v.note.isNotEmpty) plainAnswer(v.note), format.format(v.at)].join('\n'),
+                            badge: v.number == _current ? '当前' : null,
+                            // 位置一直留着：转圈出现时说明不重新折行。
+                            trailing: SizedBox.square(
+                              dimension: 18,
+                              child: RucSwitcher(
+                                fast: true,
+                                child: _restoring == v.number ? const RucSpinner() : const SizedBox.shrink(),
+                              ),
+                            ),
+                            onTap: v.number == _current || _restoring != null ? null : () => _restore(v),
+                          ),
+                        ),
+                      const SizedBox(height: Gap.xxl),
+                    ],
                   ),
-                ),
-              const SizedBox(height: Gap.xxl),
-            ],
-          },
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
