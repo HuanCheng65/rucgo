@@ -18,6 +18,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassButton
 import 'package:rucgo/capabilities/campus/mail.dart' show mailKeyProvider;
 import 'package:rucgo/design/floating.dart';
 import 'package:rucgo/miniapp/permissions.dart';
+import 'package:rucgo/design/motion_kit.dart' show RucListEntry;
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
@@ -553,6 +554,46 @@ wrap('mail.item.detail@1', (m, Original) => h('Button', { text: '记下' + m.tit
     await tester.drag(find.text('期末论文提交要求'), const Offset(300, 0));
     await _settle(tester);
     expect(client.marks['ruc/INBOX/10']?.seen, isTrue);
+    await _end(tester);
+  });
+
+  testWidgets('左滑甩出去：一路往外走，空出来的那条收拢，下面的跟上来', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: false));
+    final row = find.text('小组作业分工');
+    double x() => tester.getTopLeft(row).dx;
+    double height() => tester.getSize(find.ancestor(of: row, matching: find.byType(RucListEntry)).first).height;
+    final start = x();
+    final full = height();
+    await tester.fling(row, const Offset(-100, 0), 1500);
+    var last = x();
+    expect(last, lessThan(start));
+    for (var i = 0; i < 30 && height() == full; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(x(), lessThanOrEqualTo(last), reason: '不往回走，也不停住');
+      last = x();
+    }
+    expect(height(), lessThan(full), reason: '收拢时那一行还在');
+    expect(last, lessThan(start - 300), reason: '收拢时停在外面，不闪回来');
+    await _settle(tester);
+    expect(row, findsNothing);
+    await _end(tester);
+  });
+
+  testWidgets('在已删除里左滑先问一句，取消了这一行自己回来', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: false));
+    await tester.drag(find.text('小组作业分工'), const Offset(-200, 0));
+    await _settle(tester, 8000);
+    await tester.tap(find.text('收件箱'));
+    await _settle(tester);
+    await tester.tap(find.text('已删除'));
+    await _settle(tester);
+    final row = find.byType(MailTile).first;
+    final at = tester.getTopLeft(find.descendant(of: row, matching: find.byType(MailAvatar)));
+    await tester.drag(row, const Offset(-200, 0));
+    await _settle(tester);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    expect(tester.getTopLeft(find.descendant(of: row, matching: find.byType(MailAvatar))), at);
     await _end(tester);
   });
 

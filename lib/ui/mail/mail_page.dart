@@ -308,26 +308,35 @@ class _MailPageState extends ConsumerState<MailPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (latest != null && answers.isNotEmpty)
-                    SizedBox(
-                      height: 44,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        clipBehavior: Clip.none,
-                        children: [
-                          for (final a in answers)
-                            Padding(
-                              padding: const EdgeInsets.only(right: Gap.s),
-                              child: MailFloatChip(
-                                label: a,
-                                leading: const Remi(size: 18),
-                                onTap: () => unawaited(replyMail(context, latest, ask: l10n.mailChipAnswer(a))),
+                  // 答复要等信读完才想得出来，晚一步浮出来。
+                  RucSwitcher(
+                    glass: true,
+                    alignment: Alignment.bottomLeft,
+                    child: latest == null || answers.isEmpty
+                        ? const SizedBox(key: ValueKey('none'), width: double.infinity)
+                        : Padding(
+                            key: const ValueKey('answers'),
+                            padding: const EdgeInsets.only(bottom: Gap.s),
+                            child: SizedBox(
+                              height: 44,
+                              child: ListView(
+                                scrollDirection: Axis.horizontal,
+                                clipBehavior: Clip.none,
+                                children: [
+                                  for (final a in answers)
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: Gap.s),
+                                      child: MailFloatChip(
+                                        label: a,
+                                        leading: const Remi(size: 18),
+                                        onTap: () => unawaited(replyMail(context, latest, ask: l10n.mailChipAnswer(a))),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                  if (latest != null && answers.isNotEmpty) const SizedBox(height: Gap.s),
+                          ),
+                  ),
                   SharedMail(
                     mail: mail,
                     builder: (props) => MeasureHeight(

@@ -170,14 +170,16 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: problem != null,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
-                  child: problem == null
-                      ? const SizedBox.shrink()
-                      : Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
-                ),
+              RucMaybe(
+                child: problem == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
+                        ),
+                      ),
               ),
               RucButton(
                 label: _busy ? l10n.mailConnecting : l10n.mailConnect,
@@ -224,22 +226,28 @@ class _MailConnectPageState extends ConsumerState<MailConnectPage> {
                 onDone: () {},
                 action: _other ? TextInputAction.next : TextInputAction.done,
                 onSubmitted: _other ? _imapFocus.requestFocus : _connect,
-                trailing: _code.text.isEmpty
-                    ? RucTextButton(label: l10n.mailPaste, onPressed: _paste)
-                    : IconButton(
-                        tooltip: _showCode ? l10n.mailHideCode : l10n.mailShowCode,
-                        onPressed: () => setState(() => _showCode = !_showCode),
-                        icon: RucSwitcher(
-                          fast: true,
-                          alignment: Alignment.center,
-                          child: Icon(
-                            _showCode ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                            key: ValueKey(_showCode),
-                            size: 20,
-                            color: c.textTertiary,
+                trailing: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.centerRight,
+                  child: _code.text.isEmpty
+                      ? RucTextButton(key: const ValueKey('paste'), label: l10n.mailPaste, onPressed: _paste)
+                      : IconButton(
+                          key: const ValueKey('eye'),
+                          tooltip: _showCode ? l10n.mailHideCode : l10n.mailShowCode,
+                          onPressed: () => setState(() => _showCode = !_showCode),
+                          icon: RucSwitcher(
+                            fast: true,
+                            scale: true,
+                            alignment: Alignment.center,
+                            child: Icon(
+                              _showCode ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                              key: ValueKey(_showCode),
+                              size: 20,
+                              color: c.textTertiary,
+                            ),
                           ),
                         ),
-                      ),
+                ),
               ),
               if (_other) ...[
                 SettingsInputRow(

@@ -181,7 +181,7 @@ class BrowserRoute extends PageRoute<void> {
 /// 收起与回来：整页以浮窗所在的底部中间为原点缩放，同时淡出淡入、四角变圆。
 ///
 /// 减少动态效果时只淡入淡出，不缩放。
-class _PillTransition extends StatelessWidget {
+class _PillTransition extends StatefulWidget {
   const _PillTransition({
     required this.animation,
     required this.reduced,
@@ -193,25 +193,61 @@ class _PillTransition extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final curved = CurvedAnimation(
-      parent: animation,
+  State<_PillTransition> createState() => _PillTransitionState();
+}
+
+class _PillTransitionState extends State<_PillTransition> {
+  late CurvedAnimation _curved;
+  late CurvedAnimation _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  void _bind() {
+    _curved = CurvedAnimation(
+      parent: widget.animation,
       curve: Motion.pageCurve,
       reverseCurve: Motion.backCurve,
     );
-    final fade = CurvedAnimation(
-      parent: animation,
+    _fade = CurvedAnimation(
+      parent: widget.animation,
       curve: const Interval(0, 0.6, curve: Curves.easeOut),
       reverseCurve: const Interval(0.3, 1, curve: Curves.easeIn),
     );
-    if (reduced) return FadeTransition(opacity: fade, child: child);
+  }
+
+  void _unbind() {
+    _curved.dispose();
+    _fade.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_PillTransition old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _unbind();
+    _bind();
+  }
+
+  @override
+  void dispose() {
+    _unbind();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.reduced) return FadeTransition(opacity: _fade, child: widget.child);
     return AnimatedBuilder(
-      animation: curved,
+      animation: _curved,
       builder: (context, child) {
-        final t = curved.value;
+        final t = _curved.value;
         final radius = 40 * (1 - t);
         return FadeTransition(
-          opacity: fade,
+          opacity: _fade,
           child: Transform.scale(
             scale: 0.2 + 0.8 * t,
             alignment: const Alignment(0, 0.82),
@@ -222,7 +258,7 @@ class _PillTransition extends StatelessWidget {
           ),
         );
       },
-      child: child,
+      child: widget.child,
     );
   }
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -248,18 +249,22 @@ class _MailSearchPageState extends ConsumerState<MailSearchPage> {
                 ),
             ]),
           ],
-          if (_error case final error?)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset - Gap.s, 0),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(mailErrorText(l10n, error), style: context.type.body)),
-                    RucTextButton(label: l10n.mailRetry, onPressed: () => unawaited(_search())),
-                  ],
-                ),
-              ),
+          SliverToBoxAdapter(
+            child: RucMaybe(
+              child: switch (_error) {
+                final error? => Padding(
+                    padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset - Gap.s, 0),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(mailErrorText(l10n, error), style: context.type.body)),
+                        RucTextButton(label: l10n.mailRetry, onPressed: () => unawaited(_search())),
+                      ],
+                    ),
+                  ),
+                null => null,
+              },
             ),
+          ),
           if (results.isNotEmpty) ...[
             SliverToBoxAdapter(child: RucSectionLabel(text: l10n.mailFound(results.length), first: true)),
             SliverList.builder(
@@ -296,15 +301,17 @@ class _MailSearchPageState extends ConsumerState<MailSearchPage> {
               ),
           ] else if (!idle)
             SliverToBoxAdapter(
-              child: _busy
-                  ? RucMessage.loading()
-                  : _error == null
-                      ? RucMessage(
-                          icon: Icons.search_off_rounded,
-                          text: l10n.mailNotFound,
-                          detail: more ? l10n.mailSearchMore : null,
-                        )
-                      : const SizedBox.shrink(),
+              child: RucSwitcher(
+                child: _busy
+                    ? KeyedSubtree(key: const ValueKey('busy'), child: RucMessage.loading())
+                    : _error == null
+                        ? RucMessage(
+                            icon: Icons.search_off_rounded,
+                            text: l10n.mailNotFound,
+                            detail: more ? l10n.mailSearchMore : null,
+                          )
+                        : const SizedBox(width: double.infinity),
+              ),
             ),
         ],
       ),

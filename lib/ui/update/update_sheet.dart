@@ -216,18 +216,19 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          RucExpand(
-            open: failure != null,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  failure == null ? '' : updateFailureText(l10n, failure),
-                  style: t.body.copyWith(color: c.brand),
-                ),
-              ),
-            ),
+          RucMaybe(
+            child: failure == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        updateFailureText(l10n, failure),
+                        style: t.body.copyWith(color: c.brand),
+                      ),
+                    ),
+                  ),
           ),
           RucSwitcher(
             fast: true,
@@ -266,32 +267,34 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                 ),
             },
           ),
-          RucExpand(
-            open: downloading || failure != null,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: TextButton(
-                onPressed: downloading ? notifier.cancelDownload : _copyLink,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                  foregroundColor: c.textSecondary,
-                  shape: rucShape(Radii.control),
-                ),
-                child: RucSwitcher(
-                  fast: true,
-                  alignment: Alignment.center,
-                  child: Text(
-                    downloading
-                        ? l10n.updateCancelDownload
-                        : _copied
-                            ? l10n.updateLinkCopied
-                            : l10n.updateCopyLink,
-                    key: ValueKey((downloading, _copied)),
-                    style: t.button.copyWith(color: c.textSecondary),
+          // 下好了收起时还写着「取消下载」，不在收的途中换成别的字。
+          RucMaybe(
+            child: !downloading && failure == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.xs),
+                    child: TextButton(
+                      onPressed: downloading ? notifier.cancelDownload : _copyLink,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                        foregroundColor: c.textSecondary,
+                        shape: rucShape(Radii.control),
+                      ),
+                      child: RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: Text(
+                          downloading
+                              ? l10n.updateCancelDownload
+                              : _copied
+                                  ? l10n.updateLinkCopied
+                                  : l10n.updateCopyLink,
+                          key: ValueKey((downloading, _copied)),
+                          style: t.button.copyWith(color: c.textSecondary),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -373,9 +376,14 @@ class _Progress extends StatelessWidget {
                 ),
               ),
               Center(
-                child: Text(
-                  label,
-                  style: plain ? t.button : t.figureS.copyWith(fontSize: 15),
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    key: ValueKey(plain),
+                    style: plain ? t.button : t.figureS.copyWith(fontSize: 15),
+                  ),
                 ),
               ),
             ],

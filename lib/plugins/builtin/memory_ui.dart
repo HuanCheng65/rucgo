@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/memory.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -153,15 +154,34 @@ class _MemorySheetState extends State<_MemorySheet> {
                         child: Row(
                           children: [
                             Expanded(
-                              child: _deleted.containsKey(e.id)
-                                  ? Text(l10n.assistantMemoryDeleted, style: t.rowTitle.copyWith(color: c.textTertiary))
-                                  : Text(e.text, style: t.rowTitle),
+                              child: RucSwitcher(
+                                resize: true,
+                                alignment: Alignment.centerLeft,
+                                child: _deleted.containsKey(e.id)
+                                    ? Text(
+                                        l10n.assistantMemoryDeleted,
+                                        key: const ValueKey('deleted'),
+                                        style: t.rowTitle.copyWith(color: c.textTertiary),
+                                      )
+                                    : Text(e.text, key: const ValueKey('text'), style: t.rowTitle),
+                              ),
                             ),
                             const SizedBox(width: Gap.s),
-                            if (_deleted.containsKey(e.id))
-                              RucTextButton(label: l10n.actionUndo, onPressed: () => _undo(e))
-                            else
-                              RucTextButton(label: l10n.assistantMemoryDelete, onPressed: () => _delete(e)),
+                            RucSwitcher(
+                              fast: true,
+                              alignment: Alignment.centerRight,
+                              child: _deleted.containsKey(e.id)
+                                  ? RucTextButton(
+                                      key: const ValueKey('undo'),
+                                      label: l10n.actionUndo,
+                                      onPressed: () => _undo(e),
+                                    )
+                                  : RucTextButton(
+                                      key: const ValueKey('delete'),
+                                      label: l10n.assistantMemoryDelete,
+                                      onPressed: () => _delete(e),
+                                    ),
+                            ),
                           ],
                         ),
                       ),

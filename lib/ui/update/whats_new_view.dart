@@ -117,6 +117,10 @@ class _WhatsNewViewState extends State<WhatsNewView> with SingleTickerProviderSt
       } else {
         _c.reverse();
       }
+    } else if (_pages != null && to == _page && _c.status == AnimationStatus.reverse) {
+      // 正往回收又点了同一块：从半路接着放大。
+      setState(() {});
+      _c.forward();
     } else if (_pages == null || _c.status == AnimationStatus.reverse) {
       final width = (_stack.currentContext!.findRenderObject()! as RenderBox).size.width - Gap.m * 2;
       setState(() {
@@ -332,7 +336,7 @@ class _WhatsNewViewState extends State<WhatsNewView> with SingleTickerProviderSt
         if (count > 1)
           Opacity(
             opacity: shown,
-            child: SizedBox(height: _dotsHeight, child: _Dots(count: count, at: _page)),
+            child: SizedBox(height: _dotsHeight, child: _Dots(count: count, pages: _pages!, at: _page)),
           ),
       ],
     );
@@ -532,29 +536,39 @@ class _Section extends StatelessWidget {
       );
 }
 
+/// 页点跟着手走：翻到一半，当前那颗缩回一半、下一颗长出一半，与「今天」叠放的磁贴同一种。
 class _Dots extends StatelessWidget {
-  const _Dots({required this.count, required this.at});
+  const _Dots({required this.count, required this.pages, required this.at});
 
   final int count;
+  final PageController pages;
+
+  /// 翻页还没排版时停在第几页。
   final int at;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          spacing: 10,
-          children: [
-            for (var i = 0; i < count; i++)
-              AnimatedContainer(
-                duration: Motion.of(context, Motion.press),
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: context.colors.textPrimary.withValues(alpha: i == at ? 0.9 : 0.2),
-                ),
-              ),
-          ],
+        child: AnimatedBuilder(
+          animation: pages,
+          builder: (context, _) {
+            final page = pages.hasClients && pages.position.hasContentDimensions ? pages.page! : at.toDouble();
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              spacing: 6,
+              children: [
+                for (var i = 0; i < count; i++)
+                  if ((1 - (page - i).abs()).clamp(0.0, 1.0) case final near)
+                    Container(
+                      width: 6 + 12 * near,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(3),
+                        color: context.colors.textPrimary.withValues(alpha: 0.2 + 0.7 * near),
+                      ),
+                    ),
+              ],
+            );
+          },
         ),
       );
 }

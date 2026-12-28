@@ -116,6 +116,8 @@ class _LeaveState extends State<_Leave> {
     final l10n = L10n.of(context);
     return RucSwitcher(
       fast: true,
+      // 「退订」与「已退订」不一样宽，左边的名字跟着让。
+      resize: true,
       alignment: Alignment.centerRight,
       child: widget.sender.left
           ? SizedBox(
@@ -155,15 +157,19 @@ class _MailSubscriptionsPageState extends ConsumerState<MailSubscriptionsPage> {
         title: l10n.mailSubscriptionsManage,
         onRefresh: () => box.refresh(_place),
         slivers: [
-          if (senders.isEmpty)
-            SliverToBoxAdapter(child: RucMessage(icon: Icons.layers_outlined, text: l10n.mailSubscriptionsEmpty)),
-          SliverList.builder(
-            itemCount: senders.length,
-            itemBuilder: (context, i) => MailGroupItem(
-              key: ValueKey(senders[i].key),
+          SliverToBoxAdapter(
+            child: RucExpand(
+              open: senders.isEmpty,
+              builder: (_) => RucMessage(icon: Icons.layers_outlined, text: l10n.mailSubscriptionsEmpty),
+            ),
+          ),
+          RucSliverChanges(
+            items: senders,
+            idOf: (s) => s.key,
+            builder: (context, s, i, count) => MailGroupItem(
               first: i == 0,
-              last: i == senders.length - 1,
-              child: _SenderRow(sender: senders[i], now: now),
+              last: i == count - 1,
+              child: _SenderRow(sender: s, now: now),
             ),
           ),
           SliverToBoxAdapter(child: MailOlder(place: _place)),
@@ -260,21 +266,23 @@ class _MailOlderState extends ConsumerState<MailOlder> {
 
   @override
   Widget build(BuildContext context) {
-    if (!ref.watch(mailViewProvider(widget.place).select((v) => v.more)) && !_busy) return const SizedBox.shrink();
-    return SizedBox(
-      height: 72,
-      child: Center(
-        child: RucSwitcher(
-          fast: true,
-          alignment: Alignment.center,
-          child: _busy
-              ? const RucSpinner(key: ValueKey('busy'), size: 20)
-              : RucTextButton(
-                  key: const ValueKey('older'),
-                  label: L10n.of(context).mailOlder,
-                  color: context.colors.textSecondary,
-                  onPressed: () => unawaited(_tap()),
-                ),
+    return RucExpand(
+      open: ref.watch(mailViewProvider(widget.place).select((v) => v.more)) || _busy,
+      builder: (context) => SizedBox(
+        height: 72,
+        child: Center(
+          child: RucSwitcher(
+            fast: true,
+            alignment: Alignment.center,
+            child: _busy
+                ? const RucSpinner(key: ValueKey('busy'), size: 20)
+                : RucTextButton(
+                    key: const ValueKey('older'),
+                    label: L10n.of(context).mailOlder,
+                    color: context.colors.textSecondary,
+                    onPressed: () => unawaited(_tap()),
+                  ),
+          ),
         ),
       ),
     );
@@ -360,29 +368,30 @@ class MailSenderPage extends ConsumerWidget {
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.only(top: Gap.xs),
-            sliver: SliverList.builder(
-              itemCount: threads.length,
-              itemBuilder: (context, i) {
-                final t = threads[i];
-                return MailGroupItem(
-                  key: ValueKey(t.key),
-                  first: i == 0,
-                  last: i == threads.length - 1,
-                  child: MailTile(
-                    thread: t,
-                    now: now,
-                    dated: true,
-                    onTap: () => unawaited(MailPage.open(context, t.latest, thread: t)),
-                    onStar: () => unawaited(markMail(context, t.flagged ? t.here : [t.latest], flagged: !t.flagged)),
-                    onDelete: () => unawaited(deleteMail(context, t.here)),
-                    onToggleRead: () => unawaited(markMail(context, t.unread ? t.here : [t.latest], seen: t.unread)),
-                  ),
-                );
-              },
+            sliver: RucSliverChanges(
+              items: threads,
+              idOf: (t) => t.key,
+              builder: (_, t, i, count) => MailGroupItem(
+                first: i == 0,
+                last: i == count - 1,
+                child: MailTile(
+                  thread: t,
+                  now: now,
+                  dated: true,
+                  onTap: () => unawaited(MailPage.open(context, t.latest, thread: t)),
+                  onStar: () => unawaited(markMail(context, t.flagged ? t.here : [t.latest], flagged: !t.flagged)),
+                  onDelete: () => deleteMail(context, t.here),
+                  onToggleRead: () => unawaited(markMail(context, t.unread ? t.here : [t.latest], seen: t.unread)),
+                ),
+              ),
             ),
           ),
-          if (threads.isEmpty)
-            SliverToBoxAdapter(child: RucMessage(icon: Icons.layers_outlined, text: l10n.mailEmpty)),
+          SliverToBoxAdapter(
+            child: RucExpand(
+              open: threads.isEmpty,
+              builder: (_) => RucMessage(icon: Icons.layers_outlined, text: l10n.mailEmpty),
+            ),
+          ),
           SliverToBoxAdapter(child: MailOlder(place: MailPlace(account: sender.latest.account))),
         ],
       ),

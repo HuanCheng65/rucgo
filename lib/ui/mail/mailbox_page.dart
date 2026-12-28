@@ -63,6 +63,11 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
   bool _paging = false;
 
   late final _fade = AnimationController(vsync: this, duration: Motion.enter, value: 1);
+  late final _faded = CurvedAnimation(parent: _fade, curve: Motion.enterCurve);
+
+  /// 最后一次选着东西时的那条动作栏：退出多选时选中的已经清空，收下去的途中还照这个样子画。
+  Widget? _bar;
+
   late final AppLifecycleListener _lifecycle;
   late final _retry = MailRetry(() async {
     final cut = await _box.recover(_place);
@@ -84,6 +89,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
   void dispose() {
     _retry.dispose();
     _lifecycle.dispose();
+    _faded.dispose();
     _fade.dispose();
     super.dispose();
   }
@@ -116,7 +122,8 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
       _place = place;
       _endSelect();
     });
-    if (!Motion.reduced(context)) _fade.forward(from: 0);
+    // 只是淡入，减少动态效果时也留着，硬切会闪一下。
+    _fade.forward(from: 0);
     unawaited(_open());
   }
 
@@ -182,6 +189,10 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
       } else {
         _retry.stop();
       }
+    });
+    // 转着圈等来的内容淡入；手机上就有的一进来就在，不走这里。
+    ref.listen(mailViewProvider(_place).select((v) => v.loaded || v.threads.isNotEmpty), (before, ready) {
+      if (before == false && ready) _fade.forward(from: 0);
     });
     final state = ref.watch(mailboxProvider);
     final view = ref.watch(mailViewProvider(_place));
@@ -324,7 +335,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                           ),
                         ),
                       SliverFadeTransition(
-                        opacity: CurvedAnimation(parent: _fade, curve: Motion.enterCurve),
+                        opacity: _faded,
                         sliver: _list(context, view, sections, now),
                       ),
                       if (_subscriptions) SliverToBoxAdapter(child: MailOlder(place: _place)),
@@ -345,7 +356,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
                     // 收起以后不留在页面上：玻璃一直画着费电，读屏也不该念到。
                     builder: (context, v, child) =>
                         v == 0 ? const SizedBox.shrink() : FractionalTranslation(translation: Offset(0, (1 - v) * 2), child: child),
-                    child: _selectBar(context, view),
+                    child: _selecting ? _bar = _selectBar(context, view) : _bar,
                   ),
                 ),
               ),
@@ -411,23 +422,22 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
 
   Widget _list(BuildContext context, MailView view, List<MailSection> sections, DateTime now) {
     final l10n = L10n.of(context);
-    if (sections.isEmpty) {
+    if (sections.isEmpty && !view.loaded) {
       // 出错的在上面说了，这里不再说没有邮件。
       final failed = ref.watch(mailFailuresProvider(_place)).isNotEmpty;
-      return SliverToBoxAdapter(
-        child: view.loaded
-            ? RucMessage(
-                icon: _subscriptions ? Icons.layers_outlined : Icons.inbox_outlined,
-                text: _subscriptions ? l10n.mailSubscriptionsEmpty : l10n.mailEmpty,
-              )
-            : failed
-                ? const SizedBox.shrink()
-                : RucMessage.loading(),
-      );
+      return SliverToBoxAdapter(child: failed ? const SizedBox.shrink() : RucMessage.loading());
     }
     final waiting = ref.watch(mailPrefsProvider.select((p) => p.waiting));
     final outgoing = _place.role == MailRole.sent || _place.role == MailRole.drafts;
-    final rows = <Widget>[];
+    final rows = <Widget>[
+      // 最后一封删掉以后，它收起的同时这句话出来，所以也是列表里的一行。
+      if (sections.isEmpty)
+        RucMessage(
+          key: const ValueKey('empty'),
+          icon: _subscriptions ? Icons.layers_outlined : Icons.inbox_outlined,
+          text: _subscriptions ? l10n.mailSubscriptionsEmpty : l10n.mailEmpty,
+        ),
+    ];
     void tile(MailThread t, {required bool first, required bool last}) => rows.add(MailGroupItem(
           key: ValueKey(t.key),
           first: first,
@@ -442,7 +452,7 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
             onTap: () => _tap(t),
             onSelect: () => _toggle(t),
             onStar: () => unawaited(_star([t], !t.flagged)),
-            onDelete: () => unawaited(deleteMail(context, t.here)),
+            onDelete: () => deleteMail(context, t.here),
             onToggleRead: outgoing ? null : () => unawaited(markMail(context, t.unread ? t.here : [t.latest], seen: t.unread)),
           ),
         ));
@@ -472,16 +482,19 @@ class _MailboxPageState extends ConsumerState<MailboxPage> with SingleTickerProv
       ));
     }
     // 订阅只是收件箱里的几封，滚到底就接着取会把整个邮箱都取下来，由用户自己点。
-    if (view.more && !_subscriptions) rows.add(_More(key: ValueKey('more ${view.threads.length}'), onShown: _more));
-    return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (context, i) => rows[i],
-        childCount: rows.length,
-        findChildIndexCallback: (key) {
-          final i = rows.indexWhere((r) => r.key == key);
-          return i < 0 ? null : i;
-        },
-      ),
+    if (sections.isNotEmpty && view.more && !_subscriptions) {
+      // 这一行自己不进出，取完一页换个新的再看要不要接着取。
+      rows.add(KeyedSubtree(
+        key: const ValueKey('more'),
+        child: _More(key: ValueKey(view.threads.length), onShown: _more),
+      ));
+    }
+    return RucSliverChanges<Widget>(
+      // 换了文件夹就是另一份列表，整份换掉，不逐条收放。
+      key: ValueKey(_place),
+      items: rows,
+      idOf: (row) => row.key!,
+      builder: (_, row, _, _) => row,
     );
   }
 }
@@ -513,6 +526,7 @@ class _Title extends StatelessWidget {
                     Flexible(
                       child: RucSwitcher(
                         fast: true,
+                        resize: true,
                         alignment: Alignment.centerLeft,
                         child: Text(
                           title,
@@ -527,6 +541,7 @@ class _Title extends StatelessWidget {
                     AnimatedOpacity(
                       opacity: onTap == null ? 0 : 1,
                       duration: Motion.press,
+                      curve: Motion.pressCurve,
                       child: Icon(Icons.expand_more_rounded, size: 26, color: context.colors.textPrimary),
                     ),
                   ],
@@ -683,9 +698,9 @@ class _Notices extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final failures = ref.watch(mailFailuresProvider(place));
-    return RucExpand(
-      open: failures.isNotEmpty,
-      builder: (context) => Padding(
+    if (failures.isEmpty) return const RucMaybe(child: null);
+    return RucMaybe(
+      child: Padding(
         padding: const EdgeInsets.only(bottom: Gap.l),
         child: Column(
           children: [
@@ -770,6 +785,7 @@ class MailBarItem extends StatelessWidget {
     final t = context.type;
     final glyph = RucSwitcher(
       fast: true,
+      scale: true,
       alignment: Alignment.center,
       child: Icon(icon, key: ValueKey(icon), size: stacked ? 22 : 20, color: c.textPrimary),
     );
@@ -784,17 +800,23 @@ class MailBarItem extends StatelessWidget {
           child: AnimatedOpacity(
             opacity: onTap == null ? 0.35 : 1,
             duration: Motion.press,
+            curve: Motion.pressCurve,
             child: stacked
                 ? Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       glyph,
                       const SizedBox(height: 2),
-                      Text(
-                        label,
-                        style: t.badge.copyWith(color: c.textPrimary),
-                        textScaler: TextScaler.noScaling,
-                        maxLines: 1,
+                      RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: Text(
+                          label,
+                          key: ValueKey(label),
+                          style: t.badge.copyWith(color: c.textPrimary),
+                          textScaler: TextScaler.noScaling,
+                          maxLines: 1,
+                        ),
                       ),
                     ],
                   )

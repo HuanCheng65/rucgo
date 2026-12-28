@@ -336,18 +336,24 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                     people: _draft.to,
                     autofocus: _draft.to.isEmpty,
                     onChanged: (all) => _draft.setPeople(to: all),
-                    trailing: _more
-                        ? null
-                        : SizedBox(
-                            height: 48,
-                            child: Center(
-                              child: RucTextButton(
-                                label: l10n.mailCc,
-                                color: c.textSecondary,
-                                onPressed: () => setState(() => _more = true),
+                    trailing: RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: _more
+                          ? const SizedBox(key: ValueKey('more'), height: 48)
+                          : SizedBox(
+                              key: const ValueKey('cc'),
+                              height: 48,
+                              child: Center(
+                                widthFactor: 1,
+                                child: RucTextButton(
+                                  label: l10n.mailCc,
+                                  color: c.textSecondary,
+                                  onPressed: () => setState(() => _more = true),
+                                ),
                               ),
                             ),
-                          ),
+                    ),
                   ),
                   RucExpand(
                     open: _more,
@@ -394,6 +400,7 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                   AnimatedOpacity(
                     opacity: busy ? 0.45 : 1,
                     duration: Motion.enter,
+                    curve: Motion.enterCurve,
                     child: MailMarks(
                       text: _body.text,
                       marks: marks,
@@ -433,21 +440,26 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
                       ),
                     ),
                   ],
-                  if (_draft.files.isNotEmpty) const SizedBox(height: Gap.xl),
-                  for (final f in _draft.files)
-                    Padding(
-                      key: ValueKey(f.path),
-                      padding: const EdgeInsets.only(bottom: Gap.s),
-                      child: MailFileCard(
-                        name: f.name,
-                        size: f.size,
-                        trailing: IconButton(
-                          tooltip: l10n.mailDetach,
-                          icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
-                          onPressed: () => _draft.detach(f),
+                  RucColumnChanges(
+                    children: [
+                      if (_draft.files.isNotEmpty) const SizedBox(key: ValueKey('gap'), height: Gap.xl),
+                      for (final f in _draft.files)
+                        Padding(
+                          // 同一个文件能加两次，不能按路径认。
+                          key: ObjectKey(f),
+                          padding: const EdgeInsets.only(bottom: Gap.s),
+                          child: MailFileCard(
+                            name: f.name,
+                            size: f.size,
+                            trailing: IconButton(
+                              tooltip: l10n.mailDetach,
+                              icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
+                              onPressed: () => _draft.detach(f),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                    ],
+                  ),
                   const SizedBox(height: Gap.l),
                   if (original != null) ...[
                     Divider(height: 0.5, thickness: 0.5, color: c.border),
@@ -540,7 +552,6 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
             : empty
                 ? [if (_draft.original != null && !_draft.forward) l10n.mailChipWrite]
                 : [l10n.mailChipShorter, l10n.mailChipThanks];
-    final speaking = _voice.origin == VoiceOrigin.composer && (_voice.active || _voice.hint != null);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -568,17 +579,24 @@ class _MailComposePageState extends ConsumerState<MailComposePage> with TickerPr
         ),
         ListenableBuilder(
           listenable: _voice,
-          builder: (context, child) => speaking && _voice.active ? const SizedBox(width: double.infinity) : child!,
-          child: chips.isEmpty
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: const EdgeInsets.only(top: Gap.s),
-                  child: Wrap(
-                    spacing: Gap.s,
-                    runSpacing: Gap.s,
-                    children: [for (final s in chips) MailFloatChip(key: ValueKey(s), label: s, onTap: () => unawaited(_revise(s)))],
-                  ),
-                ),
+          builder: (context, _) {
+            final speaking = _voice.origin == VoiceOrigin.composer && _voice.active;
+            return RucSwitcher(
+              glass: true,
+              alignment: Alignment.bottomLeft,
+              child: chips.isEmpty || speaking
+                  ? const SizedBox(key: ValueKey(''), width: double.infinity)
+                  : Padding(
+                      key: ValueKey(chips.join('\n')),
+                      padding: const EdgeInsets.only(top: Gap.s),
+                      child: Wrap(
+                        spacing: Gap.s,
+                        runSpacing: Gap.s,
+                        children: [for (final s in chips) MailFloatChip(key: ValueKey(s), label: s, onTap: () => unawaited(_revise(s)))],
+                      ),
+                    ),
+            );
+          },
         ),
         const SizedBox(height: Gap.s),
         AssistantComposer(
@@ -618,26 +636,27 @@ class _SendPill extends StatelessWidget {
       child: Center(
         widthFactor: 1,
         child: AnimatedOpacity(
-        opacity: onTap == null ? 0.4 : 1,
-        duration: Motion.press,
-        child: RucPressScale(
-          enabled: onTap != null,
-          child: Material(
-            color: c.textPrimary,
-            shape: const StadiumBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              child: SizedBox(
-                height: 44,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
-                  child: Center(widthFactor: 1, child: Text(label, style: context.type.button.copyWith(color: c.surface))),
+          opacity: onTap == null ? 0.4 : 1,
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          child: RucPressScale(
+            enabled: onTap != null,
+            child: Material(
+              color: c.textPrimary,
+              shape: const StadiumBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                child: SizedBox(
+                  height: 44,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.xl),
+                    child: Center(widthFactor: 1, child: Text(label, style: context.type.button.copyWith(color: c.surface))),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
         ),
       ),
     );

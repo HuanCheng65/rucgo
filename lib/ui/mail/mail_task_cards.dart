@@ -47,10 +47,10 @@ class _MailTaskStripState extends ConsumerState<MailTaskStrip> {
     _shown = {for (final v in views) v.task.id};
     final on = ref.watch(mailPrefsProvider.select((p) => p.todo)) ?? false;
     final failed = on && ref.watch(mailTasksProvider.select((t) => t.value?.error)) != null;
-    final open = views.isNotEmpty || failed;
-    return RucExpand(
-      open: open,
-      builder: (context) => Padding(
+    // 最后一件做完时数据已经空了，整条收起的途中还照原来的高度画。
+    if (views.isEmpty && !failed) return const RucMaybe(child: null);
+    return RucMaybe(
+      child: Padding(
         padding: const EdgeInsets.only(bottom: Gap.xl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,16 +82,19 @@ class _MailTaskStripState extends ConsumerState<MailTaskStrip> {
                   ],
                 ),
               ),
-            if (failed)
-              Padding(
-                padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, views.isEmpty ? 0 : Gap.s, pageInset, 0),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(l10n.mailTasksFailed, style: context.type.body)),
-                    RucTextButton(label: l10n.mailRetry, onPressed: widget.onRetry),
-                  ],
-                ),
-              ),
+            RucMaybe(
+              child: !failed
+                  ? null
+                  : Padding(
+                      padding: EdgeInsets.fromLTRB(pageInset + Gap.xs, views.isEmpty ? 0 : Gap.s, pageInset, 0),
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(l10n.mailTasksFailed, style: context.type.body)),
+                          RucTextButton(label: l10n.mailRetry, onPressed: widget.onRetry),
+                        ],
+                      ),
+                    ),
+            ),
           ],
         ),
       ),
@@ -116,7 +119,7 @@ class _Snap extends ScrollPhysics {
     final target = (page * step).clamp(position.minScrollExtent, position.maxScrollExtent);
     if ((target - position.pixels).abs() < 0.5) return null;
     return ScrollSpringSimulation(
-      SpringDescription.withDampingRatio(mass: 1, stiffness: 170, ratio: 1),
+      Motion.spring,
       position.pixels,
       target,
       velocity,
@@ -142,7 +145,9 @@ class _Card extends ConsumerStatefulWidget {
 
 class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixin {
   late final _out = AnimationController(vsync: this, duration: Motion.enter, value: widget.entering ? 1 : 0);
-  late final _widthFactor = ReverseAnimation(CurvedAnimation(parent: _out, curve: Motion.enterCurve));
+  late final _curve = CurvedAnimation(parent: _out, curve: Motion.enterCurve, reverseCurve: Motion.backCurve);
+  late final _widthFactor = ReverseAnimation(_curve);
+  late final _opacity = ReverseAnimation(_curve.drive(CurveTween(curve: const Interval(0, 0.6))));
   bool _busy = false;
 
   @override
@@ -154,6 +159,7 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
 
   @override
   void dispose() {
+    _curve.dispose();
     _out.dispose();
     super.dispose();
   }
@@ -308,7 +314,7 @@ class _CardState extends ConsumerState<_Card> with SingleTickerProviderStateMixi
       ),
     );
     return FadeTransition(
-      opacity: ReverseAnimation(CurvedAnimation(parent: _out, curve: const Interval(0, 0.6))),
+      opacity: _opacity,
       child: AnimatedBuilder(
         animation: _widthFactor,
         builder: (context, child) => ClipRect(
@@ -370,6 +376,7 @@ class MailPill extends StatelessWidget {
                       AnimatedOpacity(
                         opacity: busy ? 0 : 1,
                         duration: Motion.press,
+                        curve: Motion.pressCurve,
                         child: Text(label, style: context.type.button),
                       ),
                       if (busy) const RucDelayedSpinner(size: 16),

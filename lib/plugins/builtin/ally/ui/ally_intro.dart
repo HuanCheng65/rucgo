@@ -79,7 +79,7 @@ class AllyRise extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (wait.isNegative || Motion.reduced(context)) return child;
-    const rise = 420;
+    final rise = Motion.reveal.inMilliseconds;
     final total = wait.inMilliseconds + rise;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),

@@ -37,12 +37,33 @@ class MailPeopleField extends ConsumerStatefulWidget {
   ConsumerState<MailPeopleField> createState() => MailPeopleFieldState();
 }
 
-class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
+/// 一个小块和它的进出：1 是在那里，倒着放是离开。
+class _Chip {
+  _Chip(this.person, this.shown);
+
+  MailPerson person;
+  final AnimationController shown;
+  bool leaving = false;
+}
+
+class MailPeopleFieldState extends ConsumerState<MailPeopleField> with TickerProviderStateMixin {
   final _text = TextEditingController(text: _pad);
   final _focus = FocusNode();
   final _link = LayerLink();
   final _overlay = OverlayPortalController();
   double _width = 300;
+
+  /// 建议那张单子的进出，与它最后列着的几个人：收起的途中照原样画。
+  late final _drop = AnimationController(vsync: this, duration: Motion.press);
+  late final _dropped = CurvedAnimation(parent: _drop, curve: Motion.pressCurve, reverseCurve: Motion.pressCurve.flipped);
+  bool _open = false;
+  List<MailPerson> _hits = const [];
+
+  /// 画着的小块，刚删掉的还在里面收着。
+  late var _chips = [for (final p in widget.people) _Chip(p, _shown(1))];
+
+  AnimationController _shown(double value) =>
+      AnimationController(vsync: this, duration: Motion.enter, reverseDuration: Motion.exit, value: value);
 
   String get pending => _text.text.replaceAll(_pad, '').trim();
 
@@ -50,10 +71,59 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
   void initState() {
     super.initState();
     _focus.addListener(_onFocus);
+    _drop.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && !_open) _overlay.hide();
+    });
+  }
+
+  @override
+  void didUpdateWidget(MailPeopleField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final reduced = Motion.reduced(context);
+    final next = <_Chip>[];
+    final rest = [..._chips];
+    for (final p in widget.people) {
+      final i = rest.indexWhere((x) => x.person.same(p.address));
+      if (i < 0) {
+        next.add(_Chip(p, _shown(0)..forward()));
+        continue;
+      }
+      // 前面剩下的是删掉的，留在原来的位置收起。
+      next.addAll(rest.take(i));
+      final kept = rest[i]..person = p;
+      if (kept.leaving) {
+        kept.leaving = false;
+        kept.shown.forward();
+      }
+      next.add(kept);
+      rest.removeRange(0, i + 1);
+    }
+    next.addAll(rest);
+    final here = {for (final p in widget.people) p.address.toLowerCase()};
+    for (final chip in [...next]) {
+      if (chip.leaving || here.contains(chip.person.address.toLowerCase())) continue;
+      if (reduced) {
+        next.remove(chip);
+        chip.shown.dispose();
+        continue;
+      }
+      chip.leaving = true;
+      chip.shown.reverse().whenCompleteOrCancel(() {
+        if (!mounted || !chip.leaving) return;
+        setState(() => _chips.remove(chip));
+        chip.shown.dispose();
+      });
+    }
+    _chips = next;
   }
 
   @override
   void dispose() {
+    for (final chip in _chips) {
+      chip.shown.dispose();
+    }
+    _dropped.dispose();
+    _drop.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -112,7 +182,15 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
 
   void _sync() {
     final show = _focus.hasFocus && pending.isNotEmpty && _matches.isNotEmpty;
-    if (show != _overlay.isShowing) show ? _overlay.show() : _overlay.hide();
+    if (show) _hits = _matches;
+    if (show == _open) return;
+    _open = show;
+    if (show) {
+      _overlay.show();
+      _drop.forward();
+    } else {
+      _drop.reverse();
+    }
   }
 
   @override
@@ -144,20 +222,22 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
                       onTap: _focus.requestFocus,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: AnimatedSize(
-                          duration: Motion.of(context, Motion.enter),
-                          curve: Motion.enterCurve,
+                        child: RucResize(
                           alignment: Alignment.topLeft,
                           child: Wrap(
-                            spacing: 6,
                             runSpacing: 6,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
-                              for (final p in widget.people)
-                                _PersonChip(
-                                  key: ValueKey(p.address.toLowerCase()),
-                                  person: p,
-                                  onRemove: () => widget.onChanged([for (final x in widget.people) if (!x.same(p.address)) x]),
+                              for (final chip in _chips)
+                                _ChipEntry(
+                                  key: ObjectKey(chip),
+                                  chip: chip,
+                                  child: _PersonChip(
+                                    person: chip.person,
+                                    onRemove: () => widget.onChanged([
+                                      for (final x in widget.people) if (!x.same(chip.person.address)) x,
+                                    ]),
+                                  ),
                                 ),
                               IntrinsicWidth(
                                 child: ConstrainedBox(
@@ -198,6 +278,7 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
   }
 
   Widget _suggestions(BuildContext context) {
+    final reduced = Motion.reduced(context);
     final c = context.colors;
     final t = context.type;
     return CompositedTransformFollower(
@@ -208,12 +289,18 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
         alignment: Alignment.topLeft,
         child: SizedBox(
           width: _width + Gap.l,
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: Motion.of(context, Motion.press),
-            curve: Motion.enterCurve,
-            builder: (context, v, child) =>
-                Opacity(opacity: v, child: Transform.translate(offset: Offset(0, (v - 1) * 6), child: child)),
+          child: AnimatedBuilder(
+            animation: _dropped,
+            builder: (context, child) {
+              final v = _dropped.value;
+              return IgnorePointer(
+                ignoring: !_open,
+                child: Opacity(
+                  opacity: v,
+                  child: Transform.translate(offset: Offset(0, reduced ? 0 : (v - 1) * 6), child: child),
+                ),
+              );
+            },
             child: DecoratedBox(
               decoration: ShapeDecoration(
                 shape: rucShape(Radii.card),
@@ -225,39 +312,43 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
                 clipBehavior: Clip.antiAlias,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: Gap.xs),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final p in _matches)
-                        InkWell(
-                          key: ValueKey(p.address),
-                          canRequestFocus: false,
-                          onTap: () {
-                            _clear();
-                            _add([p]);
-                            _focus.requestFocus();
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
-                            child: Row(
-                              children: [
-                                MailAvatar(person: p, size: 34),
-                                const SizedBox(width: Gap.m),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(p.label, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                      if (p.name.isNotEmpty)
-                                        Text(p.address, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
-                                    ],
+                  // 一边打字一边变长变短，外框快快跟上。
+                  child: RucResize(
+                    fast: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final p in _hits)
+                          InkWell(
+                            key: ValueKey(p.address),
+                            canRequestFocus: false,
+                            onTap: () {
+                              _clear();
+                              _add([p]);
+                              _focus.requestFocus();
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: Gap.m, vertical: Gap.s),
+                              child: Row(
+                                children: [
+                                  MailAvatar(person: p, size: 34),
+                                  const SizedBox(width: Gap.m),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(p.label, style: t.rowTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                        if (p.name.isNotEmpty)
+                                          Text(p.address, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -269,8 +360,60 @@ class MailPeopleFieldState extends ConsumerState<MailPeopleField> {
   }
 }
 
+/// 小块的进出：来的时候从小长出来，走的时候收窄、淡掉，后面的跟上来。右边的间距算在里面，
+/// 一起收掉。
+class _ChipEntry extends StatefulWidget {
+  const _ChipEntry({super.key, required this.chip, required this.child});
+
+  final _Chip chip;
+  final Widget child;
+
+  @override
+  State<_ChipEntry> createState() => _ChipEntryState();
+}
+
+class _ChipEntryState extends State<_ChipEntry> {
+  late final _curve = CurvedAnimation(
+    parent: widget.chip.shown,
+    curve: Motion.enterCurve,
+    reverseCurve: Motion.backCurve,
+  );
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _curve,
+        builder: (context, child) {
+          final t = _curve.value;
+          final leaving = widget.chip.leaving;
+          return IgnorePointer(
+            ignoring: leaving,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: leaving ? t : 1,
+              heightFactor: 1,
+              child: Opacity(
+                opacity: t,
+                child: Transform.scale(
+                  scale: Motion.reduced(context) ? 1 : 0.92 + 0.08 * t,
+                  alignment: Alignment.centerLeft,
+                  child: child,
+                ),
+              ),
+            ),
+          );
+        },
+        child: Padding(padding: const EdgeInsets.only(right: 6), child: widget.child),
+      );
+}
+
 class _PersonChip extends StatelessWidget {
-  const _PersonChip({super.key, required this.person, required this.onRemove});
+  const _PersonChip({required this.person, required this.onRemove});
 
   final MailPerson person;
   final VoidCallback onRemove;

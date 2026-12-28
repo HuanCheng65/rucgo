@@ -13,11 +13,19 @@ import 'browser.dart';
 /// 点它回到浏览器，页面原样还在。× 就在旁边，容易误碰，关掉以后几秒内能撤销。
 ///
 /// 只在应用外壳是最上面一页时出现：压在面板、对话框、二级页上会挡住它们的按钮。
-class BrowserPill extends ConsumerWidget {
+class BrowserPill extends ConsumerStatefulWidget {
   const BrowserPill({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BrowserPill> createState() => _BrowserPillState();
+}
+
+class _BrowserPillState extends ConsumerState<BrowserPill> {
+  /// 最后一次的样子：全部关掉以后标签页已经没了，淡出的途中还照它画。
+  Widget? _pill;
+
+  @override
+  Widget build(BuildContext context) {
     final browser = ref.watch(browserProvider);
     final current = ModalRoute.isCurrentOf(context) ?? true;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -29,7 +37,9 @@ class BrowserPill extends ConsumerWidget {
         return IgnorePointer(
           ignoring: !shown,
           child: AnimatedSlide(
-            offset: shown ? Offset.zero : const Offset(0, 0.4),
+            offset: shown || Motion.reduced(context)
+                ? Offset.zero
+                : const Offset(0, 0.4),
             duration: shown ? Motion.enter : Motion.exit,
             curve: shown ? Motion.enterCurve : Motion.exitCurve,
             child: AnimatedOpacity(
@@ -37,8 +47,8 @@ class BrowserPill extends ConsumerWidget {
               duration: shown ? Motion.enter : Motion.exit,
               curve: shown ? Motion.enterCurve : Motion.exitCurve,
               child: tab == null
-                  ? const SizedBox.shrink()
-                  : _Pill(
+                  ? _pill ?? const SizedBox.shrink()
+                  : _pill = _Pill(
                       title: tab.title,
                       host: tab.url.host,
                       count: browser.tabs.length,
@@ -96,56 +106,58 @@ class _Pill extends StatelessWidget {
               shape: const LiquidRoundedSuperellipse(borderRadius: _height / 2),
               child: Padding(
                 padding: const EdgeInsets.only(left: Gap.l, right: Gap.xs),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.type.rowTitle,
-                        ),
-                        Text(
-                          host,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.type.rowMeta,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: Gap.m),
-                  if (count > 1)
-                    RucSwitcher(
-                      fast: true,
-                      alignment: Alignment.center,
-                      child: Text(
-                        l10n.webTabCount(count),
-                        key: ValueKey(count),
-                        style: context.type.rowMeta,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.type.rowTitle,
+                          ),
+                          Text(
+                            host,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.type.rowMeta,
+                          ),
+                        ],
                       ),
                     ),
-                  IconButton(
-                    tooltip: l10n.webCloseAllTabs,
-                    onPressed: onCloseAll,
-                    icon: Icon(
-                      Icons.close_rounded,
-                      size: 20,
-                      color: c.textSecondary,
+                    const SizedBox(width: Gap.m),
+                    RucSwitcher(
+                      fast: true,
+                      resize: true,
+                      alignment: Alignment.center,
+                      child: count > 1
+                          ? Text(
+                              l10n.webTabCount(count),
+                              key: ValueKey(count),
+                              style: context.type.rowMeta,
+                            )
+                          : const SizedBox.shrink(),
                     ),
-                  ),
-                ],
+                    IconButton(
+                      tooltip: l10n.webCloseAllTabs,
+                      onPressed: onCloseAll,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 20,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 }

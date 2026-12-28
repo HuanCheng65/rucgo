@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design/components.dart';
+import '../../../../design/motion.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
 import '../../../../design/tokens.dart';
@@ -224,7 +225,8 @@ class _Progress extends StatelessWidget {
         children: [
           for (var i = 0; i < of; i++)
             AnimatedContainer(
-              duration: const Duration(milliseconds: 240),
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
               width: 20,
               height: 4,
               margin: const EdgeInsets.only(right: 6),

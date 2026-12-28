@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 
 import '../../../../design/components.dart';
 import '../../../../design/menu.dart';
-import '../../../../design/motion.dart';
 import '../../../../design/motion_kit.dart';
 import '../../../../design/theme.dart';
 import '../../../../design/tokens.dart';
@@ -62,27 +61,35 @@ class _NoticePickerState extends State<NoticePicker> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final units = [...widget.first, if (_all) ...widget.others];
+    final count = widget.first.length + (_all ? widget.others.length : 0);
+    Widget row(int i, NoticeUnit unit) => RucGroupedItem(
+      first: i == 0,
+      last: i == count - 1,
+      child: Semantics(
+        checked: widget.selected(unit),
+        child: SettingsTile(
+          title: unit.name,
+          trailing: RucTick(on: widget.selected(unit), size: 24),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            widget.onToggle(unit);
+          },
+        ),
+      ),
+    );
     return Column(
       children: [
-        for (final (i, unit) in units.indexed)
-          RucGroupedItem(
-            first: i == 0,
-            last: i == units.length - 1,
-            child: Semantics(
-              checked: widget.selected(unit),
-              child: SettingsTile(
-                title: unit.name,
-                trailing: _Check(on: widget.selected(unit)),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onToggle(unit);
-                },
-              ),
-            ),
+        for (final (i, unit) in widget.first.indexed) row(i, unit),
+        RucExpand(
+          open: _all,
+          builder: (_) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [for (final (i, unit) in widget.others.indexed) row(widget.first.length + i, unit)],
           ),
-        if (!_all && widget.others.isNotEmpty)
-          SettingsGroup(
+        ),
+        RucExpand(
+          open: !_all && widget.others.isNotEmpty,
+          builder: (_) => SettingsGroup(
             children: [
               SettingsTile(
                 title: l10n.allyMoreSources,
@@ -91,29 +98,8 @@ class _NoticePickerState extends State<NoticePicker> {
               ),
             ],
           ),
+        ),
       ],
-    );
-  }
-}
-
-class _Check extends StatelessWidget {
-  const _Check({required this.on});
-
-  final bool on;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return AnimatedContainer(
-      duration: Motion.of(context, Motion.press),
-      width: 24,
-      height: 24,
-      decoration: BoxDecoration(
-        color: on ? c.textPrimary : c.textPrimary.withValues(alpha: 0),
-        shape: BoxShape.circle,
-        border: Border.all(color: on ? c.textPrimary : c.textTertiary, width: 1.5),
-      ),
-      child: on ? Icon(Icons.check_rounded, size: 16, color: c.surface) : null,
     );
   }
 }
@@ -174,61 +160,20 @@ class LevelCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title) ...[Text(l10n.allyLevel, style: t.rowTitle), const SizedBox(height: Gap.m)],
-          Container(
-            height: 48,
-            padding: const EdgeInsets.all(Gap.xs),
-            decoration: ShapeDecoration(color: c.surfaceMuted, shape: const StadiumBorder()),
-            child: Stack(
-              children: [
-                AnimatedAlign(
-                  alignment: Alignment(level.index - 1.0, 0),
-                  duration: Motion.of(context, Motion.enter),
-                  curve: Motion.enterCurve,
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / 3,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(
-                        // 深色下卡片比槽还深，选中的那块往亮处走才看得出是浮起来的。
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? Color.lerp(c.surfaceMuted, c.textPrimary, 0.18)
-                            : c.surface,
-                        shape: const StadiumBorder(),
-                      ),
-                    ),
-                  ),
-                ),
-                Row(
-                  children: [
-                    for (final v in ProactiveLevel.values)
-                      Expanded(
-                        child: Semantics(
-                          button: true,
-                          selected: v == level,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (v == level) return;
-                              HapticFeedback.selectionClick();
-                              onChanged(v);
-                            },
-                            child: Center(
-                              child: Text(
-                                names[v.index],
-                                style: v == level ? t.button : t.rowTitle.copyWith(color: c.textSecondary),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+          RucSegmented(
+            expanded: true,
+            onSurface: true,
+            labels: names,
+            selected: level.index,
+            onChanged: (i) {
+              if (i != level.index) onChanged(ProactiveLevel.values[i]);
+            },
           ),
           const SizedBox(height: Gap.m),
           RucSwitcher(
             fast: true,
+            resize: true,
+            alignment: Alignment.topLeft,
             child: Text(note, key: ValueKey(level), style: t.rowMeta.copyWith(color: c.textSecondary)),
           ),
         ],
@@ -276,7 +221,11 @@ class QuietTile extends StatelessWidget {
                 heightFactor: 1,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.s),
-                  child: Text('$value:00', style: t.button),
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: Text('$value:00', key: ValueKey(value), style: t.button),
+                  ),
                 ),
               ),
             ),

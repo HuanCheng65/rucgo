@@ -22,8 +22,10 @@ class BrowserToolbar extends StatelessWidget {
     required this.tabCount,
     required this.onBack,
     required this.onTabs,
+    required this.onSwipeStart,
     required this.onSwipeUpdate,
     required this.onSwipeEnd,
+    required this.onDragStart,
     required this.onDragUpdate,
     required this.onDragEnd,
     required this.menu,
@@ -33,8 +35,10 @@ class BrowserToolbar extends StatelessWidget {
   final int tabCount;
   final VoidCallback onBack;
   final VoidCallback onTabs;
+  final VoidCallback onSwipeStart;
   final ValueChanged<double> onSwipeUpdate;
   final ValueChanged<double> onSwipeEnd;
+  final VoidCallback onDragStart;
   final ValueChanged<double> onDragUpdate;
   final ValueChanged<double> onDragEnd;
 
@@ -78,9 +82,11 @@ class BrowserToolbar extends StatelessWidget {
             const SizedBox(width: Gap.s),
             Expanded(
               child: GestureDetector(
+                onHorizontalDragStart: (_) => onSwipeStart(),
                 onHorizontalDragUpdate: (d) => onSwipeUpdate(d.delta.dx),
                 onHorizontalDragEnd: (d) =>
                     onSwipeEnd(d.velocity.pixelsPerSecond.dx),
+                onVerticalDragStart: (_) => onDragStart(),
                 onVerticalDragUpdate: (d) => onDragUpdate(d.delta.dy),
                 onVerticalDragEnd: (d) =>
                     onDragEnd(d.velocity.pixelsPerSecond.dy),
@@ -212,11 +218,14 @@ class _Address extends StatelessWidget {
         children: [
           AnimatedOpacity(
             opacity: loading ? 1 : 0,
-            duration: loading ? Motion.press : Motion.exit,
-            curve: loading ? Motion.pressCurve : Motion.exitCurve,
+            // 读完时先铺满，再淡掉：一起动的话还没到头就看不见了。
+            duration: loading ? Motion.press : Motion.page,
+            curve: loading
+                ? Motion.pressCurve
+                : const Interval(0.5, 1, curve: Motion.exitCurve),
             child: TweenAnimationBuilder<double>(
-              // 每次新开始加载换一个 key，进度从零重新走，不从上一次的满格往回缩。
-              key: ValueKey(tab.loads),
+              // 每次新开始加载、换了标签页都换一个 key，进度从零重新走，不从上一次的满格往回缩。
+              key: ValueKey((tab.id, tab.loads)),
               tween: Tween(begin: 0, end: tab.progress),
               duration: Motion.of(context, Motion.page),
               curve: Motion.enterCurve,
@@ -233,12 +242,17 @@ class _Address extends StatelessWidget {
             children: [
               const SizedBox(width: 40),
               Expanded(
-                child: Text(
-                  _display(tab.url),
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.type.rowTitle,
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: Text(
+                    _display(tab.url),
+                    key: ValueKey(_display(tab.url)),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.type.rowTitle,
+                  ),
                 ),
               ),
               SizedBox(
@@ -347,13 +361,22 @@ class _FindBarState extends State<FindBar> {
                       ]),
                       builder: (context, _) {
                         final (current, total) = widget.tab.findResult.value;
-                        if (_text.text.isEmpty) return const SizedBox.shrink();
-                        return Text(
-                          l10n.webFindCount(
-                            total == 0 ? 0 : current + 1,
-                            total,
-                          ),
-                          style: context.type.rowMeta,
+                        return RucSwitcher(
+                          fast: true,
+                          alignment: Alignment.centerRight,
+                          child: _text.text.isEmpty
+                              ? const SizedBox.shrink()
+                              : Text(
+                                  l10n.webFindCount(
+                                    total == 0 ? 0 : current + 1,
+                                    total,
+                                  ),
+                                  style: context.type.rowMeta.copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
                         );
                       },
                     ),

@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -199,10 +200,16 @@ Future<void> downloadFile(
           children: [
             Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: Gap.s),
-            LinearProgressIndicator(
-              value: total > 0 ? received / total : null,
-              minHeight: 3,
-              borderRadius: BorderRadius.circular(2),
+            // 一块一块地收，数是跳着涨的，条子滑过去。
+            TweenAnimationBuilder<double>(
+              tween: Tween(end: total > 0 ? received / total : 0),
+              duration: Motion.of(context, Motion.enter),
+              curve: Motion.enterCurve,
+              builder: (context, v, _) => LinearProgressIndicator(
+                value: total > 0 ? v : null,
+                minHeight: 3,
+                borderRadius: BorderRadius.circular(2),
+              ),
             ),
             if (total > 0) ...[
               const SizedBox(height: Gap.xs),
