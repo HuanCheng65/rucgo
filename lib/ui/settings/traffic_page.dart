@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../agent/model_usage.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -107,21 +108,25 @@ class _TrafficPageState extends State<TrafficPage> {
           children: [
             if (snapshot.error case final error?)
               SettingsGroup(first: true, children: [SettingsTile(title: l10n.debugTrafficFailed, subtitle: '$error')]),
-            if (snapshot.data case final days?)
-              SettingsGroup(
-                first: true,
-                children: [
-                  if (days.isEmpty) SettingsTile(title: l10n.debugTrafficNone),
-                  for (final day in days)
-                    SettingsTile(
-                      title: _date(day.date),
-                      subtitle: l10n.debugTrafficMobileOf(formatBytes(day.sum((s) => !s.wifi))),
-                      value: formatBytes(day.sum()),
-                      onTap: () => Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => TrafficDayPage(day: day))),
-                    ),
-                ],
-              ),
+            RucSwitcher(
+              child: switch (snapshot.data) {
+                null => const SizedBox.shrink(),
+                final days => SettingsGroup(
+                    first: true,
+                    children: [
+                      if (days.isEmpty) SettingsTile(title: l10n.debugTrafficNone),
+                      for (final day in days)
+                        SettingsTile(
+                          title: _date(day.date),
+                          subtitle: l10n.debugTrafficMobileOf(formatBytes(day.sum((s) => !s.wifi))),
+                          value: formatBytes(day.sum()),
+                          onTap: () => Navigator.of(context)
+                              .push(MaterialPageRoute<void>(builder: (_) => TrafficDayPage(day: day))),
+                        ),
+                    ],
+                  ),
+              },
+            ),
           ],
         ),
       ),

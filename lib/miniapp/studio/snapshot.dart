@@ -110,17 +110,17 @@ class OffscreenTree {
   }
 
   void frame() {
-    _owner
-      ..buildScope(root)
-      ..finalizeTree();
+    _owner.buildScope(root);
     // 本地化还没读好时下面是空的。
-    if (_boundary.currentContext == null) return;
+    if (_boundary.currentContext == null) return _owner.finalizeTree();
     // 状态栏的深浅仍由 App 那块屏幕定。
     final view = _view..automaticSystemUiAdjustment = false;
     view.owner!
       ..flushLayout()
       ..flushCompositingBits()
       ..flushPaint();
+    // 与 App 自己的一帧同序：画完才清理卸下的。先清理的话，待画的里面会有已经销毁的。
+    _owner.finalizeTree();
   }
 
   /// 等 App 的下一帧，再画一次。

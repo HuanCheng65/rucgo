@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../design/components.dart';
+import '../../../../design/motion_kit.dart';
 import '../../../../design/page.dart';
 import '../../../../design/tokens.dart';
 import '../../../../l10n/l10n.dart';
@@ -69,14 +70,16 @@ class _OldChatPageState extends ConsumerState<OldChatPage> {
         children: [
           FutureBuilder(
             future: _read,
-            builder: (context, read) => switch (read) {
-              AsyncSnapshot(:final error?) =>
-                RucFailure(error: error, onRetry: () => setState(() => _read = _load())),
-              AsyncSnapshot(data: final chat?) =>
-                PastView(nav: widget.nav, placeKey: _key, found: _found, onSettled: () {}, only: chat),
-              AsyncSnapshot(connectionState: ConnectionState.done) => RucMessage(text: l10n.chatHistoryNoMatch),
-              _ => RucMessage.loading(),
-            },
+            builder: (context, read) => RucSwitcher(
+              child: switch (read) {
+                AsyncSnapshot(:final error?) =>
+                  RucFailure(error: error, onRetry: () => setState(() { _read = _load(); })),
+                AsyncSnapshot(data: final chat?) =>
+                  PastView(nav: widget.nav, placeKey: _key, found: _found, onSettled: () {}, only: chat),
+                AsyncSnapshot(connectionState: ConnectionState.done) => RucMessage(text: l10n.chatHistoryNoMatch),
+                _ => KeyedSubtree(key: const ValueKey('loading'), child: RucMessage.loading()),
+              },
+            ),
           ),
         ],
       ),

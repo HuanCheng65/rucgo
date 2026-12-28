@@ -27,6 +27,8 @@ class MailDraftView extends StatelessWidget {
     return ListenableBuilder(
       listenable: draft,
       builder: (context, _) => RucSwitcher(
+        // 旧的那张从一整份收成一行，底下的对话跟着上来。
+        resize: true,
         child: card.version == draft.version
             ? _Card(key: const ValueKey('draft'), draft: draft)
             : const _Moved(key: ValueKey('moved')),
@@ -109,14 +111,21 @@ class _Card extends StatelessWidget {
                 ],
               ),
             ),
-          if (draft.failure case final failure?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, 0),
-              child: Text(
-                l10n.mailSendFailed(mailFailureText(l10n, failure)),
-                style: t.rowMeta.copyWith(color: c.warning),
-              ),
-            ),
+          RucMaybe(
+            child: switch (draft.failure) {
+              final failure? => Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, 0),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      l10n.mailSendFailed(mailFailureText(l10n, failure)),
+                      style: t.rowMeta.copyWith(color: c.warning),
+                    ),
+                  ),
+                ),
+              null => null,
+            },
+          ),
           // 没有按钮时底下不用留一整圈边。
           AnimatedPadding(
             duration: Motion.of(context, Motion.enter),

@@ -179,17 +179,23 @@ class _TodoRowState extends ConsumerState<TodoRow> {
                       ),
                       ),
                     ),
-                    if (course != null || due != null || rule != null) ...[
-                      const SizedBox(height: 2),
-                      Text.rich(
-                        TextSpan(children: [
-                          if (course != null) TextSpan(text: due == null && rule == null ? course : '$course，'),
-                          if (due != null) TextSpan(text: due, style: TextStyle(color: todoDueColor(c, todo, now))),
-                          if (rule != null) TextSpan(text: due == null ? rule : '，$rule'),
-                        ]),
-                        style: t.rowMeta.copyWith(color: c.textSecondary),
-                      ),
-                    ],
+                    // 整理出了截止就展开，勾掉以后收起。
+                    RucMaybe(
+                      child: course == null && due == null && rule == null
+                          ? null
+                          : Container(
+                              padding: const EdgeInsets.only(top: 2),
+                              alignment: AlignmentDirectional.topStart,
+                              child: Text.rich(
+                                TextSpan(children: [
+                                  if (course != null) TextSpan(text: due == null && rule == null ? course : '$course，'),
+                                  if (due != null) TextSpan(text: due, style: TextStyle(color: todoDueColor(c, todo, now))),
+                                  if (rule != null) TextSpan(text: due == null ? rule : '，$rule'),
+                                ]),
+                                style: t.rowMeta.copyWith(color: c.textSecondary),
+                              ),
+                            ),
+                    ),
                     item.belowInfo(),
                   ],
                 ),
@@ -224,38 +230,14 @@ class TodoTick extends StatelessWidget {
   static const height = 48.0;
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return Semantics(
-      label: label,
-      button: true,
-      checked: on,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 22,
-        child: SizedBox(
-          width: width,
-          height: height,
-          child: Center(
-            child: AnimatedContainer(
-              duration: Motion.press,
-              curve: Motion.pressCurve,
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: on ? c.textPrimary : c.textPrimary.withValues(alpha: 0),
-                border: Border.all(color: on ? c.textPrimary : c.textTertiary, width: 1.6),
-              ),
-              child: AnimatedOpacity(
-                duration: Motion.press,
-                opacity: on ? 1 : 0,
-                child: Icon(Icons.check_rounded, size: 15, color: c.surface),
-              ),
-            ),
-          ),
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        button: true,
+        checked: on,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 22,
+          child: SizedBox(width: width, height: height, child: Center(child: RucTick(on: on))),
         ),
-      ),
-    );
-  }
+      );
 }

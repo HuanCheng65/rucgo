@@ -7,10 +7,12 @@ import '../../agenda/agenda.dart';
 import '../../courses/my_course.dart';
 import '../../courses/obe_match.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../handin/handin.dart';
 import '../../l10n/l10n.dart';
+import '../../net/http_client.dart' show SecondFactorRequired, SessionExpired;
 import '../../plugins/homework.dart';
 import '../../state/handin.dart';
 import '../../state/my_courses.dart';
@@ -47,8 +49,16 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
     final account = ref.watch(obeAccountProvider);
     final obe = ref.watch(obeContentProvider);
     ref.watch(obeSeenProvider);
-    // 要重新登录的写在下面「课程平台」那一行。
-    final obeFailed = obe.hasError && !obe.isLoading && obe.error is! ObeSignInRequired;
+    // 平台要重新登录的写在下面「课程平台」那一行；学校账号没登录的，课表那一段已经给了「登录」。
+    // 在校外还差一步验证的（[SecondFactorRequired]）照样要说。
+    final obeFailed = obe.hasError &&
+        !obe.isLoading &&
+        switch (obe.error) {
+          ObeSignInRequired() => false,
+          SecondFactorRequired() => true,
+          SessionExpired() => false,
+          _ => true,
+        };
     final obeWorks = ref.watch(obeWorksProvider).value ?? const <ObeWork>[];
     final late = lateWorks(obeWorks, now);
     final works = openWorks(openHandins(book.value?.handins.values ?? const []), obeWorks, now);
@@ -74,41 +84,53 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
         },
         children: [
           RucSectionLabel(text: l10n.courseWorks, first: true),
-          if (book.hasError)
-            RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
-          else if (works.isEmpty && !obeFailed)
-            // 读本机的一份，一两帧的事，读出来之前不说没有。
-            CourseNone(book.hasValue && obe.hasValue ? l10n.courseWorksEmpty : '')
-          else if (works.isNotEmpty)
-            CourseGroup(children: [
-              for (final w in works)
-                HomeworkRow(
-                  key: ValueKey(w.id),
-                  data: w.data,
-                  onOpen: () => unawaited(w.open(context)),
-                  builder: (item) => CourseDueRow(
-                    item: item,
-                    title: item.text('title', w.title),
-                    course: w.course.title,
-                    due: w.due,
-                    onTap: () => unawaited(w.open(context)),
+          // 交完最后一项、有了第一项：清单与「没有」交替，下面的跟着滑过去。
+          RucSwitcher(
+            resize: true,
+            child: book.hasError
+                ? RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
+                : works.isNotEmpty
+                    ? CourseGroup(children: [
+                        for (final w in works)
+                          HomeworkRow(
+                            key: ValueKey(w.id),
+                            data: w.data,
+                            onOpen: () => unawaited(w.open(context)),
+                            builder: (item) => CourseDueRow(
+                              item: item,
+                              title: item.text('title', w.title),
+                              course: w.course.title,
+                              due: w.due,
+                              onTap: () => unawaited(w.open(context)),
+                            ),
+                          ),
+                      ])
+                    : obeFailed
+                        ? const SizedBox(width: double.infinity)
+                        // 读本机的一份，一两帧的事，读出来之前不说没有。
+                        : CourseNone(book.hasValue && obe.hasValue ? l10n.courseWorksEmpty : ''),
+          ),
+          RucMaybe(child: obeFailed ? ObeProblem(error: obe.error!) : null),
+          RucMaybe(
+            child: late.isEmpty
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RucSectionLabel(text: l10n.courseOverdue),
+                      CourseGroup(
+                        rest: [for (final w in late.skip(_lateShown)) _late(w)],
+                        more: _allLate || late.length <= _lateShown
+                            ? null
+                            : CourseMoreRow(
+                                text: l10n.courseShowAllWorks(late.length),
+                                onTap: () => setState(() => _allLate = true),
+                              ),
+                        children: [for (final w in late.take(_lateShown)) _late(w)],
+                      ),
+                    ],
                   ),
-                ),
-            ]),
-          if (obeFailed) ObeProblem(error: obe.error!),
-          if (late.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.courseOverdue),
-            CourseGroup(children: [
-              for (final w in _allLate ? late : late.take(_lateShown))
-                ObeLateRow(key: ValueKey(w.id), work: w, course: w.course.name),
-              if (!_allLate && late.length > _lateShown)
-                CourseMoreRow(
-                  key: const ValueKey('late'),
-                  text: l10n.courseShowAllWorks(late.length),
-                  onTap: () => setState(() => _allLate = true),
-                ),
-            ]),
-          ],
+          ),
           RucSectionLabel(text: l10n.courseThisTerm),
           RucAsync(
             value: courses,
@@ -147,6 +169,8 @@ class _MyCoursesPageState extends ConsumerState<MyCoursesPage> {
       ),
     );
   }
+
+  static Widget _late(ObeWork w) => ObeLateRow(key: ValueKey(w.id), work: w, course: w.course.name);
 }
 
 /// 平台上截止了、平台与用户都没说交了的，刚截止的在前。

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -28,11 +29,15 @@ class _LibraryHistoryPageState extends ConsumerState<LibraryHistoryPage> {
   bool _ended = false;
   bool _busy = false;
 
+  /// 上一次往后取失败了：不再自动取，留着按钮由人点。
+  bool _failed = false;
+
   Future<void> _refresh() async {
     setState(() {
       _more.clear();
       _page = 1;
       _ended = false;
+      _failed = false;
     });
     final _ = await ref.refresh(libraryHistoryProvider.future);
   }
@@ -44,6 +49,7 @@ class _LibraryHistoryPageState extends ConsumerState<LibraryHistoryPage> {
     if (!mounted) return;
     setState(() {
       _busy = false;
+      _failed = result.hasError;
       // 等的时候刷新过，页数从头算了：这一页不要。
       if (result case AsyncData(:final value) when _page == next - 1) {
         _page = next;
@@ -77,21 +83,25 @@ class _LibraryHistoryPageState extends ConsumerState<LibraryHistoryPage> {
                 final at = loan.returned;
                 (months[at == null ? null : DateTime(at.year, at.month)] ??= []).add(loan);
               }
-              return RucLoadMore(
-                hasMore: !_ended && all.length < first.total,
-                busy: _busy,
-                label: l10n.libraryHistoryMore,
-                onLoadMore: _loadMore,
-                children: [
-                  for (final (i, MapEntry(key: month, value: loans)) in months.entries.indexed) ...[
-                    RucSectionLabel(
-                      text: month == null ? l10n.libraryUndated : l10n.libraryMonth(month.year, month.month),
-                      first: i == 0,
-                    ),
-                    for (final (j, loan) in loans.indexed)
-                      RucGroupedItem(first: j == 0, last: j == loans.length - 1, child: _HistoryRow(loan: loan)),
+              final hasMore = !_ended && all.length < first.total;
+              return RucNearEnd(
+                onReach: hasMore && !_busy && !_failed ? _loadMore : null,
+                child: RucLoadMore(
+                  hasMore: hasMore,
+                  busy: _busy,
+                  label: _failed ? l10n.actionRetry : l10n.libraryHistoryMore,
+                  onLoadMore: _loadMore,
+                  children: [
+                    for (final (i, MapEntry(key: month, value: loans)) in months.entries.indexed) ...[
+                      RucSectionLabel(
+                        text: month == null ? l10n.libraryUndated : l10n.libraryMonth(month.year, month.month),
+                        first: i == 0,
+                      ),
+                      for (final (j, loan) in loans.indexed)
+                        RucGroupedItem(first: j == 0, last: j == loans.length - 1, child: _HistoryRow(loan: loan)),
+                    ],
                   ],
-                ],
+                ),
               );
             },
           ),

@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../entries.dart';
 import '../../design/components.dart';
-import '../../design/dialogs.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -40,13 +39,16 @@ import 'tiles/tile_specs.dart';
 /// 见 [defaultTodayTiles]。长按任一块或点页面底部的「编辑」进入编辑。每块磁贴自己取数、自己失败、自己重试：整页共用一次加载
 /// 会让任意一个系统的故障拖垮其他磁贴，而学校这几个系统的可用性彼此独立。
 class TodayPage extends ConsumerStatefulWidget {
-  const TodayPage({super.key, required this.nav, this.controller});
+  const TodayPage({super.key, required this.nav, this.controller, this.onEditing});
 
   /// 切到「课表」「校园卡」标签。
   final TodayNav nav;
 
   /// 外壳给的滚动控制器：再点一次当前标签时由它滚回顶部。
   final ScrollController? controller;
+
+  /// 进入、退出编辑磁贴时告诉外壳：正排着的时候不弹面板。
+  final ValueChanged<bool>? onEditing;
 
   @override
   ConsumerState<TodayPage> createState() => _TodayPageState();
@@ -94,7 +96,10 @@ class _TodayPageState extends ConsumerState<TodayPage> {
   }
 
   void _setEditing(bool on) {
-    if (on != _editing) setState(() => _editing = on);
+    if (on != _editing) {
+      setState(() => _editing = on);
+      widget.onEditing?.call(on);
+    }
     // 长按过磁贴，就知道怎么改了。
     if (on) ref.read(tileTipProvider.notifier).dismiss();
   }
@@ -142,16 +147,13 @@ class _TodayPageState extends ConsumerState<TodayPage> {
 
   Future<void> _reset() async {
     final l10n = L10n.of(context);
-    final ok = await showRucConfirm(
-      context,
-      title: l10n.tileResetTitle,
-      body: l10n.tileResetBody,
-      confirm: l10n.tileReset,
-      dismiss: l10n.actionCancel,
-      destructive: true,
+    final messenger = ScaffoldMessenger.of(context);
+    final undo = await ref.read(todayTilesProvider.notifier).reset();
+    messenger.showRucSnackBar(
+      l10n.tileResetDone,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: () => unawaited(undo())),
     );
-    if (!ok || !mounted) return;
-    await ref.read(todayTilesProvider.notifier).reset();
   }
 
   @override
@@ -169,25 +171,30 @@ class _TodayPageState extends ConsumerState<TodayPage> {
         header: const TodayGlance(),
         onRefresh: _refresh,
         actions: [
-          if (_editing)
-            RucTextButton(
-              label: l10n.actionDone,
-              onPressed: () => _setEditing(false),
-            )
-          else ...[
-            // 头像进设置：账号在设置首页最上面一张卡里。
-            Tooltip(
-              message: l10n.settingsTitle,
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => SettingsPage.open(context),
-                child: const SizedBox.square(
-                  dimension: 44,
-                  child: Center(child: ProfileAvatar(size: 36)),
-                ),
-              ),
-            ),
-          ],
+          // 头像与「完成」在同一个位置上交替。
+          RucSwitcher(
+            fast: true,
+            alignment: Alignment.centerRight,
+            child: _editing
+                ? RucTextButton(
+                    key: const ValueKey('done'),
+                    label: l10n.actionDone,
+                    onPressed: () => _setEditing(false),
+                  )
+                // 头像进设置：账号在设置首页最上面一张卡里。
+                : Tooltip(
+                    key: const ValueKey('settings'),
+                    message: l10n.settingsTitle,
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => SettingsPage.open(context),
+                      child: const SizedBox.square(
+                        dimension: 44,
+                        child: Center(child: ProfileAvatar(size: 36)),
+                      ),
+                    ),
+                  ),
+          ),
         ],
         // 「此刻」那一排左右出血到屏幕边，页面边距由下面各块自己留。
         padding: const EdgeInsets.only(bottom: Gap.xxl),
@@ -217,30 +224,42 @@ class _TodayPageState extends ConsumerState<TodayPage> {
             ),
           ),
           const SizedBox(height: Gap.xl),
-          if (_editing)
-            Row(
-              children: [
-                Expanded(
-                  child: RucButton(
-                    label: l10n.tileAdd,
-                    icon: Icons.add_rounded,
-                    primary: true,
-                    onPressed: _add,
-                  ),
-                ),
-                const SizedBox(width: Gap.m - 2),
-                Expanded(
-                  child: RucButton(label: l10n.tileReset, onPressed: _reset),
-                ),
-              ],
-            )
-          else
-            Center(
-              child: RucTextButton(
-                label: l10n.tileEdit,
-                onPressed: () => _setEditing(true),
-              ),
+          // 两种一高一矮。不用 [RucSwitcher.resize]：它会裁，按钮的下沿在途中是平的。
+          AnimatedSize(
+            // AnimatedSize 不收零时长，见 [RucResize]。
+            duration: Motion.reduced(context) ? const Duration(microseconds: 1) : Motion.enter,
+            curve: Motion.enterCurve,
+            alignment: Alignment.topCenter,
+            clipBehavior: Clip.none,
+            child: RucSwitcher(
+              fast: true,
+              child: _editing
+                  ? Row(
+                      key: const ValueKey('editing'),
+                      children: [
+                        Expanded(
+                          child: RucButton(
+                            label: l10n.tileAdd,
+                            icon: Icons.add_rounded,
+                            primary: true,
+                            onPressed: _add,
+                          ),
+                        ),
+                        const SizedBox(width: Gap.m - 2),
+                        Expanded(
+                          child: RucButton(label: l10n.tileReset, onPressed: _reset),
+                        ),
+                      ],
+                    )
+                  : Center(
+                      key: const ValueKey('viewing'),
+                      child: RucTextButton(
+                        label: l10n.tileEdit,
+                        onPressed: () => _setEditing(true),
+                      ),
+                    ),
             ),
+          ),
         ],
       );
 }

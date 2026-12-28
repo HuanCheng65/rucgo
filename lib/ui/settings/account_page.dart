@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/topology.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -34,19 +35,7 @@ class ProfileAvatar extends ConsumerWidget {
     // 头像还在下、或者取不到（没网、门户报错）时显示姓名首字。这是有意的退路：
     // 头像只是「这是我」的标记，首字同样起这个作用，不值得在首页右上角摆一个
     // 错误图标。
-    if (ref.watch(avatarProvider).value case final photo?) {
-      return ClipOval(
-        child: Image.memory(
-          photo,
-          width: size,
-          height: size,
-          fit: BoxFit.cover,
-          // 原图一千多像素见方，按显示尺寸解码，不为一个小圆点占几兆内存。
-          cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
-        ),
-      );
-    }
-    return Container(
+    final initial = Container(
       width: size,
       height: size,
       decoration: BoxDecoration(color: c.textPrimary, shape: BoxShape.circle),
@@ -56,6 +45,21 @@ class ProfileAvatar extends ConsumerWidget {
           : Text(name.characters.first,
               style: context.type.button
                   .copyWith(color: c.surface, fontSize: size * 0.4)),
+    );
+    final photo = ref.watch(avatarProvider).value;
+    if (photo == null) return initial;
+    return ClipOval(
+      child: Image.memory(
+        photo,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        // 原图一千多像素见方，按显示尺寸解码，不为一个小圆点占几兆内存。
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+        // 解码好之前仍是首字，好了从首字淡成头像；缓存里现成的直接画。
+        frameBuilder: (context, image, frame, synchronous) =>
+            synchronous ? image : RucSwitcher(child: frame == null ? initial : image),
+      ),
     );
   }
 }
@@ -68,7 +72,11 @@ class AccountCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
     final t = context.type;
-    final current = ref.watch(accountProvider).value?.current;
+    final account = ref.watch(accountProvider);
+    final current = account.value?.current;
+    // 没登录时卡面就是登录的入口，不进一个空的账号页。
+    final guest = current == null && account.error is SessionExpired;
+    final l10n = L10n.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
       child: Material(
@@ -76,7 +84,7 @@ class AccountCard extends ConsumerWidget {
         shape: rucShape(Radii.card),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => AccountPage.open(context),
+          onTap: () => unawaited(guest ? signIn(context, ref, portalSystem) : AccountPage.open(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
             child: Row(
@@ -84,20 +92,30 @@ class AccountCard extends ConsumerWidget {
                 const ProfileAvatar(size: 56),
                 const SizedBox(width: Gap.m),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(current?.name ?? '', style: t.barTitle),
-                      if (current != null) ...[
-                        const SizedBox(height: 2),
-                        Text([current.category, current.orgName].join(' · '),
-                            style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  child: RucSwitcher(
+                    resize: true,
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      key: ValueKey((current?.code, guest)),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(current?.name ?? (guest ? l10n.meNotSignedIn : ''), style: t.barTitle),
+                        if (current != null || guest) ...[
+                          const SizedBox(height: 2),
+                          Text(current == null ? l10n.meSignInNote : [current.category, current.orgName].join(' · '),
+                              style: t.rowMeta.copyWith(color: c.textSecondary)),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: Gap.s),
-                Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
+                RucSwitcher(
+                  alignment: Alignment.centerRight,
+                  child: guest
+                      ? Text(l10n.actionLogin, style: t.action)
+                      : Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
+                ),
               ],
             ),
           ),
@@ -172,6 +190,8 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final t = context.type;
     final account = ref.watch(accountProvider);
     final current = account.value?.current;
+    final guest = current == null && account.error is SessionExpired;
+    final name = current?.name ?? (guest ? l10n.meNotSignedIn : '');
 
     Widget grouped(List<Widget> rows) => Column(children: [
           for (final (i, row) in rows.indexed)
@@ -180,22 +200,27 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
     return Scaffold(
       body: RucPage(
-        title: current?.name ?? '',
+        title: name,
         largeTitle: Row(
           children: [
             const ProfileAvatar(size: 64),
             const SizedBox(width: Gap.l),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(current?.name ?? '', style: t.pageTitle),
-                  if (current != null)
-                    Text(
-                        [current.category, ?current.levelText, current.orgName]
-                            .join(' · '),
-                        style: t.label),
-                ],
+              child: RucSwitcher(
+                resize: true,
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  key: ValueKey((current?.code, guest)),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name, style: t.pageTitle),
+                    if (current != null)
+                      Text(
+                          [current.category, ?current.levelText, current.orgName]
+                              .join(' · '),
+                          style: t.label),
+                  ],
+                ),
               ),
             ),
           ],
@@ -209,51 +234,67 @@ class _AccountPageState extends ConsumerState<AccountPage> {
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          SettingsHighlight(
-            searchKey: l10n.meIdentities,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  pageInset + Gap.xs, Gap.xs, pageInset, Gap.s),
-              child: Text(l10n.meIdentities, style: t.label),
-            ),
-          ),
-          RucAsync(
-            value: account,
-            onRetry: () => ref.invalidate(accountProvider),
-            data: (account) => grouped([
-              for (final identity in account.identities)
-                SettingsChoiceTile(
-                  title: identity.category,
-                  // 层次只有当过当前身份的才知道，不知道就不写。
-                  subtitle: [?identity.levelText, identity.code, identity.orgName]
-                      .join(' · '),
-                  selected: identity.code == account.currentCode,
-                  busy: _switching == identity.code,
-                  // 当前那个点了没用；切换期间整组不能再点，但不灰掉。
-                  onTap: () {
-                    if (identity.code != account.currentCode && _switching == null) {
-                      _switchTo(identity);
-                    }
-                  },
-                ),
-            ]),
+          // 没登录时没有身份可列，登录在下面那一组里。
+          RucMaybe(
+            child: guest
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SettingsHighlight(
+                        searchKey: l10n.meIdentities,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                              pageInset + Gap.xs, Gap.xs, pageInset, Gap.s),
+                          child: Text(l10n.meIdentities, style: t.label),
+                        ),
+                      ),
+                      RucAsync(
+                        resize: true,
+                        value: account,
+                        onRetry: () => ref.invalidate(accountProvider),
+                        data: (account) => grouped([
+                          for (final identity in account.identities)
+                            SettingsChoiceTile(
+                              title: identity.category,
+                              // 层次只有当过当前身份的才知道，不知道就不写。
+                              subtitle: [?identity.levelText, identity.code, identity.orgName]
+                                  .join(' · '),
+                              selected: identity.code == account.currentCode,
+                              busy: _switching == identity.code,
+                              // 当前那个点了没用；切换期间整组不能再点，但不灰掉。
+                              onTap: () {
+                                if (identity.code != account.currentCode && _switching == null) {
+                                  _switchTo(identity);
+                                }
+                              },
+                            ),
+                        ]),
+                      ),
+                    ],
+                  ),
           ),
           SettingsGroup(
             label: l10n.meSignIn,
             children: [
               _LoginRow(
+                key: const ValueKey(#cas),
                 title: casProvider.label(l10n),
                 state: account.whenData((_) => true),
                 system: portalSystem,
+                onRetry: () => ref.invalidate(accountProvider),
               ),
               _LoginRow(
+                key: const ValueKey(#tiup),
                 title: tiupProvider.label(l10n),
                 state: ref.watch(campusSignedInProvider),
                 system: campusSystem,
+                onRetry: () => ref.invalidate(campusSignedInProvider),
               ),
               // 只列登录过的：别的学院用不到。
               if (ref.watch(obeAccountProvider).value case final obe?)
                 SettingsTile(
+                  key: const ValueKey(#obe),
                   title: l10n.obeName,
                   value: obe.expired ? l10n.obeExpired : l10n.obeSignedIn,
                   valueColor: obe.expired ? context.colors.warning : null,
@@ -261,13 +302,19 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                 ),
             ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
-            // 整行宽的白底按钮，与各组同宽。不用人大红：红色留给钱。
-            child: SettingsHighlight(
-              searchKey: l10n.meSignOut,
-              child: RucButton(label: l10n.meSignOut, onPressed: _signOut),
-            ),
+          // 两套账号都没登着就没有可退出的。
+          RucMaybe(
+            child: guest && ref.watch(campusSignedInProvider).value != true
+                ? null
+                : Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(pageInset, Gap.xxl, pageInset, 0),
+                    // 整行宽的白底按钮，与各组同宽。字用人大红，与别处清空、删除一类的动作一样。
+                    child: SettingsHighlight(
+                      searchKey: l10n.meSignOut,
+                      child: RucButton(label: l10n.meSignOut, danger: true, onPressed: _signOut),
+                    ),
+                  ),
           ),
         ],
       ),
@@ -275,16 +322,19 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   }
 }
 
-/// 一套账号的登录状态：登着就写「已登录」，没登就给一个登录按钮。
+/// 一套账号的登录状态：登着就写「已登录」，没登就给一个登录按钮，没查成就给重试。
 class _LoginRow extends ConsumerWidget {
   const _LoginRow({
+    super.key,
     required this.title,
     required this.state,
     required this.system,
+    required this.onRetry,
   });
 
   final String title;
   final AsyncValue<bool> state;
+  final VoidCallback onRetry;
 
   /// 登录时用哪个系统的探针确认。
   final RemoteSystem system;
@@ -301,21 +351,29 @@ class _LoginRow extends ConsumerWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 52),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(Gap.l, Gap.s, expired ? Gap.xs : Gap.l, Gap.s),
+        padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.xs, Gap.s),
         child: Row(
           children: [
             Expanded(child: Text(title, style: t.rowTitle)),
-            if (signedIn)
-              RucStatusTag(label: l10n.meSignedIn, tone: c.positive)
-            else if (expired)
-              RucTextButton(
-                label: l10n.actionLogin,
-                onPressed: () => signIn(context, ref, system),
-              )
-            else if (state.hasError)
-              Icon(Icons.error_outline_rounded, size: 20, color: c.textSecondary)
-            else
-              const RucSpinner(size: 16),
+            RucSwitcher(
+              alignment: Alignment.centerRight,
+              child: signedIn
+                  // 按钮自带一段留白，标签没有，补上才对齐。
+                  ? Padding(
+                      key: const ValueKey(#signedIn),
+                      padding: const EdgeInsets.only(right: Gap.l - Gap.xs),
+                      child: RucStatusTag(label: l10n.meSignedIn, tone: c.positive),
+                    )
+                  : expired
+                      ? RucTextButton(
+                          key: const ValueKey(#login),
+                          label: l10n.actionLogin,
+                          onPressed: () => signIn(context, ref, system),
+                        )
+                      : state.hasError && !state.isLoading
+                          ? RucTextButton(key: const ValueKey(#retry), label: l10n.actionRetry, onPressed: onRetry)
+                          : const RucSpinner(size: 16),
+            ),
           ],
         ),
       ),

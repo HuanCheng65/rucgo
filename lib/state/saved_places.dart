@@ -28,7 +28,16 @@ class SavedPlacesNotifier extends Notifier<List<SavedPlace>> {
     await _write(i < 0 ? [...state, place] : ([...state]..[i] = place));
   }
 
-  Future<void> delete(String id) => _write([for (final p in state) if (p.id != id) p]);
+  /// 删掉一项。交回的函数把它放回原来的位置。
+  Future<Future<void> Function()> delete(String id) async {
+    final i = state.indexWhere((p) => p.id == id);
+    if (i < 0) return () async {};
+    final place = state[i];
+    await _write([...state]..removeAt(i));
+    // 这期间新添加的可能用了同一个编号。
+    return () => _write([...state]..insert(
+        i.clamp(0, state.length), state.any((p) => p.id == id) ? place.copyWithId(nextId()) : place));
+  }
 
   /// 新一项的编号。
   String nextId() {

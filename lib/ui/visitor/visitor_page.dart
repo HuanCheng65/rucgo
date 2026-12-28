@@ -13,12 +13,13 @@ import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
-import '../../net/http_client.dart';
 import '../../state/campus_actions.dart';
 import '../../state/visitor.dart';
 import '../../systems/visitor/visitor.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
 import 'visitor_form_page.dart';
 
@@ -43,22 +44,26 @@ class VisitorPage extends ConsumerWidget {
           child: Text(text, style: t.label),
         );
 
-    Widget group(List<VisitorBooking> list) => Column(
-          children: [
-            for (final (i, b) in list.indexed)
-              RucGroupedItem(
-                first: i == 0,
-                last: i == list.length - 1,
-                child: PluginWrap.item(
-                  point: visitorItem,
-                  rowInset: Gap.l,
-                  data: b,
-                  onOpen: () => _BookingSheet.open(context, b),
-                  builder: (_, item) => _BookingRow(item: item, booking: b, onTap: () => _BookingSheet.open(context, b)),
-                ),
-              ),
-          ],
-        );
+    // 一段：小标题与各行。取消了一条，它从「即将来访」收起、在「以往」展开。
+    List<Widget> group(String name, List<VisitorBooking> list) {
+      final keys = distinctKeys(list.map((b) => (name, b.orderId)));
+      return [
+        if (list.isNotEmpty) KeyedSubtree(key: ValueKey(name), child: label(name)),
+        for (final (i, b) in list.indexed)
+          RucGroupedItem(
+            key: keys[i],
+            first: i == 0,
+            last: i == list.length - 1,
+            child: PluginWrap.item(
+              point: visitorItem,
+              rowInset: Gap.l,
+              data: b,
+              onOpen: () => _BookingSheet.open(context, b),
+              builder: (_, item) => _BookingRow(item: item, booking: b, onTap: () => _BookingSheet.open(context, b)),
+            ),
+          ),
+      ];
+    }
 
     return Scaffold(
       body: RucPage(
@@ -86,15 +91,15 @@ class VisitorPage extends ConsumerWidget {
                   if (b.status.upcoming && b.end.isAfter(now)) b,
               ]..sort((a, b) => a.start.compareTo(b.start));
               final past = [for (final b in all) if (!upcoming.contains(b)) b];
-              if (all.isEmpty) {
-                return RucMessage(text: l10n.visitorEmpty);
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (upcoming.isNotEmpty) ...[label(l10n.visitorUpcoming), group(upcoming)],
-                  if (past.isNotEmpty) ...[label(l10n.visitorPast), group(past)],
-                ],
+              return RucSwitcher(
+                child: all.isEmpty
+                    ? RucMessage(text: l10n.visitorEmpty)
+                    : RucColumnChanges(
+                        children: [
+                          ...group(l10n.visitorUpcoming, upcoming),
+                          ...group(l10n.visitorPast, past),
+                        ],
+                      ),
               );
             },
           ),
@@ -217,9 +222,14 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
       dismiss: l10n.visitorKeep,
       destructive: true,
     );
-    if (!ok || !mounted) return;
+    if (ok && mounted) await _send();
+  }
+
+  Future<void> _send() async {
+    final l10n = L10n.of(context);
+    final b = widget.booking;
     setState(() => _cancelling = true);
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelVisitor(b));
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).cancelVisitor(b));
     if (!mounted) return;
     setState(() => _cancelling = false);
     switch (result) {
@@ -229,8 +239,6 @@ class _BookingSheetState extends ConsumerState<_BookingSheet> {
         messenger.showRucSnackBar(l10n.visitorCancelled);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
         await showRucNotice(context,
             title: l10n.visitorCancelFailed, body: errorReason(l10n, error), close: l10n.actionClose);

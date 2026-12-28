@@ -54,7 +54,8 @@ Future<bool> sendMailDraft(BuildContext context, MailDraft draft) async {
   return draft.state == MailDraftState.waiting;
 }
 
-/// 离开写信页以后，用提示条接着说这封邮件发到哪一步：倒数时可撤销，撤销后调 [onUndo]。
+/// 离开写信页以后，用提示条接着说这封邮件发到哪一步：倒数时可撤销，没发成时可接着编辑，都调
+/// [onUndo] 回到写信页。
 ///
 /// 只给没有草稿卡可看的地方（从邮件页点的回复）用。
 void trackMailSending(ScaffoldMessengerState messenger, L10n l10n, MailDraft draft, {required VoidCallback onUndo}) {
@@ -84,10 +85,13 @@ void trackMailSending(ScaffoldMessengerState messenger, L10n l10n, MailDraft dra
         waiting.close();
         messenger.showRucSnackBar(l10n.mailSent);
       case MailDraftState.editing:
-        // 撤销时提示条自己收走；没发成的说一声原因，草稿还在。
+        // 撤销时提示条自己收走；没发成的说一声原因，从这里就能回去改。
         if (draft.failure case final failure?) {
           waiting.close();
-          messenger.showRucSnackBar(l10n.mailSendFailed(mailFailureText(l10n, failure)));
+          messenger.showRucSnackBar(
+            l10n.mailSendFailed(mailFailureText(l10n, failure)),
+            action: SnackBarAction(label: l10n.mailEdit, onPressed: onUndo),
+          );
         }
     }
     draft.removeListener(watch);

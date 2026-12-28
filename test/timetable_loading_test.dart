@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:cookie_jar/cookie_jar.dart';
+import 'package:dio/dio.dart' show DioException, HttpClientAdapter, RequestOptions, ResponseBody;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +11,7 @@ import 'package:rucgo/calendar/calendar_sync.dart';
 import 'package:rucgo/design/page.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/plugins/data_services.dart';
 import 'package:rucgo/plugins/kernel.dart';
 import 'package:rucgo/state/dependencies.dart';
@@ -51,7 +55,7 @@ TermTimetable _loaded() {
 class _Source implements UndergraduateRepository {
   _Source({required this.network, this.cache, this.termsAt});
 
-  final Future<TermTimetable> Function() network;
+  Future<TermTimetable> Function() network;
   final Future<Cached<TermTimetable>?> Function()? cache;
   var fetches = 0;
 
@@ -202,6 +206,24 @@ void main() {
     expect(source.fetches, 1);
   });
 
+  testWidgets('没网时停在错误上：网一通自己重取，不用点重试', (tester) async {
+    final source = _Source(network: () => Future.error(DioException.connectionError(
+        requestOptions: RequestOptions(), reason: 'Failed host lookup')));
+    await _show(tester, source);
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算'), findsNothing);
+
+    source.network = () async => _loaded();
+    // 别的请求有了回应，就是网通了。
+    final http = RucHttp(jar: CookieJar(), userAgent: 'test', adapter: _Answers());
+    await tester.runAsync(() async {
+      await http.trace(Uri.parse('https://up.example.invalid/a'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('并行计算'), findsWidgets);
+  });
+
   testWidgets('加载中下拉：接着等那一次，正文里不再多一个圈', (tester) async {
     final hang = Completer<TermTimetable>();
     final source = _Source(network: () => hang.future);
@@ -221,6 +243,15 @@ void main() {
     expect(find.text('并行计算'), findsWidgets);
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
+}
+
+class _Answers implements HttpClientAdapter {
+  @override
+  Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? body, Future<void>? cancel) async =>
+      ResponseBody.fromString('ok', 200);
+
+  @override
+  void close({bool force = false}) {}
 }
 
 /// 一门课都不上了。

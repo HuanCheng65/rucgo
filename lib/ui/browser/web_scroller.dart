@@ -187,7 +187,8 @@ class _WebScrollerState extends State<WebScroller> {
           IgnorePointer(
             child: AnimatedOpacity(
               opacity: _shown ? 0 : 1,
-              duration: Motion.of(context, Motion.enter),
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
               child: ColoredBox(
                 color: context.colors.background,
                 child: widget.cover ?? (_shown ? null : const Center(child: RucDelayedSpinner(size: 22))),

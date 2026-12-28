@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -63,6 +64,9 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
   /// 网页每 3 秒问一次这张码被扫了没有，这里照抄。
   static const _pollEvery = Duration(seconds: 3);
 
+  /// 换码时连不上，隔这么久自己再试。没有码可出示，人只能干等。
+  static const _reloadEvery = Duration(seconds: 5);
+
   /// 第几轮轮询。换码、退到后台、关页时加一，旧的那一轮看到对不上就停，它带回来
   /// 的结果也丢掉——那是上一张码的。
   int _round = 0;
@@ -70,9 +74,21 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
   /// 扫过了：付成了或付失败了。有它时码收起来，换成结果。
   PayStatus? _outcome;
 
-  /// 轮询出了错。码照旧亮着（人可能正在付），下面说一句查不到了。不弹登录：
-  /// 每 3 秒弹一次没人受得了，点「重新查询」时才走登录。
+  /// 轮询连着失败了几次。换了码也接着数，查到一次就清零。
+  int _misses = 0;
+
+  /// 连着失败这么多次才说。偶尔一次多半是网络抖了一下，下一次就查到了。
+  static const _missesToSay = 2;
+
+  /// 要说给人听的查询失败。码照旧亮着（人可能正在付），下面说一句查不到了，自己接着查。
+  /// 登录过期时查不下去，但不弹登录：人可能正举着手机等扫，点了「登录」才去。
   Object? _pollError;
+
+  /// 换码那一刻进度条还剩多少。条从这里长回满格，不是一下子跳满。
+  double _left = 1;
+
+  /// 点了「刷新」，新码还没回来。30 秒自动换码不算：按钮不必跟着转。
+  bool _refreshing = false;
 
   late final AppLifecycleListener _lifecycle;
 
@@ -113,36 +129,56 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
     _countdown.stop();
   }
 
-  Future<void> _load() async {
+  Future<void> _refresh() async {
+    setState(() => _refreshing = true);
+    await _load();
+    if (mounted) setState(() => _refreshing = false);
+  }
+
+  /// [quietly]：连不上以后自己重试的那一次，失败的说明留着，不来回闪成转圈。
+  Future<void> _load({bool quietly = false}) async {
     _pause();
     final round = _round;
     // 换码时旧码留在屏幕上，不闪成转圈：人可能正举着手机等扫。
-    if (_code is! AsyncData) setState(() => _code = const AsyncLoading());
+    if (_code is! AsyncData && !quietly) setState(() => _code = const AsyncLoading());
     final next =
         await AsyncValue.guard(ref.read(smartcardRepositoryProvider).payCode);
     if (!mounted || round != _round) return;
     setState(() {
+      // 从结果回来时整块重新淡入，条直接是满的。
+      _left = _outcome != null || Motion.reduced(context) ? 1 : 1 - _countdown.value;
       _code = next;
       _outcome = null;
-      _pollError = null;
+      // 取得到码说明登录没问题了；网络造成的等查到一次再收起。
+      if (_pollError is SessionExpired) _pollError = null;
     });
-    if (next case AsyncData(value: final code)) {
-      _countdown.forward(from: 0);
-      unawaited(_poll(code, round));
+    switch (next) {
+      case AsyncData(value: final code):
+        _countdown.forward(from: 0);
+        unawaited(_poll(code, round));
+      case AsyncError(:final error) when isOffline(error) || isConnectionDropped(error):
+        // 不在这里等：「刷新」等的是这一次取没取到，不是下一次重试。
+        unawaited(Future<void>.delayed(_reloadEvery).then((_) {
+          if (mounted && round == _round) unawaited(_load(quietly: true));
+        }));
+      default:
     }
   }
 
   /// 问完一次再等 3 秒问下一次，不用定时器：服务端慢的时候，定时器会让几次请求
-  /// 叠在一起。
+  /// 叠在一起。查询失败了隔久一点再问（6 秒、12 秒），不停下来：这里只是问结果，问多少次
+  /// 都不会多扣一次钱。
   Future<void> _poll(PayCode code, int round) async {
     final repo = ref.read(smartcardRepositoryProvider);
     while (true) {
-      await Future<void>.delayed(_pollEvery);
+      await Future<void>.delayed(_pollEvery * (1 << min(_misses, 2)));
       if (!mounted || round != _round) return;
       final result = await AsyncValue.guard(() => repo.payStatus(code));
       if (!mounted || round != _round) return;
       switch (result) {
         case AsyncData(value: PayPending()):
+          _misses = 0;
+          if (_pollError != null) setState(() => _pollError = null);
           continue;
         case AsyncData(value: final status):
           _pause();
@@ -156,24 +192,16 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
             invalidateBalance(ProviderScope.containerOf(context, listen: false));
           }
           return;
-        case AsyncError(:final error):
+        case AsyncError(error: final SessionExpired error):
           setState(() => _pollError = error);
           return;
+        case AsyncError(:final error):
+          if (++_misses >= _missesToSay) setState(() => _pollError = error);
+          continue;
         case AsyncLoading():
           throw StateError('AsyncValue.guard 不会返回加载中');
       }
     }
-  }
-
-  /// 「重新查询」：查一次，会话失效就去登录。
-  Future<void> _retryPoll(PayCode code) async {
-    final error = _pollError;
-    if (error is SessionExpired) {
-      await signIn(context, ref, error.system);
-      return;
-    }
-    setState(() => _pollError = null);
-    unawaited(_poll(code, _round));
   }
 
   static final _lightTheme = rucTheme(Brightness.light);
@@ -210,24 +238,33 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   _CodeCard(
-                                      code: code, countdown: _countdown, l10n: l10n),
-                                  if (_pollError != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: Gap.l),
-                                      child: Row(
-                                        children: [
-                                          Expanded(
-                                            child: Text(l10n.payStatusLost,
-                                                style: t.rowMeta.copyWith(
-                                                    color: c.textSecondary)),
+                                      code: code, left: _left, countdown: _countdown, l10n: l10n),
+                                  RucMaybe(
+                                    child: switch (_pollError) {
+                                      null => null,
+                                      final error => Padding(
+                                          padding: const EdgeInsets.only(top: Gap.l),
+                                          child: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                    error is SessionExpired
+                                                        ? l10n.payStatusExpired
+                                                        : l10n.payStatusLost,
+                                                    style: t.rowMeta.copyWith(
+                                                        color: c.textSecondary)),
+                                              ),
+                                              // 登录之后这一页自己换码重查，见 initState。
+                                              if (error case SessionExpired(:final system))
+                                                RucTextButton(
+                                                  label: l10n.actionLogin,
+                                                  onPressed: () => signIn(context, ref, system),
+                                                ),
+                                            ],
                                           ),
-                                          RucTextButton(
-                                            label: l10n.payStatusRetry,
-                                            onPressed: () => _retryPoll(code),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                                        ),
+                                    },
+                                  ),
                                 ],
                               ),
                             ),
@@ -242,7 +279,8 @@ class _PayCodePageState extends ConsumerState<PayCodePage>
                   child: RucButton(
                     label: _outcome == null ? l10n.payRefresh : l10n.payShowAgain,
                     icon: Icons.refresh_rounded,
-                    onPressed: _load,
+                    busy: _refreshing,
+                    onPressed: _refresh,
                   ),
                 ),
               ],
@@ -307,13 +345,25 @@ class _Outcome extends StatelessWidget {
 class _CodeCard extends StatelessWidget {
   const _CodeCard({
     required this.code,
+    required this.left,
     required this.countdown,
     required this.l10n,
   });
 
   final PayCode code;
+
+  /// 换上这张码时条还剩多少，见 [_PayCodePageState._left]。
+  final double left;
   final Animation<double> countdown;
   final L10n l10n;
+
+  /// 此刻条有多长：照倒计时缩短，刚换码的那一小段从 [left] 长回来。
+  double get _bar {
+    final gone = _PayCodePageState._lifetime * countdown.value;
+    final grown = Motion.enterCurve.transform(
+        (gone.inMicroseconds / Motion.enter.inMicroseconds).clamp(0.0, 1.0));
+    return min(1 - countdown.value, left + (1 - left) * grown);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -335,7 +385,11 @@ class _CodeCard extends StatelessWidget {
                 child: Semantics(
                   label: l10n.cardPayCode,
                   image: true,
-                  child: CustomPaint(painter: _QrPainter(code.payload)),
+                  // 换码时新旧交替，看得出换过了；取最快那一档，不耽误扫。
+                  child: RucSwitcher(
+                    fast: true,
+                    child: CustomPaint(key: ValueKey(code.text), painter: _QrPainter(code.payload)),
+                  ),
                 ),
               ),
               const SizedBox(height: Gap.l + 2),
@@ -344,7 +398,7 @@ class _CodeCard extends StatelessWidget {
                 child: AnimatedBuilder(
                   animation: countdown,
                   builder: (context, _) => LinearProgressIndicator(
-                    value: 1 - countdown.value,
+                    value: _bar,
                     minHeight: 4,
                     backgroundColor: const Color(0xFFEEECE8),
                     color: const Color(0xFF161413),
@@ -355,7 +409,7 @@ class _CodeCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: Gap.xl),
-        Text(yuanSign(code.balance), style: t.figureL),
+        RucNumberText(yuanSign(code.balance), value: code.balance, style: t.figureL),
         const SizedBox(height: Gap.xs),
         Text(l10n.cardBalance, style: t.body.copyWith(color: c.textSecondary)),
       ],

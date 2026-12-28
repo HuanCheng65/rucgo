@@ -91,14 +91,17 @@ class _MailAccountPageState extends ConsumerState<MailAccountPage> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (account.expired)
-            SettingsBanner(
+          // 换好授权码回来，这一条收走。
+          RucExpand(
+            open: account.expired,
+            builder: (_) => SettingsBanner(
               icon: Icons.error_outline_rounded,
               title: l10n.mailExpired,
               body: l10n.mailExpiredBody,
               actionLabel: l10n.mailUpdateCode,
               onAction: _renew,
             ),
+          ),
           SettingsGroup(
             first: true,
             children: [

@@ -11,10 +11,12 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/dependencies.dart';
 import '../../state/settings.dart' show AuthScope;
+import '../../plugins/points.dart';
 import '../../state/smartcard.dart';
 import '../../systems/smartcard/smartcard.dart';
 import '../auth_prompt.dart';
@@ -23,6 +25,7 @@ import 'balance_card.dart';
 import 'card_format.dart';
 import 'card_rail.dart';
 import 'scan_session.dart';
+import 'trades_page.dart';
 
 /// 校园卡页上余额那张卡的位置，以及「它被拿起来了」这件事。扫一扫从校园卡页打开
 /// 时才有：卡从这里被拿起，付完落回这里。
@@ -331,29 +334,46 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   // ---- 退场 ----
 
+  /// 已经在退场：再点一下关闭或返回，不能把底下那一页也带走。
+  bool _leaving = false;
+
   /// 扫描中关掉：取景框收回按钮。
   Future<void> _close() async {
-    if (_session.stage != ScanStage.scanning) return;
-    await _open.animateBack(0, duration: _d(Motion.exit), curve: Motion.exitCurve);
+    if (_leaving || _session.stage != ScanStage.scanning) return;
+    _leaving = true;
+    // 从整屏收回一个按钮，走的路与面板收起一样长。
+    await _open.animateBack(0, duration: _d(Motion.sheetExit), curve: Motion.exitCurve);
     if (mounted) Navigator.of(context).pop();
   }
 
   /// 这一层退下，卡落回原处。
   Future<void> _finish() async {
+    if (_leaving) return;
+    _leaving = true;
     await _put.animateTo(1, duration: _d(Motion.page), curve: Motion.pageCurve);
     widget.slot?.lifted.value = false;
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// 说不清扣没扣：卡落回去以后打开流水，让人自己核对。
+  Future<void> _viewTrades() async {
+    if (_leaving) return;
+    final navigator = Navigator.of(context);
+    await _finish();
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => AppPages.trades(const TradesPage()))));
+  }
+
   /// 没成以后再扫：与拿起卡那一下正好倒过来——这一层重新铺满成取景框，卡落回原
   /// 处，圆环散开成取景角标回到取景框。结果留在原地随这一层淡出，不先跳回转圈。
   Future<void> _rescan() async {
+    if (_leaving) return;
     // 角标从圆环回到取景框，不回上一个码的位置。
     setState(() => _codeRect = null);
     unawaited(_camera.resume());
     unawaited(_lock.animateBack(0, duration: _d(Motion.page), curve: Motion.pageCurve));
     await _lift.animateBack(0, duration: _d(Motion.page), curve: Motion.pageCurve);
-    if (!mounted) return;
+    // 途中按了返回：不再扫。
+    if (!mounted || _leaving) return;
     widget.slot?.lifted.value = false;
     _settle.value = 0;
     _collapse.value = 0;
@@ -381,7 +401,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
 
   /// 被拿起的卡悬停的位置：横向居中，在状态栏下面。
   Rect _stageRect(Size size, EdgeInsets padding) {
-    final card = _home?.size ?? CardRail.restSize(size.width);
+    final card = _home?.size ?? CardRail.restSize(math.min(size.width, maxContentWidth));
     return Rect.fromLTWH((size.width - card.width) / 2, padding.top + Gap.xxl, card.width, card.height);
   }
 
@@ -494,6 +514,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
                                 },
                                 onFinish: _finish,
                                 onRescan: _rescan,
+                                onViewTrades: _viewTrades,
                               ),
                             ),
                         ],
@@ -548,7 +569,7 @@ class _ScanFlowViewState extends ConsumerState<_ScanFlowView> with TickerProvide
   }
 }
 
-/// 卡上的余额：付成后从拿起时的数滚到新取到的数。
+/// 卡上的余额：付成后从拿起时的数滚到新取到的数。取到之前一直是拿起时的数。
 class _LiftedCard extends ConsumerWidget {
   const _LiftedCard({required this.before, required this.after});
 
@@ -557,14 +578,9 @@ class _LiftedCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(cardAccountProvider);
-    final from = before, to = after;
-    if (from == null || to == null) return BalanceCard(account: account, shownBalance: from);
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: from.toDouble(), end: to.toDouble()),
-      duration: Motion.of(context, Motion.page * 2),
-      curve: Motion.enterCurve,
-      builder: (context, value, _) => BalanceCard(account: account, shownBalance: value.round()),
+    return BalanceCard(
+      account: ref.watch(cardAccountProvider),
+      shownBalance: before == null ? null : after ?? before,
     );
   }
 }
@@ -605,11 +621,15 @@ class _Camera extends StatelessWidget {
           top: frameBottom + Gap.xl,
           child: AnimatedOpacity(
             opacity: hintVisible ? 1 : 0,
-            duration: Motion.of(context, Motion.exit),
-            child: Text(
-              hint,
-              textAlign: TextAlign.center,
-              style: context.type.body.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+            duration: Motion.exit,
+            curve: Motion.enterCurve,
+            child: RucSwitcher(
+              child: Text(
+                hint,
+                key: ValueKey(hint),
+                textAlign: TextAlign.center,
+                style: context.type.body.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+              ),
             ),
           ),
         ),
@@ -644,6 +664,7 @@ class _SheetContent extends StatelessWidget {
     required this.onDelete,
     required this.onFinish,
     required this.onRescan,
+    required this.onViewTrades,
   });
 
   /// 内容顶端离这一层上沿多远。这一层压住卡底 [Gap.l]，露出来的空白要够，看着
@@ -663,6 +684,7 @@ class _SheetContent extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onFinish;
   final VoidCallback onRescan;
+  final VoidCallback onViewTrades;
 
   @override
   Widget build(BuildContext context) {
@@ -672,8 +694,9 @@ class _SheetContent extends StatelessWidget {
     final stage = session.stage;
     final outcome = session.outcome;
     final typing = stage == ScanStage.password;
-    // 输满 6 位后到圆环转起来之间，密码那一块还在，跟着 [collapse] 退场。
-    final showPassword = typing || (collapse > 0 && collapse < 1);
+    // 输满 6 位后到圆环转起来之间，密码那一块还在，跟着 [collapse] 退场。不看 [collapse] 是否
+    // 大于 0：交密码的那一帧它还是 0，会闪一下圆环。
+    final showPassword = typing || ((outcome?.needsPassword ?? false) && collapse < 1);
 
     final (ringState, title, detail) = switch (stage) {
       ScanStage.done => (
@@ -698,83 +721,99 @@ class _SheetContent extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Positioned(
-          top: Gap.s,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(color: c.border, borderRadius: BorderRadius.circular(2)),
-            ),
-          ),
-        ),
-        if (!showPassword || collapse > 0)
-          Positioned(
-            top: ringTop,
-            left: pageInset,
-            right: pageInset,
+          top: ringTop,
+          left: pageInset,
+          right: pageInset,
+          // 要输密码时圆环淡出让开；输完由里面那层跟着 [collapse] 带回来，这一层直接放行。
+          child: AnimatedOpacity(
+            opacity: typing ? 0 : 1,
+            duration: typing ? Motion.exit : Duration.zero,
+            curve: Motion.enterCurve,
             child: Opacity(
-              opacity: showPassword ? collapse : 1,
+              opacity: showPassword && !typing ? collapse : 1,
               child: Column(
                 children: [
                   Transform.scale(
-                    scale: showPassword ? lerpDouble(0.3, 1, collapse)! : 1,
+                    scale: showPassword && !typing ? lerpDouble(0.3, 1, collapse)! : 1,
                     child: _Ring(state: ringState, spin: spin, settle: settle),
                   ),
                   const SizedBox(height: Gap.xl),
-                  // 等结果时只是一句状态，轻；有了结果，结果本身是标题。
-                  Text(
-                    title,
-                    textAlign: TextAlign.center,
-                    style: settled ? t.heading : t.body.copyWith(color: c.textSecondary),
+                  // 等结果时只是一句状态，轻；有了结果，结果本身是标题，金额与它一起淡入。
+                  RucSwitcher(
+                    child: Column(
+                      key: ValueKey(title),
+                      children: [
+                        Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          style: settled ? t.heading : t.body.copyWith(color: c.textSecondary),
+                        ),
+                        if (showAmount) ...[
+                          const SizedBox(height: Gap.xs),
+                          Text(yuanSign(amount), style: t.figureL),
+                        ],
+                      ],
+                    ),
                   ),
-                  if (showAmount) ...[
-                    const SizedBox(height: Gap.xs),
-                    TweenAnimationBuilder<double>(
-                      tween: Tween(begin: 0, end: amount.toDouble()),
-                      duration: Motion.of(context, Motion.page),
-                      curve: Motion.enterCurve,
-                      builder: (context, v, _) => Text(yuanSign(v.round()), style: t.figureL),
-                    ),
-                  ],
-                  if (detail.isNotEmpty) ...[
-                    const SizedBox(height: Gap.s),
-                    Text(
-                      detail,
-                      textAlign: TextAlign.center,
-                      style: t.body.copyWith(color: c.textSecondary),
-                    ),
-                  ],
+                  // 商户名要等流水取回来才对得出，晚一步淡进来。
+                  RucSwitcher(
+                    child: detail.isEmpty
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            key: ValueKey(detail),
+                            padding: const EdgeInsets.only(top: Gap.s),
+                            child: Text(
+                              detail,
+                              textAlign: TextAlign.center,
+                              style: t.body.copyWith(color: c.textSecondary),
+                            ),
+                          ),
+                  ),
                 ],
               ),
             ),
           ),
+        ),
         if (showPassword)
-          _PasswordPad(
-            password: password,
-            collapse: collapse,
-            bottomInset: bottomInset,
-            onDigit: onDigit,
-            onDelete: onDelete,
-          ),
-        if (settled)
-          Positioned(
-            left: pageInset,
-            right: pageInset,
-            bottom: bottomInset + Gap.l,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (stage == ScanStage.declined) ...[
-                  // 这一层是白底，白底按钮看不出是按钮，用浅灰底。
-                  RucButton(label: l10n.scanAgain, muted: true, onPressed: onRescan),
-                  const SizedBox(height: Gap.s + 2),
-                ],
-                RucButton(label: l10n.scanDone, primary: true, onPressed: onFinish),
-              ],
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: Motion.enter,
+            curve: Motion.enterCurve,
+            builder: (context, shown, pad) => Opacity(opacity: shown, child: pad),
+            child: _PasswordPad(
+              password: password,
+              leaving: !typing,
+              collapse: collapse,
+              bottomInset: bottomInset,
+              onDigit: onDigit,
+              onDelete: onDelete,
             ),
           ),
+        Positioned(
+          left: pageInset,
+          right: pageInset,
+          bottom: bottomInset + Gap.l,
+          child: RucSwitcher(
+            alignment: Alignment.bottomCenter,
+            child: !settled
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (stage == ScanStage.declined) ...[
+                        // 这一层是白底，白底按钮看不出是按钮，用浅灰底。
+                        RucButton(label: l10n.scanAgain, muted: true, onPressed: onRescan),
+                        const SizedBox(height: Gap.s + 2),
+                      ],
+                      if (stage == ScanStage.unknown) ...[
+                        RucButton(label: l10n.feeViewTrades, muted: true, onPressed: onViewTrades),
+                        const SizedBox(height: Gap.s + 2),
+                      ],
+                      RucButton(label: l10n.scanDone, primary: true, onPressed: onFinish),
+                    ],
+                  ),
+          ),
+        ),
       ],
     );
   }
@@ -785,6 +824,7 @@ class _SheetContent extends StatelessWidget {
 class _PasswordPad extends StatelessWidget {
   const _PasswordPad({
     required this.password,
+    required this.leaving,
     required this.collapse,
     required this.bottomInset,
     required this.onDigit,
@@ -797,6 +837,9 @@ class _PasswordPad extends StatelessWidget {
   static const dotGap = 20.0;
 
   final String password;
+
+  /// 输满交上去了，正在退场。
+  final bool leaving;
   final double collapse;
   final double bottomInset;
   final ValueChanged<String> onDigit;
@@ -808,7 +851,7 @@ class _PasswordPad extends StatelessWidget {
     final t = context.type;
     final c = context.colors;
     // 输满时 password 已清空，6 个点照满的画，直到汇完。
-    final filled = collapse > 0 ? 6 : password.length;
+    final filled = leaving ? 6 : password.length;
     final fade = (1 - collapse * 2).clamp(0, 1).toDouble();
 
     return LayoutBuilder(
@@ -871,7 +914,7 @@ class _PasswordPad extends StatelessWidget {
               bottom: bottomInset + Gap.l,
               child: Transform.translate(
                 offset: Offset(0, 360 * collapse),
-                child: _Keypad(onDigit: onDigit, onDelete: onDelete, enabled: collapse == 0),
+                child: _Keypad(onDigit: onDigit, onDelete: onDelete, enabled: !leaving),
               ),
             ),
           ],
@@ -882,7 +925,7 @@ class _PasswordPad extends StatelessWidget {
 }
 
 /// 数字键：三列四行，左下空着，右下删除。每个键是一枚浅灰键帽，按下时颜色加深、
-/// 略缩小——应用里关掉了水波，键要自己给出按下的反馈。
+/// 略缩小（[RucPressScale]）——应用里关掉了水波，键要自己给出按下的反馈。
 class _Keypad extends StatelessWidget {
   const _Keypad({required this.onDigit, required this.onDelete, required this.enabled});
 
@@ -972,12 +1015,11 @@ class _KeyState extends State<_Key> {
                 widget.onTap();
               }
             : null,
-        child: AnimatedScale(
-          scale: _down ? 0.94 : 1,
-          duration: Motion.of(context, Motion.press),
-          curve: Motion.pressCurve,
+        child: RucPressScale(
+          enabled: widget.enabled,
+          scale: 0.94,
           child: AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
+            duration: Motion.press,
             curve: Motion.pressCurve,
             height: 60,
             decoration: ShapeDecoration(

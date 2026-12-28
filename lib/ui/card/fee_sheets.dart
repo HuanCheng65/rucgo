@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -50,7 +49,11 @@ class ElectricityPaySheet extends ConsumerStatefulWidget {
 
 class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
     with _FeeFlow {
-  int? _kwh;
+  /// 上次缴的那一档先选上。
+  late int? _kwh = switch (lastFee(ref, LastFee.power)) {
+    final kwh? when electricityTopUps.contains(kwh) => kwh,
+    _ => null,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +81,7 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
       action: SheetFooter(
           problem: problem,
           balance: balance,
+          missing: kwh == null ? l10n.feeNeedKwh : null,
           button: RucButton(
             label: cost == null || problem != null
                 ? l10n.feePay
@@ -97,6 +101,10 @@ class _ElectricityPaySheetState extends ConsumerState<ElectricityPaySheet>
                     run: () => ref
                         .read(smartcardRepositoryProvider)
                         .payElectricity(widget.dorm, kwh: kwh!, cents: cost),
+                    onPaid: (container) {
+                      rememberFee(container, LastFee.power, kwh!);
+                      container.read(powerArrivalProvider.notifier).watch();
+                    },
                   ),
         ),
       ),
@@ -143,7 +151,7 @@ class NetFeeSheet extends ConsumerStatefulWidget {
 class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
   static const _presets = [10, 20, 30, 50];
 
-  final _amount = TextEditingController();
+  late final _amount = TextEditingController(text: _lastAmount(ref, LastFee.net));
 
   @override
   void dispose() {
@@ -177,6 +185,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
       action: SheetFooter(
           problem: problem,
           balance: balance,
+          missing: cents == null ? l10n.feeNeedAmount : null,
           button: RucButton(
             label: cents == null || problem != null
                 ? l10n.feePay
@@ -192,6 +201,8 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
                     confirmBody: l10n.netFeeConfirm(account, yuanSign(cents)),
                     run: () =>
                         ref.read(smartcardRepositoryProvider).payNetFee(cents),
+                    onPaid: (container) =>
+                        rememberFee(container, LastFee.net, cents),
                   ),
         ),
       ),
@@ -215,11 +226,7 @@ class _NetFeeSheetState extends ConsumerState<NetFeeSheet> with _FeeFlow {
 
   void _redraw() => setState(() {});
 
-  void _preset(int yuan) {
-    HapticFeedback.selectionClick();
-    _amount.text = '$yuan';
-    setState(() {});
-  }
+  void _preset(int yuan) => setState(() => _amount.text = '$yuan');
 }
 
 /// 充值：从登记在校园卡上的工行或中行卡转入，要校园卡密码。
@@ -240,7 +247,7 @@ class TopUpSheet extends ConsumerStatefulWidget {
 class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
   static const _presets = [50, 100, 150, 200];
 
-  final _amount = TextEditingController();
+  late final _amount = TextEditingController(text: _lastAmount(ref, LastFee.topUp));
   final _password = TextEditingController();
   final _number = TextEditingController();
   final _numberAgain = TextEditingController();
@@ -332,8 +339,8 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
     );
   }
 
-  /// 转入金额与能不能交。
-  ({int? cents, String? problem, bool ready}) _payCheck(L10n l10n) {
+  /// 转入金额、有什么问题、还差什么；两样都没有就能交。
+  ({int? cents, String? problem, String? missing}) _payCheck(L10n l10n) {
     final balance = ref.watch(cardAccountProvider).value?.balance;
     final entry = _AmountEntry.read(_amount);
     final cents = entry.cents;
@@ -345,11 +352,12 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
         l10n.topUpOverCap,
       _ => null,
     };
-    final ready =
-        cents != null &&
-        problem == null &&
-        RegExp(r'^\d{6}$').hasMatch(_password.text);
-    return (cents: cents, problem: problem, ready: ready);
+    final missing = cents == null
+        ? l10n.feeNeedAmount
+        : RegExp(r'^\d{6}$').hasMatch(_password.text)
+        ? null
+        : l10n.feeNeedPassword;
+    return (cents: cents, problem: problem, missing: missing);
   }
 
   Widget _payForm(BuildContext context, BankCards cards, Bank bank) {
@@ -386,10 +394,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
                 selected: cents == yuan * 100,
                 onTap: paying
                     ? null
-                    : () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _amount.text = '$yuan');
-                      },
+                    : () => setState(() => _amount.text = '$yuan'),
               ),
           ],
         ),
@@ -408,9 +413,10 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
 
   Widget _payFooter(BuildContext context, BankCards cards, Bank bank) {
     final l10n = L10n.of(context);
-    final (:cents, :problem, :ready) = _payCheck(l10n);
+    final (:cents, :problem, :missing) = _payCheck(l10n);
     return SheetFooter(
       problem: problem,
+      missing: missing,
       balance: ref.watch(cardAccountProvider).value?.balance,
       button: RucButton(
         label: cents == null || problem != null
@@ -418,7 +424,7 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
             : l10n.topUpPay(yuanSign(cents)),
         primary: true,
         busy: paying,
-        onPressed: !ready
+        onPressed: problem != null || missing != null
             ? null
             : () {
                 final password = _password.text;
@@ -437,14 +443,16 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
                   run: () => ref
                       .read(smartcardRepositoryProvider)
                       .topUpFromBank(bank, cents, password),
+                  onPaid: (container) =>
+                      rememberFee(container, LastFee.topUp, cents),
                 );
               },
       ),
     );
   }
 
-  /// 要登记的卡号有什么问题、能不能登记。
-  ({String? problem, bool ready}) _bindCheck(L10n l10n) {
+  /// 要登记的卡号有什么问题、还差什么；两样都没有就能登记。
+  ({String? problem, String? missing}) _bindCheck(L10n l10n) {
     final number = _number.text;
     final again = _numberAgain.text;
     // 卡号输到 16 位才开始挑错：输到一半就报「位数不对」，只会催人。
@@ -458,9 +466,14 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
       null when again.isNotEmpty && again != number => l10n.bankCardMismatch,
       null => null,
     };
-    final ready =
-        _bank != null && number.isNotEmpty && problem == null && again == number;
-    return (problem: problem, ready: ready);
+    final missing = _bank == null
+        ? l10n.bankCardNeedBank
+        : number.length < 16
+        ? l10n.bankCardNeedNumber
+        : again.isEmpty
+        ? l10n.bankCardNeedAgain
+        : null;
+    return (problem: problem, missing: missing);
   }
 
   Widget _bindForm(BuildContext context) {
@@ -504,14 +517,17 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
 
   Widget _bindFooter(BuildContext context) {
     final l10n = L10n.of(context);
-    final (:problem, :ready) = _bindCheck(l10n);
+    final (:problem, :missing) = _bindCheck(l10n);
     return SheetFooter(
       problem: problem,
+      missing: missing,
       button: RucButton(
         label: l10n.bankCardBind,
         primary: true,
         busy: _savingCard,
-        onPressed: ready ? () => _bind(context, _bank!, _number.text) : null,
+        onPressed: problem == null && missing == null
+            ? () => _bind(context, _bank!, _number.text)
+            : null,
       ),
     );
   }
@@ -552,6 +568,12 @@ class _TopUpSheetState extends ConsumerState<TopUpSheet> with _FeeFlow {
     }
   }
 }
+
+/// 上次缴成的金额，填进金额框里；没缴过是空的。
+String _lastAmount(WidgetRef ref, LastFee fee) => switch (lastFee(ref, fee)) {
+  final cents? => yuanInput(cents),
+  null => '',
+};
 
 String _bankName(L10n l10n, Bank bank) => switch (bank) {
   Bank.icbc => l10n.bankIcbc,
@@ -603,6 +625,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     String? keepLabel,
     String? confirmLabel,
     VoidCallback? onSettled,
+    void Function(ProviderContainer container)? onPaid,
   }) async {
     final l10n = L10n.of(context);
     // 钱可能动了：不论结局如何，余额、流水、账单都作废重取。面板可能已经关了，
@@ -622,6 +645,7 @@ mixin _FeeFlow<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     try {
       await run();
       result = const _Paid();
+      onPaid?.call(container);
     } on SmartcardRefused catch (e) {
       result = _Refused(e.message);
     } on SystemClosed catch (e) {
@@ -702,12 +726,13 @@ class _AmountFigure extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(end: (cents ?? 0).toDouble()),
-      duration: Motion.of(context, Motion.enter),
-      curve: Motion.enterCurve,
-      builder: (context, value, _) => Text(
-        yuanSign(value.round()),
+    // 字放得很大时缩小而不是截断：要扣多少钱必须看得全。
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: RucNumberText(
+        yuanSign(cents ?? 0),
+        value: cents ?? 0,
         style: t.figureXL.copyWith(
           color: cents == null ? c.textTertiary : c.textPrimary,
         ),

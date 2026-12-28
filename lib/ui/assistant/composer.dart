@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -137,7 +139,7 @@ class AssistantComposer extends StatelessWidget {
           final multi = (lines.length > 1 && !speaking) || top != null;
           painter.dispose();
           // 一行时字在条里竖直居中。
-          final vertical = (composerMinHeight - lineHeight) / 2;
+          final vertical = math.max(Gap.s, (composerMinHeight - lineHeight) / 2);
           // 玻璃垫在底下、内容叠在上面，不让玻璃裁切：按住上滑时麦克风要跟着手指走出输入条，
           // 随音量鼓起的外圈也比输入条高。
           return Stack(
@@ -163,16 +165,8 @@ class AssistantComposer extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // 选好的照片和文件加上、拿掉时，输入条跟着长高、变矮。
-                  if (leading == null)
-                    ?top
-                  else
-                    AnimatedSize(
-                      duration: Motion.of(context, Motion.enter),
-                      curve: Motion.enterCurve,
-                      alignment: Alignment.topCenter,
-                      child: top ?? const SizedBox(width: double.infinity),
-                    ),
+                  // 加上、拿掉时输入条跟着长高、变矮；拿掉的留到收完，不先空出一截。
+                  RucMaybe(child: top),
                   ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: composerMinHeight),
                     child: Stack(
@@ -206,18 +200,22 @@ class AssistantComposer extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (extras.isNotEmpty && empty)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: _end),
-                                child: _Shown(
-                                  shown: !speaking,
-                                  child: Row(mainAxisSize: MainAxisSize.min, children: extras),
-                                ),
-                              )
-                            else
-                              const SizedBox(width: Gap.s),
+                            // 打出第一个字，这几颗让出地方给字：宽度收到平常的那点间隔。
+                            _Sideways(
+                              shown: extras.isNotEmpty && empty,
+                              rest: Gap.s + _end,
+                              child: extras.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.only(bottom: _end),
+                                      child: _Shown(
+                                        shown: !speaking,
+                                        child: Row(mainAxisSize: MainAxisSize.min, children: extras),
+                                      ),
+                                    ),
+                            ),
                             Padding(
-                              padding: EdgeInsets.fromLTRB(extras.isNotEmpty && empty ? 0 : _end, _end, _end, _end),
+                              padding: const EdgeInsets.fromLTRB(0, _end, _end, _end),
                               child: SizedBox.square(
                                 dimension: _button,
                                 child: Stack(
@@ -286,6 +284,40 @@ class _Fade extends StatelessWidget {
       );
 }
 
+/// 横排里可有可无的一件：出来时让出宽度、淡入，收起时让回去，旁边的跟着走。收起以后留
+/// [rest] 这么宽。按即时反馈那一档：都是手指刚做的事。
+class _Sideways extends StatelessWidget {
+  const _Sideways({required this.shown, required this.child, this.rest = 0});
+
+  final bool shown;
+  final double rest;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(end: shown ? 1 : 0),
+        duration: Motion.of(context, Motion.press),
+        curve: Motion.pressCurve,
+        builder: (context, t, child) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(width: rest * (1 - t)),
+            if (t > 0)
+              ClipRect(
+                clipBehavior: t < 1 ? Clip.hardEdge : Clip.none,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  widthFactor: t,
+                  heightFactor: 1,
+                  child: Opacity(opacity: t, child: child),
+                ),
+              ),
+          ],
+        ),
+        child: IgnorePointer(ignoring: !shown, child: ExcludeSemantics(excluding: !shown, child: child)),
+      );
+}
+
 /// 录音条：（轻点进来的）取消键、计时、波形；识别时计时与波形退下，「正在识别」扫光。
 class _Recording extends StatelessWidget {
   const _Recording({required this.voice, required this.locked, required this.recognizing});
@@ -309,10 +341,14 @@ class _Recording extends StatelessWidget {
         children: [
           Row(
             children: [
-              if (locked) ...[
-                _CancelButton(label: l10n.voiceCancel, onTap: voice.cancel),
-                const SizedBox(width: _recGap),
-              ],
+              // 轻点进来的才有取消键：从左边让出地方、淡入，计时跟着让位。
+              _Sideways(
+                shown: locked,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: _recGap),
+                  child: _CancelButton(label: l10n.voiceCancel, onTap: voice.cancel),
+                ),
+              ),
               _Fade(shown: !recognizing, child: VoiceTimer(session: voice)),
               const SizedBox(width: _recGap),
               Expanded(child: VoiceWave(session: voice)),

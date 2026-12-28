@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page_transitions.dart';
+import '../../l10n/l10n.dart';
 import 'browser_page.dart';
 import 'tabs.dart';
 
@@ -51,6 +53,17 @@ Future<void> returnToBrowser(BuildContext context, BrowserTabs browser) {
       .whenComplete(() => _left(container, browser));
 }
 
+/// 用户按 × 关掉 [tabs]：说一声关了几个，提示条收走以前能撤销，收走了才真的放掉网页。
+void closeTabs(ScaffoldMessengerState messenger, L10n l10n, BrowserTabs browser, Iterable<BrowserTab> tabs) {
+  final closed = browser.closeUndoably(tabs);
+  final bar = messenger.showRucSnackBar(
+    l10n.webTabsClosed(closed.count),
+    replace: true,
+    action: SnackBarAction(label: l10n.actionUndo, onPressed: closed.restore),
+  );
+  unawaited(bar.closed.then((_) => closed.release()));
+}
+
 /// 离开了浏览器：重取在网页上可能改了的数据。
 void _left(ProviderContainer container, BrowserTabs browser) {
   final stale = [...browser.refreshOnLeave];
@@ -90,6 +103,9 @@ class BrowserRoute extends PageRoute<void> {
   /// 正在退出去的这一页会先换成另一个标签页的内容。
   void closeOnExit(BrowserTab tab) => _closeOnExit = tab;
 
+  /// 换掉退场以后关标签页的办法：总览里按 × 关掉最后一个的，也要能撤销。
+  void Function(BrowserTab tab)? closeWith;
+
   @override
   void dispose() {
     final closing = _closeOnExit;
@@ -100,7 +116,7 @@ class BrowserRoute extends PageRoute<void> {
     // 这里就什么都不用做了。
     scheduleMicrotask(() {
       if (browser.disposed) return;
-      if (closing != null) browser.close(closing);
+      if (closing != null) (closeWith ?? browser.close)(closing);
       browser.presented = false;
     });
     super.dispose();
@@ -138,7 +154,11 @@ class BrowserRoute extends PageRoute<void> {
   @override
   TickerFuture didPush() {
     final future = super.didPush();
-    future.whenComplete(() => fromPill = false);
+    future.whenComplete(() {
+      fromPill = false;
+      // 换回平常的转场：侧滑返回、预测性返回都在那一套里。
+      if (isActive) changedInternalState();
+    });
     return future;
   }
 
@@ -165,7 +185,7 @@ class BrowserRoute extends PageRoute<void> {
 /// 收起与回来：整页以浮窗所在的底部中间为原点缩放，同时淡出淡入、四角变圆。
 ///
 /// 减少动态效果时只淡入淡出，不缩放。
-class _PillTransition extends StatelessWidget {
+class _PillTransition extends StatefulWidget {
   const _PillTransition({
     required this.animation,
     required this.reduced,
@@ -177,25 +197,61 @@ class _PillTransition extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final curved = CurvedAnimation(
-      parent: animation,
+  State<_PillTransition> createState() => _PillTransitionState();
+}
+
+class _PillTransitionState extends State<_PillTransition> {
+  late CurvedAnimation _curved;
+  late CurvedAnimation _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _bind();
+  }
+
+  void _bind() {
+    _curved = CurvedAnimation(
+      parent: widget.animation,
       curve: Motion.pageCurve,
-      reverseCurve: Motion.pageCurve.flipped,
+      reverseCurve: Motion.backCurve,
     );
-    final fade = CurvedAnimation(
-      parent: animation,
+    _fade = CurvedAnimation(
+      parent: widget.animation,
       curve: const Interval(0, 0.6, curve: Curves.easeOut),
       reverseCurve: const Interval(0.3, 1, curve: Curves.easeIn),
     );
-    if (reduced) return FadeTransition(opacity: fade, child: child);
+  }
+
+  void _unbind() {
+    _curved.dispose();
+    _fade.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_PillTransition old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _unbind();
+    _bind();
+  }
+
+  @override
+  void dispose() {
+    _unbind();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.reduced) return FadeTransition(opacity: _fade, child: widget.child);
     return AnimatedBuilder(
-      animation: curved,
+      animation: _curved,
       builder: (context, child) {
-        final t = curved.value;
+        final t = _curved.value;
         final radius = 40 * (1 - t);
         return FadeTransition(
-          opacity: fade,
+          opacity: _fade,
           child: Transform.scale(
             scale: 0.2 + 0.8 * t,
             alignment: const Alignment(0, 0.82),
@@ -206,7 +262,7 @@ class _PillTransition extends StatelessWidget {
           ),
         );
       },
-      child: child,
+      child: widget.child,
     );
   }
 }

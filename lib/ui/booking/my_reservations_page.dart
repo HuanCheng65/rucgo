@@ -8,14 +8,17 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
+import '../../plugins/points.dart';
 import '../../plugins/ui.dart';
-import '../../net/http_client.dart';
 import '../../state/booking.dart';
 import '../../state/campus_actions.dart';
 import '../../systems/booking/booking.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
+import 'booking_page.dart';
+import 'change_parts.dart';
 import 'room_timeline.dart';
 
 /// 我的预约。
@@ -23,7 +26,10 @@ import 'room_timeline.dart';
 /// 与「约一间房」是同一件能力的两半，所以它就挂在预约页的标题栏上，而不是另开
 /// 一个入口。能约就得能看见约了什么、能取消——只提供下单的界面是不负责任的。
 class MyReservationsPage extends ConsumerStatefulWidget {
-  const MyReservationsPage({super.key});
+  const MyReservationsPage({super.key, this.fromBooking = false});
+
+  /// 从预约页的标题栏进来的：「预约空间」退回去就是，不再叠一层。
+  final bool fromBooking;
 
   @override
   ConsumerState<MyReservationsPage> createState() => _MyReservationsPageState();
@@ -46,32 +52,44 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
           RucAsync(
             value: ref.watch(myReservationsProvider),
             onRetry: () => ref.invalidate(myReservationsProvider),
-            data: (records) => records.isEmpty
-                ? RucMessage(text: l10n.bookingMineEmpty)
-                : Column(
-                    children: [
-                      for (final (i, record) in records.indexed)
-                        RucGroupedItem(
-                          first: i == 0,
-                          last: i == records.length - 1,
-                          child: PluginWrap.item(
-                            point: bookingItem,
-                            rowInset: Gap.l + 2,
-                            data: record,
-                            builder: (_, item) => _Row(
-                              item: item,
-                              record: record,
-                              busy: _cancelling == record.id,
-                              onCancel: () => _confirmCancel(record),
+            data: (records) {
+              final keys = distinctKeys(records.map((r) => r.id));
+              return RucSwitcher(
+                child: records.isEmpty
+                    ? RucMessage(text: l10n.bookingMineEmpty, actionLabel: l10n.bookingMineBook, onAction: _book)
+                    : RucColumnChanges(
+                        children: [
+                          for (final (i, record) in records.indexed)
+                            RucGroupedItem(
+                              key: keys[i],
+                              first: i == 0,
+                              last: i == records.length - 1,
+                              child: PluginWrap.item(
+                                point: bookingItem,
+                                rowInset: Gap.l + 2,
+                                data: record,
+                                builder: (_, item) => _Row(
+                                  item: item,
+                                  record: record,
+                                  busy: _cancelling == record.id,
+                                  onCancel: () => _confirmCancel(record),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
+                        ],
+                      ),
+              );
+            },
           ),
         ],
       ),
     );
+  }
+
+  void _book() {
+    final navigator = Navigator.of(context);
+    if (widget.fromBooking) return navigator.pop();
+    navigator.push(MaterialPageRoute<void>(builder: (_) => AppPages.booking(const BookingPage())));
   }
 
   /// 取消前问一次。
@@ -94,12 +112,15 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
       destructive: true,
     );
 
-    if (!ok || !mounted) return;
+    if (ok && mounted) await _cancel(record);
+  }
 
+  Future<void> _cancel(Reservation record) async {
+    final l10n = L10n.of(context);
     setState(() => _cancelling = record.id);
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelReservation(record));
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).cancelReservation(record));
     if (!mounted) return;
-    setState(() => _cancelling = null);
+    if (!result.hasValue) setState(() => _cancelling = null);
 
     switch (result) {
       case AsyncData():
@@ -107,13 +128,14 @@ class _MyReservationsPageState extends ConsumerState<MyReservationsPage> {
         // 自己编一个「已取消」就是在替它说话。
         ScaffoldMessenger.of(context)
             .showRucSnackBar(l10n.bookingCancelled);
+        // 新的清单到了再停下转圈：中间又冒出「取消预约」来，像没取消成。
+        await AsyncValue.guard(() => ref.read(myReservationsProvider.future));
+        if (mounted && _cancelling == record.id) setState(() => _cancelling = null);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
-        ScaffoldMessenger.of(context)
-            .showRucSnackBar(l10n.bookingCancelFailed(errorReason(l10n, error)));
+        await showRucNotice(context,
+            title: l10n.bookingCancelFailedTitle, body: errorReason(l10n, error), close: l10n.actionClose);
       case AsyncLoading():
         throw StateError('AsyncValue.guard 不会返回加载中');
     }
@@ -172,16 +194,7 @@ class _Row extends StatelessWidget {
               ],
             ),
           ),
-          if (record.active)
-            busy
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: Gap.m),
-                    child: RucSpinner(size: 16),
-                  )
-                : RucTextButton(
-                    label: l10n.bookingCancelDo,
-                    onPressed: onCancel,
-                  ),
+          RowCancel(label: l10n.bookingCancelDo, shown: record.active, busy: busy, onPressed: onCancel),
         ],
       ),
     );

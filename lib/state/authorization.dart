@@ -114,6 +114,13 @@ class AuthSettingsNotifier extends AsyncNotifier<AuthSettings> {
     await _save(_with(s, rules: [for (final r in s.rules) if (!gone.contains(r.scope)) r]));
   }
 
+  /// 把刚移除的几条原样放回去。
+  Future<void> restoreRules(Iterable<AllowRule> rules) async {
+    final s = await _current();
+    final back = {for (final r in rules) r.scope};
+    await _save(_with(s, rules: [for (final r in s.rules) if (!back.contains(r.scope)) r, ...rules]));
+  }
+
   Future<void> declare(DeclarationRecord record) async {
     final s = await _current();
     await _save(_with(s, declarations: [

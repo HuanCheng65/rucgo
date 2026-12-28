@@ -31,7 +31,7 @@ Future<void> _fonts() async {
 }
 
 void main() {
-  testWidgets('管理页与「⋯」里有「设置」；停用了点不了；只有设置页的，打开就是它', (tester) async {
+  testWidgets('管理页与「⋯」里有「设置」；停用时收起；只有设置页的，打开就是它', (tester) async {
     if (_shots != null) await tester.runAsync(_fonts);
     final dir = Directory.systemTemp.createTempSync('settings');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -104,9 +104,7 @@ void main() {
     await shot('manage');
     await tester.tap(find.text('启用'));
     await settle();
-    await tester.tap(find.text('设置'));
-    await settle();
-    expect(find.text('截止当天提醒时间'), findsNothing);
+    expect(find.text('设置'), findsNothing);
     await tester.tap(find.text('启用'));
     await settle();
     await tester.tap(find.text('设置'));

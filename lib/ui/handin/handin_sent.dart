@@ -2,9 +2,12 @@ part of 'handin_page.dart';
 
 /// 交过以后：什么时候、交了哪些文件、邮件发给谁。
 class _SentView extends ConsumerWidget {
-  const _SentView({super.key, required this.handin, required this.onAgain});
+  const _SentView({super.key, required this.handin, required this.fresh, required this.onAgain});
 
   final Handin handin;
+
+  /// 刚刚发出去的。
+  final bool fresh;
   final VoidCallback onAgain;
 
   @override
@@ -35,7 +38,7 @@ class _SentView extends ConsumerWidget {
         const SizedBox(height: Gap.xl),
         Center(
           child: TweenAnimationBuilder(
-            tween: Tween(begin: 0.6, end: 1.0),
+            tween: Tween(begin: fresh ? 0.6 : 1.0, end: 1.0),
             duration: Motion.of(context, Motion.page),
             curve: Motion.enterCurve,
             builder: (_, scale, child) => Transform.scale(scale: scale, child: child),

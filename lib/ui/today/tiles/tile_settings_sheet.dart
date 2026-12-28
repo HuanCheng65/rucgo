@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../entries.dart';
 import '../../../design/components.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
@@ -125,13 +126,20 @@ class _DynamicChoice extends ConsumerWidget {
           selected: selected == option.initial,
           onTap: () => onPick(option.initial),
         ),
-        ...switch (choices) {
-          AsyncValue(value: final list?) => [
-              for (final (id, name) in list)
-                RucSheetOption(label: name, selected: selected == id, onTap: () => onPick(id)),
-            ],
-          AsyncValue(hasError: true, isLoading: false) => [
-              ConstrainedBox(
+        // 查到了，转圈与几项交替；变高由面板交代。
+        RucSwitcher(child: switch (choices) {
+          AsyncValue(value: final list?) => Column(
+              key: const ValueKey('list'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final (i, (id, name)) in list.indexed) ...[
+                  if (i > 0) const Divider(),
+                  RucSheetOption(label: name, selected: selected == id, onTap: () => onPick(id)),
+                ],
+              ],
+            ),
+          AsyncValue(hasError: true, isLoading: false) => ConstrainedBox(
+                key: const ValueKey('failed'),
                 constraints: const BoxConstraints(minHeight: RucSheetOption.height),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
@@ -141,14 +149,12 @@ class _DynamicChoice extends ConsumerWidget {
                   ),
                 ),
               ),
-            ],
-          _ => [
-              const SizedBox(
+          _ => const SizedBox(
+                key: ValueKey('loading'),
                 height: RucSheetOption.height,
                 child: Center(child: RucSpinner(size: 20)),
               ),
-            ],
-        },
+        }),
       ],
     );
   }

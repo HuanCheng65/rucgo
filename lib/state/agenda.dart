@@ -56,11 +56,14 @@ Map<String, String> _names(Ref ref) => {
 
 /// 日程里课和自己添加的以外的一个来源：考试、预约。
 class EventSource {
-  const EventSource({required this.id, required this.read, required this.failed, required this.retry});
+  const EventSource({required this.id, required this.read, required this.failed, required this.retry, this.name});
 
   /// 见 [AgendaSource]。
   final String id;
   final ProviderListenable<({List<AgendaEvent> events, SourceState state})> read;
+
+  /// 叫什么，没登录时列在「登录后可见」里。不给就用 [failed] 那一句。
+  final String Function(L10n l10n)? name;
 
   /// 取不到时说的话与怎么重试。
   final String Function(L10n l10n) failed;
@@ -88,12 +91,14 @@ final builtinEventSources = [
   EventSource(
     id: AgendaSource.exams,
     read: _examEventsProvider,
+    name: (l10n) => l10n.agendaNameExams,
     failed: (l10n) => l10n.agendaExamsFailed,
     retry: (container) => container.invalidate(examsProvider),
   ),
   EventSource(
     id: AgendaSource.bookings,
     read: _bookingEventsProvider,
+    name: (l10n) => l10n.agendaNameBookings,
     failed: (l10n) => l10n.agendaBookingsFailed,
     retry: (container) => container.invalidate(myReservationsProvider),
   ),
@@ -266,6 +271,7 @@ class TodoSource {
     required this.id,
     required this.todos,
     this.stored,
+    this.name,
     this.failed,
     this.retry,
     this.refresh,
@@ -282,6 +288,9 @@ class TodoSource {
   /// 存在本机的一份，读它不联网；本来就存在本机的与 [todos] 是同一个。截止前的提醒只照它
   /// 排：后台随时读得到，不会因为一次取不到就把排好的撤掉。没有就不提醒。
   final ProviderListenable<AsyncValue<List<AgendaTodo>>>? stored;
+
+  /// 叫什么，没登录时列在「登录后可见」里。不给就用 [failed] 那一句。
+  final String Function(L10n l10n)? name;
 
   /// 取不到时说的话与怎么重试。[failed] 为 null 时不说。
   final String Function(L10n l10n)? failed;
@@ -308,6 +317,7 @@ final builtinTodoSources = [
   TodoSource(
     id: AgendaSource.evaluation,
     todos: _evaluationTodosProvider,
+    name: (l10n) => l10n.agendaNameEvaluation,
     failed: (l10n) => l10n.agendaEvaluationFailed,
     retry: (container) => container.invalidate(evaluationBatchesProvider),
     refresh: (container) {
@@ -319,6 +329,7 @@ final builtinTodoSources = [
   TodoSource(
     id: AgendaSource.fees,
     todos: _feeTodosProvider,
+    name: (l10n) => l10n.agendaNameFees,
     failed: (l10n) => l10n.agendaFeesFailed,
     retry: (container) => unawaited(container.read(financeProvider.notifier).load()),
     refresh: (container) async {
@@ -328,6 +339,7 @@ final builtinTodoSources = [
   TodoSource(
     id: AgendaSource.repair,
     todos: _repairTodosProvider,
+    name: (l10n) => l10n.agendaNameRepair,
     failed: (l10n) => l10n.agendaRepairFailed,
     retry: (container) => container.invalidate(repairTicketsProvider),
     refresh: (container) async {
@@ -431,13 +443,16 @@ Future<void> keepStoredAgenda(ProviderContainer container) async {
 
 /// 全部待办，与各来源的情况。
 class AgendaTodos {
-  const AgendaTodos({required this.open, required this.done, required this.sources});
+  const AgendaTodos({required this.open, required this.done, required this.sources, this.hidden = const []});
 
   /// 没做完的，截止早的在前，没有截止的在后，最后是 [AgendaTodo.lapsed]。
   final List<AgendaTodo> open;
 
   /// 做完的，刚做完的在前。
   final List<AgendaTodo> done;
+
+  /// 用户隐藏了、那边还没办完的。只在待办页最后收着，给人恢复。
+  final List<AgendaTodo> hidden;
   final List<SourceState> sources;
 
   /// 本机存着的已经读出来。
@@ -487,14 +502,15 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   final otherIds = {for (final t in others) t.id};
   final own = [for (final t in fresh.todos.values) ...t.items()];
   ref.watch(serviceRevisionProvider(agendaTodoList));
+  final listed = ref.read(pluginKernelProvider).get(agendaTodoList, [
+    for (final t in others)
+      if (!t.done && !stored.hidden.contains(t.id)) t,
+    for (final t in own)
+      // 别的来源里有同一件事时以那边为准。
+      if (!t.done && !otherIds.contains(t.origin?.sameAs)) t,
+  ]);
   final open = [
-    for (final t in ref.read(pluginKernelProvider).get(agendaTodoList, [
-      for (final t in others)
-        if (!t.done && !stored.hidden.contains(t.id)) t,
-      for (final t in own)
-        // 别的来源里有同一件事时以那边为准。
-        if (!t.done && !otherIds.contains(t.origin?.sameAs)) t,
-    ]))
+    for (final t in listed)
       // 应用列进来的也能隐藏。
       if (!stored.hidden.contains(t.id)) t,
   ];
@@ -509,6 +525,10 @@ final agendaTodosProvider = Provider.autoDispose<AgendaTodos>((ref) {
   return AgendaTodos(
     open: open,
     done: [for (final t in [...own, ...others]) if (t.done) t]..sort((a, b) => b.doneAt!.compareTo(a.doneAt!)),
+    hidden: [
+      for (final t in [...others, ...listed])
+        if (!t.done && stored.hidden.contains(t.id)) t,
+    ],
     sources: [
       for (final (:source, :value) in sources) _stateOf(source.id, value),
       _stateOf(AgendaSource.personal, book),

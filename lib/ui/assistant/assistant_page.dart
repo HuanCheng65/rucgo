@@ -128,7 +128,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
 
   /// 任务卡上按了「修改」：改任务是对助手说一句、由它重建，输入框里先写好开头，
   /// 交给用户接着说。
-  void _editTask(AgentTask task) => input.write(L10n.of(context).taskEditPrefill(task.name));
+  void _editTask(AgentTask task) => append(L10n.of(context).taskEditPrefill(task.name));
 
   @override
   Widget build(BuildContext context) {
@@ -175,6 +175,7 @@ class _AssistantPageState extends ConsumerState<AssistantPage> with TickerProvid
                 nav: widget.nav,
                 onAnswer: _send,
                 onOther: input.focus.requestFocus,
+                onAskAgain: askAgain,
               ),
             ),
           ],

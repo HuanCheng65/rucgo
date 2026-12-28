@@ -35,18 +35,23 @@ class _BillPageState extends ConsumerState<BillPage> {
     final l10n = L10n.of(context);
     final overview = ref.watch(billOverviewProvider);
     return Scaffold(
-      body: overview.showsValue
-          ? _body(context, l10n, overview.requireValue)
-          : RucPage(
-              title: l10n.cardBill,
-              children: [
-                RucAsync(
-                  value: overview,
-                  onRetry: () => ref.invalidate(billOverviewProvider),
-                  data: (_) => const SizedBox.shrink(),
+      body: RucSwitcher(
+        child: KeyedSubtree(
+          key: ValueKey(overview.showsValue),
+          child: overview.showsValue
+              ? _body(context, l10n, overview.requireValue)
+              : RucPage(
+                  title: l10n.cardBill,
+                  children: [
+                    RucAsync(
+                      value: overview,
+                      onRetry: () => ref.invalidate(billOverviewProvider),
+                      data: (_) => const SizedBox.shrink(),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+        ),
+      ),
     );
   }
 
@@ -58,6 +63,15 @@ class _BillPageState extends ConsumerState<BillPage> {
 
     return RucPage(
       title: l10n.billMonth(DateTime.parse('$month-01')),
+      onRefresh: () async {
+        ref
+          ..invalidate(billOverviewProvider)
+          ..invalidate(monthlyBillProvider(month));
+        await Future.wait<void>([
+          ref.read(billOverviewProvider.future).then((_) {}, onError: (Object _) {}),
+          ref.read(monthlyBillProvider(month).future).then((_) {}, onError: (Object _) {}),
+        ]);
+      },
       actions: [
         RucBarAction(
           icon: Icons.chevron_left_rounded,
@@ -79,11 +93,24 @@ class _BillPageState extends ConsumerState<BillPage> {
           padding: const EdgeInsets.symmetric(horizontal: pageInset),
           child: _Tile(
             child: RucAsync(
+              resize: true,
               value: bill,
               onRetry: () => ref.invalidate(monthlyBillProvider(month)),
-              data: (bill) => RucSwitcher(
-                fast: true,
-                child: _Breakdown(key: ValueKey(month), bill: bill),
+              // 换月时合计滚过去，看得出比刚才那个月多还是少；明细整块换。
+              data: (bill) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: RucNumberText(yuanSign(bill.total), value: bill.total, style: context.type.figureXL),
+                  ),
+                  RucSwitcher(
+                    fast: true,
+                    resize: true,
+                    child: _Breakdown(key: ValueKey(month), bill: bill),
+                  ),
+                ],
               ),
             ),
           ),
@@ -159,7 +186,6 @@ class _Breakdown extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(yuanSign(bill.total), style: t.figureXL),
         if (items.isEmpty) ...[
           const SizedBox(height: Gap.m),
           Text(l10n.billNothingSpent, style: t.body),
@@ -316,11 +342,13 @@ class _Bar extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: Gap.s),
-              Text(
-                month,
+              AnimatedDefaultTextStyle(
+                duration: Motion.enter,
+                curve: Motion.enterCurve,
                 style: selected
                     ? t.label.copyWith(color: colors.textPrimary)
                     : t.rowMeta.copyWith(color: colors.textSecondary),
+                child: Text(month),
               ),
             ],
           ),

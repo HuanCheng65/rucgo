@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,16 +26,49 @@ _UpdateSheetState? _shown;
 
 /// 弹出新版本的面板。已经开着就什么都不做。
 ///
-/// 下载中面板关不得（拖不走、点遮罩与返回都不关）；交给系统安装器以后自己关上。
-Future<void> showUpdateSheet(BuildContext context) async {
+/// 下载中也能收起，下载在背后接着跑，下好了由 [sayDownloaded] 说一声；交给系统安装器以后
+/// 自己关上。[install] 是下好了直接去装，装不了时面板里有原因。
+Future<void> showUpdateSheet(BuildContext context, {bool install = false}) async {
   if (_shown?.mounted ?? false) return;
-  // 不在关上后 dispose：面板退场的那一段动画里还在听它。
-  final locked = ValueNotifier(false);
-  await showRucSheet<void>(
-    context: context,
-    locked: locked,
-    builder: (_) => _UpdateSheet(locked: locked),
-  );
+  await showRucSheet<void>(context: context, builder: (_) => _UpdateSheet(install: install));
+}
+
+/// 面板收起以后下好了、下载出错了，用提示条说。面板开着时它自己会说。外壳听着 [updateProvider]
+/// 时调。
+void sayDownloaded(BuildContext context, WidgetRef ref, UpdateState? previous, UpdateState next) {
+  if (previous is! UpdateDownloading || (_shown?.mounted ?? false)) return;
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  switch (next) {
+    case UpdateReadyToInstall():
+      messenger.showRucSnackBar(
+        l10n.updateDownloaded,
+        replace: true,
+        action: SnackBarAction(
+          label: l10n.updateInstall,
+          onPressed: () {
+            // 提示还在的时候换了更新渠道，下好的那份就不算数了。
+            if (context.mounted && ref.read(updateProvider) is UpdateReadyToInstall) {
+              unawaited(showUpdateSheet(context, install: true));
+            }
+          },
+        ),
+      );
+    case UpdateFailed(:final reason):
+      messenger.showRucSnackBar(
+        updateFailureText(l10n, reason),
+        replace: true,
+        action: SnackBarAction(
+          label: l10n.actionRetry,
+          onPressed: () {
+            if (context.mounted && ref.read(updateProvider) is UpdateFailed) {
+              unawaited(ref.read(updateProvider.notifier).download());
+            }
+          },
+        ),
+      );
+    default:
+  }
 }
 
 /// 出错的原因，一句话说清发生了什么、下一步怎么做。
@@ -49,9 +84,10 @@ String updateFailureText(L10n l10n, UpdateFailure failure) => switch (failure) {
     };
 
 class _UpdateSheet extends ConsumerStatefulWidget {
-  const _UpdateSheet({required this.locked});
+  const _UpdateSheet({required this.install});
 
-  final ValueNotifier<bool> locked;
+  /// 打开就去装。
+  final bool install;
 
   @override
   ConsumerState<_UpdateSheet> createState() => _UpdateSheetState();
@@ -64,11 +100,18 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
   /// 本机支持的 ABI，问到之前按 arm64 说大小。
   List<String> _abis = const ['arm64-v8a'];
 
+  /// 正在交给系统安装器。
+  bool _installing = false;
+
   @override
   void initState() {
     super.initState();
     _shown = this;
     ref.listenManual(updateProvider, _onState);
+    if (widget.install && ref.read(updateProvider) is UpdateReadyToInstall) {
+      _installing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_install()));
+    }
     ref.read(installerProvider).supportedAbis().then((abis) {
       if (mounted) setState(() => _abis = abis);
     });
@@ -76,7 +119,6 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
 
   void _onState(UpdateState? previous, UpdateState next) {
     if (next.newer case final info?) setState(() => _info = info);
-    widget.locked.value = next is UpdateDownloading;
     if (next is! UpdateReadyToInstall) return;
     if (previous is UpdateDownloading) {
       // 下完、校验过了，直接交给安装器。
@@ -91,7 +133,12 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
     }
   }
 
-  Future<void> _install() => ref.read(updateProvider.notifier).install();
+  Future<void> _install() async {
+    if (!mounted) return;
+    // 不改回去：装好了面板就关，没装成时状态不再是「可以装」，按钮照状态换。
+    setState(() => _installing = true);
+    await ref.read(updateProvider.notifier).install();
+  }
 
   Future<void> _askPermission() async {
     final l10n = L10n.of(context);
@@ -169,18 +216,19 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          RucExpand(
-            open: failure != null,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  failure == null ? '' : updateFailureText(l10n, failure),
-                  style: t.body.copyWith(color: c.brand),
-                ),
-              ),
-            ),
+          RucMaybe(
+            child: failure == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        updateFailureText(l10n, failure),
+                        style: t.body.copyWith(color: c.brand),
+                      ),
+                    ),
+                  ),
           ),
           RucSwitcher(
             fast: true,
@@ -191,7 +239,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                   fraction: state.progress,
                   label: l10n.updateProgress(_mb(received), _mb(total)),
                 ),
-              UpdateReadyToInstall(needsPermission: false) when state.apk.existsSync() => _Progress(
+              UpdateReadyToInstall(needsPermission: false) when _installing => _Progress(
                   key: const ValueKey('progress'),
                   fraction: 1,
                   label: l10n.updateOpeningInstaller,
@@ -219,32 +267,34 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                 ),
             },
           ),
-          RucExpand(
-            open: downloading || failure != null,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: TextButton(
-                onPressed: downloading ? notifier.cancelDownload : _copyLink,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                  foregroundColor: c.textSecondary,
-                  shape: rucShape(Radii.control),
-                ),
-                child: RucSwitcher(
-                  fast: true,
-                  alignment: Alignment.center,
-                  child: Text(
-                    downloading
-                        ? l10n.updateCancelDownload
-                        : _copied
-                            ? l10n.updateLinkCopied
-                            : l10n.updateCopyLink,
-                    key: ValueKey((downloading, _copied)),
-                    style: t.button.copyWith(color: c.textSecondary),
+          // 下好了收起时还写着「取消下载」，不在收的途中换成别的字。
+          RucMaybe(
+            child: !downloading && failure == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.xs),
+                    child: TextButton(
+                      onPressed: downloading ? notifier.cancelDownload : _copyLink,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.fromHeight(44),
+                        foregroundColor: c.textSecondary,
+                        shape: rucShape(Radii.control),
+                      ),
+                      child: RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.center,
+                        child: Text(
+                          downloading
+                              ? l10n.updateCancelDownload
+                              : _copied
+                                  ? l10n.updateLinkCopied
+                                  : l10n.updateCopyLink,
+                          key: ValueKey((downloading, _copied)),
+                          style: t.button.copyWith(color: c.textSecondary),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
@@ -326,9 +376,14 @@ class _Progress extends StatelessWidget {
                 ),
               ),
               Center(
-                child: Text(
-                  label,
-                  style: plain ? t.button : t.figureS.copyWith(fontSize: 15),
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.center,
+                  child: Text(
+                    label,
+                    key: ValueKey(plain),
+                    style: plain ? t.button : t.figureS.copyWith(fontSize: 15),
+                  ),
                 ),
               ),
             ],

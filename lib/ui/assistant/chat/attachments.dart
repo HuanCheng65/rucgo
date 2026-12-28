@@ -39,6 +39,12 @@ class PendingFiles extends ChangeNotifier {
 
   int get _room => maxSentFiles - _files.length - _reading;
 
+  /// 放回以前选好的。
+  void restore(List<PickedFile> files) {
+    _files.addAll(files);
+    notifyListeners();
+  }
+
   void remove(PickedFile file) {
     _files.remove(file);
     notifyListeners();
@@ -217,27 +223,59 @@ class _PendingFilesViewState extends ConsumerState<PendingFilesView> {
   static const _size = 64.0;
 
   final _scroll = ScrollController();
-  late var _count = files.files.length + files.reading;
+
+  /// 排着的几格，收起中的也还在。
+  final _slots = <_Slot>[];
+
+  /// 新加的排在最后，一排放不下时跟过去：格子一帧帧长宽，末尾跟着它走。人自己拨过就不跟了，
+  /// 再加新的才又跟。
+  var _follow = true;
 
   PendingFiles get files => widget.files;
 
   @override
+  void initState() {
+    super.initState();
+    _sync();
+    for (final s in _slots) {
+      s.fresh = false;
+    }
+  }
+
+  @override
   void didUpdateWidget(PendingFilesView old) {
     super.didUpdateWidget(old);
-    final count = files.files.length + files.reading;
-    // 新加的排在最后，一排放不下时跟过去。读完时占位换成文件，宽度会变，也跟一次。
-    if (count >= _count) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scroll.hasClients) return;
-        final end = _scroll.position.maxScrollExtent;
-        if (Motion.reduced(context)) {
-          _scroll.jumpTo(end);
-        } else {
-          _scroll.animateTo(end, duration: Motion.enter, curve: Motion.enterCurve);
-        }
-      });
+    final before = _slots.length;
+    _sync();
+    if (_slots.length > before) _follow = true;
+  }
+
+  /// 对一遍有哪几格：移除的开始收起；读完的放进它自己的占位里，不另起一格。
+  void _sync() {
+    final now = {...files.files};
+    for (final s in _slots) {
+      if (s.file case final f? when !now.remove(f)) s.leaving = true;
     }
-    _count = count;
+    for (final f in files.files) {
+      if (!now.contains(f)) continue;
+      final waiting = _slots.where((s) => s.file == null && !s.leaving).firstOrNull;
+      waiting == null ? _slots.add(_Slot(f)) : waiting.file = f;
+    }
+    final waiting = [for (final s in _slots) if (s.file == null && !s.leaving) s];
+    for (var i = waiting.length; i < files.reading; i++) {
+      _slots.add(_Slot(null));
+    }
+    // 读不了的那几个。
+    for (final s in waiting.skip(files.reading)) {
+      s.leaving = true;
+    }
+  }
+
+  void _keepEnd() {
+    if (!_follow) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _follow && _scroll.hasClients) _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
   }
 
   @override
@@ -263,83 +301,188 @@ class _PendingFilesViewState extends ConsumerState<PendingFilesView> {
         // 滚动时在输入条的圆角里截住。
         ClipRSuperellipse(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.field)),
-          child: SingleChildScrollView(
-            controller: _scroll,
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, 0),
-            child: Row(
-              spacing: Gap.s,
-              children: [
-                for (final f in files.files)
-                  _Appear(
-                    key: ObjectKey(f.source),
-                    child: _Removable(
-                      onRemove: () => files.remove(f),
-                      child: f.info.kind == SentKind.image
-                          ? _Photo(file: f.source, info: f.info, width: _size, height: _size, radius: _radius)
-                          : _FileTile(
-                              file: f.source,
-                              info: f.info,
-                              width: 216,
-                              height: _size,
-                              padding: const EdgeInsets.fromLTRB(10, 0, 28, 0),
-                              color: tile,
-                              radius: _radius,
-                            ),
-                    ),
-                  ),
-                for (var i = 0; i < files.reading; i++)
-                  Container(
-                    width: _size,
-                    height: _size,
-                    decoration: ShapeDecoration(color: tile, shape: rucShape(_radius)),
-                    alignment: Alignment.center,
-                    child: const RucSpinner(size: 20),
-                  ),
-              ],
+          child: NotificationListener<ScrollStartNotification>(
+            onNotification: (n) {
+              if (n.dragDetails != null) _follow = false;
+              return false;
+            },
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: (_) {
+                _keepEnd();
+                return false;
+              },
+              child: SingleChildScrollView(
+                controller: _scroll,
+                scrollDirection: Axis.horizontal,
+                // 每一格右边自带间隔，收起时一起收。
+                padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m - Gap.s, 0),
+                child: Row(
+                  children: [
+                    for (final s in _slots)
+                      _SlotView(
+                        key: ObjectKey(s),
+                        enter: s.fresh,
+                        leaving: s.leaving,
+                        onGone: () => setState(() => _slots.remove(s)),
+                        child: RucSwitcher(
+                          resize: true,
+                          alignment: Alignment.centerLeft,
+                          child: _tile(s, tile),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-        if (blind)
-          Padding(
-            padding: const EdgeInsets.only(left: Gap.l, right: Gap.s),
-            child: Row(
-              children: [
-                Expanded(child: Text(l10n.attachBlind, style: context.type.rowMeta)),
-                TextButton(onPressed: () => ModelSettingsPage.open(context), child: Text(l10n.attachChangeModel)),
-              ],
-            ),
-          )
-        else if (!ref.watch(attachNoticeProvider))
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
-            child: Text(l10n.attachNotice, style: context.type.rowMeta),
-          ),
+        RucSwitcher(
+          resize: true,
+          alignment: Alignment.topLeft,
+          child: blind
+              ? Padding(
+                  key: const ValueKey('blind'),
+                  padding: const EdgeInsets.only(left: Gap.l, right: Gap.s),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(l10n.attachBlind, style: context.type.rowMeta)),
+                      TextButton(onPressed: () => ModelSettingsPage.open(context), child: Text(l10n.attachChangeModel)),
+                    ],
+                  ),
+                )
+              : !ref.watch(attachNoticeProvider)
+              ? Padding(
+                  key: const ValueKey('notice'),
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.s, Gap.l, 0),
+                  child: Text(l10n.attachNotice, style: context.type.rowMeta),
+                )
+              : const SizedBox.shrink(),
+        ),
       ],
     );
   }
+
+  Widget _tile(_Slot slot, Color tile) => switch (slot.file) {
+    null => Container(
+      key: const ValueKey('reading'),
+      width: _size,
+      height: _size,
+      decoration: ShapeDecoration(color: tile, shape: rucShape(_radius)),
+      alignment: Alignment.center,
+      child: const RucSpinner(size: 20),
+    ),
+    final f => _Removable(
+      onRemove: () => files.remove(f),
+      child: f.info.kind == SentKind.image
+          ? _Photo(file: f.source, info: f.info, width: _size, height: _size, radius: _radius)
+          : _FileTile(
+              file: f.source,
+              info: f.info,
+              width: 216,
+              height: _size,
+              padding: const EdgeInsets.fromLTRB(10, 0, 28, 0),
+              color: tile,
+              radius: _radius,
+            ),
+    ),
+  };
 
   /// 输入条的圆角里再内缩一圈。
   static final _radius = Radii.concentric(Radii.field, Gap.m);
 }
 
-/// 新加的一个淡入、从 0.8 长到原大。
-class _Appear extends StatelessWidget {
-  const _Appear({super.key, required this.child});
+/// 待发的一格：先是读着的占位，读完换成文件。
+class _Slot {
+  _Slot(this.file);
 
+  PickedFile? file;
+  bool leaving = false;
+
+  /// 这一排出来以后才加的。
+  bool fresh = true;
+}
+
+/// 一格的进出：新加的让出宽度、淡入、从 0.8 长到原大；移除的反过来，后面的跟着补上。一开始
+/// 就有的随整排一起出来，不单独动。
+class _SlotView extends StatefulWidget {
+  const _SlotView({
+    super.key,
+    required this.enter,
+    required this.leaving,
+    required this.onGone,
+    required this.child,
+  });
+
+  final bool enter;
+  final bool leaving;
+  final VoidCallback onGone;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: 0, end: 1),
+  State<_SlotView> createState() => _SlotViewState();
+}
+
+class _SlotViewState extends State<_SlotView> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.enter ? 0 : 1,
     duration: Motion.enter,
-    curve: Motion.enterCurve,
-    builder: (context, t, child) => Opacity(
-      opacity: t,
-      child: Transform.scale(scale: Motion.reduced(context) ? 1 : 0.8 + 0.2 * t, child: child),
-    ),
-    child: child,
+    reverseDuration: Motion.exit,
   );
+  late final _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Motion.enterCurve,
+    reverseCurve: Motion.backCurve,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.dismissed && widget.leaving) widget.onGone();
+    });
+    if (widget.enter) _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(_SlotView old) {
+    super.didUpdateWidget(old);
+    if (widget.leaving && !old.leaving) _controller.reverse();
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return AnimatedBuilder(
+      animation: _curve,
+      builder: (context, child) {
+        final t = _curve.value;
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: reduced ? 1 : t,
+          heightFactor: 1,
+          child: Opacity(
+            opacity: t,
+            child: Transform.scale(scale: reduced ? 1 : 0.8 + 0.2 * t, child: child),
+          ),
+        );
+      },
+      child: IgnorePointer(
+        ignoring: widget.leaving,
+        child: ExcludeSemantics(
+          excluding: widget.leaving,
+          child: Padding(padding: const EdgeInsets.only(right: Gap.s), child: widget.child),
+        ),
+      ),
+    );
+  }
 }
 
 /// 右上角带一颗移除。

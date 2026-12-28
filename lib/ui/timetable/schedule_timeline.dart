@@ -123,6 +123,11 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
   /// 点开过的空周。
   final _shown = <int>{};
 
+  /// 刚点开的那几周：列出来的日子一起淡入。再点开别的才换掉。
+  var _fresh = const <int>{};
+  late final _unroll = AnimationController(vsync: this, duration: Motion.enter);
+  late final _unrolled = CurvedAnimation(parent: _unroll, curve: Motion.enterCurve);
+
   ({DateTime day, DayPart part})? _adding;
 
   /// 屏幕上与附近的各项。
@@ -139,6 +144,7 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
   @override
   void initState() {
     super.initState();
+    _unrolled;
     _afterFrame(_settled);
   }
 
@@ -150,6 +156,8 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
 
   @override
   void dispose() {
+    _unrolled.dispose();
+    _unroll.dispose();
     for (final c in _moving.values) {
       c.dispose();
     }
@@ -338,7 +346,13 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
       if (Motion.reduced(context)) return;
       final running = _moving[day] ??= AnimationController(vsync: this, value: opening ? 0 : 1);
       unawaited(
-        running.animateTo(opening ? 1 : 0, duration: _unfold, curve: Motion.pageCurve).then((_) {
+        running
+            .animateTo(
+              opening ? 1 : 0,
+              duration: opening ? Motion.enter : Motion.exit,
+              curve: opening ? Motion.enterCurve : Motion.exitCurve,
+            )
+            .then((_) {
           // 途中又点了一下的，由后一次收尾。
           if (!mounted || running.isAnimating || _moving[day] != running) return;
           setState(() => _moving.remove(day));
@@ -348,8 +362,6 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
       );
     });
   }
-
-  static const _unfold = Duration(milliseconds: 300);
 
   void _pick(DateTime day, DayPart? part) => setState(() {
     if (part != null && _adding == null) {
@@ -416,10 +428,12 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
           (widget.plan.blankWeek(item.week) && !_shown.contains(item.week) && item.week != _thisWeek),
       onOpen: () => setState(() {
         _hold(item.key);
-        _shown.addAll([for (var w = item.week; w <= item.to; w++) w]);
+        _fresh = {for (var w = item.week; w <= item.to; w++) w};
+        _shown.addAll(_fresh);
+        unawaited(_unroll.forward(from: 0));
       }),
     ),
-    _DayItem(:final day) => DayRow(
+    _DayItem(:final week, :final day) => _unrolling(week, DayRow(
       day: day,
       plan: widget.plan,
       now: widget.now,
@@ -435,8 +449,13 @@ class ScheduleTimelineState extends State<ScheduleTimeline> with TickerProviderS
         },
         null => null,
       },
-    ),
+    )),
   };
+
+  /// 展开过的周一直套着这一层：再展开别的周时拆掉它，行里的状态会丢。
+  Widget _unrolling(int week, Widget row) => _shown.contains(week)
+      ? FadeTransition(opacity: _fresh.contains(week) ? _unrolled : kAlwaysCompleteAnimation, child: row)
+      : row;
 }
 
 /// 登记自己在哪，滚动时量得到。

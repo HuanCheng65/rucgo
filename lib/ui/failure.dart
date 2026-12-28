@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart' show DioException, DioExceptionType, Response;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -87,7 +88,11 @@ Future<void> copyError(BuildContext context, Object error) async {
 /// 放进「…失败：{reason}」的那句原因。
 ///
 /// 学校系统的拒绝照给原话；它没给原话时，说明它没说原因并带上代码，而不是留一句
-/// 空白。其余错误原样给出。
+/// 空白。
+///
+/// 网络层的错（[DioException]）写成人话：原文是一段英文加请求地址，对用户没有意义，要排查
+/// 的有「复制错误信息」。这里只说发生了什么，不说「再试一次」：多数用在提交失败上，没等到
+/// 回应的那次可能已经交上去了。别的错误各自的原文就是写给人看的，原样给出。
 String errorReason(L10n l10n, Object error) => switch (error) {
   BookingRejected(message: '', :final code) => l10n.schoolRefusedNoReason('${code ?? '-'}'),
   SportsRejected(message: '', :final code) => l10n.schoolRefusedNoReason('$code'),
@@ -105,6 +110,16 @@ String errorReason(L10n l10n, Object error) => switch (error) {
   ActionStopped(:final by, :final reason) => l10n.actionStoppedBy(by, reason),
   SystemClosed() && final closed => closedReason(l10n, closed),
   OffCampusBlocked() => l10n.stateCampusOnly,
+  SessionExpired(:final provider) => l10n.reasonSignedOut(provider.label(l10n)),
+  TimeoutException() => l10n.reasonTimedOut,
+  DioException() when isConnectionDropped(error) => l10n.reasonDropped,
+  DioException(type: DioExceptionType.connectionTimeout || DioExceptionType.receiveTimeout || DioExceptionType.sendTimeout) =>
+    l10n.reasonTimedOut,
+  DioException() when isOffline(error) => l10n.stateOffline,
+  DioException(response: Response(statusCode: final code?)) => l10n.reasonHttp(code),
+  DioException() => l10n.reasonOther,
+  // 原文前面带「Bad state: 」，后面那句才是写给人看的。
+  StateError(:final message) => message,
   _ => '$error',
 };
 

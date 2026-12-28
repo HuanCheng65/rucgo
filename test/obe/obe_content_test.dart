@@ -6,6 +6,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart' show portalSystem;
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/state/assistant_config.dart';
 import 'package:rucgo/state/identity.dart';
@@ -154,6 +155,16 @@ void main() {
     await container.read(obeAccountProvider.notifier).signIn('2026000000', 'x', remember: true);
     await expectLater(container.read(obeContentProvider.future),
         throwsA(isA<StateError>().having((e) => e.message, 'message', contains('/index/homework/index/cno/2026aaaa.html'))));
+  });
+
+  test('没登录数智人大：报的就是要登录，不裹成别的错', () async {
+    final container = ProviderContainer.test(retry: (_, _) => null, overrides: [
+      secretStoreProvider.overrideWithValue(MemorySecrets()),
+      accountProvider.overrideWith(
+          (ref) async => throw SessionExpired(portalSystem, portalSystem.probe, portalSystem.probe)),
+    ]);
+    container.listen(obeContentProvider, (_, _) {}, onError: (_, _) {});
+    await expectLater(container.read(obeContentProvider.future), throwsA(isA<SessionExpired>()));
   });
 
   test('登录后取回各门课', () async {

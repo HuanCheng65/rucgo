@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/sheet.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -46,13 +47,18 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
   final _more = <(String, String), List<CoursePage>>{};
   bool _loadingMore = false;
 
+  /// 接着取下一页失败过：不再自动取，留着「加载更多」让人自己点。
+  bool _moreFailed = false;
+
   @override
   void dispose() {
     _keyword.dispose();
     super.dispose();
   }
 
-  Future<void> _loadMore(Term term) async {
+  /// [query] 是哪一份结果要的：换了词，正在淡出的那一份也可能刚好滚到底，它要的不取。
+  Future<void> _loadMore(Term term, String query) async {
+    if (query != _query) return;
     setState(() => _loadingMore = true);
     final key = (term.code, _query);
     // 数取过几页，不数取到几门：应用可能去掉了几门。
@@ -62,7 +68,11 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
       () => container.readSettled(courseSearchProvider((term, key.$2, page)).future),
     );
     if (!mounted) return;
-    setState(() => _loadingMore = false);
+    setState(() {
+      _loadingMore = false;
+      // 途中换了词，旧的那次失败不算到新的头上。
+      if (key.$2 == _query) _moreFailed = result.hasError;
+    });
     switch (result) {
       case AsyncData(:final value):
         setState(() => (_more[key] ??= []).add(value));
@@ -92,7 +102,11 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
         ],
       ),
     );
-    if (picked != null) setState(() => _term = picked);
+    if (picked == null) return;
+    setState(() {
+      _term = picked;
+      _moreFailed = false;
+    });
   }
 
   @override
@@ -106,6 +120,7 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
         onRetry: () => ref.invalidate(courseTermsProvider),
         data: (terms) {
           final term = _term ?? terms.initial;
+          final query = _query;
           return RucPage(
             title: l10n.featureCourseSearch,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -117,7 +132,10 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
                   RucSearchField(
                     controller: _keyword,
                     hint: (catalog?.keywordMatchesTeacher ?? true) ? l10n.courseSearchHint : l10n.courseSearchHintName,
-                    onSubmitted: (value) => setState(() => _query = value.trim()),
+                    onSubmitted: (value) => setState(() {
+                      _query = value.trim();
+                      _moreFailed = false;
+                    }),
                     onPage: true,
                   ),
                   const SizedBox(height: Gap.s),
@@ -127,38 +145,45 @@ class _CourseSearchPageState extends ConsumerState<CourseSearchPage> {
             ),
             padding: const EdgeInsets.only(bottom: Gap.xxl),
             children: [
-              RucAsync(
-                value: ref.watch(courseSearchProvider((term, _query, 1))),
-                onRetry: () => ref.invalidate(courseSearchProvider((term, _query, 1))),
-                data: (first) {
-                  final pages = [first, ...?_more[(term.code, _query)]];
-                  final all = [for (final p in pages) ...p.courses];
-                  if (all.isEmpty) return RucMessage(text: l10n.courseSearchEmpty);
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
-                        child: Text(l10n.courseSearchCount(first.total), style: context.type.label),
-                      ),
-                      RucLoadMore(
-                        key: ValueKey((term.code, _query)),
-                        hasMore: pages.length * coursePageSize < first.total,
-                        busy: _loadingMore,
-                        label: l10n.activitiesLoadMore,
-                        onLoadMore: () => _loadMore(term),
-                        buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
-                        children: [
-                          for (final c in all)
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
-                              child: _CourseCard(course: c),
-                            ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+              // 换了学期、换了词是另一份结果，已经取过的也交替，不一下子换掉。
+              RucSwitcher(
+                child: RucAsync(
+                  key: ValueKey((term.code, _query)),
+                  value: ref.watch(courseSearchProvider((term, _query, 1))),
+                  onRetry: () => ref.invalidate(courseSearchProvider((term, _query, 1))),
+                  data: (first) {
+                    final pages = [first, ...?_more[(term.code, _query)]];
+                    final all = [for (final p in pages) ...p.courses];
+                    if (all.isEmpty) return RucMessage(text: l10n.courseSearchEmpty);
+                    final hasMore = pages.length * coursePageSize < first.total;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset, Gap.s),
+                          child: Text(l10n.courseSearchCount(first.total), style: context.type.label),
+                        ),
+                        RucNearEnd(
+                          onReach: hasMore && !_loadingMore && !_moreFailed ? () => _loadMore(term, query) : null,
+                          child: RucLoadMore(
+                            hasMore: hasMore,
+                            busy: _loadingMore,
+                            label: l10n.activitiesLoadMore,
+                            onLoadMore: () => _loadMore(term, query),
+                            buttonPadding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                            children: [
+                              for (final c in all)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                                  child: _CourseCard(course: c),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ],
           );

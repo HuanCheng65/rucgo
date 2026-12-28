@@ -113,12 +113,12 @@ void main() {
     await settle(tester);
     expect(alarm.opened, isEmpty);
     expect(find.text('在接下来的「省电策略」中选择「无限制」。'), findsOneWidget);
-    await tester.tap(find.text('前往设置'));
+    await tester.tap(find.text('前往系统设置'));
     await settle(tester);
     expect(alarm.opened, ['电池']);
     await visit(tester, alarm, _access('xiaomi'));
     expect(find.text('开启自启动'), findsOneWidget);
-    await tester.tap(find.text('前往设置'));
+    await tester.tap(find.text('前往系统设置'));
     await settle(tester);
     expect(alarm.opened, ['电池', '应用']);
     expect(find.text(_blocked), findsNothing);
@@ -208,7 +208,7 @@ void main() {
       await tester.tap(find.text('允许'));
       await settle(tester);
       await shot('due-xiaomi');
-      await tester.tap(find.text('前往设置'));
+      await tester.tap(find.text('前往系统设置'));
       await settle(tester);
       await visit(tester, alarm, _access('xiaomi', unrestricted: true));
       await shot('due-autostart');

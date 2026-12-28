@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:dio/dio.dart' show CancelToken;
+import 'package:dio/dio.dart' show CancelToken, DioException, DioExceptionType, RequestOptions;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -259,6 +259,33 @@ void main() {
         expect(h.sent[1], same(h.sent[0]));
         expect(h.session.takeTranscript(), '重试成功');
         expect(h.session.canRetry, isFalse);
+      }));
+
+  test('连不上网自己再试一次；还不行才提示，提示一直留着', () => _run((h) {
+        final offline = DioException(requestOptions: RequestOptions(), type: DioExceptionType.connectionError);
+        h.replies.addAll([offline, '接上了', offline, offline]);
+        void say() {
+          h.session.press(VoiceOrigin.composer, locked: true);
+          h.async.flushMicrotasks();
+          h.recorder.feed(3200);
+          h.wait(2000);
+          h.session.finish();
+          h.async.flushMicrotasks();
+        }
+
+        say();
+        expect(h.session.phase, VoicePhase.recognizing);
+        h.wait(1000);
+        expect(h.session.takeTranscript(), '接上了');
+        expect(h.sent, hasLength(2));
+
+        say();
+        h.wait(1000);
+        expect(h.sent, hasLength(4));
+        expect(h.session.hint, isA<VoiceFailedHint>());
+        h.wait(60000);
+        expect(h.session.hint, isA<VoiceFailedHint>());
+        expect(h.session.canRetry, isTrue);
       }));
 
   test('识别中按停止：请求取消，回到空闲，晚到的结果不填进去', () => _run((h) {

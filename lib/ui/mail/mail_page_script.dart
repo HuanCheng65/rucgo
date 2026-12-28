@@ -9,13 +9,17 @@ const EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 
 // 高度从 from 走到 to，内容同时淡入或淡出。
 const running = new WeakMap();
+// 动到一半时此刻有多不透明，没在动是空。掉头时从这里接着走，不闪回起点。
+const seen = (el) => running.has(el) ? +getComputedStyle(el).opacity : undefined;
+
 function resize(el, from, to, opacity, done) {
+  opacity = [seen(el) ?? opacity[0], opacity[1]];
   running.get(el)?.cancel();
   if (!DURATION || !el.animate) return done?.();
   el.style.overflow = 'hidden';
   const motion = el.animate(
     [{ height: from + 'px', opacity: opacity[0] }, { height: to + 'px', opacity: opacity[1] }],
-    { duration: DURATION, easing: EASE },
+    { duration: to ? DURATION : EXIT, easing: EASE },
   );
   running.set(el, motion);
   const end = () => { if (running.get(el) === motion) { running.delete(el); el.style.overflow = ''; } };
@@ -25,14 +29,32 @@ function resize(el, from, to, opacity, done) {
 
 function fold(el, open) {
   const from = el.hidden ? 0 : el.offsetHeight;
-  running.get(el)?.cancel();
   if (!open) {
     if (!el.hidden) resize(el, from, 0, [1, 0], () => { el.hidden = true; });
     return;
   }
+  const opacity = seen(el) ?? 0;
+  // 先停下来才量得出完整的高度。
+  running.get(el)?.cancel();
+  running.delete(el);
   el.hidden = false;
   fitAll(el);
-  resize(el, from, el.offsetHeight, [0, 1]);
+  resize(el, from, el.offsetHeight, [opacity, 1]);
+}
+
+// 换掉一块里的内容，行尾的按钮、转圈、勾变了的那几个淡过去，别的不动。
+function swap(el, html) {
+  const ends = () => [...el.querySelectorAll('.pill, .end')];
+  const before = ends().map((e) => e.outerHTML);
+  el.innerHTML = html;
+  if (!DURATION) return;
+  ends().forEach((e, i) => {
+    if (!before[i] || before[i] === e.outerHTML) return;
+    // 同一个按钮开始忙、忙完：底还在，只有字淡出淡入。
+    const words = e.matches('.pill') && before[i].startsWith('<button') ? e.querySelector('span') : null;
+    const busy = words && e.classList.contains('busy');
+    (words ?? e).animate([{ opacity: busy ? 1 : 0 }, { opacity: busy ? 0 : 1 }], { duration: PRESS, easing: EASE });
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -108,7 +130,10 @@ function update({ slots, tasks, open, title, translate }) {
     }
     if (!id.startsWith('body')) {
       const detailed = id.startsWith('head') && !el.querySelector('.details')?.hidden;
-      el.innerHTML = html;
+      const empty = !el.childElementCount;
+      swap(el, html);
+      // 附件要等信取回来才知道有没有：推开下面的，不是一下子冒出来。
+      if (empty && el.offsetHeight) resize(el, 0, el.offsetHeight, [0, 1]);
       if (detailed) el.querySelector('.details').hidden = false;
       continue;
     }
@@ -137,7 +162,7 @@ function bar(el, html) {
   const seg = next.querySelector('.seg');
   const from = el.offsetHeight;
   if (old && seg) {
-    [...old.children].forEach((b, i) => b.setAttribute('aria-pressed', seg.children[i].getAttribute('aria-pressed')));
+    slide(old, [...seg.children].findIndex((b) => b.getAttribute('aria-pressed') === 'true'));
     el.querySelector('.stuck')?.remove();
     const stuck = next.querySelector('.stuck');
     if (stuck) el.append(stuck);
@@ -146,6 +171,20 @@ function bar(el, html) {
   }
   // 出现、收起时推开下面的正文。换成另一个控件时高度不变，它自己淡入。
   if (el.offsetParent && el.offsetHeight !== from) resize(el, from, el.offsetHeight, [from ? 1 : 0, 1]);
+}
+
+// 选中的那块底滑到第 at 个去。滑到一半又点了别的，从此刻的位置接着滑。
+function slide(seg, at) {
+  const was = seg.querySelector('[aria-pressed=true]');
+  const now = seg.children[at];
+  if (!now || was === now) return;
+  const moved = was ? new DOMMatrix(getComputedStyle(was, '::before').transform).m41 : 0;
+  for (const b of seg.children) b.setAttribute('aria-pressed', b === now);
+  if (!was || !DURATION) return;
+  now.animate(
+    [{ transform: `translateX(${was.offsetLeft + moved - now.offsetLeft}px)`, width: was.offsetWidth + 'px' }, { transform: 'none', width: now.offsetWidth + 'px' }],
+    { duration: DURATION, easing: EASE, pseudoElement: '::before' },
+  );
 }
 
 function rename(text) {
@@ -223,7 +262,7 @@ function updateTasks(tasks) {
   for (const [id, html] of tasks) {
     const old = [...box.children].find((el) => el.dataset.task === id && !el.dataset.gone);
     if (old) {
-      old.innerHTML = html;
+      if (old.innerHTML !== html) swap(old, html);
       continue;
     }
     const el = document.createElement('div');

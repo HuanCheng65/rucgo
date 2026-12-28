@@ -84,16 +84,13 @@ class _CardRailState extends State<CardRail>
   );
 
   /// 等验证时的「按下、抬起」：0 平放，0.5 按到底，1 抬起并停在那里等。
-  late final _prep = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-  );
+  late final _prep = AnimationController(vsync: this, duration: Motion.enter);
+
+  /// 抬起的那点高度正在收回。收回时直接落下，不倒着再经过一遍「按到底」。
+  bool _settling = false;
 
   /// 验证没过时的轻晃。
-  late final _shake = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 380),
-  );
+  late final _shake = AnimationController(vsync: this, duration: Motion.page);
 
   /// 正在等验证。这期间再点不理。
   bool _verifying = false;
@@ -174,18 +171,20 @@ class _CardRailState extends State<CardRail>
     }
 
     _verifying = true;
+    _settling = false;
     // 按下、抬起，与系统验证框一起出现；验证框的入场动画与这一段同时进行。
     final lifted = _prep.forward(from: 0);
     final ok = await verify();
     await lifted;
     _verifying = false;
     if (!mounted) return;
+    _settling = true;
     if (ok) {
       // 接着翻：抬起的那点高度随翻面一起收回，不先落下再翻。
-      _prep.animateBack(0, duration: _flip.duration);
+      _prep.animateBack(0, duration: _flip.duration, curve: _flipCurve);
       _flip.forward();
     } else {
-      await _prep.animateBack(0, duration: const Duration(milliseconds: 180));
+      await _prep.animateBack(0, duration: Motion.exit, curve: Motion.exitCurve);
       if (mounted) _shake.forward(from: 0);
     }
   }
@@ -196,6 +195,10 @@ class _CardRailState extends State<CardRail>
       ? 1 - 0.025 * Motion.pressCurve.transform(p / 0.5)
       : 0.975 + 0.055 * Motion.enterCurve.transform((p - 0.5) / 0.5);
 
+  /// 翻面起、落都要慢：一张有分量的卡，中间转得最快。来回同一条曲线，翻到一半再点一下，
+  /// 从那个角度往回转。
+  static const _flipCurve = Curves.easeInOutCubic;
+
   /// 轻晃的横向位移：来回三下，越晃越小。
   static double _shakeOffset(double s) =>
       s == 0 ? 0 : math.sin(s * math.pi * 6) * 7 * (1 - s);
@@ -204,7 +207,7 @@ class _CardRailState extends State<CardRail>
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final c = context.colors;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = Motion.reduced(context);
 
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
@@ -217,11 +220,17 @@ class _CardRailState extends State<CardRail>
       return AnimatedBuilder(
         animation: Listenable.merge([_flip, _prep, _shake]),
         builder: (context, _) {
-          final t = Curves.easeInOutCubic.transform(_flip.value);
-          final prepScale = _prepScale(_prep.value);
-          final shake = _shakeOffset(_shake.value);
+          final t = _flipCurve.transform(_flip.value);
+          // 减少动态效果时不按下、不抬起、不晃；大小在两面都看不见的那一刻换掉，不一路长过去。
+          final grown = reduceMotion ? (t < 0.5 ? 0.0 : 1.0) : t;
+          final prepScale = reduceMotion
+              ? 1.0
+              : _settling
+                  ? 1 + 0.03 * _prep.value
+                  : _prepScale(_prep.value);
+          final shake = reduceMotion ? 0.0 : _shakeOffset(_shake.value);
           final flipping = _flip.value > 0;
-          final height = _lerp(restHeight, openHeight, t);
+          final height = _lerp(restHeight, openHeight, grown);
 
           return Column(
             children: [
@@ -232,7 +241,7 @@ class _CardRailState extends State<CardRail>
                   children: [
                     // 横滑的那一排。翻面时整排向右让开，电量被推出屏幕。
                     Transform.translate(
-                      offset: Offset((openWidth - restWidth + 40) * t, 0),
+                      offset: Offset((openWidth - restWidth + 40) * grown, 0),
                       child: SizedBox(
                         height: restHeight,
                         // 不用 PageView：它按「一页 0.8 屏宽」吸附，两张时第二页的
@@ -283,7 +292,7 @@ class _CardRailState extends State<CardRail>
                       Positioned(
                         left: pageInset,
                         top: 0,
-                        width: _lerp(restWidth, openWidth, t),
+                        width: _lerp(restWidth, openWidth, grown),
                         height: height,
                         child: Semantics(
                           button: true,

@@ -214,7 +214,19 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final media = MediaQuery.of(context);
-    final s = media.size.width / _canvasWidth;
+    final Size(:width, :height) = media.size;
+    // 手机竖屏按屏宽换算；竖着的平板还要看高度，不然主视觉一直铺到文案底下。横屏时主视觉
+    // 在右半边，文案在左半边。
+    final side = width > height;
+    final s = side
+        ? math.min(width / 2 / (_canvasWidth + 60), height / 600)
+        : width < 600
+            ? width / _canvasWidth
+            : math.min(width / _canvasWidth, height / 844);
+    final left = side ? width * 0.75 - _canvasWidth * s / 2 : (width - _canvasWidth * s) / 2;
+    // 启动的头一帧屏幕大小可能还是 0。
+    final text = math.max(0.0, math.min((side ? width / 2 - media.padding.left : width) - 48, 480.0));
+    final top = side ? (height - 560 * s) / 2 : 0.0;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -239,10 +251,15 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
                     const RepaintBoundary(child: CustomPaint(painter: _Backdrop())),
                   ),
                 ),
-                Positioned.fill(
+                Positioned(
+                  left: left,
+                  top: top,
+                  width: width,
+                  height: math.max(height, 600),
                   child: _Hero(scale: s, opening: _opening, float: _float, frame: () => _frame),
                 ),
-                Positioned.fill(
+                if (!side)
+                  Positioned.fill(
                   child: _reveal(
                     (f) => f.shade,
                     0,
@@ -281,9 +298,9 @@ class _WelcomePageState extends ConsumerState<WelcomePage> with TickerProviderSt
                   ),
                 ),
                 Positioned(
-                  left: 24,
-                  right: 24,
-                  bottom: media.padding.bottom + 34,
+                  left: side ? 24 + media.padding.left : (width - text) / 2,
+                  width: text,
+                  bottom: media.padding.bottom + (side ? Gap.l : 34),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

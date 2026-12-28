@@ -14,17 +14,22 @@ import '../entries.dart';
 import 'agenda_format.dart';
 
 /// 做 [changes]。[said] 是做完说的一句，带「撤销」；不给就不说。要看结果才知道说什么的给
-/// [say]。存不下去时说明原因，返回 null。撤销做成以后调 [onUndone]。
+/// [say]。存不下去时说明原因，返回 null；面板开着时提示条会被它挡住，给 [onFailed] 由面板
+/// 自己写出来。撤销做成以后调 [onUndone]。
 ///
 /// 要用的东西在动手之前拿好：点了「删除」页面或面板就关了，结果回来时它们已经不在。
 Future<AgendaResult?> changeAgenda(BuildContext context, WidgetRef ref, List<AgendaChange> changes,
-    {String? said, String Function(AgendaResult result)? say, VoidCallback? onUndone}) async {
+    {String? said,
+    String Function(AgendaResult result)? say,
+    VoidCallback? onUndone,
+    ValueChanged<String>? onFailed}) async {
   final l10n = L10n.of(context);
   final messenger = ScaffoldMessenger.of(context);
   try {
     return await changeAgendaOrThrow(context, ref, changes, said: said, say: say, onUndone: onUndone);
   } on Object catch (error) {
-    messenger.showRucSnackBar(l10n.todoChangeFailed(errorReason(l10n, error)), replace: true);
+    final text = l10n.todoChangeFailed(errorReason(l10n, error));
+    onFailed != null ? onFailed(text) : messenger.showRucSnackBar(text, replace: true);
     return null;
   }
 }

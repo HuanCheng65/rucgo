@@ -260,8 +260,9 @@ class _UsagePageState extends ConsumerState<UsagePage> {
                   ),
                 ),
                 // 一个价格都不知道时算不出钱，提醒也没有意义。
-                if (_day == 0 && (whole == null || whole.isEmpty || whole.cost != null))
-                  SettingsGroup(
+                RucExpand(
+                  open: _day == 0 && (whole == null || whole.isEmpty || whole.cost != null),
+                  builder: (context) => SettingsGroup(
                     footer: l10n.usageNote,
                     children: [
                       RucMenu(
@@ -285,6 +286,7 @@ class _UsagePageState extends ConsumerState<UsagePage> {
                       ),
                     ],
                   ),
+                ),
               ],
             ),
           ],
@@ -327,9 +329,13 @@ class _MonthBar extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(
-              day == 0 ? _monthName(l10n, month, now) : _dayName(l10n, DateTime(month.year, month.month, day)),
-              style: context.type.label,
+            child: RucSwitcher(
+              fast: true,
+              child: Text(
+                key: ValueKey((month, day)),
+                day == 0 ? _monthName(l10n, month, now) : _dayName(l10n, DateTime(month.year, month.month, day)),
+                style: context.type.label,
+              ),
             ),
           ),
           arrow(Icons.chevron_left_rounded, l10n.usagePrevious, -1, first != null && month.isAfter(first!)),
@@ -412,29 +418,40 @@ class _Month extends ConsumerWidget {
         _Total(sum: total),
         RucExpand(open: day == 0, builder: (_) => const _Balance()),
         _Chart(month: month, day: day, records: records, prices: prices, byTokens: whole.cost == null, onDay: onDay),
-        group(false),
-        group(true),
-        if (day == 0 && (models.isNotEmpty || voice.isNotEmpty))
-          SettingsGroup(
-            label: l10n.usageModels,
-            footer: !whole.unpriced
-                ? null
-                : whole.cost == null
-                ? l10n.usageUnpriced
-                : l10n.usageSomeUnpriced,
+        // 换看一天、回到整个月：明细换一批，淡换，不逐行收放。
+        RucSwitcher(
+          fast: true,
+          resize: true,
+          child: Column(
+            key: ValueKey((month, day)),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final ((host, model), sum) in [
-                for (final e in models.entries) (e.key, UsageSum(e.value, prices)),
-              ]..sort((a, b) => _compare(a.$2, b.$2)))
-                _AmountRow(
-                  title: model,
-                  amount: sum.text(l10n),
-                  onTap: () => push(ModelUsagePage(host: host, model: model, month: month)),
+              group(false),
+              group(true),
+              if (day == 0 && (models.isNotEmpty || voice.isNotEmpty))
+                SettingsGroup(
+                  label: l10n.usageModels,
+                  footer: !whole.unpriced
+                      ? null
+                      : whole.cost == null
+                      ? l10n.usageUnpriced
+                      : l10n.usageSomeUnpriced,
+                  children: [
+                    for (final ((host, model), sum) in [
+                      for (final e in models.entries) (e.key, UsageSum(e.value, prices)),
+                    ]..sort((a, b) => _compare(a.$2, b.$2)))
+                      _AmountRow(
+                        title: model,
+                        amount: sum.text(l10n),
+                        onTap: () => push(ModelUsagePage(host: host, model: model, month: month)),
+                      ),
+                    if (voice.isNotEmpty)
+                      _AmountRow(title: l10n.usageVoice, amount: _duration(l10n, UsageSum(voice, prices).seconds)),
+                  ],
                 ),
-              if (voice.isNotEmpty)
-                _AmountRow(title: l10n.usageVoice, amount: _duration(l10n, UsageSum(voice, prices).seconds)),
             ],
           ),
+        ),
       ],
     );
   }
@@ -460,7 +477,7 @@ class _Total extends StatelessWidget {
     child: FittedBox(
       fit: BoxFit.scaleDown,
       alignment: Alignment.centerLeft,
-      child: Text(sum.text(L10n.of(context)), style: context.type.figureL.copyWith(fontSize: 44, height: 1.1)),
+      child: RucNumberText(sum.text(L10n.of(context)), style: context.type.figureL.copyWith(fontSize: 44, height: 1.1)),
     ),
   );
 }

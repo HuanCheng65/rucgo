@@ -61,7 +61,8 @@ class AllyBackView extends StatelessWidget {
                 const SizedBox(height: Gap.xl),
                 AnimatedOpacity(
                   opacity: leaving ? 0 : 1,
-                  duration: Motion.reduced(context) ? Duration.zero : Motion.exit,
+                  duration: Motion.of(context, Motion.exit),
+                  curve: Motion.exitCurve,
                   child: RucSwitcher(
                     alignment: Alignment.topLeft,
                     child: text == null
@@ -76,7 +77,8 @@ class AllyBackView extends StatelessWidget {
                 const SizedBox(height: Gap.xl),
                 AnimatedOpacity(
                   opacity: leaving ? 0 : 1,
-                  duration: Motion.reduced(context) ? Duration.zero : Motion.exit,
+                  duration: Motion.of(context, Motion.exit),
+                  curve: Motion.exitCurve,
                   child: const BriefingNote(),
                 ),
               ],

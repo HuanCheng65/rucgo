@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/sheet.dart';
@@ -66,15 +67,31 @@ class _AccountSheet extends ConsumerWidget {
         RucSheetGroup(children: [
           RucSheetOption(
             label: l10n.obeSignOut,
-            onTap: () {
-              Navigator.of(context).pop();
-              unawaited(ref.read(obeAccountProvider.notifier).signOut());
-            },
+            onTap: () => unawaited(_signOut(context, ref)),
           ),
         ]),
       ],
     );
   }
+}
+
+/// 连记住的密码一起删，要重新输才回得来：先问一句，做完说一声。
+Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  final l10n = L10n.of(context);
+  final ok = await showRucConfirm(
+    context,
+    title: l10n.obeSignOutTitle,
+    body: l10n.obeSignOutBody,
+    confirm: l10n.obeSignOut,
+    dismiss: l10n.actionCancel,
+    destructive: true,
+  );
+  if (!ok || !context.mounted) return;
+  final messenger = ScaffoldMessenger.of(context);
+  final account = ref.read(obeAccountProvider.notifier);
+  Navigator.of(context).pop();
+  await account.signOut();
+  messenger.showRucSnackBar(l10n.obeSignOutDone);
 }
 
 /// 登录 OBE。按一次试一次，不替用户重试：连续输错会冻结账号。
@@ -92,6 +109,7 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
   late final _number = TextEditingController(
       text: ref.read(obeAccountProvider).value?.number ?? ref.read(accountProvider).value?.currentCode ?? '');
   final _password = TextEditingController();
+  final _passwordFocus = FocusNode();
   bool _show = false;
   bool _remember = true;
   bool _busy = false;
@@ -101,6 +119,7 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
   void dispose() {
     _number.dispose();
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -172,14 +191,14 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: problem != null,
-                builder: (context) => Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
-                  child: problem == null
-                      ? const SizedBox.shrink()
-                      : Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
-                ),
+              RucMaybe(
+                child: problem == null
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
+                        child:
+                            Text(problem.text, style: t.rowMeta.copyWith(color: problem.wrong ? c.brand : c.warning)),
+                      ),
               ),
               RucButton(
                 label: _busy ? l10n.obeSigningIn : l10n.obeSignInAction,
@@ -199,8 +218,10 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
                 labelWidth: label,
                 controller: _number,
                 keyboard: TextInputType.number,
+                action: TextInputAction.next,
                 onChanged: _edited,
                 onDone: () {},
+                onSubmitted: _passwordFocus.requestFocus,
               ),
               SettingsInputRow(
                 label: l10n.obePassword,
@@ -209,13 +230,23 @@ class _ObeSignInPageState extends ConsumerState<ObeSignInPage> {
                 obscure: !_show,
                 // 密码里可以有空格。
                 freeText: true,
+                focusNode: _passwordFocus,
+                action: TextInputAction.done,
                 onChanged: _edited,
+                // 离开输入框不算：连续输错会冻结账号，只有按了完成才登录。
                 onDone: () {},
+                onSubmitted: () {
+                  if (!_busy) unawaited(_signIn());
+                },
                 trailing: IconButton(
                   tooltip: _show ? l10n.obeHidePassword : l10n.obeShowPassword,
                   onPressed: () => setState(() => _show = !_show),
-                  icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                      size: 20, color: c.textTertiary),
+                  icon: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.center,
+                    child: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                        key: ValueKey(_show), size: 20, color: c.textTertiary),
+                  ),
                 ),
               ),
             ],
@@ -371,9 +402,14 @@ class _ObeHomeworkPageState extends ConsumerState<ObeHomeworkPage> {
                 title: work.finished ? l10n.obeFinished : work.marked ? l10n.obeMarked : l10n.obeUnfinished,
                 trailing: work.finished
                     ? const SizedBox.shrink()
-                    : RucTextButton(
-                        label: work.marked ? l10n.obeUnmark : l10n.obeMark,
-                        onPressed: () => unawaited(markObeWork(context, ref, work, done: !work.marked)),
+                    : RucSwitcher(
+                        fast: true,
+                        alignment: Alignment.centerRight,
+                        child: RucTextButton(
+                          key: ValueKey(work.marked),
+                          label: work.marked ? l10n.obeUnmark : l10n.obeMark,
+                          onPressed: () => unawaited(markObeWork(context, ref, work, done: !work.marked)),
+                        ),
                       ),
               ),
             ],

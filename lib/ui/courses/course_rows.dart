@@ -7,6 +7,7 @@ import '../../agenda/agenda.dart';
 import '../../agenda/repeat.dart' show daysBetween;
 import '../../courses/my_course.dart';
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/homework.dart';
@@ -15,18 +16,43 @@ import '../agenda/agenda_format.dart';
 import '../format.dart';
 import '../handin/handin_widgets.dart';
 
-/// 连着的几行合成一块。
+/// 连着的几行合成一块。多一行、少一行时从原处展开、收起，所以会增减的行要有自己的 key。
+///
+/// 给了 [rest] 就是先只列 [children]，[more]（[CourseMoreRow]）替其余的占着位置；点开以后
+/// [more] 给 null，其余的从它那里接着展开。
 class CourseGroup extends StatelessWidget {
-  const CourseGroup({super.key, required this.children});
+  const CourseGroup({super.key, required this.children, this.rest, this.more});
 
   final List<Widget> children;
+  final List<Widget>? rest;
+  final Widget? more;
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) {
+    final rest = this.rest;
+    if (rest == null) return _rows(children);
+    final more = this.more;
+    final after = more != null || rest.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _rows(children, after: after),
+        RucExpand(open: more == null && rest.isNotEmpty, builder: (_) => _rows(rest, before: children.isNotEmpty)),
+        RucMaybe(child: more == null ? null : RucGroupedItem(first: children.isEmpty, last: true, child: more)),
+      ],
+    );
+  }
+
+  /// [before]、[after] 是上面、下面还接着别的行。
+  static Widget _rows(List<Widget> rows, {bool before = false, bool after = false}) => RucColumnChanges(
         children: [
-          for (final (i, child) in children.indexed)
-            RucGroupedItem(key: child.key, first: i == 0, last: i == children.length - 1, child: child),
+          for (final (i, child) in rows.indexed)
+            RucGroupedItem(
+              key: child.key ?? ValueKey(i),
+              first: i == 0 && !before,
+              last: i == rows.length - 1 && !after,
+              child: child,
+            ),
         ],
       );
 }
@@ -104,17 +130,33 @@ class CourseRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (value case final value? when action == null) ...[Text(value, style: t.rowMeta), const SizedBox(width: Gap.s)],
+          if (action == null)
+            RucSwitcher(
+              fast: true,
+              alignment: Alignment.centerRight,
+              child: switch (value) {
+                null => const SizedBox.shrink(),
+                final value => Padding(
+                    key: ValueKey(value),
+                    padding: const EdgeInsets.only(right: Gap.s),
+                    child: Text(value, style: t.rowMeta),
+                  ),
+              },
+            ),
           if (action case final action?)
             // 按钮自带的留白伸到行的边距里，字与别的行右边对齐。好几行连着，不用红字。
             Transform.translate(
               offset: const Offset(Gap.m, 0),
               child: RucTextButton(label: action.label, onPressed: action.onTap, color: context.colors.textPrimary),
             )
-          else if (busy)
-            const RucSpinner(size: 20)
           else
-            Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
+            RucSwitcher(
+              fast: true,
+              alignment: Alignment.center,
+              child: busy
+                  ? const RucSpinner(size: 20)
+                  : Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
+            ),
         ],
       ),
     );

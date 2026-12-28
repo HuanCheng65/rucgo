@@ -39,6 +39,33 @@ class DraftProblem {
   final bool blocking;
 }
 
+/// 用户在一栏里填的内容，存成本机草稿、下次再填回去，见 [HallDraft.written]。
+class HallSavedField {
+  const HallSavedField({required this.formId, required this.key, required this.kind, required this.value});
+
+  factory HallSavedField.fromJson(Map<String, dynamic> json) => HallSavedField(
+        formId: json['form'] as int,
+        key: json['key'] as String,
+        kind: json['kind'] as String,
+        value: json['value'],
+      );
+
+  final int formId;
+  final String key;
+
+  /// 存的时候是哪种栏。学校改过表、同一个键换成了别的栏时，旧值不能填回去。
+  final String kind;
+  final Object? value;
+
+  Map<String, Object?> toJson() => {'form': formId, 'key': key, 'kind': kind, 'value': value};
+}
+
+/// 写着证件号、银行账号的栏，按栏目名认：不写进草稿，也不交给模型。选的（证件类型）不算。
+bool isPrivateField(HallFormField f) =>
+    const {FieldKind.text, FieldKind.multiline, FieldKind.number, FieldKind.user}.contains(f.kind) &&
+    _privateLabel.hasMatch(f.label ?? '');
+final _privateLabel = RegExp('证件|身份证|护照|通行证|居留|银行卡|[账帐][号户]');
+
 class HallDraft {
   HallDraft._(this.forms, this._engine);
 
@@ -87,6 +114,69 @@ class HallDraft {
 
   /// 打开表单时的须知已经读过、确认了。页面重建或重新挂载时不再弹。
   bool noticesRead = false;
+
+  /// 用户亲手改过的栏，按第一次改的先后。学校带出的、规则算出的不在其中。
+  final edited = <(int, String)>{};
+
+  /// 从本机草稿里取出、还没填回去的。
+  final restoring = <HallSavedField>[];
+
+  /// 要存进本机草稿的：用户改过、现在有内容的栏。只存用户写的，下次打开时别的照样由
+  /// 学校带出、由规则重新算。重复表的行由学校给、不能增删的不存：下次给的可能是另一批。
+  ///
+  /// 证件号、银行账号这类不写进磁盘，见 [isPrivateField]；下次打开时这几栏空着。
+  List<HallSavedField> written() => [
+        for (final (formId, key) in edited)
+          if (forms.where((f) => f.id == formId).firstOrNull case final form?)
+            if (_savedKind(form, key) case final kind?)
+              if (_storable(form, key, valueOf(form, key)) case final value?)
+                HallSavedField(formId: formId, key: key, kind: kind, value: value),
+        for (final s in restoring)
+          if (!edited.contains((s.formId, s.key))) s,
+      ];
+
+  /// [key] 的 [value] 里能写进磁盘的部分；没有可写的为空。重复表去掉那几列，其余照存。
+  static Object? _storable(HallForm form, String key, Object? value) {
+    for (final b in form.blocks) {
+      if (b is HallFormField && b.key == key) return _isEmpty(value) || isPrivateField(b) ? null : value;
+      if (b is FormRepeat && b.key == key && value is List) {
+        final hidden = {for (final c in b.columns) if (isPrivateField(c)) c.key};
+        final rows = [
+          for (final row in value)
+            {
+              for (final MapEntry(key: column, value: cell) in (row as Map).cast<String, Object?>().entries)
+                column: hidden.contains(column) ? b.blankRow[column] : cell,
+            },
+        ];
+        return rows.every((row) => blankRow(b, row)) ? null : rows;
+      }
+    }
+    return null;
+  }
+
+  /// 草稿里的 [saved] 现在还能不能填回去：栏还在、还是那一种、显示着、可以改，选的
+  /// 选项也还有。
+  bool accepts(HallForm form, HallSavedField saved) {
+    if (_savedKind(form, saved.key) != saved.kind) return false;
+    if (!visible(form, saved.key) || readonly(form, saved.key)) return false;
+    final field = form.blocks.whereType<HallFormField>().where((f) => f.key == saved.key).firstOrNull;
+    if (field == null || !const {FieldKind.radio, FieldKind.select, FieldKind.checkbox}.contains(field.kind)) return true;
+    final known = {for (final o in optionsOf(form, saved.key) ?? field.options) o.value};
+    final picked = saved.value is List ? saved.value as List : [saved.value];
+    return picked.every((p) => p is Map && known.contains('${p['value']}'));
+  }
+
+  static String? _savedKind(HallForm form, String key) {
+    for (final b in form.blocks) {
+      if (b is HallFormField && b.key == key) return b.kind.name;
+      if (b is FormRepeat && b.key == key) return b.access == FieldAccess.readonly ? null : 'repeat';
+    }
+    return null;
+  }
+
+  /// 重复表的这一行还什么都没填（行号不算）。
+  static bool blankRow(FormRepeat repeat, Map<String, Object?> row) => row.entries.every((e) =>
+      e.key == repeat.numberColumn || _isEmpty(e.value) || '${repeat.blankRow[e.key]}' == '${e.value}');
 
   /// 规则碰到过的替身之外的东西，累积。有就不能原生办。
   final violations = <String>{};

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -7,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -20,6 +22,7 @@ import 'package:rucgo/ui/library/library_history_page.dart';
 import 'package:rucgo/ui/library/library_page.dart';
 import 'package:rucgo/ui/library/library_search_page.dart';
 
+import 'support/sign_in.dart';
 import 'support/reminders.dart';
 
 /// 给了目录就把各屏存成图片：`--dart-define=shots=/tmp/x`。`font` 是一份中文字体。
@@ -72,6 +75,11 @@ class _Library implements LibraryRepository {
   ];
   Object? loansError;
   Object? renewError;
+  int renewals = 0;
+  final signIn = SignInDone();
+
+  /// 给了就等它完成，第二页才失败。
+  Completer<void>? pageTwo;
   final searched = <(String, LibraryCampus?, int)>[];
 
   @override
@@ -82,7 +90,11 @@ class _Library implements LibraryRepository {
 
   @override
   Future<void> renew(LibraryLoan loan) async {
-    if (renewError case final error?) throw error;
+    renewals++;
+    if (renewError case final error?) {
+      if (error is SessionExpired) signIn.expect = signIn.count == 0;
+      throw error;
+    }
     borrowed = [
       for (final l in borrowed)
         if (l.loanId == loan.loanId) _loan(l.loanId, l.title, 14, period: 14, renewals: 1) else l,
@@ -92,6 +104,12 @@ class _Library implements LibraryRepository {
   @override
   Future<LibraryFound> search(String keyword, {LibraryCampus? campus, int page = 1}) async {
     searched.add((keyword, campus, page));
+    if (page > 1 && pageTwo != null) {
+      final waiting = pageTwo!;
+      pageTwo = null;
+      await waiting.future;
+      throw const SocketException('没网');
+    }
     if (keyword == '没有') return const LibraryFound(books: [], next: null);
     return LibraryFound(
       books: page > 1
@@ -173,6 +191,7 @@ void main() {
           supportedLocales: L10n.supportedLocales,
           locale: const Locale('zh'),
           theme: rucTheme(brightness),
+          navigatorObservers: [library.signIn],
           home: page,
         ),
       ),
@@ -217,6 +236,16 @@ void main() {
     expect(find.text(day(14)), findsOneWidget);
     await shot(tester, 'renew');
     await tester.tap(find.text('续借').last);
+    // 一路转圈到淡成「已续借」，途中不变回能点的「续借」。
+    var spun = false;
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final row = find.ancestor(of: find.text('置身事内'), matching: find.byType(RucGroupedItem));
+      final spinning = find.descendant(of: row, matching: find.byType(CircularProgressIndicator)).evaluate().isNotEmpty;
+      final offered = find.descendant(of: row, matching: find.text('续借')).evaluate().isNotEmpty;
+      if (spun && !spinning) expect(offered, isFalse);
+      spun |= spinning;
+    }
     await tester.pumpAndSettle();
     expect(find.text('已续借至 ${day(14)}'), findsOneWidget);
     expect(find.text('已续借'), findsNWidgets(2));
@@ -255,7 +284,7 @@ void main() {
     await shot(tester, 'overdue');
   });
 
-  testWidgets('检索：记住搜过的，写可借几本，换校区重搜，往后翻', (tester) async {
+  testWidgets('检索：记住搜过的，写可借几本，换校区重搜，自动往后取；清除可以撤销', (tester) async {
     await show(tester, const LibrarySearchPage());
     await tester.enterText(find.byType(TextField), '置身事内');
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -265,14 +294,13 @@ void main() {
     expect(find.text('馆内阅览'), findsOneWidget);
     await shot(tester, 'results');
 
-    await tester.tap(find.text('加载更多'));
-    await tester.pumpAndSettle();
+    // 快翻到底时自己取下一页，不用点。
     expect(find.text('第二页的书'), findsOneWidget);
     expect(find.text('加载更多'), findsNothing);
 
     await tester.tap(find.text('苏州'));
     await tester.pumpAndSettle();
-    expect(library.searched.last, ('置身事内', LibraryCampus.suzhou, 1));
+    expect(library.searched, contains(('置身事内', LibraryCampus.suzhou, 1)));
     expect(find.text('可借 1 本'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), '');
@@ -280,11 +308,51 @@ void main() {
     expect(find.text('最近搜索'), findsOneWidget);
     expect(prefs.values[LibraryKeys.searches], ['置身事内']);
     await shot(tester, 'recent');
+    await tester.tap(find.text('清除'));
+    await tester.pumpAndSettle();
+    expect(find.text('最近搜索'), findsNothing);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(prefs.values[LibraryKeys.searches], ['置身事内']);
 
     await tester.enterText(find.byType(TextField), '没有');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(find.text('无匹配的图书'), findsOneWidget);
+  });
+
+  testWidgets('翻页途中换了词：旧词的失败不算到新词头上', (tester) async {
+    final waiting = library.pageTwo = Completer();
+    await show(tester, const LibrarySearchPage());
+    Future<void> search(String word) async {
+      await tester.enterText(find.byType(TextField), word);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await search('旧词');
+    expect(library.searched.last, ('旧词', null, 2));
+    await search('新词');
+    waiting.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('重试'), findsNothing);
+    expect(find.textContaining('加载更多失败'), findsNothing);
+    // 新词接着自己往后取。
+    expect(library.searched.last, ('新词', null, 2));
+    expect(find.text('第二页的书'), findsOneWidget);
+  });
+
+  testWidgets('续借时登录一直过期：只登录一次，照失败说明', (tester) async {
+    library.renewError = SessionExpired(portalSystem, Uri(), Uri());
+    await show(tester, const LibraryPage());
+    await tester.tap(find.text('续借').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('续借').last);
+    await tester.pumpAndSettle();
+    expect((library.signIn.count, library.renewals), (1, 2));
+    expect(find.textContaining('登录已过期'), findsOneWidget);
   });
 
   testWidgets('从在借点进详情：应还、简介、馆藏、目录、图书信息', (tester) async {

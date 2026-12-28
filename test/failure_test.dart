@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/net/http_client.dart';
@@ -112,5 +114,42 @@ void main() {
       expect(find.text('连接中断了，再试一次'), findsOneWidget);
       expect(find.text('加载失败'), findsNothing);
     });
+  });
+
+  testWidgets('「…失败：{原因}」里的网络异常写成人话，不带英文原文与地址', (tester) async {
+    late L10n l10n;
+    await tester.pumpWidget(_host(Builder(builder: (context) {
+      l10n = L10n.of(context);
+      return const SizedBox();
+    })));
+    DioException dio(DioExceptionType type, {int? status, Object? error}) {
+      final options = RequestOptions(path: 'https://yjs2.ruc.edu.cn/a');
+      return DioException(
+        requestOptions: options,
+        type: type,
+        error: error,
+        response: status == null ? null : Response(requestOptions: options, statusCode: status),
+      );
+    }
+
+    expect(errorReason(l10n, _offline()), '网络不可用');
+    expect(errorReason(l10n, SessionExpired(smartcardSystem, smartcardEntry, smartcardEntry)), endsWith('登录已过期'));
+    expect(errorReason(l10n, dio(DioExceptionType.receiveTimeout)), '服务器长时间没有回应');
+    expect(errorReason(l10n, TimeoutException('x')), '服务器长时间没有回应');
+    expect(errorReason(l10n, dio(DioExceptionType.badResponse, status: 502)), '服务器返回 502');
+    expect(errorReason(l10n, dio(DioExceptionType.unknown, error: const FormatException('x'))), '连接出错');
+    expect(errorReason(l10n, dio(DioExceptionType.unknown, error: const HttpException('Software caused connection abort'))),
+        '连接中断');
+  });
+
+  test('没等到回应的才算结果不明；没连上的一定没交上', () {
+    DioException dio(DioExceptionType type, [Object? error]) =>
+        DioException(requestOptions: RequestOptions(), type: type, error: error);
+    expect(outcomeUnknown(TimeoutException('')), isTrue);
+    expect(outcomeUnknown(dio(DioExceptionType.receiveTimeout)), isTrue);
+    expect(outcomeUnknown(dio(DioExceptionType.unknown, const HttpException('Connection reset by peer'))), isTrue);
+    expect(outcomeUnknown(dio(DioExceptionType.connectionTimeout)), isFalse);
+    expect(outcomeUnknown(dio(DioExceptionType.connectionError, const SocketException('Failed host lookup'))), isFalse);
+    expect(outcomeUnknown(const FormatException('')), isFalse);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -225,6 +226,25 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
   bool? _code;
 
   @override
+  void initState() {
+    super.initState();
+    // 取到限额时把现在的两个数填进框里：多半只改其中一个。
+    ref.listenManual(cardQuotasProvider, (_, next) {
+      if (_perPayment.text.isNotEmpty || _daily.text.isNotEmpty) return;
+      if (next.value case final quotas?) _fill(_current(quotas));
+    }, fireImmediately: true);
+  }
+
+  Quota? _current(CardQuotas quotas) =>
+      _code ?? quotas.card == null ? quotas.code : quotas.card;
+
+  void _fill(Quota? quota) {
+    if (quota == null) return;
+    _perPayment.text = yuanInput(quota.perPayment);
+    _daily.text = yuanInput(quota.daily);
+  }
+
+  @override
   void dispose() {
     for (final c in [_perPayment, _daily, _password]) {
       c.dispose();
@@ -258,11 +278,11 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
     );
   }
 
-  /// 改的是哪一套、填的两个数与能不能交。两样都没开通（学校没给可改的）时为
+  /// 改的是哪一套、填的两个数、有什么问题或还差什么。两样都没开通（学校没给可改的）时为
   /// null。
   _QuotaCheck? _check(L10n l10n, CardQuotas quotas) {
     final code = _code ?? quotas.card == null;
-    final current = code ? quotas.code : quotas.card;
+    final current = _current(quotas);
     if (current == null) return null;
 
     int? read(TextEditingController controller) {
@@ -273,7 +293,6 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
 
     final per = read(_perPayment);
     final daily = read(_daily);
-    final typed = _perPayment.text.isNotEmpty || _daily.text.isNotEmpty;
     final String? problem;
     if ((_perPayment.text.isNotEmpty && (per == null || per == 0)) ||
         (_daily.text.isNotEmpty && (daily == null || daily == 0))) {
@@ -286,17 +305,22 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
     final quota = per != null && daily != null
         ? Quota(perPayment: per, daily: daily)
         : null;
-    final ready =
-        typed &&
-        quota != null &&
-        problem == null &&
-        (!code || RegExp(r'^\d{6}$').hasMatch(_password.text));
+    final String? missing;
+    if (quota == null) {
+      missing = l10n.cardQuotaNeed;
+    } else if (per == current.perPayment && daily == current.daily) {
+      missing = l10n.cardQuotaSame;
+    } else if (code && !RegExp(r'^\d{6}$').hasMatch(_password.text)) {
+      missing = l10n.feeNeedPassword;
+    } else {
+      missing = null;
+    }
     return (
       code: code,
       current: current,
       quota: quota,
       problem: problem,
-      ready: ready,
+      missing: missing,
     );
   }
 
@@ -306,7 +330,7 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
     final t = context.type;
     final check = _check(l10n, quotas);
     if (check == null) return RucMessage(text: l10n.cardQuotaNone);
-    final (:code, :current, quota: _, problem: _, ready: _) = check;
+    final (:code, :current, quota: _, problem: _, missing: _) = check;
 
     Widget figure(String label, int cents) => Expanded(
       child: Column(
@@ -314,8 +338,9 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
         children: [
           Padding(
             padding: sheetTextInset,
-            child: Text(
+            child: RucNumberText(
               yuanSign(cents),
+              value: cents,
               style: t.figureL.copyWith(color: c.textPrimary),
             ),
           ),
@@ -326,7 +351,9 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
 
     void pick(bool next) {
       HapticFeedback.selectionClick();
+      if (next == check.code) return;
       setState(() => _code = next);
+      _fill(_current(quotas));
     }
 
     return Column(
@@ -380,31 +407,35 @@ class _CardQuotaSheetState extends ConsumerState<CardQuotaSheet> with _Submit {
             ),
           ],
         ),
-        if (code) ...[
-          const SizedBox(height: Gap.s),
-          SheetField(
-            controller: _password,
-            hint: l10n.topUpPassword,
-            enabled: !busy,
-            obscure: true,
-            maxLength: 6,
-            onChanged: _redraw,
+        RucExpand(
+          open: code,
+          builder: (_) => Padding(
+            padding: const EdgeInsets.only(top: Gap.s),
+            child: SheetField(
+              controller: _password,
+              hint: l10n.topUpPassword,
+              enabled: !busy,
+              obscure: true,
+              maxLength: 6,
+              onChanged: _redraw,
+            ),
           ),
-        ],
+        ),
       ],
     );
   }
 
   Widget _footer(BuildContext context, CardQuotas quotas, _QuotaCheck check) {
     final l10n = L10n.of(context);
-    final (:code, current: _, :quota, :problem, :ready) = check;
+    final (:code, current: _, :quota, :problem, :missing) = check;
     return SheetFooter(
       problem: problem,
+      missing: missing,
       button: RucButton(
         label: l10n.cardQuotaTitle,
         primary: true,
         busy: busy,
-        onPressed: !ready
+        onPressed: problem != null || missing != null
             ? null
             : () {
                 final password = _password.text;
@@ -432,7 +463,9 @@ typedef _QuotaCheck = ({
   /// 填的两个数；有一个空着或不是金额时为 null。
   Quota? quota,
   String? problem,
-  bool ready,
+
+  /// 按钮为什么还按不下去：没填完，或者没改动。
+  String? missing,
 });
 
 /// 三张面板共用的提交：发一次，按结局显示。都不动钱，失败了可以再来。

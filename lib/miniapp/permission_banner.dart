@@ -6,7 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../design/components.dart';
-import '../design/motion.dart';
+import '../design/motion_kit.dart';
 import '../design/tokens.dart';
 import 'hosts.dart';
 import 'permissions.dart';
@@ -19,12 +19,9 @@ class PermissionBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: lease.refused,
-    builder: (context, refused, _) => AnimatedSize(
-      duration: Motion.reduced(context) ? Duration.zero : Motion.page,
-      curve: Motion.pageCurve,
-      alignment: Alignment.topCenter,
+    builder: (context, refused, _) => RucMaybe(
       child: refused.isEmpty
-          ? const SizedBox(width: double.infinity)
+          ? null
           : Container(
               color: context.colors.surfaceMuted,
               margin: const EdgeInsets.only(bottom: Gap.s),
@@ -32,9 +29,20 @@ class PermissionBanner extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('未允许${permissionAction(refused.first)}', style: context.type.rowMeta.copyWith(color: context.colors.textPrimary)),
+                    // 允许了一项还缺下一项：条不动，话交替。
+                    child: RucSwitcher(
+                      alignment: Alignment.centerLeft,
+                      child: SizedBox(
+                        key: ValueKey(refused.first),
+                        width: double.infinity,
+                        child: Text('未允许${permissionAction(refused.first)}', style: context.type.rowMeta.copyWith(color: context.colors.textPrimary)),
+                      ),
+                    ),
                   ),
-                  RucTextButton(label: '允许', color: context.colors.textPrimary, onPressed: () => unawaited(lease.allow(refused.first))),
+                  RucTextButton(label: '允许', color: context.colors.textPrimary, onPressed: () {
+                    // 正在收起时又点到：已经都允许了。
+                    if (lease.refused.value.firstOrNull case final need?) unawaited(lease.allow(need));
+                  }),
                 ],
               ),
             ),

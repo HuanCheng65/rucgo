@@ -8,7 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/state/hall_history.dart';
+import 'package:rucgo/agent/actions.dart';
 import 'package:rucgo/agent/authorization.dart';
+import 'package:rucgo/agent/cards.dart' show TaskCard;
 import 'package:rucgo/agent/chat.dart';
 import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/sse.dart';
@@ -37,7 +39,8 @@ import 'package:rucgo/state/portal.dart';
 import 'package:rucgo/state/tasks.dart';
 import 'package:rucgo/state/voice.dart';
 import 'package:rucgo/systems/portal/identity.dart';
-import 'package:rucgo/ui/assistant/action_cards.dart' show classTriggerText, taskRows;
+import 'package:rucgo/ui/assistant/action_cards.dart' show TaskCardView, TaskEditScope, classTriggerText, taskRows;
+import 'package:rucgo/ui/assistant/chat/chat_reply.dart' show AskOptions;
 import 'package:rucgo/ui/assistant/spawned_page.dart';
 import 'package:rucgo/ui/assistant/result_page.dart';
 import 'package:rucgo/ui/assistant/tasks_page.dart';
@@ -427,7 +430,7 @@ void main() {
     await store.put(AgentTask.invalid(id: '9', name: '旧任务', created: DateTime(2026, 11, 1), invalidNoticed: true));
     await _show(tester, SpawnedPage(nav: _nav, id: '9', name: '旧任务'), store: store);
     expect(find.text('旧任务'), findsWidgets);
-    expect(find.textContaining('这个任务按旧方式建立'), findsOneWidget);
+    expect(find.textContaining('此任务已停止运行'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -513,8 +516,12 @@ void main() {
     expect(find.textContaining('开始办理'), findsOneWidget);
     expect(find.text('旧任务'), findsNothing);
     await tester.tap(find.text('查看全部 4 项'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(find.text('查看全部 4 项'), findsOneWidget, reason: '这一行收起的途中还在');
     await _settle(tester);
-    expect(find.text('已停止，需重新建立'), findsOneWidget);
+    expect(find.text('查看全部 4 项'), findsNothing);
+    expect(find.text('已停止，需重新创建'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -530,6 +537,61 @@ void main() {
     await _show(tester, const TasksPage(), store: MemoryTaskStore());
     expect(find.text('暂无任务'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('任务卡上取消与「时间与要求」里一样先确认；暂不取消则照旧', (tester) async {
+    final store = MemoryTaskStore();
+    await store.put(_task());
+    final handle = TaskHandle(task: _task(), store: store);
+    await _show(
+      tester,
+      Scaffold(body: SingleChildScrollView(child: TaskEditScope(onEdit: (_) {}, child: TaskCardView(TaskCard(handle))))),
+      store: store,
+    );
+    await tester.tap(find.text('取消任务'));
+    await _settle(tester);
+    expect(find.text('取消后不再办理。已有的结果和对话保留。'), findsOneWidget);
+    await tester.tap(find.text('暂不取消'));
+    await _settle(tester);
+    expect(handle.deleted, isFalse);
+    await tester.tap(find.text('取消任务'));
+    await _settle(tester);
+    await tester.tap(find.text('取消任务').last);
+    await _settle(tester);
+    expect(handle.deleted, isTrue);
+  });
+
+  testWidgets('写到一半离开任务对话，再进来还在；发出后不再留', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, _task(), TaskRunEnd.done, '310 还约不了。');
+    await _show(
+      tester,
+      Builder(
+        builder: (context) => TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => SpawnedPage(nav: _nav, id: _task().id, name: _task().name)),
+          ),
+          child: const Text('打开'),
+        ),
+      ),
+      store: store,
+    );
+    String typed() => tester.widget<EditableText>(find.byType(EditableText)).controller.text;
+    await tester.tap(find.text('打开'));
+    await _settle(tester);
+    await tester.enterText(find.byType(EditableText), '改到周六');
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(find.byType(SpawnedPage), findsNothing);
+    await tester.tap(find.text('打开'));
+    await _settle(tester);
+    expect(typed(), '改到周六');
+    await tester.enterText(find.byType(EditableText), '');
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    await tester.tap(find.text('打开'));
+    await _settle(tester);
+    expect(typed(), isEmpty);
   });
 
   testWidgets('定期任务：点下次时间看时间与要求；取消以后写已取消，结果和对话还在', (tester) async {
@@ -569,6 +631,27 @@ void main() {
     await _settle(tester);
     expect(find.text('已完成'), findsOneWidget);
     expect(find.text('改到上午'), findsNothing);
+  });
+
+  testWidgets('点了一个选项：那一排收起，途中再点不会发第二遍', (tester) async {
+    final store = MemoryTaskStore();
+    await ran(store, once('3', '周日研讨室'), TaskRunEnd.asking, '改到上午吗？', options: ['改到上午']);
+    final model = ScriptedModel([
+      [const TextDelta('好，改到上午。'), done],
+      [const TextDelta('又办了一遍。'), done],
+    ]);
+    await _show(tester, SpawnedPage(nav: _nav, id: '3', name: '周日研讨室'), store: store, model: model);
+    final option = tester.getCenter(find.text('改到上午'));
+    await tester.tapAt(option);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('改到上午'), findsNWidgets(2), reason: '气泡出来了，选项还在收起');
+    await tester.tapAt(tester.getCenter(find.byType(AskOptions)));
+    await _until(tester, () => find.text('好，改到上午。').evaluate().isNotEmpty);
+    expect(find.byType(AskOptions), findsNothing);
+    expect(find.text('改到上午'), findsOneWidget);
+    expect(model.requests, hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('以前在任务对话里问的一问一答照样看得到', (tester) async {

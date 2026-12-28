@@ -25,10 +25,10 @@ import 'package:rucgo/agent/llm_client.dart';
 import 'package:rucgo/agent/prompt.dart';
 import 'package:rucgo/agent/sse.dart';
 import 'package:rucgo/agent/terms.dart';
-import 'package:rucgo/design/page_transitions.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/agent/chat_store.dart';
+import 'package:rucgo/agent/tasks/task_log.dart';
 import 'package:rucgo/state/assistant.dart';
 import 'package:rucgo/state/chat_history.dart';
 import 'package:rucgo/state/authorization.dart';
@@ -39,6 +39,7 @@ import 'package:rucgo/systems/graduate/timetable.dart';
 import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/undergraduate/transcript.dart';
+import 'package:rucgo/ui/assistant/chat_history_sheet.dart';
 import 'package:rucgo/ui/assistant/assistant_page.dart';
 import 'package:rucgo/ui/assistant/composer.dart' show AssistantComposer;
 import 'package:rucgo/ui/assistant/assistant_model_page.dart';
@@ -99,6 +100,7 @@ Future<_FixedConfig> _show(
   bool realVoice = false,
   FakeRecorder? recorder,
   SpeechTranscriber? transcribe,
+  ChatStore? chats,
 }) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
@@ -107,7 +109,7 @@ Future<_FixedConfig> _show(
   await tester.pumpWidget(ProviderScope(
     retry: (_, _) => null,
     overrides: [
-      chatStoreProvider.overrideWithValue(MemoryChatStore()),
+      chatStoreProvider.overrideWithValue(chats ?? MemoryChatStore()),
       authLogProvider.overrideWithValue(MemoryAuthLog()),
       hallHistoryProvider.overrideWithValue(MemoryHallHistory()),
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
@@ -430,6 +432,99 @@ void main() {
     expect(find.text('模型服务返回错误：Insufficient Balance'), findsOneWidget);
   });
 
+  testWidgets('回答失败：「重试」把那句再发一遍，不用重打', (tester) async {
+    final model = ScriptedModel([
+      [const TextDelta('余额 ¥86.40。'), done],
+    ])..cutAt[0] = const LlmError('Insufficient Balance', status: 402);
+    await _show(tester, AssistantPage(nav: _nav), model: model);
+    await tester.enterText(find.byType(TextField), '余额');
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.textContaining('Insufficient Balance'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('余额 ¥86.40。'), findsOneWidget);
+    expect(find.text('余额'), findsOneWidget);
+    expect(find.text('重试'), findsNothing);
+    expect(model.requests.last.where((m) => m.role == ChatRole.user), hasLength(1));
+  });
+
+  for (final reduced in [false, true]) {
+    testWidgets('对话记录：删掉一段，那一行收起、下面的补上来（减少动态效果：$reduced）', (tester) async {
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      }
+      final store = MemoryChatStore();
+      for (final (i, title) in ['最早的', '中间的', '最近的'].indexed) {
+        await store.append(
+          'c$i',
+          ChatTurnEntry(DateTime(2026, 12, 1, 8 + i), question: title, answer: '好。', steps: const [], cards: const [], status: ChatTurnStatus.done),
+        );
+      }
+      await _show(
+        tester,
+        Scaffold(body: Builder(builder: (context) => TextButton(onPressed: () => showChatHistory(context), child: const Text('打开')))),
+        chats: store,
+      );
+      await _open(tester, '打开');
+      double gap() => tester.getTopLeft(find.text('最早的')).dy - tester.getTopLeft(find.text('最近的')).dy;
+      final before = gap();
+      await tester.tap(find.byTooltip('更多').at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      // 等到开始收：确认框退场、记录删掉要几帧。
+      for (var i = 0; i < 40 && gap() == before; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      final during = gap();
+      expect(find.text('中间的'), reduced ? anything : findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('中间的'), findsNothing);
+      if (reduced) {
+        expect(during, gap(), reason: '直接到位，不滑');
+      } else {
+        expect(during, inExclusiveRange(gap(), before));
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('设置页：缩短保存期限要删对话时先确认，取消则不变', (tester) async {
+    final store = MemoryChatStore();
+    await store.append(
+      'old',
+      ChatTurnEntry(DateTime.now().subtract(const Duration(days: 60)),
+          question: '旧的', answer: '好。', steps: const [], cards: const [], status: ChatTurnStatus.done),
+    );
+    await _show(tester, const AssistantSettingsPage(), chats: store);
+    Future<void> pick() async {
+      await _open(tester, '保存期限');
+      await tester.tap(find.text('30 天').last);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await pick();
+    expect(find.text('保存期限改为 30 天，将立即删除 1 段更早的对话，删除后无法恢复。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(await store.all(), hasLength(1));
+    await pick();
+    await tester.tap(find.text('更改并删除'));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(await store.all(), isEmpty);
+  });
+
   testWidgets('设置页：选服务商填好地址与模型，测试连接原地显示结果', (tester) async {
     final model = ScriptedModel([
       [calls([('t', 'ping', {})])],
@@ -449,6 +544,9 @@ void main() {
     expect(find.text('deepseek-flash'), findsOneWidget);
     await tester.tap(find.text('通义千问').first);
     await tester.pump(const Duration(milliseconds: 300));
+    // 换了服务商，Key 要填这一家的。
+    await tester.enterText(find.byType(TextField).at(1), 'sk-qwen');
+    await tester.pump();
 
     await tester.tap(find.text('测试连接'));
     await tester.pump();
@@ -469,6 +567,9 @@ void main() {
     expect(find.text('deepseek-flash'), findsNothing);
     // 换服务商再拉一次；预设的模型在清单里就照常显示。
     await tester.tap(find.text('通义千问').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).at(1), 'sk-qwen');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump(const Duration(milliseconds: 300));
     expect(asked.last, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
     expect(find.text('请选择模型'), findsOneWidget);
@@ -672,40 +773,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('从圆钮展开：圆形裁切从圆钮长到全屏，底下那页缩小压暗；返回时收回', (tester) async {
-    final origin = const Rect.fromLTWH(300, 760, 62, 62);
-    await tester.pumpWidget(MaterialApp(
-      theme: rucTheme(Brightness.light),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              onPressed: () => Navigator.of(context).push(RucRevealRoute<void>(
-                origin: origin,
-                builder: (_) => const Scaffold(body: Text('上面')),
-              )),
-              child: const Text('底下'),
-            ),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.text('底下'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 150));
-    final clip = tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first);
-    expect(clip.clipBehavior, Clip.antiAlias);
-    final shrunk = tester.widgetList<Transform>(find.ancestor(of: find.text('底下'), matching: find.byType(Transform)));
-    expect(shrunk.any((t) => t.transform.entry(0, 0) < 1), isTrue);
-    await tester.pumpAndSettle();
-    expect(tester.widget<ClipPath>(find.ancestor(of: find.text('上面'), matching: find.byType(ClipPath)).first).clipBehavior,
-        Clip.none);
-    Navigator.of(tester.element(find.text('上面'))).pop();
-    await tester.pumpAndSettle();
-    expect(find.text('上面'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('滚动：第一问留在大标题下面，往后的问题停在顶栏下面，回答在下面展开；往上翻时给「回到最新」', (tester) async {
     final long = List.filled(60, '这是很长的一段回答，用来把页面撑过一屏。').join();
     final model = ScriptedModel([
@@ -864,6 +931,9 @@ void main() {
       await tester.tap(find.bySemanticsLabel('完成'));
       await frames(tester, 400);
       expect(find.text('识别失败：503 服务繁忙'), findsOneWidget);
+      // 人可能没在看：不自己消失。
+      await frames(tester, 20000);
+      expect(find.text('识别失败：503 服务繁忙'), findsOneWidget);
       await tester.tap(find.text('重试'));
       await frames(tester, 1000);
       expect(wavs, hasLength(2));
@@ -888,14 +958,14 @@ void main() {
       await tester.tap(find.bySemanticsLabel('语音输入'));
       await frames(tester, 300);
       expect(find.text('语音输入需要麦克风权限'), findsOneWidget);
-      expect(find.text('前往设置'), findsOneWidget);
+      expect(find.text('前往系统设置'), findsOneWidget);
       expect(recorder.live, isNull);
     });
 
-    testWidgets('设置页：默认与对话相同，写明用哪一家；DeepSeek 没有模型行；单独选 OpenAI 填地址与模型', (tester) async {
+    testWidgets('设置页：默认与 Remi 相同，写明用哪一家；DeepSeek 没有模型行；单独选 OpenAI 填地址与模型', (tester) async {
       await _show(tester, const ModelSettingsPage());
       // 模型页上写当前用的服务。
-      expect(find.text('与对话相同'), findsOneWidget);
+      expect(find.text('与 Remi 相同'), findsOneWidget);
       await _open(tester, '识别服务');
       expect(find.text('DeepSeek 的接口与 API Key'), findsOneWidget);
       expect(find.text('识别模型'), findsNothing);
@@ -906,19 +976,32 @@ void main() {
       expect(find.text('gpt-transcribe'), findsOneWidget);
     });
 
+    testWidgets('设置页：对话用的是中转地址，语音选同一家时 Key 与地址一起带过来，不把它发到官方地址', (tester) async {
+      await _show(tester, const ModelSettingsPage(),
+          config: const AssistantConfig(
+            provider: LlmProvider.openai,
+            llm: LlmConfig(baseUrl: 'https://relay.example/v1', apiKey: 'sk-relay', model: 'm'),
+          ));
+      await _open(tester, '识别服务');
+      await tester.tap(find.text('OpenAI').last);
+      await frames(tester, 400);
+      expect(find.text('https://relay.example/v1'), findsOneWidget);
+      expect(find.text('https://api.openai.com/v1'), findsNothing);
+    });
+
     testWidgets('设置页：对话一侧存设置时语音那组不重读，测试结果留在原处', (tester) async {
       final model = ScriptedModel([
         [calls([('t', 'ping', {})])],
       ]);
       await _show(tester, const ModelSettingsPage(), model: model, realVoice: true,
           transcribe: (config, wav, cancel) async => '明天有什么课');
-      expect(find.text('与对话相同'), findsOneWidget);
+      expect(find.text('与 Remi 相同'), findsOneWidget);
       await tester.tap(find.text('测试连接'));
       await tester.pump();
       await frames(tester, 400);
       expect(find.textContaining('连接正常，支持工具调用'), findsOneWidget);
       expect(find.textContaining('语音识别正常'), findsOneWidget);
-      // 换对话的服务商（立即存），语音那边与对话相同时默认模型跟着换。
+      // 换对话的服务商（立即存），语音那边与 Remi 相同时默认模型跟着换。
       await tester.tap(find.text('OpenAI').first);
       await frames(tester, 400);
       expect(find.text('gpt-5.4-mini'), findsOneWidget);
@@ -995,7 +1078,6 @@ class _ShellLike extends ConsumerStatefulWidget {
 
 class _ShellLikeState extends ConsumerState<_ShellLike> {
   final _held = ValueNotifier(false);
-  final _button = GlobalKey();
 
   @override
   Widget build(BuildContext context) {
@@ -1041,7 +1123,6 @@ class _ShellLikeState extends ConsumerState<_ShellLike> {
                   height: bar,
                   voice: ref.read(voiceSessionProvider),
                   held: _held,
-                  buttonKey: _button,
                   onOpen: ({bool listen = false}) {},
                   tabBar: GlassTabBar.bottom(
                     selectedIndex: 0,

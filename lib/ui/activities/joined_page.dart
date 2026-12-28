@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -32,7 +33,6 @@ class JoinedActivitiesPage extends ConsumerWidget {
             value: ref.watch(joinedActivitiesProvider),
             onRetry: () => ref.invalidate(joinedActivitiesProvider),
             data: (all) {
-              if (all.isEmpty) return RucMessage(text: l10n.activitiesEmpty);
               final coming = [for (final a in all) if (a.end.isAfter(now)) a]
                 ..sort((a, b) => a.begin.compareTo(b.begin));
               final past = [for (final a in all) if (!a.end.isAfter(now)) a];
@@ -43,27 +43,37 @@ class JoinedActivitiesPage extends ConsumerWidget {
                         padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.l, pageInset, Gap.s),
                         child: Text(label, style: t.label),
                       ),
-                      for (final a in items)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
-                          child: ActivityCard(
-                            id: a.id,
-                            name: a.name,
-                            begin: a.begin,
-                            end: a.end,
-                            location: a.location,
-                            poster: a.poster,
-                            now: now,
-                          ),
-                        ),
+                      // 点进去取消了报名，回来时那一张从原位收起。
+                      RucColumnChanges(
+                        children: [
+                          for (final a in items)
+                            Padding(
+                              key: ValueKey(a.id),
+                              padding: const EdgeInsets.fromLTRB(pageInset, 0, pageInset, Gap.s),
+                              child: ActivityCard(
+                                id: a.id,
+                                name: a.name,
+                                begin: a.begin,
+                                end: a.end,
+                                location: a.location,
+                                poster: a.poster,
+                                now: now,
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   );
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (coming.isNotEmpty) group(l10n.activitiesJoined, coming),
-                  if (past.isNotEmpty) group(l10n.activitiesAttended, past),
-                ],
+              return RucSwitcher(
+                child: all.isEmpty
+                    ? RucMessage(text: l10n.activitiesEmpty)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          RucMaybe(child: coming.isEmpty ? null : group(l10n.activitiesJoined, coming)),
+                          RucMaybe(child: past.isEmpty ? null : group(l10n.activitiesAttended, past)),
+                        ],
+                      ),
               );
             },
           ),

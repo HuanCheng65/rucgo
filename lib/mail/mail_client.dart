@@ -344,8 +344,12 @@ abstract interface class MailClient {
       {DateTime? since, DateTime? until, int limit});
 
   /// 用户自己翻 [folder]：比 [list] 多给开头一段正文、有没有附件、是不是订阅，标记总是最新
-  /// 的。[flagged] 只要加了星标的；[text] 让服务器在标题、发件人、正文里找。
-  Future<MailSlice> browse(MailAccount account, String folder, {int limit, bool flagged, String? text});
+  /// 的。
+  ///
+  /// 给了的条件由服务器同时满足：[flagged] 加了星标的，[unseen] 没读过的，[to] 收件人里有这个地址
+  /// 的，[since] 从这一天起收到的，[text] 标题、发件人、正文里有这些字的。有没有附件服务器不会查。
+  Future<MailSlice> browse(MailAccount account, String folder,
+      {int limit, bool flagged, bool unseen, String? to, DateTime? since, String? text});
 
   /// 改 [uids] 的标记，没给的不动。
   Future<void> mark(MailAccount account, String folder, List<int> uids, {bool? seen, bool? flagged, bool? answered});

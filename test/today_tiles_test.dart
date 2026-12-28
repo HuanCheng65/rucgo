@@ -19,6 +19,9 @@ class _Prefs implements SharedPreferencesWithCache {
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
+  Future<void> remove(String key) async => values.remove(key);
+
+  @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('磁贴布局不该用到 ${invocation.memberName}');
 }
@@ -74,6 +77,28 @@ void main() {
 
     await tiles.remove('a', 'power');
     expect(container.read(tileConfigProvider), isEmpty);
+  });
+
+  test('移除能撤销：布局与设置都回来；之后又动过布局的，只放回这一块', () async {
+    await configs.set('a', 'power', 'alertBelow', '5');
+    final before = container.read(todayTilesProvider).map((s) => s.toJson()).toList();
+    final undo = await tiles.remove('a', 'power');
+    await undo();
+    expect(container.read(todayTilesProvider).map((s) => s.toJson()).toList(), before);
+    expect(configs.valuesOf('a', 'power')['alertBelow'], '5');
+
+    final later = await tiles.remove('a', 'power');
+    await tiles.add('grades', w: 2, h: 2);
+    await later();
+    final members = [for (final s in container.read(todayTilesProvider)) ...s.members];
+    expect(members, unorderedEquals(['power', 'balance', 'grades']));
+  });
+
+  test('恢复默认布局能撤销', () async {
+    final undo = await tiles.reset();
+    expect(container.read(todayTilesProvider), defaultTodayTiles);
+    await undo();
+    expect(container.read(todayTilesProvider).map((s) => s.key), ['a', 'b']);
   });
 
   test('默认布局里有一条智能叠放：周次在上，新成绩、评教在下', () {

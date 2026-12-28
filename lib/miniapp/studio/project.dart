@@ -12,6 +12,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show mapEquals;
+
 import '../../agent/tasks/task_log.dart';
 import '../../workspace/dir_fs.dart';
 
@@ -162,6 +164,16 @@ class AppProject {
     final a = await draft();
     final b = await version(list.last.number);
     return a.length != b.length || a.entries.any((e) => b[e.key] != e.value);
+  }
+
+  /// 草稿里有哪一版都没存过的改动：换成别的版本就找不回来了。
+  Future<bool> get unsaved async {
+    final a = await draft();
+    if (a.isEmpty) return false;
+    for (final v in await versions()) {
+      if (mapEquals(a, await version(v.number))) return false;
+    }
+    return true;
   }
 
   /// 去掉开头的 `/app/`、`./`，不许 `..`、空段和隐藏文件。

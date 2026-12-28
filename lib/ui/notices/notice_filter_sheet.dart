@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/sheet.dart';
+import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/portal/notice.dart';
 import '../format.dart';
@@ -50,12 +51,16 @@ class _FilterSheetState extends State<_FilterSheet> {
   Future<void> _pickDate({required bool start}) async {
     final now = DateTime.now();
     final l10n = L10n.of(context);
+    // 起止互相卡住：选不出起始晚于截止、什么都筛不到的一段。
+    // 门户上最早的通知远早于十年前，但再往前翻没有意义；下界给得宽一点即可。
+    final first = start ? DateTime(now.year - 10) : _draft.from ?? DateTime(now.year - 10);
+    final last = start ? _draft.to ?? now : now;
+    final initial = (start ? _draft.from : _draft.to) ?? last;
     final picked = await showRucDatePicker(
       context,
-      initialDate: (start ? _draft.from : _draft.to) ?? now,
-      // 门户上最早的通知远早于此，但再往前翻没有意义；下界给得宽一点即可。
-      firstDate: DateTime(now.year - 10),
-      lastDate: now,
+      initialDate: initial.isBefore(first) ? first : (initial.isAfter(last) ? last : initial),
+      firstDate: first,
+      lastDate: last,
       confirm: l10n.actionDone,
       dismiss: l10n.actionCancel,
     );
@@ -63,6 +68,24 @@ class _FilterSheetState extends State<_FilterSheet> {
     setState(() => _draft = start
         ? _draft.withRange(from: picked, to: _draft.to)
         : _draft.withRange(from: _draft.from, to: picked));
+  }
+
+  /// 一头的日期。选了的能单独清掉，不必整张重置。
+  Widget _date(String label, DateTime? date, {required bool start, required VoidCallback onClear}) {
+    final l10n = L10n.of(context);
+    return RucSheetOption(
+      label: label,
+      value: date == null ? l10n.filterAny : formatDate(l10n, date),
+      chevron: date == null,
+      onTap: () => _pickDate(start: start),
+      trailing: date == null
+          ? null
+          : IconButton(
+              tooltip: l10n.filterClearDate,
+              onPressed: () => setState(onClear),
+              icon: Icon(Icons.close_rounded, size: 20, color: context.colors.textTertiary),
+            ),
+    );
   }
 
   @override
@@ -90,18 +113,10 @@ class _FilterSheetState extends State<_FilterSheet> {
             chevron: true,
             onTap: _pickOrg,
           ),
-          RucSheetOption(
-            label: l10n.filterFrom,
-            value: _draft.from == null ? l10n.filterAny : formatMoment(l10n, _draft.from!),
-            chevron: true,
-            onTap: () => _pickDate(start: true),
-          ),
-          RucSheetOption(
-            label: l10n.filterTo,
-            value: _draft.to == null ? l10n.filterAny : formatMoment(l10n, _draft.to!),
-            chevron: true,
-            onTap: () => _pickDate(start: false),
-          ),
+          _date(l10n.filterFrom, _draft.from,
+              start: true, onClear: () => _draft = _draft.withRange(to: _draft.to)),
+          _date(l10n.filterTo, _draft.to,
+              start: false, onClear: () => _draft = _draft.withRange(from: _draft.from)),
         ]),
         RucSheetGroup(children: [
           RucSheetOption(

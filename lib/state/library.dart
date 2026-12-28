@@ -45,6 +45,12 @@ class LibrarySearches extends Notifier<List<String>> {
     return ref.read(preferencesProvider).setStringList(LibraryKeys.searches, state);
   }
 
+  /// 撤销清除：放回原来的那些，清除之后又搜过的排在前面。
+  Future<void> restore(List<String> cleared) {
+    state = {...state, ...cleared}.take(_keep).toList();
+    return ref.read(preferencesProvider).setStringList(LibraryKeys.searches, state);
+  }
+
   Future<void> clear() {
     state = const [];
     return ref.read(preferencesProvider).remove(LibraryKeys.searches);

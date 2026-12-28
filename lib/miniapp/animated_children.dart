@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../design/motion.dart';
+import '../design/motion_list.dart';
 import 'tree.dart';
 
 /// 这一格正在收起：里面的东西（比如左滑开着的行）别再动了。
@@ -34,12 +35,18 @@ class MiniAnimatedColumn extends StatefulWidget {
 }
 
 /// 认人：有 key 按 key；没有的按「第几个这种组件」。运行时给的编号在条件渲染前后
-/// 会变，不能拿来认。
+/// 会变，不能拿来认。小程序给重了 key 的，后面的按第几次出现另算。
 List<Object> _identities(List<MiniNode> items) {
-  final seen = <String, int>{};
+  final seen = <Object, int>{};
   return [
     for (final n in items)
-      n.key ?? '${n.type}#${seen.update(n.type, (v) => v + 1, ifAbsent: () => 0)}',
+      switch (n.key) {
+        null => (n.type, seen.update((n.type,), (v) => v + 1, ifAbsent: () => 0)),
+        final key => switch (seen.update(key, (v) => v + 1, ifAbsent: () => 0)) {
+            0 => key,
+            final again => (key, #again, again),
+          },
+      },
   ];
 }
 
@@ -109,7 +116,7 @@ class _MiniAnimatedColumnState extends State<MiniAnimatedColumn> with TickerProv
       if (!e.exiting) {
         e.exiting = true;
         e.controller.reverse().whenCompleteOrCancel(() {
-          if (!mounted || !e.exiting) return;
+          if (!mounted || !e.exiting || !_entries.contains(e)) return;
           setState(() => _entries.remove(e));
           e.controller.dispose();
         });
@@ -136,45 +143,13 @@ class _MiniAnimatedColumnState extends State<MiniAnimatedColumn> with TickerProv
             key: ValueKey(e.id),
             child: MiniExit(
               exiting: e.exiting,
-              child: _Reveal(
-                controller: e.controller,
+              child: RucListEntry(
+                animation: e.controller,
                 child: widget.build(e.node, i == 0, i == _entries.length - 1),
               ),
             ),
           ),
       ],
-    );
-  }
-}
-
-/// 高度跟着展开，透明度晚一点跟上（先让出位置再出现；收起时先淡掉再合上）。
-class _Reveal extends StatelessWidget {
-  const _Reveal({required this.controller, required this.child});
-
-  final AnimationController controller;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final size = CurvedAnimation(parent: controller, curve: Motion.enterCurve, reverseCurve: Motion.exitCurve.flipped);
-    final fade = CurvedAnimation(
-      parent: controller,
-      curve: const Interval(0.3, 1, curve: Curves.easeOut),
-      reverseCurve: const Interval(0.4, 1, curve: Curves.easeIn),
-    );
-    return AnimatedBuilder(
-      animation: controller,
-      // 结构始终不变（换结构会丢掉里面的状态）；完全展开时不裁剪，不影响阴影与溢出。
-      builder: (context, child) => ClipRect(
-        clipBehavior: controller.value == 1 ? Clip.none : Clip.hardEdge,
-        child: Align(
-          alignment: Alignment.topCenter,
-          heightFactor: size.value.clamp(0, 1),
-          // Align 给孩子的是放松的宽度：撑满，保持原来那样占满整行（否则卡片缩成内容宽、居中）。
-          child: SizedBox(width: double.infinity, child: Opacity(opacity: fade.value.clamp(0, 1), child: child)),
-        ),
-      ),
-      child: child,
     );
   }
 }

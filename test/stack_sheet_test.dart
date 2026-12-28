@@ -66,6 +66,10 @@ void main() {
 
     expect(container.read(todayTilesProvider).single.members, ['booking', 'scan']);
     expect(find.text('移除'), findsNothing);
+    // 面板挡着提示条，撤销就在面板里。
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(container.read(todayTilesProvider).single.members, ['grades', 'booking', 'scan']);
     expect(tester.takeException(), isNull);
   });
 

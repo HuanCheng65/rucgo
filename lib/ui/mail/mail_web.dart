@@ -27,6 +27,7 @@ import '../../systems/open_file.dart';
 import '../../systems/public_downloads.dart';
 import '../browser/browser.dart';
 import '../browser/web_scroller.dart';
+import '../failure.dart' show errorReason;
 import '../format.dart';
 import '../settings/storage_page.dart' show formatBytes;
 import 'mail_file.dart';
@@ -195,7 +196,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
     } on MailFailure catch (failure) {
       messenger.showRucSnackBar(l10n.attachmentFailed(mailFailureText(l10n, failure)));
     } on Object catch (error) {
-      messenger.showRucSnackBar(l10n.attachmentFailed('$error'));
+      messenger.showRucSnackBar(l10n.attachmentFailed(errorReason(l10n, error)));
     } finally {
       state.busy = false;
       if (mounted) setState(() {});
@@ -450,6 +451,7 @@ class _MailWebState extends ConsumerState<MailWeb> {
         '<style>${_style(context)}${_translateStyle(context)}</style></head><body>'
         '<h1>${_t(widget.subject)}</h1><div id="tasks">${tasks.join()}</div>${cards.join()}'
         '<script nonce="$nonce">const DURATION = ${Motion.of(context, Motion.enter).inMilliseconds};'
+        'const EXIT = ${Motion.exit.inMilliseconds};const PRESS = ${Motion.press.inMilliseconds};'
         'const TRANSLATE_STYLE = ${_script(_translateStyle(context))};const START = ${_script(start)};$mailPageScript</script>'
         '</body></html>';
   }
@@ -491,7 +493,7 @@ button { border: 0; margin: 0; background: transparent; font-family: inherit; }
 .pill {
   flex: none; position: relative; min-width: 60px; min-height: 36px; padding: 0 ${px(Gap.l)}; border-radius: 18px;
   background: ${cssColor(c.surfaceMuted)}; ${cssText(t.button)}
-  transition: transform ${Motion.press.inMilliseconds}ms ease-out; user-select: none;
+  transition: transform ${Motion.of(context, Motion.press).inMilliseconds}ms cubic-bezier(0.215, 0.61, 0.355, 1); user-select: none;
 }
 .pill::before { content: ""; position: absolute; inset: -4px 0; }
 .pill:active { transform: scale(0.96); }
@@ -534,9 +536,9 @@ svg { display: block; flex: none; }
 .open .name { ${cssText(t.button)} line-height: ${t.rowTitle.height}; }
 .name, .preview, .to span, .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .under { display: grid; }
-.under > * { grid-area: 1 / 1; min-width: 0; padding: 3px 0; transition: opacity ${Motion.press.inMilliseconds}ms; }
+.under > * { grid-area: 1 / 1; min-width: 0; padding: 3px 0; transition: opacity ${Motion.press.inMilliseconds}ms cubic-bezier(0.215, 0.61, 0.355, 1); }
 .to { display: flex; align-items: center; gap: 2px; justify-self: start; max-width: 100%; }
-.to svg { width: 16px; height: 16px; margin: -1px 0; fill: ${cssColor(c.textTertiary)}; transition: transform ${Motion.enter.inMilliseconds}ms; }
+.to svg { width: 16px; height: 16px; margin: -1px 0; fill: ${cssColor(c.textTertiary)}; transition: transform ${Motion.of(context, Motion.enter).inMilliseconds}ms cubic-bezier(0.2, 0, 0, 1); }
 .detailed .to svg { transform: rotate(180deg); }
 .open .preview, .card:not(.open) .to { opacity: 0; pointer-events: none; }
 dl {
@@ -551,12 +553,16 @@ dd { white-space: pre-line; color: ${cssColor(c.textPrimary)}; }
 @keyframes grown { from { opacity: 0; transform: scale(0.96); } }
 .translate { display: flex; align-items: center; gap: 6px; padding-left: ${px(Gap.m)}; }
 .translate svg { width: 18px; height: 18px; fill: ${cssColor(c.textPrimary)}; }
-.seg { display: flex; padding: 3px; border-radius: 21px; background: ${cssColor(c.surfaceMuted)}; }
+.seg { display: flex; isolation: isolate; padding: 3px; border-radius: 21px; background: ${cssColor(c.surfaceMuted)}; }
 .seg button {
-  height: 36px; padding: 0 ${px(Gap.l)}; border-radius: 18px; ${cssText(t.button)}
-  transition: background ${Motion.press.inMilliseconds}ms, color ${Motion.press.inMilliseconds}ms; user-select: none;
+  position: relative; height: 36px; padding: 0 ${px(Gap.l)}; border-radius: 18px; ${cssText(t.button)}
+  transition: color ${Motion.press.inMilliseconds}ms cubic-bezier(0.215, 0.61, 0.355, 1); user-select: none;
 }
-.seg [aria-pressed=true] { background: ${cssColor(c.textPrimary)}; color: ${cssColor(c.surface)}; }
+.seg [aria-pressed=true] { color: ${cssColor(c.surface)}; }
+.seg [aria-pressed=true]::before {
+  content: ""; position: absolute; z-index: -1; top: 0; left: 0; width: 100%; height: 100%; border-radius: 18px;
+  background: ${cssColor(c.textPrimary)};
+}
 .stuck {
   display: flex; align-items: center; gap: ${px(Gap.m)}; margin: 0 ${px(Gap.l)} ${px(Gap.s)};
   padding: ${px(Gap.m)} ${px(Gap.m)} ${px(Gap.m)} ${px(Gap.l)}; border-radius: ${px(Radii.control)}; background: ${cssColor(c.surfaceMuted)};

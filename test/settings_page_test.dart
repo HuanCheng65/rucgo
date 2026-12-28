@@ -515,7 +515,7 @@ void main() {
     expect(find.text('迷你应用'), findsNothing);
   });
 
-  testWidgets('缓存：按类列出；离线数据能单独清，别的点了不动', (tester) async {
+  testWidgets('缓存：按类列出；清理离线数据是单独一行，先确认，点大小那行不动', (tester) async {
     await show(tester, home: const StoragePage());
     await open(tester, '缓存');
     await _shot(tester, 'storage-cache');
@@ -530,6 +530,11 @@ void main() {
     );
 
     await open(tester, '离线数据');
+    expect(snapshots.cleared, 0);
+    await open(tester, '清理离线数据');
+    expect(snapshots.cleared, 0);
+    await tester.tap(find.text('清理').last);
+    await tester.pumpAndSettle();
     expect(snapshots.cleared, 1);
     expect(find.text('已清理离线数据'), findsOneWidget);
     await open(tester, '通知附件');

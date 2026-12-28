@@ -58,6 +58,11 @@ abstract final class Sources {
   /// 日程页翻到的别的周。本周用 [weekSchedule]。
   static const scheduleWeek = Source('scheduleWeek', Duration(hours: 6));
   static const notices = Source('noticePreview', Duration(minutes: 15), staleIsWorse: true);
+  /// 通知列表的各页，连同搜索与筛选得来的。
+  static const noticePage = Source('noticePage', Duration(minutes: 15), staleIsWorse: true);
+  static const noticeFilters = Source('noticeFilters', Duration(days: 1));
+  /// 发出来的通知很少再改，定得长：看到一半重取，正文会从头排一遍。没人看了、过期了就放掉。
+  static const noticeDetail = Source('noticeDetail', Duration(days: 1), staleIsWorse: true);
   static const serviceApps = Source('serviceApps', Duration(days: 1));
   static const termCalendar = Source('termCalendar', Duration(days: 1));
 
@@ -79,6 +84,13 @@ abstract final class Sources {
   static const upcomingActivities = Source('upcomingActivities', Duration(hours: 6));
   static const joinedActivities = Source('joinedActivities', Duration(hours: 6));
   static const scoreBreakdown = Source('scoreBreakdown', Duration(hours: 6));
+  static const activityTypeNames = Source('activityTypeNames', Duration(days: 1));
+  static const activityCampuses = Source('activityCampuses', Duration(days: 1));
+  static const activitySearch = Source('activitySearch', Duration(minutes: 15));
+  static const activityHistory = Source('activityHistory', Duration(hours: 1));
+  static const activityDetail = Source('activityDetail', Duration(minutes: 15));
+  /// 能不能报随名额变，放久了会把报满的说成还能报。
+  static const activityRegistration = Source('activityRegistration', Duration(minutes: 1), staleIsWorse: true);
 
   // 办事
   static const hallApplications = Source('hallApplications', Duration(hours: 1));

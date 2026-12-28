@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../design/components.dart';
+import '../../design/menu.dart';
 import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
@@ -14,6 +14,7 @@ import '../../plugins/points.dart';
 import '../../state/repair.dart';
 import '../../systems/repair/repair.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import '../format.dart';
 import 'repair_common.dart';
@@ -57,12 +58,17 @@ class RepairPage extends ConsumerWidget {
         onRefresh: () => ref.refresh(repairTicketsProvider.future),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          RucExpand(
-            open: open.isNotEmpty,
-            builder: (_) => Padding(
-              padding: const EdgeInsets.only(bottom: Gap.xs),
-              child: _OpenTickets(tickets: open),
-            ),
+          RucMaybe(
+            child: open.isEmpty
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.xs),
+                    // 从几单变成一单（或反过来）换了版式，淡入淡出，下面的跟着让位。
+                    child: RucSwitcher(
+                      resize: true,
+                      child: _OpenTickets(key: ValueKey(open.length == 1), tickets: open),
+                    ),
+                  ),
           ),
           _Label(l10n.repairOnline),
           const _Kinds(),
@@ -75,10 +81,7 @@ class RepairPage extends ConsumerWidget {
             onRetry: () => ref.invalidate(repairTicketsProvider),
             data: (list) => _Mine(tickets: list, drafts: drafts),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
-            child: Text(l10n.repairItHotline, style: context.type.rowMeta.copyWith(color: context.colors.textTertiary), textAlign: TextAlign.center),
-          ),
+          RepairHotline(l10n.repairItHotline),
         ],
       ),
     );
@@ -102,7 +105,7 @@ class _Label extends StatelessWidget {
 
 /// 没办完的报修，一单一张。不止一单时横滑，右边露出下一张的边，下面有页点。
 class _OpenTickets extends StatefulWidget {
-  const _OpenTickets({required this.tickets});
+  const _OpenTickets({super.key, required this.tickets});
 
   final List<RepairTicket> tickets;
 
@@ -138,7 +141,9 @@ class _OpenTicketsState extends State<_OpenTickets> {
       // 页宽是一张卡加间距；首页贴着左边距，靠 padEnds 为假实现。
       final fraction = (width - pageInset - _peek + Gap.s) / width;
       if (_controller == null || fraction != _fraction) {
-        _controller?.dispose();
+        final old = _controller;
+        // 还挂在这一帧的 PageView 上，拆下来以后再收。
+        WidgetsBinding.instance.addPostFrameCallback((_) => old?.dispose());
         _fraction = fraction;
         _controller = PageController(viewportFraction: fraction, initialPage: _page);
       }
@@ -180,7 +185,7 @@ class _Dots extends StatelessWidget {
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: Motion.enter,
+            duration: Motion.of(context, Motion.enter),
             curve: Motion.enterCurve,
             margin: const EdgeInsets.symmetric(horizontal: 3),
             width: i == current ? 16 : 6,
@@ -226,6 +231,7 @@ class _OpenCard extends ConsumerWidget {
     final headline = ref.watch(repairDetailProvider(ticket)).value?.headline;
     final returned = ticket.state == RepairState.returned;
     return RucPressScale(
+      scale: 0.97,
       child: Material(
         color: c.surface,
         shape: rucShape(Radii.card),
@@ -242,6 +248,7 @@ class _OpenCard extends ConsumerWidget {
                 item.withAfterTitle(
                   RucSwitcher(
                     fast: true,
+                    alignment: Alignment.topLeft,
                     child: Text(
                       headline ?? repairFormTitle(l10n, ticket.kind),
                       key: ValueKey(headline),
@@ -254,12 +261,18 @@ class _OpenCard extends ConsumerWidget {
                 const SizedBox(height: Gap.m),
                 Row(
                   children: [
-                    if (returned)
-                      Icon(Icons.undo_rounded, size: 16, color: c.textSecondary)
-                    else
-                      const RepairPulse(),
+                    RucSwitcher(
+                      fast: true,
+                      child: returned
+                          ? Icon(key: const ValueKey(true), Icons.undo_rounded, size: 16, color: c.textSecondary)
+                          : const RepairPulse(key: ValueKey(false)),
+                    ),
                     const SizedBox(width: Gap.xs + 2),
-                    Text(repairStateLabel(l10n, ticket.state), style: t.button),
+                    RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerLeft,
+                      child: Text(repairStateLabel(l10n, ticket.state), key: ValueKey(ticket.state), style: t.button),
+                    ),
                     // 卡片高度是定死的，应用加的和这一行并排，超出的裁掉。
                     Expanded(
                       child: !item.added.containsKey(ItemPlace.belowInfo)
@@ -304,6 +317,7 @@ class _Kinds extends StatelessWidget {
             if (i > 0) const SizedBox(width: Gap.s + 2),
             Expanded(
               child: RucPressScale(
+                scale: 0.97,
                 child: Material(
                   color: c.surface,
                   shape: rucShape(Radii.card),
@@ -346,11 +360,7 @@ class _DormCard extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    Future<void> call() async {
-      final messenger = ScaffoldMessenger.of(context);
-      final ok = await launchUrl(Uri(scheme: 'tel', path: repairDormPhone));
-      if (!ok) messenger.showRucSnackBar(l10n.repairCallFailed);
-    }
+    void call() => dialRepair(context, repairDormPhone);
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: pageInset),
@@ -430,19 +440,25 @@ class _Mine extends StatelessWidget {
       for (final MapEntry(key: kind, value: values) in drafts.entries) _DraftRow(kind: kind, values: values),
       for (final t in tickets) _TicketRow(ticket: t),
     ];
-    if (rows.isEmpty) return RucMessage(text: l10n.repairMineEmpty);
-    return Column(
-      children: [
-        for (final (i, row) in rows.indexed)
-          RucGroupedItem(first: i == 0, last: i == rows.length - 1, child: row),
-      ],
+    final keys = distinctKeys([...drafts.keys, for (final t in tickets) t.processId]);
+    return RucSwitcher(
+      child: rows.isEmpty
+          ? RucMessage(text: l10n.repairMineEmpty)
+          : RucMenuFocus(
+              child: RucColumnChanges(
+                children: [
+                  for (final (i, row) in rows.indexed)
+                    RucGroupedItem(key: keys[i], first: i == 0, last: i == rows.length - 1, child: row),
+                ],
+              ),
+            ),
     );
   }
 }
 
 /// 一行：左边表的图标，标题与附注，行尾状态标签。
 class _Row extends StatelessWidget {
-  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap, this.item});
+  const _Row({required this.kind, required this.title, required this.meta, required this.tag, required this.onTap, this.onLongPress, this.item});
 
   /// 报修单的空位；草稿没有。
   final PluginItem<RepairTicket>? item;
@@ -452,6 +468,7 @@ class _Row extends StatelessWidget {
   final String meta;
   final Widget tag;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -459,6 +476,7 @@ class _Row extends StatelessWidget {
     final t = context.type;
     return InkWell(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
         child: Row(
@@ -474,11 +492,17 @@ class _Row extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (Text(
-                    title,
-                    style: item?.title(t.rowTitle) ?? t.rowTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  // 先写表名，取到报修的内容再换成那一句。
+                  if (RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.topLeft,
+                    child: Text(
+                      title,
+                      key: ValueKey(title),
+                      style: item?.title(t.rowTitle) ?? t.rowTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ) case final name)
                     item?.withAfterTitle(name) ?? name,
                   const SizedBox(height: 2),
@@ -515,12 +539,30 @@ class _DraftRow extends ConsumerWidget {
       return null;
     }
 
-    return _Row(
-      kind: kind,
-      title: repairFormTitle(l10n, kind),
-      meta: pick(RepairFieldType.longText) ?? pick(RepairFieldType.choice) ?? l10n.repairDraftUnfilled,
-      tag: RepairStateTag(label: l10n.repairDraft),
-      onTap: () => _push(context, RepairFormPage(kind: kind)),
+    void delete() {
+      final drafts = ref.read(repairDraftsProvider.notifier);
+      drafts.remove(kind);
+      ScaffoldMessenger.of(context).showRucSnackBar(
+        l10n.repairDraftDeleted,
+        replace: true,
+        // 撤销之前又新写了一份的，不拿旧的盖掉。
+        action: SnackBarAction(label: l10n.actionUndo, onPressed: () => drafts.restore(kind, values)),
+      );
+    }
+
+    return RucLongPressMenu(
+      semanticLabel: repairFormTitle(l10n, kind),
+      groups: () => [
+        [RucMenuItem(icon: Icons.delete_outline, label: l10n.repairDraftDelete, destructive: true, onTap: delete)],
+      ],
+      builder: (context, open) => _Row(
+        kind: kind,
+        title: repairFormTitle(l10n, kind),
+        meta: pick(RepairFieldType.longText) ?? pick(RepairFieldType.choice) ?? l10n.repairDraftUnfilled,
+        tag: RepairStateTag(label: l10n.repairDraft),
+        onTap: () => _push(context, RepairFormPage(kind: kind)),
+        onLongPress: open,
+      ),
     );
   }
 }

@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 底部面板。用于从一组里选、填几项、看一条详情，以及需要上下文（链接地址）的操作
@@ -16,16 +16,14 @@ import 'tokens.dart';
 /// 关闭按钮：下拉、点遮罩、返回都能关。
 ///
 /// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进来
-/// 快，取 [Motion.exit]。面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、
+/// 快，取 [Motion.sheetExit] / [Motion.backCurve]。开着的时候内容变高变矮，面板的上沿跟着平滑
+/// 地走，底下的主按钮不动（见 [RucSheetFrame]）。面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、
 /// 直接消失。
 
 /// 弹出底部面板。全应用的底部面板都从这里弹。
 ///
 /// [enableDrag] 为假的（交费中途、要逐条确认的须知）不能拖下去关，也就不画把手。
 /// [isDismissible] 为假时点遮罩不关。
-///
-/// [locked] 给中途一段时间关不得的面板（下载更新中）：为真时拖不走、点遮罩与返回都
-/// 不关，把手淡去；变回假又照常。
 ///
 /// 安全区、键盘都由这里让出，[builder] 建的内容不必再包 SafeArea、不必再垫键盘高度：
 /// 交到内容手里的 MediaQuery 已经去掉了这两样。
@@ -34,14 +32,12 @@ Future<T?> showRucSheet<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
-  ValueListenable<bool>? locked,
 }) =>
     Navigator.of(context).push(rucSheetRoute<T>(
       context: context,
       builder: builder,
       isDismissible: isDismissible,
       enableDrag: enableDrag,
-      locked: locked,
     ));
 
 /// [showRucSheet] 压的那条路由。要自己拿着路由（照状态收起面板）的用它。
@@ -50,7 +46,6 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
   required WidgetBuilder builder,
   bool isDismissible = true,
   bool enableDrag = true,
-  ValueListenable<bool>? locked,
 }) {
   final localizations = MaterialLocalizations.of(context);
   return ModalBottomSheetRoute<T>(
@@ -67,14 +62,14 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
     modalBarrierColor: context.colors.scrim,
     sheetAnimationStyle: Motion.reduced(context)
         ? AnimationStyle.noAnimation
-        : const AnimationStyle(
+        : AnimationStyle(
             duration: Motion.page,
-            reverseDuration: Motion.exit,
+            reverseDuration: Motion.sheetExit,
             curve: Motion.pageCurve,
+            reverseCurve: Motion.backCurve,
           ),
     builder: (sheet) => _FloatingSheet(
       handle: enableDrag,
-      locked: locked ?? const _Unlocked(),
       child: builder(sheet),
     ),
   );
@@ -83,24 +78,10 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
 /// 面板最高占屏高多少。
 const _maxHeightFactor = 0.9;
 
-class _Unlocked implements ValueListenable<bool> {
-  const _Unlocked();
-
-  @override
-  bool get value => false;
-
-  @override
-  void addListener(VoidCallback listener) {}
-
-  @override
-  void removeListener(VoidCallback listener) {}
-}
-
 class _FloatingSheet extends StatelessWidget {
-  const _FloatingSheet({required this.handle, required this.locked, required this.child});
+  const _FloatingSheet({required this.handle, required this.child});
 
   final bool handle;
-  final ValueListenable<bool> locked;
   final Widget child;
 
   @override
@@ -129,34 +110,13 @@ class _FloatingSheet extends StatelessWidget {
                 data: media
                     .removePadding(removeTop: true, removeBottom: true)
                     .removeViewInsets(removeBottom: true),
-                child: ValueListenableBuilder(
-                  valueListenable: locked,
-                  builder: (context, locked, column) => PopScope(
-                    canPop: !locked,
-                    // 面板的拖动手势在外面一层，这里抢先接住竖直拖动，它就拖不走。
-                    child: GestureDetector(
-                      onVerticalDragStart: locked ? (_) {} : null,
-                      child: column,
-                    ),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (handle)
-                        ValueListenableBuilder(
-                          valueListenable: locked,
-                          builder: (context, locked, handle) => AnimatedOpacity(
-                            opacity: locked ? 0 : 1,
-                            duration: locked ? Motion.exit : Motion.enter,
-                            curve: locked ? Motion.exitCurve : Motion.enterCurve,
-                            child: handle,
-                          ),
-                          child: const _Handle(),
-                        ),
-                      Flexible(child: child),
-                    ],
-                  ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (handle) const _Handle(),
+                    Flexible(child: child),
+                  ],
                 ),
               ),
             ),
@@ -242,16 +202,22 @@ class RucSheetFrame extends StatelessWidget {
         if (title != null)
           Padding(
             padding: EdgeInsets.fromLTRB(
-                back == null ? Gap.xl : 0, Gap.l, trailing == null ? Gap.xl : Gap.s, Gap.m),
+                back == null ? Gap.xl : 0, Gap.l, Gap.s, Gap.m),
             child: Row(
               crossAxisAlignment: note == null ? CrossAxisAlignment.center : CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
                 if (back != null) _SheetBack(shown: back.shown, onTap: back.onTap),
                 Expanded(
-                  child: Text.rich(
-                    TextSpan(text: title, children: [?titleSuffix]),
-                    style: t.heading,
+                  // 面板里换了一步（换银行卡、返回），标题跟着交替。
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.centerLeft,
+                    child: Text.rich(
+                      TextSpan(text: title, children: [?titleSuffix]),
+                      key: ValueKey(title),
+                      style: t.heading,
+                    ),
                   ),
                 ),
                 if (note case final note?)
@@ -260,17 +226,25 @@ class RucSheetFrame extends StatelessWidget {
                           fontWeight: FontWeight.w400,
                           color: c.textTertiary,
                           fontFeatures: const [FontFeature.tabularFigures()])),
-                if (trailing != null)
-                  TextButton(
-                    onPressed: trailing.onTap,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(trailing.label,
-                        style: t.button.copyWith(color: c.textSecondary)),
-                  ),
+                // 「重置」要选了东西才有：淡入，标题那一行跟着让。
+                RucSwitcher(
+                  fast: true,
+                  resize: true,
+                  alignment: Alignment.centerRight,
+                  child: trailing == null
+                      ? const SizedBox(width: Gap.xl - Gap.s)
+                      : TextButton(
+                          key: ValueKey(trailing.label),
+                          onPressed: trailing.onTap,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(trailing.label,
+                              style: t.button.copyWith(color: c.textSecondary)),
+                        ),
+                ),
               ],
             ),
           ),
@@ -279,20 +253,27 @@ class RucSheetFrame extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.m),
             child: header,
           ),
+        // 内容变高变矮时（取到了结果、展开了一段），面板的上沿滑过去，不是一下子跳高。
+        // 只包中间这一段：标题跟着上沿走，底下的按钮原地不动。
         Flexible(
-          child: body ??
-              ListView(
-                shrinkWrap: true,
-                padding: EdgeInsets.fromLTRB(
-                    Gap.m, top ? 0 : Gap.l, Gap.m, action == null ? Gap.xs : 0),
-                children: children!,
-              ),
-        ),
-        if (action != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.l),
-            child: action,
+          child: RucResize(
+            child: body ??
+                ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.fromLTRB(
+                      Gap.m, top ? 0 : Gap.l, Gap.m, action == null ? Gap.xs : 0),
+                  children: children!,
+                ),
           ),
+        ),
+        RucMaybe(
+          child: action == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.l),
+                  child: action,
+                ),
+        ),
       ],
     );
   }
@@ -326,6 +307,7 @@ class _SheetBack extends StatelessWidget {
               child: AnimatedOpacity(
                 opacity: shown ? 1 : 0,
                 duration: Motion.of(context, shown ? Motion.enter : Motion.exit),
+                curve: Motion.enterCurve,
                 child: IconButton(
                   onPressed: onTap,
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -459,21 +441,24 @@ class RucSheetOption extends StatelessWidget {
                 if (value != null) ...[
                   const SizedBox(width: Gap.m),
                   Expanded(
-                    child: Text(value,
-                        style: t.body,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end),
+                    child: RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: Text(value,
+                          key: ValueKey(value),
+                          style: t.body,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end),
+                    ),
                   ),
                 ],
                 if (chevron) ...[
                   const SizedBox(width: Gap.xs),
                   Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
                 ],
-                if (selected && !chevron) ...[
-                  const SizedBox(width: Gap.m),
-                  Icon(Icons.check_rounded, size: 22, color: c.textPrimary),
-                ],
+                // 勾淡入、同时让出它的宽度；一打开就选着的那一项直接在。
+                if (!chevron) RucCheck(shown: selected, collapse: true),
                 if (trailing case final Widget trailing) ...[
                   const SizedBox(width: Gap.m),
                   trailing,

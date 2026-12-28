@@ -1,5 +1,6 @@
 // 制作页：交付前后、源码、添加时的权限单、Remi 的应用卡、应用的「⋯」菜单与版本记录。
 // MINIAPP_SHOTS=目录 时存截图。
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -23,6 +24,7 @@ import 'package:rucgo/miniapp/apps.dart';
 import 'package:rucgo/miniapp/builder/app_build_card.dart';
 import 'package:rucgo/miniapp/builder/build_job.dart';
 import 'package:rucgo/miniapp/builder/build_screen.dart';
+import 'package:rucgo/miniapp/builder/build_scroll.dart';
 import 'package:rucgo/ui/live_updates.dart';
 import 'package:rucgo/miniapp/builder/builder.dart';
 import 'package:rucgo/miniapp/builder/user_app_menu.dart';
@@ -118,6 +120,46 @@ class _NoKey extends AssistantConfigNotifier {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('对话停在最下面时跟着长高走；往上翻了不拽回去，翻回底下接着跟', (tester) async {
+    final scroll = BuildScroll();
+    addTearDown(scroll.dispose);
+    late StateSetter set;
+    late BuildContext context;
+    var height = 1000.0;
+    await tester.pumpWidget(MaterialApp(
+      home: StatefulBuilder(builder: (c, s) {
+        context = c;
+        set = s;
+        return BuildScrollArea(
+          scroll: scroll,
+          child: ListView(controller: scroll, children: [SizedBox(height: height), const SizedBox(height: 200)]),
+        );
+      }),
+    ));
+    Future<void> grow() async {
+      set(() => height += 60);
+      await tester.pump();
+      unawaited(scroll.catchUp(context));
+    }
+
+    expect(scroll.position.extentAfter, 0);
+    await grow();
+    // 长高的那一帧就贴着底，不等下一帧再滚。
+    expect(scroll.position.extentAfter, 0);
+
+    await tester.drag(find.byType(ListView), const Offset(0, 200));
+    await tester.pumpAndSettle();
+    final at = scroll.offset;
+    await grow();
+    await tester.pumpAndSettle();
+    expect(scroll.offset, at);
+
+    await tester.fling(find.byType(ListView), const Offset(0, -400), 2000);
+    await tester.pumpAndSettle();
+    await grow();
+    expect(scroll.position.extentAfter, 0);
+  });
+
   testWidgets('没填模型服务时，新建先请用户去设置，不给输入框', (tester) async {
     await tester.runAsync(_fonts);
     tester.view.physicalSize = const Size(390 * 2, 844 * 2);
@@ -148,6 +190,114 @@ void main() {
     expect(find.text('设置模型服务'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     await _shot(tester, 'build-no-key');
+  });
+
+  testWidgets('出错后给「继续」；写到一半的话离开再进来还在；恢复旧版本能撤销', (tester) async {
+    await tester.runAsync(_fonts);
+    rootBundle.clear();
+    tester.view.physicalSize = const Size(390 * 2, 844 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final tmp = Directory.systemTemp.createTempSync('buildagain');
+    addTearDown(() => tmp.deleteSync(recursive: true));
+    addTearDown(() => UserApps.installed = const []);
+    UserApps.useRoot(Directory('${tmp.path}/miniapps'));
+    final registry = CapabilityRegistry(storeCapabilities(CallerStores(() async => Directory('${tmp.path}/stores'))));
+    String app(String word) => """
+import { Page, Row } from 'rucgo/ui';
+export default function Home() {
+  return <Page title="计数器"><Row title="$word" /></Page>;
+}
+""";
+    const json = '{"id": "counter", "name": "计数器", "icon": "add", "description": "记录次数", "api": 2, "scopes": []}';
+    final model = _Script([
+      ('', [
+        ('write', {'path': 'App.tsx', 'content': app('一')}),
+        ('write', {'path': 'app.json', 'content': json}),
+        ('finish', {'summary': '计数器'}),
+      ]),
+      ('', [
+        ('write', {'path': 'App.tsx', 'content': app('二')}),
+        ('finish', {'summary': '改了字'}),
+      ]),
+    ]);
+    var broken = true;
+    final jobs = BuildJobs(registry, (project, appId, thread) async {
+      if (broken) throw StateError('暂时打不开');
+      final b = await AppBuilder.open(thread: thread, assets: rootBundle, project: project, registry: registry, model: model, appId: appId);
+      addTearDown(b.dispose);
+      return b;
+    });
+    final job = (await tester.runAsync(() => jobs.create(hint: '计数器')))!;
+    _watched = job;
+    Widget wrap(Widget child) => ProviderScope(
+          overrides: [
+            capabilityRegistryProvider.overrideWithValue(registry),
+            buildJobsProvider.overrideWithValue(jobs),
+          ],
+          child: MaterialApp(
+            key: UniqueKey(),
+            theme: rucTheme(Brightness.light),
+            localizationsDelegates: L10n.localizationsDelegates,
+            supportedLocales: L10n.supportedLocales,
+            locale: const Locale('zh'),
+            home: child,
+          ),
+        );
+
+    await tester.pumpWidget(wrap(BuildScreen(job: job, request: '做一个计数器')));
+    await _until(tester, () => job.error != null);
+    await _settle(tester, 4);
+    expect(find.text('继续'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText).last, '字再大一点');
+    await tester.pumpWidget(wrap(const SizedBox()));
+    await tester.pumpWidget(wrap(BuildScreen(job: job)));
+    await _settle(tester, 4);
+    expect(tester.widget<EditableText>(find.byType(EditableText).last).controller.text, '字再大一点');
+    broken = false;
+    await tester.tap(find.text('继续'));
+    await _until(tester, () => job.delivered == 1 && !job.running);
+    expect(job.error, isNull);
+
+    // 制作是在测试的假时钟里开的，不能在 runAsync 里等它。
+    Future<void> add(int version) async {
+      unawaited(job.plan().then(job.install));
+      await _until(tester, () => UserApps.installed.firstOrNull?.version == version);
+    }
+
+    await add(1);
+    unawaited(job.send('改字'));
+    await _until(tester, () => job.delivered == 2 && !job.running);
+    await add(2);
+    await tester.pumpWidget(wrap(UserAppVersionsPage(app: UserApps.installed.single)));
+    final first = find.textContaining('第 1 版', findRichText: true);
+    await _until(tester, () => first.evaluate().isNotEmpty);
+    await _settle(tester, 4);
+    // 没有会丢的东西：点了就换，不问。
+    await tester.tap(first.first);
+    await _until(tester, () => UserApps.installed.single.version == 1 && find.text('撤销').evaluate().isNotEmpty);
+    await _settle(tester, 6);
+    await tester.tap(find.text('撤销'));
+    await _until(tester, () => find.text('已恢复到第 2 版').evaluate().isNotEmpty);
+    expect(UserApps.installed.single.version, 2);
+    await _settle(tester, 6);
+
+    // 有没存成版本的改动：换走就没了，先确认。
+    unawaited(job.project.write('App.tsx', app('三')));
+    await _settle(tester, 4);
+    await tester.tap(first.first);
+    await _until(tester, () => find.text('上次交付以后修改的内容将丢失，无法恢复。').evaluate().isNotEmpty);
+    await _settle(tester, 6);
+    await tester.tap(find.text('取消'));
+    await _settle(tester, 6);
+    expect(UserApps.installed.single.version, 2);
+    Map<String, String>? draft;
+    unawaited(job.project.draft().then((d) => draft = d));
+    await _until(tester, () => draft != null);
+    expect(draft!['App.tsx'], contains('三'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await _settle(tester, 2);
   });
 
   for (final brightness in [Brightness.light, Brightness.dark]) {
@@ -249,7 +399,7 @@ void main() {
 
       // 切到预览也能回答：问题浮在输入条上方。
       await tester.tap(find.text('预览'));
-      await _settle(tester, 4);
+      await _settle(tester, 8);
       expect(find.text('等待回答'), findsOneWidget);
       expect(find.text('电量低于多少时提醒'), findsOneWidget);
       await _shot(tester, 'build-${brightness.name}-ask-preview');
@@ -265,7 +415,7 @@ void main() {
       expect(buildResultNote(job, 10)!.actions.map((a) => a.label), ['预览', '添加']);
 
       await tester.tap(find.text('对话'));
-      await _settle(tester, 4);
+      await _settle(tester, 8);
       expect(find.text('检查通过'), findsOneWidget);
       expect(find.text('第 1 版'), findsOneWidget);
       // 回复按格式排，不露出标记。

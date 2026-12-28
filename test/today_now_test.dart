@@ -306,6 +306,13 @@ void main() {
     expect(find.text('¥4.30'), findsNothing);
     expect(find.text('2 门未提交'), findsOneWidget);
     expect(find.text('此刻不再显示「余额和电量」'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('¥4.30'), findsOneWidget);
+    await tester.longPress(find.text('¥4.30'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('不再显示「余额和电量」'));
+    await tester.pumpAndSettle();
 
     await tester.longPress(find.text('2 门未提交'));
     await tester.pumpAndSettle();
@@ -330,6 +337,39 @@ void main() {
     final card = tester.getSize(
         find.ancestor(of: find.text('网络与通信01 · 立德807'), matching: find.byType(SizedBox)).first);
     expect(card.width, 390 - 40 - TodayNow.peek);
+  });
+
+  testWidgets('少一张卡：在原处收窄、淡出，旁边的跟着补过来；减少动态效果时直接没了', (tester) async {
+    for (final reduced in [false, true]) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduced);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      var now = _noon;
+      await tester.pumpWidget(const SizedBox());
+      await _show(tester,
+          reservations: [_reservationAt(now.add(const Duration(minutes: 25)))],
+          evaluation: _evaluation(6),
+          inHand: const {'myReservations'},
+          clock: () => now);
+      final left = tester.getTopLeft(find.text('2 门未提交')).dx;
+      expect(find.text('图书馆研讨室 A302'), findsOneWidget);
+
+      now = now.add(const Duration(minutes: 15));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump(const Duration(milliseconds: 40));
+      if (reduced) {
+        expect(find.text('图书馆研讨室 A302'), findsNothing);
+      } else {
+        expect(find.text('图书馆研讨室 A302'), findsOneWidget);
+        final moving = tester.getTopLeft(find.text('2 门未提交')).dx;
+        expect(moving, lessThan(left));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('图书馆研讨室 A302'), findsNothing);
+        expect(tester.getTopLeft(find.text('2 门未提交')).dx, lessThan(moving));
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('下一节还在一小时以后：不说', (tester) async {

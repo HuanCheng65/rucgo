@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart' show DioException, RequestOptions;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/components.dart';
+import 'package:rucgo/design/motion.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/l10n/l10n.dart';
@@ -26,6 +28,7 @@ import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/water_code_sheet.dart';
 
 import 'support/auth.dart';
+import 'support/reminders.dart' show MemoryPrefs;
 import 'support/settings.dart';
 import 'support/fills.dart';
 
@@ -64,11 +67,26 @@ class _FakeCard implements SmartcardRepository {
     required DateTime from,
     required DateTime to,
     TradeKind kind = TradeKind.all,
-  }) async =>
-      parseTrades(_fixture('smartcard_trades'));
+  }) async {
+    tradeMonths.add(from.month);
+    if (tradeError case final error?) throw error;
+    return tradesOf?.call(from) ?? parseTrades(_fixture('smartcard_trades'));
+  }
+
+  /// 取过哪几个月的流水，按先后。
+  final tradeMonths = <int>[];
+  Object? tradeError;
+
+  /// 各月的流水换成这个给的；为空时每个月都是样本那几笔。
+  List<Trade> Function(DateTime from)? tradesOf;
 
   @override
-  Future<BillMonths> billMonths() async => BillMonths.fromJson(_bill['open']);
+  Future<BillMonths> billMonths() async {
+    billCalls++;
+    return BillMonths.fromJson(_bill['open']);
+  }
+
+  int billCalls = 0;
 
   @override
   Future<MonthlyBill> monthlyBill(String month) async =>
@@ -91,15 +109,30 @@ class _FakeCard implements SmartcardRepository {
   }
 
   @override
-  Future<PayCode> payCode() async =>
-      PayCode.fromJson(_fixture('smartcard_paycode'));
+  Future<PayCode> payCode() async {
+    codeCalls++;
+    if (codeHold case final hold?) await hold.future;
+    if (codeError case final error?) throw error;
+    return PayCode.fromJson(_fixture('smartcard_paycode'));
+  }
+
+  int codeCalls = 0;
+  Completer<void>? codeHold;
+  Object? codeError;
 
   /// 下一次问「被扫了没有」时的回答。为空就是还没人扫。
   PayStatus? nextStatus;
 
   @override
-  Future<PayStatus> payStatus(PayCode code) async =>
-      nextStatus ?? PayStatus.fromJson(_fixture('smartcard_paystatus')['pending']);
+  Future<PayStatus> payStatus(PayCode code) async {
+    statusCalls++;
+    if (statusError case final error?) throw error;
+    return nextStatus ?? PayStatus.fromJson(_fixture('smartcard_paystatus')['pending']);
+  }
+
+  /// 问过几次「被扫了没有」；[statusError] 不为空时每次都抛它。
+  int statusCalls = 0;
+  Object? statusError;
 
   @override
   Future<List<DormBuilding>> buildings() async =>
@@ -114,14 +147,26 @@ class _FakeCard implements SmartcardRepository {
       parseRooms(_rooms['rooms']);
 
   @override
-  Future<Electricity> electricity(DormBuilding building, DormRoom room) async =>
-      Electricity.fromJson(_rooms['electricity']);
+  Future<Electricity> electricity(DormBuilding building, DormRoom room) async {
+    powerCalls++;
+    if (powerError case final error?) throw error;
+    return Electricity.fromJson(_rooms['electricity']);
+  }
+
+  /// 查过几次电量。
+  int powerCalls = 0;
+  Object? powerError;
 
   @override
   Future<MyDorm?> myDorm() async => dorm;
 
   @override
-  Future<void> bindDorm(MyDorm dorm) async => this.dorm = dorm;
+  Future<void> bindDorm(MyDorm dorm) async {
+    binds++;
+    this.dorm = dorm;
+  }
+
+  int binds = 0;
 
   /// 缴费时抛的错；为空就是缴成功了。
   Object? feeError;
@@ -185,7 +230,7 @@ class _FakeCard implements SmartcardRepository {
         serial: '0',
         card: Quota(perPayment: 3000, daily: 10000),
         cardId: '1',
-        code: Quota(perPayment: 3000, daily: 10000),
+        code: Quota(perPayment: 2550, daily: 8000),
         codeId: '2',
       );
 
@@ -214,7 +259,8 @@ Future<void> _show(WidgetTester tester, Widget page,
     {_FakeCard? card,
     Brightness brightness = Brightness.light,
     AppSettings settings = MemorySettings.defaultSettings,
-    FakeAuth? auth}) async {
+    FakeAuth? auth,
+    MemoryPrefs? prefs}) async {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
@@ -224,6 +270,7 @@ Future<void> _show(WidgetTester tester, Widget page,
       smartcardRepositoryProvider.overrideWithValue(card ?? _FakeCard()),
       settingsProvider.overrideWith(() => MemorySettings(settings)),
       authGateProvider.overrideWithValue(AuthGate(auth ?? FakeAuth())),
+      preferencesProvider.overrideWithValue(prefs ?? MemoryPrefs()),
     ],
     child: MaterialApp(
       localizationsDelegates: L10n.localizationsDelegates,
@@ -301,6 +348,48 @@ void main() {
     await tester.pumpAndSettle();
     expect(auth.asked, 2);
     expect(find.text('类别 硕士生'), findsOneWidget);
+  });
+
+  testWidgets('卡面验证取消：抬起的卡直接落回，途中不缩到原大以下', (tester) async {
+    await _show(tester, const Scaffold(body: CardPage(active: true)),
+        card: _FakeCard(dorm: _myDorm()),
+        settings: MemorySettings.defaultSettings.copyWith(guarded: {AuthScope.cardFace}),
+        auth: FakeAuth()..answer = false);
+    double width() => tester.getRect(find.text('¥4.30')).width;
+    final rest = width();
+    await tester.tap(find.text('卡面'));
+    await tester.pump();
+    await tester.pump(Motion.enter);
+    expect(width(), greaterThan(rest));
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(width(), greaterThanOrEqualTo(rest - 0.01));
+    }
+    await tester.pumpAndSettle();
+    expect(width(), closeTo(rest, 0.01));
+  });
+
+  testWidgets('减少动态效果：翻面只淡入淡出，大小不一路长过去', (tester) async {
+    await _show(
+        tester,
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: const Scaffold(body: CardPage(active: true)),
+          ),
+        ),
+        card: _FakeCard(dorm: _myDorm()));
+    double below() => tester.getRect(find.text('扫一扫')).top;
+    final rest = below();
+    await tester.tap(find.text('卡面'));
+    await tester.pump();
+    final seen = <double>{};
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      seen.add(below());
+    }
+    expect(seen, hasLength(2));
+    expect(seen.first, rest);
   });
 
   testWidgets('卡面翻开时切走标签页，回来已经翻回余额', (tester) async {
@@ -398,9 +487,9 @@ void main() {
     expect(find.text('知行1号楼 532'), findsOneWidget);
   });
 
-  Future<_FakeCard> openPowerSheet(WidgetTester tester, {Object? error}) async {
+  Future<_FakeCard> openPowerSheet(WidgetTester tester, {Object? error, MemoryPrefs? prefs}) async {
     final card = _FakeCard(dorm: _myDorm())..feeError = error;
-    await _show(tester, const ElectricityPage(), card: card);
+    await _show(tester, const ElectricityPage(), card: card, prefs: prefs);
     await tester.tap(find.text('缴电费'));
     await tester.pumpAndSettle();
     return card;
@@ -539,6 +628,14 @@ void main() {
   testWidgets('改限额：实体卡不要密码', (tester) async {
     final card = await openSheet(tester, CardQuotaSheet.open);
     expect(find.text('¥30.00'), findsOneWidget);
+    // 现在的两个数已经填在框里；没改动时交不了，写明为什么。
+    expect(find.widgetWithText(TextField, '30'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '100'), findsOneWidget);
+    expect(find.text('限额未改动'), findsOneWidget);
+    await tester.tap(find.widgetWithText(RucButton, '修改限额'));
+    await tester.pumpAndSettle();
+    expect(card.fees, isEmpty);
+
     final fields = find.byType(TextField);
     await tester.enterText(fields.at(0), '50');
     await tester.enterText(fields.at(1), '200');
@@ -633,6 +730,7 @@ void main() {
     final card = _FakeCard(dorm: _myDorm(), expired: true);
     await _show(tester, const Scaffold(body: CardPage(active: true)), card: card);
     expect(find.text('¥4.30'), findsNothing);
+    expect(find.text('登录后可见'), findsWidgets);
 
     // 在别处完成了登录：会话恢复，登录代次加一。
     card.expired = false;
@@ -649,5 +747,244 @@ void main() {
     await _show(tester, const TradesPage());
     await tester.pump(const Duration(milliseconds: 300));
     await expectFills(tester, 'trades');
+  });
+
+  testWidgets('改限额：换成校园码，填好的数跟着换；差什么写在按钮上面', (tester) async {
+    final card = await openSheet(tester, CardQuotaSheet.open);
+    await tester.tap(find.text('校园码'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, '25.50'), findsOneWidget);
+    expect(find.widgetWithText(TextField, '80'), findsOneWidget);
+
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(1), '');
+    await tester.pumpAndSettle();
+    expect(find.text('请输入单次限额与每日限额'), findsOneWidget);
+    await tester.enterText(fields.at(1), '90');
+    await tester.pumpAndSettle();
+    expect(find.text('请输入 6 位校园卡密码'), findsOneWidget);
+    await tester.enterText(fields.at(2), '123456');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(RucButton, '修改限额'));
+    await tester.pumpAndSettle();
+    expect(card.fees, ['校园码限额 2550 9000 123456']);
+  });
+
+  testWidgets('缴电费：没选时写明差什么；缴成后记住这一档，下次先选上', (tester) async {
+    final prefs = MemoryPrefs();
+    await openPowerSheet(tester, prefs: prefs);
+    expect(find.textContaining('请选择充值电量'), findsOneWidget);
+    await payOneKwh(tester);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('缴电费'));
+    await tester.pumpAndSettle();
+    expect(find.text('缴费 ¥0.49'), findsOneWidget);
+  });
+
+  testWidgets('缴电费：没缴成的不记', (tester) async {
+    final prefs = MemoryPrefs();
+    await openPowerSheet(tester, prefs: prefs, error: SmartcardRefused('不在缴费期间'));
+    await payOneKwh(tester);
+    expect(prefs.values, isEmpty);
+  });
+
+  testWidgets('缴电费：缴成后自己隔一会儿重取电量，不重复扣款', (tester) async {
+    final card = await openPowerSheet(tester);
+    await payOneKwh(tester);
+    expect(find.textContaining('到账后自动更新'), findsOneWidget);
+    final before = card.powerCalls;
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(card.powerCalls, before + 1);
+    // 几次之后就停，不一直查。
+    await tester.pump(const Duration(minutes: 2));
+    await tester.pump(const Duration(minutes: 4));
+    await tester.pump(const Duration(minutes: 8));
+    await tester.pump(const Duration(minutes: 30));
+    expect(card.powerCalls, before + 4);
+    expect(card.fees, hasLength(1));
+  });
+
+  testWidgets('缴网费：填上次的金额', (tester) async {
+    await _show(
+        tester,
+        Scaffold(
+            body: Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => NetFeeSheet.open(context), child: const Text('打开')))),
+        prefs: MemoryPrefs({'card.lastFee.net': 250}));
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.text('缴费 ¥2.50'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请输入金额'), findsOneWidget);
+  });
+
+  testWidgets('充值：差什么写在按钮上面', (tester) async {
+    final card = await openSheet(tester, TopUpSheet.open);
+    expect(find.text('请选择银行'), findsOneWidget);
+    await tester.tap(find.text('工商银行'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入银行卡号'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(0), '6212260000000000000');
+    await tester.pumpAndSettle();
+    expect(find.text('请再次输入银行卡号'), findsOneWidget);
+
+    card.banks[Bank.icbc] = '6212260000000000000';
+    await tester.tapAt(const Offset(195, 40));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请输入金额'), findsOneWidget);
+    await tester.tap(find.text('¥50'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('请输入 6 位校园卡密码'), findsOneWidget);
+    expect(card.fees, isEmpty);
+  });
+
+  testWidgets('换宿舍：先选上已绑的那间；选的还是它就不去解绑', (tester) async {
+    final card = _FakeCard(dorm: _myDorm());
+    await _show(tester, const ElectricityPage(), card: card);
+    await tester.tap(find.text('更换宿舍'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设为我的宿舍'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DormPickerPage), findsNothing);
+    expect(card.binds, 0);
+  });
+
+  testWidgets('选宿舍：查不到电量时说原因，可以重试', (tester) async {
+    final card = _FakeCard()..powerError = TimeoutException('超时');
+    await _show(tester, const DormPickerPage(), card: card);
+    for (final label in ['知行1号楼', '5', '532']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('重试'), findsOneWidget);
+    card.powerError = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('重试'), findsNothing);
+    await tester.tap(find.text('设为我的宿舍'));
+    await tester.pumpAndSettle();
+    expect(card.binds, 1);
+  });
+
+  testWidgets('流水：前几个月是空的就自己往前取，取完六个月为止', (tester) async {
+    final card = _FakeCard()..tradesOf = (_) => const [];
+    await _show(tester, const TradesPage(), card: card);
+    await tester.pumpAndSettle();
+    expect(card.tradeMonths, hasLength(6));
+    expect(find.text('近 6 个月没有流水'), findsOneWidget);
+  });
+
+  testWidgets('流水：翻到底接着取上一个月；取失败就停下，等人重试', (tester) async {
+    final now = DateTime.now();
+    final card = _FakeCard()
+      ..tradesOf = (from) => [
+            for (var i = 0; i < 40; i++)
+              Trade(
+                  merchant: '商户$i',
+                  kind: '',
+                  amount: -100,
+                  at: DateTime(from.year, from.month, 1, 8, i),
+                  terminal: ''),
+          ];
+    await _show(tester, const TradesPage(), card: card);
+    await tester.pumpAndSettle();
+    expect(card.tradeMonths, [now.month]);
+
+    card.tradeError = TimeoutException('超时');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -6000));
+    await tester.pumpAndSettle();
+    expect(card.tradeMonths, hasLength(2));
+    expect(find.text('重试'), findsOneWidget);
+
+    card.tradeError = null;
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(card.tradeMonths.length, greaterThan(2));
+    expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets('流水、账单、电费都能下拉刷新', (tester) async {
+    for (final (page, calls) in [
+      (const TradesPage(), (_FakeCard c) => c.tradeMonths.length),
+      (const BillPage(), (_FakeCard c) => c.billCalls),
+      (const ElectricityPage(), (_FakeCard c) => c.powerCalls),
+    ]) {
+      final card = _FakeCard(dorm: _myDorm());
+      await _show(tester, page, card: card);
+      await tester.pumpAndSettle();
+      final before = calls(card);
+      await tester.fling(find.byType(CustomScrollView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(calls(card), greaterThan(before), reason: '$page');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('付款码：查结果偶尔失败不吭声，接着查；连着失败才说，查到了就收起', (tester) async {
+    final card = _FakeCard()..statusError = TimeoutException('超时');
+    await _show(tester, const PayCodePage(), card: card);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(card.statusCalls, 1);
+    expect(find.text('暂未查到付款结果，正在重试'), findsNothing);
+    // 下一次隔 6 秒，不是 3 秒。
+    await tester.pump(const Duration(seconds: 3));
+    expect(card.statusCalls, 1);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump();
+    expect(card.statusCalls, 2);
+    expect(find.text('暂未查到付款结果，正在重试'), findsOneWidget);
+
+    card
+      ..statusError = null
+      ..nextStatus = const PayDone(title: '扫码支付', message: '支付成功', amount: 1250);
+    await tester.pump(const Duration(seconds: 12));
+    await tester.pump(const Duration(seconds: 1));
+    expect(card.statusCalls, 3);
+    expect(find.text('暂未查到付款结果，正在重试'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('付款码：刷新途中按钮转圈，再点不多取', (tester) async {
+    final card = _FakeCard();
+    await _show(tester, const PayCodePage(), card: card);
+    final hold = card.codeHold = Completer<void>();
+    final before = card.codeCalls;
+    await tester.tap(find.text('刷新'));
+    await tester.pump();
+    expect(tester.widget<RucButton>(find.byType(RucButton)).busy, isTrue);
+    await tester.tap(find.byType(RucButton), warnIfMissed: false);
+    await tester.pump();
+    expect(card.codeCalls, before + 1);
+    hold.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<RucButton>(find.byType(RucButton)).busy, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('付款码：连不上时隔几秒自己再取', (tester) async {
+    final card = _FakeCard()
+      ..codeError = DioException.connectionError(requestOptions: RequestOptions(), reason: '断网');
+    await _show(tester, const PayCodePage(), card: card);
+    expect(card.codeCalls, 1);
+    card.codeError = null;
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(card.codeCalls, 2);
+    expect(find.text('重试'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
   });
 }

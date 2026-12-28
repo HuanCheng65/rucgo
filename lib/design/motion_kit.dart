@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../net/disk_image.dart';
 import 'motion.dart';
 import 'tokens.dart';
+
+export 'motion_list.dart';
+export 'motion_number.dart';
+export 'motion_sliver.dart';
 
 /// 几种反复出现的状态变化，各做成一个组件，调用处不再自己拼 AnimatedSwitcher、
 /// AnimatedSize 与曲线。时长与曲线都取 [Motion]。
@@ -17,6 +23,9 @@ import 'tokens.dart';
 ///
 /// [fast] 用于即时反馈那一档（按钮里的字换成转圈、清除键出现）：用户刚点完，
 /// 等不起一个进出动画。
+///
+/// 放在按基线对齐的一行里时，空的那一边给 `Text('')`，不给空盒子：空盒子没有基线，外面要量高
+/// 时会报错。
 class RucSwitcher extends StatelessWidget {
   const RucSwitcher({
     super.key,
@@ -25,10 +34,15 @@ class RucSwitcher extends StatelessWidget {
     this.scale = false,
     this.alignment = Alignment.topCenter,
     this.glass = false,
+    this.resize = false,
   });
 
   final Widget child;
   final bool fast;
+
+  /// 新旧两块不一样高、下面还有别的东西时打开：高度跟着过渡，下面的不会被一下子顶开。
+  /// 整页只有它一块时不用：内容淡进来就够了，再改高度只是多一个动作。
+  final bool resize;
 
   /// 内容里有高画质玻璃、外面套着 GlassBackdropGroup 时打开：淡入淡出只在动的时候套
   /// 透明度，停下来就拿掉。玻璃库把任何透明度祖先（1 也算）都当成另起一层，那块玻璃
@@ -45,22 +59,25 @@ class RucSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduced = Motion.reduced(context);
-    return AnimatedSwitcher(
+    final switcher = AnimatedSwitcher(
       // 减少动态效果时仍然淡入淡出：淡入淡出不是位移，不晕；而硬切会闪一下。
       duration: fast ? Motion.press : Motion.enter,
       reverseDuration: fast ? Motion.press : Motion.exit,
       switchInCurve: fast ? Motion.pressCurve : Motion.enterCurve,
-      switchOutCurve: fast ? Motion.pressCurve : Motion.exitCurve,
+      switchOutCurve: fast ? Motion.pressCurve.flipped : Motion.backCurve,
       // 约束原样交给内容：换成默认的放宽约束，原本被撑满的内容会缩回去。
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.passthrough,
-        alignment: alignment,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) => resize
+          ? _LatestSize(alignment: alignment, children: [...previous, ?current])
+          : Stack(
+              fit: StackFit.passthrough,
+              alignment: alignment,
+              children: [...previous, ?current],
+            ),
       transitionBuilder: (child, animation) {
+        final live = _UntilLeaving(animation: animation, child: child);
         final faded = glass
-            ? FadeWhileMoving(opacity: animation, child: child)
-            : FadeTransition(opacity: animation, child: child);
+            ? FadeWhileMoving(opacity: animation, child: live)
+            : FadeTransition(opacity: animation, child: live);
         if (!scale || reduced) return faded;
         return ScaleTransition(
           scale: Tween(begin: 0.92, end: 1.0).animate(animation),
@@ -68,6 +85,176 @@ class RucSwitcher extends StatelessWidget {
         );
       },
       child: child,
+    );
+    return resize ? RucResize(alignment: alignment, fast: fast, child: switcher) : switcher;
+  }
+}
+
+/// 几块叠放，大小只看最后一块。旧的一块更高时，若还照它留着位置，外框要等它淡完才开始收。
+class _LatestSize extends Stack {
+  const _LatestSize({required super.alignment, required super.children}) : super(fit: StackFit.passthrough);
+
+  @override
+  RenderStack createRenderObject(BuildContext context) => _RenderLatestSize(
+        alignment: alignment,
+        textDirection: Directionality.maybeOf(context),
+        fit: fit,
+        clipBehavior: Clip.none,
+      );
+}
+
+class _RenderLatestSize extends RenderStack {
+  _RenderLatestSize({super.alignment, super.textDirection, super.fit, super.clipBehavior});
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      lastChild?.getDryLayout(constraints) ?? constraints.smallest;
+
+  @override
+  void performLayout() {
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      child.layout(constraints, parentUsesSize: true);
+    }
+    size = lastChild?.size ?? constraints.smallest;
+    final at = alignment.resolve(textDirection);
+    for (var child = firstChild; child != null; child = childAfter(child)) {
+      (child.parentData! as StackParentData).offset = at.alongOffset(size - child.size as Offset);
+    }
+  }
+}
+
+/// 正在退场的旧内容只画、不接触摸、读屏也不念：淡出的途中又点一下旧按钮，不会再办一次。
+class _UntilLeaving extends StatefulWidget {
+  const _UntilLeaving({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_UntilLeaving> createState() => _UntilLeavingState();
+}
+
+class _UntilLeavingState extends State<_UntilLeaving> {
+  late bool _leaving = widget.animation.status == AnimationStatus.reverse;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.animation.addStatusListener(_onStatus);
+  }
+
+  @override
+  void didUpdateWidget(_UntilLeaving old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    old.animation.removeStatusListener(_onStatus);
+    widget.animation.addStatusListener(_onStatus);
+    _leaving = widget.animation.status == AnimationStatus.reverse;
+  }
+
+  void _onStatus(AnimationStatus status) {
+    final leaving = status == AnimationStatus.reverse;
+    if (mounted && leaving != _leaving) setState(() => _leaving = leaving);
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeStatusListener(_onStatus);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        ignoring: _leaving,
+        child: ExcludeSemantics(excluding: _leaving, child: widget.child),
+      );
+}
+
+/// 内容的大小变了，外框滑过去，不是一下子跳到新的大小。
+///
+/// 内容只按终点的大小排一次版，动的是框：长内容里也不会每帧重排。里面自己在一帧帧地变
+/// （[RucExpand] 展开、键盘升起）时，框直接跟着走，两层动画不会叠出拖尾。
+class RucResize extends StatelessWidget {
+  const RucResize({super.key, required this.child, this.alignment = Alignment.topCenter, this.fast = false});
+
+  final Widget child;
+  final Alignment alignment;
+
+  /// 即时反馈那一档：标签里的字换了、勾选后让出一个勾的宽。
+  final bool fast;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+        // 减少动态效果时直接到位。AnimatedSize 不收零时长（会除以零），给一微秒。
+        duration: Motion.reduced(context)
+            ? const Duration(microseconds: 1)
+            : fast
+                ? Motion.press
+                : Motion.enter,
+        curve: fast ? Motion.pressCurve : Motion.enterCurve,
+        alignment: alignment,
+        child: child,
+      );
+}
+
+/// 可有可无的一块：给了就展开、淡入，换成 null 就收起、淡出，收完才拿掉。
+///
+/// 与 [RucExpand] 是同一个动作，给「要画的东西跟着数据一起没了」的地方用（错误说明、一行
+/// 附注）：收起的途中画的是最后一次的样子，调用处不必自己留一份旧数据。
+class RucMaybe extends StatefulWidget {
+  const RucMaybe({super.key, required this.child});
+
+  final Widget? child;
+
+  @override
+  State<RucMaybe> createState() => _RucMaybeState();
+}
+
+class _RucMaybeState extends State<RucMaybe> {
+  Widget? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.child;
+    if (child != null) _last = child;
+    return RucExpand(open: child != null, builder: (_) => _last ?? const SizedBox.shrink());
+  }
+}
+
+/// 选中的勾：点一下从小长出来，取消时淡掉。单选、多选的行尾都用它。
+///
+/// 平时不管有没有都占着位置，行里别的字不动。[collapse] 用在取值也写在行尾的行（面板里的
+/// 选项）：没选中时不占宽，连同它左边的间距一起收掉。
+class RucCheck extends StatelessWidget {
+  const RucCheck({super.key, required this.shown, this.color, this.size = 22, this.collapse = false});
+
+  final bool shown;
+  final Color? color;
+  final double size;
+  final bool collapse;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: shown ? 1 : 0),
+      // 让出宽度是位移：减少动态效果时连同勾一起直接到位。
+      duration: collapse ? Motion.of(context, Motion.press) : Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, t, icon) {
+        if (collapse && t == 0) return const SizedBox.shrink();
+        final check = Opacity(
+          opacity: t,
+          child: Transform.scale(scale: reduced ? 1 : 0.6 + 0.4 * t, child: icon),
+        );
+        if (!collapse) return check;
+        return Align(
+          alignment: AlignmentDirectional.centerEnd,
+          widthFactor: t,
+          child: Padding(padding: const EdgeInsetsDirectional.only(start: Gap.m), child: check),
+        );
+      },
+      child: Icon(Icons.check_rounded, size: size, color: color ?? context.colors.textPrimary),
     );
   }
 }
@@ -105,6 +292,8 @@ class _FadeWhileMovingState extends State<FadeWhileMoving> {
 /// 收起的时候内容留到动画结束才拆掉——先拆再缩，看到的是一个空框往回收。减少动态
 /// 效果时不改高度，只淡入淡出。
 /// 内容用 [builder] 给，收着的时候不建。
+///
+/// 内容拿到的是放松的宽度、居中摆：窄的要靠左、要撑满，自己给宽度。
 class RucExpand extends StatefulWidget {
   const RucExpand({super.key, required this.open, required this.builder});
 
@@ -128,7 +317,7 @@ class _RucExpandState extends State<RucExpand>
   late final _curve = CurvedAnimation(
     parent: _controller,
     curve: Motion.enterCurve,
-    reverseCurve: Motion.enterCurve.flipped,
+    reverseCurve: Motion.backCurve,
   );
 
   @override
@@ -165,7 +354,13 @@ class _RucExpandState extends State<RucExpand>
   Widget build(BuildContext context) {
     // 收着时（open 为假且已完全收回）不建子树；展开或动画途中只建一次、交给
     // AnimatedBuilder.child，避免展开/收起每一帧重跑 widget.builder。
-    final child = !widget.open && _controller.isDismissed ? null : widget.builder(context);
+    // 正在收起的不接触摸、读屏也不念：收到一半又点一下里面的按钮，不会再办一次。
+    final child = !widget.open && _controller.isDismissed
+        ? null
+        : IgnorePointer(
+            ignoring: !widget.open,
+            child: ExcludeSemantics(excluding: !widget.open, child: widget.builder(context)),
+          );
     return AnimatedBuilder(
       animation: _controller,
       child: child,
@@ -177,7 +372,8 @@ class _RucExpandState extends State<RucExpand>
         if (Motion.reduced(context)) {
           return Opacity(
             opacity: _curve.value,
-            child: built,
+            // 与下面同样排：开了这个设置，版式不能跟着变。
+            child: Align(alignment: Alignment.topCenter, heightFactor: 1, child: built),
           );
         }
         return ClipRect(
@@ -260,56 +456,6 @@ class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
               : null,
         ),
       );
-}
-
-/// 一个数：还没有时不画，第一次有了淡入，之后数值变了从旧值滚到新值。
-///
-/// 规范要求「数值变化时数字滚动过去，而不是闪一下换掉」：积分从 12 变成 15，依次
-/// 经过 13、14，看得出是涨了、涨了多少。数字属于内容，时长与曲线取元素变化那一档。
-/// 滚到一半数值又变了，从此刻显示的数接着滚向新值，不跳回起点。
-///
-/// 第一次有数时直接显示终值、淡入，不从 0 滚上来：那等于说「刚刚涨了这么多」，是
-/// 错的。减少动态效果时不滚，直接换成新值；有无之间的淡入淡出照旧（见 [RucSwitcher]）。
-///
-/// 只管整数：带小数的金额滚动时位数忽多忽少，另当别论。
-class RucRollingNumber extends StatelessWidget {
-  const RucRollingNumber({
-    super.key,
-    required this.value,
-    required this.style,
-    this.unit,
-    this.unitStyle,
-  });
-
-  final int? value;
-
-  /// 数字的样式。数字类样式本身是等宽数字，滚动时宽度不抖。
-  final TextStyle style;
-
-  /// 跟在数字后面的单位，空一格。
-  final String? unit;
-  final TextStyle? unitStyle;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = this.value;
-    return RucSwitcher(
-      alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
-      child: value == null
-          ? const SizedBox.shrink(key: ValueKey(false))
-          : TweenAnimationBuilder<double>(
-              key: const ValueKey(true),
-              // 不给起点：第一次建出来就停在终值上。之后每次换终值，从当前显示的数起步。
-              tween: Tween(end: value.toDouble()),
-              duration: Motion.of(context, Motion.enter),
-              curve: Motion.enterCurve,
-              builder: (context, shown, _) => Text.rich(TextSpan(children: [
-                TextSpan(text: '${shown.round()}', style: style),
-                if (unit case final String unit) TextSpan(text: ' $unit', style: unitStyle),
-              ])),
-            ),
-    );
-  }
 }
 
 /// 网络图片：取到以后淡入，不是一下子冒出来。全应用的网络图片都用它。
@@ -402,16 +548,78 @@ extension RucSnackBars on ScaffoldMessengerState {
     Duration? duration,
   }) {
     return showSnackBar(
-      SnackBar(
+      _RucSnackBar(
         content: content,
         action: action,
         duration: duration ?? const Duration(milliseconds: 4000),
-        // 带按钮的默认一直不收，会挡住页面底部的按钮。
-        persist: false,
       ),
       snackBarAnimationStyle: Motion.reduced(context)
           ? AnimationStyle.noAnimation
           : const AnimationStyle(duration: Motion.enter, reverseDuration: Motion.exit),
+    );
+  }
+}
+
+/// 页面底部固定的那一块（[RucPage.bottomBar]）在哪：提示条要停在它上面，不盖住主按钮。
+///
+/// 底部那块画在 Scaffold 的 body 里，Scaffold 不知道有它；提示条由最外层的 Scaffold 摆，
+/// 所以按 Scaffold 记着。
+final snackFloors = Expando<GlobalKey>();
+
+/// 停在页面底部那一块上方的提示条。同一条会同时挂在几个页面的 Scaffold 里（转场时前后
+/// 两页都在），各页让开各自的，所以在它自己的 build 里量，不在弹出时定死。
+class _RucSnackBar extends SnackBar {
+  const _RucSnackBar({super.key, required super.content, super.action, super.duration, super.animation})
+      // 带按钮的默认一直不收。
+      : super(persist: false);
+
+  @override
+  SnackBar withAnimation(Animation<double> newAnimation, {Key? fallbackKey}) => _RucSnackBar(
+        key: key ?? fallbackKey,
+        content: content,
+        action: action,
+        duration: duration,
+        animation: newAnimation,
+      );
+
+  @override
+  State<SnackBar> createState() => _RucSnackBarState();
+}
+
+class _RucSnackBarState extends State<SnackBar> {
+  /// Material 3 浮动提示条四周的默认留白。
+  static const _inset = EdgeInsets.fromLTRB(15, 5, 15, 10);
+
+  @override
+  Widget build(BuildContext context) {
+    final scaffold = Scaffold.maybeOf(context);
+    final floor = (scaffold == null ? null : snackFloors[scaffold])?.currentContext?.findRenderObject();
+    var lift = 0.0;
+    if (floor is RenderBox) {
+      if (floor.hasSize) {
+        // 那一块自己垫了手势条，提示条也垫了一份，减去重复的。
+        lift = math.max(0, floor.size.height - MediaQuery.viewPaddingOf(context).bottom);
+      } else {
+        // 页面和提示条同一帧出现，还没量出来。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        });
+      }
+    }
+    final snack = SnackBar(
+      content: widget.content,
+      action: widget.action,
+      duration: widget.duration,
+      persist: false,
+      animation: widget.animation,
+    );
+    if (lift == 0) return snack;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        snackBarTheme: theme.snackBarTheme.copyWith(insetPadding: _inset.copyWith(bottom: lift + Gap.s)),
+      ),
+      child: snack,
     );
   }
 }
@@ -441,6 +649,9 @@ class RucPressScale extends StatefulWidget {
 }
 
 class _RucPressScaleState extends State<RucPressScale> {
+  /// 最近一次按下是谁接的。套在卡片里的按钮先收到，外面的卡片不再跟着缩。
+  static int? _taken;
+
   bool _down = false;
   Offset? _origin;
 
@@ -453,6 +664,8 @@ class _RucPressScaleState extends State<RucPressScale> {
   Widget build(BuildContext context) => Listener(
         onPointerDown: widget.enabled
             ? (e) {
+                if (_taken == e.pointer) return;
+                _taken = e.pointer;
                 _origin = e.position;
                 if (widget.haptic) HapticFeedback.selectionClick();
                 _set(true);

@@ -40,19 +40,23 @@ class MailboxChoices extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accounts = ref.watch(mailAccountsProvider).value ?? const [];
-    if (accounts.isEmpty) return const SizedBox.shrink();
     final l10n = L10n.of(context);
-    return SettingsGroup(
-      label: '可用的邮箱',
-      children: [
-        for (final a in accounts)
-          SettingsSwitchTile(
-            title: mailAccountName(l10n, a),
-            subtitle: a.address,
-            value: !AppPermissions.closedMailboxes(app.caller).contains(a.id),
-            onChanged: (on) => unawaited(AppPermissions.setMailbox(app.caller, a.id, on)),
-          ),
-      ],
+    // 邮箱晚一步读好：展开，不把下面的一下子顶开。
+    return RucMaybe(
+      child: accounts.isEmpty
+          ? null
+          : SettingsGroup(
+              label: '可用的邮箱',
+              children: [
+                for (final a in accounts)
+                  SettingsSwitchTile(
+                    title: mailAccountName(l10n, a),
+                    subtitle: a.address,
+                    value: !AppPermissions.closedMailboxes(app.caller).contains(a.id),
+                    onChanged: (on) => unawaited(AppPermissions.setMailbox(app.caller, a.id, on)),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -123,7 +127,10 @@ class _MailTidyPageState extends ConsumerState<MailTidyPage> {
   /// 正在恢复的。
   final _busy = <String>{};
 
-  Future<void> _restore(MailTidy tidy, List<TidiedMail> mails) async {
+  Future<void> _restore(MailTidy tidy, List<TidiedMail> all) async {
+    // 「全部恢复」正在收起时又点到：已经在恢复的不再来一遍。
+    final mails = [for (final m in all) if (!_busy.contains(m.key)) m];
+    if (mails.isEmpty) return;
     final keys = {for (final m in mails) m.key};
     setState(() => _busy.addAll(keys));
     final messenger = ScaffoldMessenger.of(context);
@@ -154,18 +161,30 @@ class _MailTidyPageState extends ConsumerState<MailTidyPage> {
                 SettingsTile(
                   title: m.title.isEmpty ? l10n.mailNoSubject : m.title,
                   subtitle: m.from,
-                  trailing: m.restored
-                      ? Text('已恢复', style: meta)
-                      : _busy.contains(m.key)
-                      ? Text('正在恢复', style: meta)
-                      : MiniPillButton(label: '恢复', onTap: () => unawaited(_restore(tidy, [m]))),
+                  // 恢复、正在恢复、已恢复在原处交替，钮换成字时行也跟着收。
+                  trailing: RucResize(
+                    fast: true,
+                    alignment: Alignment.centerRight,
+                    child: RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: m.restored
+                          ? Text('已恢复', key: const ValueKey('done'), style: meta)
+                          : _busy.contains(m.key)
+                          ? Text('正在恢复', key: const ValueKey('busy'), style: meta)
+                          : MiniPillButton(label: '恢复', onTap: () => unawaited(_restore(tidy, [m]))),
+                    ),
+                  ),
                 ),
             ],
           ),
-          if (tidy.mails.length > 1 && waiting.isNotEmpty)
-            SettingsGroup(
-              children: [SettingsTile(title: '全部恢复', trailing: const SizedBox.shrink(), onTap: () => unawaited(_restore(tidy, waiting)))],
-            ),
+          RucMaybe(
+            child: tidy.mails.length > 1 && waiting.isNotEmpty
+                ? SettingsGroup(
+                    children: [SettingsTile(title: '全部恢复', trailing: const SizedBox.shrink(), onTap: () => unawaited(_restore(tidy, waiting)))],
+                  )
+                : null,
+          ),
         ];
       },
     );

@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart';
+import 'package:rucgo/net/http_client.dart';
 import 'package:rucgo/agent/hall_history.dart';
 import 'package:rucgo/design/components.dart';
 import 'package:rucgo/design/theme.dart';
@@ -30,6 +34,7 @@ import 'package:rucgo/ui/hall/hall_page.dart';
 import 'package:rucgo/ui/hall/hall_topic_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/sign_in.dart';
 import 'support/hall_engine.dart';
 import 'support/hall_forms.dart';
 import 'support/fills.dart';
@@ -101,11 +106,47 @@ class _Hall implements HallRepository {
   @override
   Future<HallMessagePage> messages({int page = 1, int pageSize = 20, bool unreadOnly = false}) async {
     final rows = _rows('hall_messages', 'data');
+    messagePages.add(page);
+    // 总数说还有，往后取却是空的。
+    if (extraTotal > 0) {
+      return HallMessagePage(
+        messages: [if (messagePages.length == 1) for (final row in rows) HallMessage.fromJson(row)],
+        total: rows.length + extraTotal,
+      );
+    }
     return HallMessagePage(messages: [for (final row in rows) HallMessage.fromJson(row)], total: rows.length);
   }
 
   @override
   Future<void> markRead(HallMessage message) async => marked.add(message.id);
+
+  final messagePages = <int>[];
+  int extraTotal = 0;
+
+  final revoked = <int>[];
+
+  /// 给了就等它完成才算传完、交完。
+  Completer<void>? uploading;
+  Completer<void>? submitting;
+
+  @override
+  Future<Map<String, Object>> uploadAttachment(String path, String name) async {
+    await uploading?.future;
+    return {'name': name, 'url': 'https://example.com/a', 'id': 1};
+  }
+
+  @override
+  Future<void> revoke(int instId) async {
+    revoked.add(instId);
+    status[instId] = 1;
+  }
+
+  /// 头一次提交登录过期。
+  bool expired = false;
+
+  /// 登录多少次都还说过期。
+  bool alwaysExpired = false;
+  final signIn = SignInDone();
 
   /// 研讨室预约那张表，发起环节的权限；上传图片、数据源、其他申请人改成不可填，
   /// 其余能原生填。
@@ -113,10 +154,15 @@ class _Hall implements HallRepository {
   Future<HallLaunch> launch(HallFormMatter matter, {bool back = false, int? reserveId}) async {
     if (back) step--;
     launches++;
+    if (launchErrors.isNotEmpty && launches > 1) {
+      final error = launchErrors.removeAt(0);
+      if (error is SessionExpired) signIn.expect = signIn.count == 0;
+      throw error;
+    }
     if (synthetic case final Map<String, dynamic> definition) {
       return HallLaunch(
         entry: matter.entry, appId: matter.id, name: matter.name, submitText: '提交', successText: '', departId: 1,
-        reserveId: reserveId,
+        reserveId: reserveId, stepNames: steps, step: step,
         forms: [HallLaunchForm(form: parseHallForm(definition, const {}), prefill: syntheticPrefill())],
       );
     }
@@ -189,6 +235,13 @@ class _Hall implements HallRepository {
   List<String> steps = const [];
   int step = 0;
   int launches = 0;
+
+  /// 第二次起，发起依次这样失败。
+  final launchErrors = <Object>[];
+
+  /// 交了几次（含没交成的）。
+  int submits = 0;
+  Object? submitError;
   bool backSubmitted = false;
 
   Map<int, Map<String, Object?>>? submitted;
@@ -198,10 +251,18 @@ class _Hall implements HallRepository {
   Future<HallSubmitOutcome> submit(HallLaunch launch, Map<int, Map<String, Object?>> formData,
       {bool back = false}) async {
     submittedReserveId = launch.reserveId;
+    submits++;
     if (back) {
       backSubmitted = true;
       return HallSubmitOutcome.nextStep;
     }
+    if (expired) {
+      expired = alwaysExpired;
+      signIn.expect = signIn.count == 0;
+      throw SessionExpired(portalSystem, Uri(), Uri());
+    }
+    await submitting?.future;
+    if (submitError case final Object error) throw error;
     if (rejectNextSubmit case final Object details) {
       rejectNextSubmit = null;
       throw HallFieldErrors(details, '');
@@ -217,6 +278,35 @@ class _Hall implements HallRepository {
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('样本里没有 ${invocation.memberName}');
+}
+
+final class _Picked extends PlatformFile {
+  @override
+  String get name => '证明.pdf';
+  @override
+  Uri get uri => Uri.file('/没有/证明.pdf');
+  @override
+  int? lengthSync() => 1;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Picker extends FilePickerPlatform {
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async =>
+      _Picked();
 }
 
 class _Prefs implements SharedPreferencesWithCache {
@@ -236,6 +326,12 @@ class _Prefs implements SharedPreferencesWithCache {
 /// 预约大厅：一处空间（研讨室那份真实详情），当天两格可约；约了要填申请表。
 class _Reserve implements ReserveRepository {
   final booked = <List<ReserveSlot>>[];
+  Object? error;
+  int attempts = 0;
+  final signIn = SignInDone();
+
+  @override
+  Future<List<ReserveOrder>> orders({int page = 1, int pageSize = 20}) async => const [];
 
   Map<String, dynamic> _d(String name) =>
       reserveObject(asJsonObject(File('test/fixtures/$name.json').readAsStringSync()));
@@ -262,6 +358,11 @@ class _Reserve implements ReserveRepository {
 
   @override
   Future<ReserveBooked> book(int resourceId, List<ReserveSlot> slots) async {
+    if (error case final Object error) {
+      attempts++;
+      if (error is SessionExpired) signIn.expect = signIn.count == 0;
+      throw error;
+    }
     booked.add(slots);
     return const ReserveNeedsApplication(777);
   }
@@ -413,7 +514,7 @@ void main() {
     expect(find.text('同学乙'), findsOneWidget);
   });
 
-  testWidgets('通知消息：点一条先标已读，说的是自己的申请就进原生详情', (tester) async {
+  testWidgets('通知消息：点一条就打开、后台标已读，说的是自己的申请就进原生详情', (tester) async {
     final hall = _Hall();
     await _show(tester, const HallMessagesPage(), hall: hall);
     await tester.tap(find.textContaining('业务，已完成').first);
@@ -437,6 +538,7 @@ void main() {
     ValueNotifier<bool>? remount,
     HallHistory? history,
     Map<String, Object?> prefill = const {},
+    _Prefs? prefs,
   }) async {
     final matter = (await hall.matters()).whereType<HallFormMatter>().first;
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -446,7 +548,7 @@ void main() {
       retry: (_, _) => null,
       overrides: [
         hallRepositoryProvider.overrideWithValue(hall),
-        preferencesProvider.overrideWithValue(_Prefs()),
+        preferencesProvider.overrideWithValue(prefs ?? _Prefs()),
         hallHistoryProvider.overrideWithValue(history ?? MemoryHallHistory()),
         hallEngineSourcesProvider.overrideWith((ref) async => sources ?? testEngineSources()),
         hallEngineStarterProvider.overrideWithValue(LocalHallEngine.start),
@@ -456,7 +558,9 @@ void main() {
         supportedLocales: L10n.supportedLocales,
         locale: const Locale('zh'),
         theme: rucTheme(Brightness.light),
-        home: Builder(
+        navigatorObservers: [hall.signIn],
+        home: Scaffold(
+          body: Builder(
           builder: (context) => TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => ValueListenableBuilder<bool>(
@@ -467,7 +571,7 @@ void main() {
               ),
             )),
             child: const Text('go'),
-          ),
+          )),
         ),
       ),
     ));
@@ -570,7 +674,8 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), '13800000000');
     await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
-    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('确认'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
@@ -640,9 +745,9 @@ void main() {
     expect(find.text('添加一行'), findsNothing);
     expect(find.byIcon(Icons.remove_circle_outline_rounded), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.check_box_outline_blank_rounded));
+    await tester.tap(find.byType(RucTick));
     await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.check_box_rounded), findsOneWidget);
+    expect(tester.widget<RucTick>(find.byType(RucTick)).on, isTrue);
     await tester.tap(find.text('提交').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('提交').last);
@@ -656,7 +761,7 @@ void main() {
     ]);
   });
 
-  testWidgets('流水号被别人先用了：换成新号，已填的不动，再提交就带新号', (tester) async {
+  testWidgets('流水号被别人先用了：换成新号直接再交，不让人再确认一遍', (tester) async {
     var serial = 20261129001;
     final hall = _Hall()
       ..synthetic = syntheticForm([
@@ -674,12 +779,6 @@ void main() {
     await tester.enterText(find.byType(TextField), '寄送材料');
     await tester.tap(find.text('提交').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('提交').last);
-    await tester.pumpAndSettle();
-    expect(find.text('流水号已被其他申请占用，已更换为新流水号。'), findsOneWidget);
-    expect(find.text('20261129002'), findsOneWidget);
-    expect(find.text('寄送材料'), findsOneWidget);
-
     await tester.tap(find.text('提交').last);
     await tester.pumpAndSettle();
     expect(hall.submitted![1]!['Serial_1'], '20261129002');
@@ -709,6 +808,284 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('社区成长空间预约和使用须知'), findsNothing);
     expect(find.text('go'), findsOneWidget);
+    expect(find.text('已存为草稿'), findsOneWidget);
+  });
+
+  /// 只有一栏「事由」的表。
+  Map<String, dynamic> reasonForm() => syntheticForm([
+        {'key': 'Input_2', 'type': 'dInput', 'label': '事由', 'init': '', 'data': {'value': '0'}},
+      ]);
+
+  testWidgets('填到一半离开存在本机，再进来填回去；提交后删掉', (tester) async {
+    final hall = _Hall()..synthetic = reasonForm();
+    final prefs = _Prefs();
+    await openApply(tester, hall, notices: false, prefs: prefs);
+    await tester.enterText(find.byType(TextField), '寄送材料');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(prefs.values[hallDraftsKey], contains('寄送材料'));
+    // 离开不向学校写任何东西。
+    expect(hall.submitted, isNull);
+
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(find.text('寄送材料'), findsOneWidget);
+    expect(find.text('已恢复上次填写的内容'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 5));
+    await tester.tap(find.text('提交').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(hall.submitted![1]!['Input_2'], '寄送材料');
+    expect(prefs.values[hallDraftsKey], '{}');
+    expect(find.text('go'), findsOneWidget);
+  });
+
+  testWidgets('确认提交后登录过期：登录回来接着交，填的都在，不再问一遍', (tester) async {
+    final hall = _Hall()
+      ..synthetic = reasonForm()
+      ..expired = true;
+    await openApply(tester, hall, notices: false);
+    await tester.enterText(find.byType(TextField), '寄送材料');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+    expect(hall.signIn.count, 1);
+    expect(hall.submitted![1]!['Input_2'], '寄送材料');
+  });
+
+  testWidgets('附件还在传时按提交：只说明在等什么，传完不替人提交；提交中不能返回', (tester) async {
+    FilePickerPlatform.instance = _Picker();
+    final hall = _Hall()
+      ..synthetic = syntheticForm([
+        {'key': 'File_1', 'type': 'dFile', 'label': '证明', 'init': [], 'data': <String, Object?>{}},
+      ])
+      ..uploading = Completer()
+      ..submitting = Completer();
+    await openApply(tester, hall, notices: false);
+    await tester.tap(find.text('添加附件'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('提交'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('正在上传附件，完成后可提交'), findsOneWidget);
+    hall.uploading!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('正在上传附件，完成后可提交'), findsNothing);
+    expect(find.text('证明.pdf'), findsOneWidget);
+    expect(hall.submitted, isNull);
+
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(HallApplyPage), findsOneWidget);
+    hall.submitting!.complete();
+    await tester.pumpAndSettle();
+    expect(hall.submitted![1]!['File_1'], hasLength(1));
+    expect(find.text('go'), findsOneWidget);
+  });
+
+  /// 填好「事由」，提交并确认。
+  Future<void> submitReason(WidgetTester tester) async {
+    await tester.enterText(find.byType(TextField), '寄送材料');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交').last);
+    await tester.pumpAndSettle();
+  }
+
+  /// 能返回上一页，按钮不再转着。
+  Future<void> canLeave(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('go'), findsOneWidget);
+  }
+
+  testWidgets('登录一直过期：只登录一次，照失败说明，能返回', (tester) async {
+    final hall = _Hall()
+      ..synthetic = reasonForm()
+      ..expired = true
+      ..alwaysExpired = true;
+    await openApply(tester, hall, notices: false);
+    await submitReason(tester);
+    expect((hall.signIn.count, hall.submits), (1, 2));
+    expect(find.text('未能提交申请'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await canLeave(tester);
+  });
+
+  testWidgets('没等到回应：指去我的申请核对，草稿留着', (tester) async {
+    final hall = _Hall()
+      ..synthetic = reasonForm()
+      ..submitError = noReply();
+    final prefs = _Prefs();
+    await openApply(tester, hall, notices: false, prefs: prefs);
+    await submitReason(tester);
+    expect(hall.submits, 1);
+    expect(find.text('未收到提交结果'), findsOneWidget);
+    await tester.tap(find.text('查看我的申请'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HallApplicationsPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await canLeave(tester);
+    expect(prefs.values[hallDraftsKey], contains('寄送材料'));
+  });
+
+  /// 分两步的事项，第一步填好按「下一步」；取第二步依次这样失败。
+  Future<_Hall> firstStep(WidgetTester tester, List<Object> errors, _Prefs prefs) async {
+    final hall = _Hall()
+      ..synthetic = reasonForm()
+      ..steps = const ['选择办理类型', '填写申请表']
+      ..launchErrors.addAll(errors);
+    // 先留一份草稿，看交上之后删没删。
+    prefs.values[hallDraftsKey] = '{"${(await hall.matters()).whereType<HallFormMatter>().first.id}":'
+        '[{"form":1,"key":"Input_2","kind":"text","value":"上次写的"}]}';
+    await openApply(tester, hall, notices: false, prefs: prefs);
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    return hall;
+  }
+
+  testWidgets('交上了、下一步没取到：如实说，重试只取下一步，不再交一遍', (tester) async {
+    final prefs = _Prefs();
+    final hall = await firstStep(tester, [const SocketException('没网'), const SocketException('没网')], prefs);
+    expect(find.text('这一步已提交，下一步未能加载。'), findsOneWidget);
+    expect(find.text('未能提交申请'), findsNothing);
+    expect(prefs.values[hallDraftsKey], '{}');
+
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('这一步已提交，下一步未能加载。'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(find.text('上一步'), findsOneWidget);
+    expect(hall.submits, 1);
+  });
+
+  testWidgets('交上了、取下一步时登录过期：登录回来只取下一步', (tester) async {
+    final hall = await firstStep(tester, [SessionExpired(portalSystem, Uri(), Uri())], _Prefs());
+    expect(find.text('这一步已提交，下一步未能加载。'), findsOneWidget);
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    expect(hall.signIn.count, 1);
+    expect(find.text('上一步'), findsOneWidget);
+    expect(hall.submits, 1);
+  });
+
+  testWidgets('换流水号时学校换了表：照换号失败说明，不一直转圈，能返回', (tester) async {
+    Map<String, dynamic> form(int id) => syntheticForm([
+          {'key': 'Serial_1', 'type': 'dSerial', 'label': '流水号', 'init': '', 'data': {'formater': '{No}'}},
+          {'key': 'Input_2', 'type': 'dInput', 'label': '事由', 'init': '', 'data': {'value': '0'}},
+        ], id: id);
+    final hall = _Hall()
+      ..synthetic = form(1)
+      ..syntheticPrefill = (() => {'Serial_1': '1'})
+      ..rejectNextSubmit = {
+        '1': [
+          {'type': 'serial', 'key': 'Serial_1'},
+        ],
+      };
+    await openApply(tester, hall, notices: false);
+    hall.synthetic = form(2);
+    await submitReason(tester);
+    expect(find.textContaining('更换流水号失败'), findsOneWidget);
+    expect(hall.submits, 1);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await canLeave(tester);
+  });
+
+  testWidgets('证件号、银行卡号不写进草稿，其余照存', (tester) async {
+    final hall = _Hall()
+      ..synthetic = syntheticForm([
+        {'key': 'Input_1', 'type': 'dInput', 'label': '身份证号', 'init': '', 'data': {'value': '0'}},
+        {'key': 'Input_2', 'type': 'dInput', 'label': '事由', 'init': '', 'data': {'value': '0'}},
+        {'key': 'Input_3', 'type': 'dInput', 'label': '银行卡号', 'init': '', 'data': {'value': '0'}},
+      ]);
+    final prefs = _Prefs();
+    await openApply(tester, hall, notices: false, prefs: prefs);
+    for (final (i, text) in ['11010119900101123X', '寄送材料', '6222000011112222'].indexed) {
+      await tester.enterText(find.byType(TextField).at(i), text);
+      await tester.pumpAndSettle();
+    }
+    await canLeave(tester);
+    final saved = '${prefs.values[hallDraftsKey]}';
+    expect(saved, contains('寄送材料'));
+    expect(saved, isNot(anyOf(contains('11010119900101123X'), contains('6222000011112222'))));
+  });
+
+  testWidgets('通知消息：总数说还有、取回来是空页，就算到底', (tester) async {
+    final hall = _Hall()..extraTotal = 5;
+    await _show(tester, const HallMessagesPage(), hall: hall);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -5000));
+    await tester.pumpAndSettle();
+    expect(hall.messagePages, hasLength(2));
+    expect(find.text('加载更多'), findsNothing);
+  });
+
+  testWidgets('撤回后学校清单里没有这一条：不再给「撤回申请」', (tester) async {
+    final hall = _Hall();
+    final application = HallApplication.fromJson(
+        {..._rows('hall_inst_list', 'list').first, 'inst_id': 1, 'status': 0, 'allow_revoke': 1});
+    await _show(tester, HallApplicationPage(application: application), hall: hall);
+    await tester.tap(find.text('撤回申请'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('撤回'));
+    await tester.pumpAndSettle();
+    expect(hall.revoked, [1]);
+    expect(find.text('撤回申请'), findsNothing);
+  });
+
+  testWidgets('重复表删一行：直接删，可以撤销；空行删了不提示', (tester) async {
+    final hall = _Hall()
+      ..synthetic = syntheticRepeatForm(const {})
+      ..syntheticPrefill = () => {
+            'RepeatTable_1': [
+              {'Input_1': '', 'Input_2': ''},
+              {'Input_1': '', 'Input_2': ''},
+            ],
+          };
+    await openApply(tester, hall, notices: false);
+    await tester.enterText(find.byType(TextField).first, '第一行的内容');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.remove_circle_outline_rounded).last);
+    await tester.pumpAndSettle();
+    expect(find.text('撤销'), findsNothing);
+    await tester.tap(find.text('添加一行'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.remove_circle_outline_rounded).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // 收起的是点了删除的那一行，不是最后一行。
+    expect(find.text('第一行的内容'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('第一行的内容'), findsNothing);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一行的内容'), findsOneWidget);
+  });
+
+  testWidgets('在办、学校允许撤回的申请能在详情里撤回', (tester) async {
+    final hall = _Hall();
+    final row = _rows('hall_inst_list', 'list').first;
+    hall.status[row['inst_id'] as int] = 0;
+    final application = HallApplication.fromJson({...row, 'status': 0, 'allow_revoke': 1});
+    await _show(tester, HallApplicationPage(application: application), hall: hall);
+    await tester.tap(find.text('撤回申请'));
+    await tester.pumpAndSettle();
+    expect(hall.revoked, isEmpty);
+    await tester.tap(find.text('撤回'));
+    await tester.pumpAndSettle();
+    expect(hall.revoked, [row['inst_id']]);
+    expect(find.text('撤回申请'), findsNothing);
   });
 
   testWidgets('须知标题行的「取消」：不同意就离开办理页', (tester) async {
@@ -766,6 +1143,12 @@ void main() {
     await tester.tap(find.text('我已阅读'));
     await tester.pumpAndSettle();
 
+    // 没选时段也按得下去，按了说差什么。
+    await tester.tap(find.widgetWithText(RucButton, '预约'));
+    await tester.pumpAndSettle();
+    expect(find.text('请先选择预约时段'), findsOneWidget);
+    expect(reserve.booked, isEmpty);
+
     // 约满的格子点了不选。
     await tester.tap(find.text('10:00–11:00'));
     await tester.tap(find.text('08:00–09:00'));
@@ -786,7 +1169,8 @@ void main() {
     expect(hall.dataSourceRequests.single.formFields()['params[id]'], '777');
     await tester.enterText(find.byType(TextField).at(0), '13800000000');
     await tester.enterText(find.byType(TextField).at(1), '某社团 节目排练 共十人参加');
-    await tester.scrollUntilVisible(find.text('确认'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('确认'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('确认'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('正式提交'));
@@ -794,6 +1178,52 @@ void main() {
     await tester.tap(find.text('提交').last);
     await tester.pumpAndSettle();
     expect(hall.submittedReserveId, 777);
+  });
+
+  testWidgets('成长空间：登录一直过期只登录一次；没等到回应指去我的预约核对', (tester) async {
+    final reserve = _Reserve()..error = SessionExpired(portalSystem, Uri(), Uri());
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ProviderScope(
+      retry: (_, _) => null,
+      overrides: [
+        reserveRepositoryProvider.overrideWithValue(reserve),
+        preferencesProvider.overrideWithValue(_Prefs()),
+      ],
+      child: MaterialApp(
+        localizationsDelegates: L10n.localizationsDelegates,
+        supportedLocales: L10n.supportedLocales,
+        locale: const Locale('zh'),
+        theme: rucTheme(Brightness.light),
+        navigatorObservers: [reserve.signIn],
+        home: const ReserveResourcePage(resourceId: 285, title: '团体活动室'),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我已阅读'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('08:00–09:00'));
+    await tester.pump();
+    Future<void> submit() async {
+      await tester.tap(find.byType(RucButton).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('预约').last);
+      await tester.pumpAndSettle();
+    }
+
+    await submit();
+    expect((reserve.signIn.count, reserve.attempts), (1, 2));
+    expect(find.text('预约失败'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+
+    reserve.error = noReply();
+    await submit();
+    expect(find.text('未收到提交结果'), findsOneWidget);
+    await tester.tap(find.text('查看我的预约'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReserveOrdersPage), findsOneWidget);
   });
 
   testWidgets('应用能往每条申请里放东西', (tester) async {

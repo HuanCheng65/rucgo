@@ -189,7 +189,7 @@ class QuoteRow extends StatelessWidget {
                     Expanded(child: Text(L10n.of(context).handinQuote, style: t.rowTitle)),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
-                      duration: Motion.of(context, Motion.enter),
+                      duration: Motion.of(context, open ? Motion.enter : Motion.exit),
                       curve: Motion.enterCurve,
                       child: Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
                     ),

@@ -2,15 +2,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/dialogs.dart';
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
+import '../../state/campus_actions.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/hall.dart';
 import '../async_view.dart';
+import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
+import '../booking/change_parts.dart';
 import '../browser/browser.dart';
 import 'hall_form_page.dart';
 
@@ -55,55 +61,67 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
           RucAsync(
             value: ref.watch(hallApplicationsProvider),
             onRetry: () => ref.invalidate(hallApplicationsProvider),
-            data: (applications) {
-              if (applications.isEmpty) return RucMessage(text: l10n.hallApplicationsEmpty);
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, a) in applications.indexed)
-                    RucGroupedItem(
-                      first: i == 0,
-                      last: i == applications.length - 1,
-                      child: PluginWrap.item(
-                        point: applicationItem,
-                        rowInset: Gap.l,
-                        data: a,
-                        onOpen: () => _open(context, a),
-                        builder: (context, item) => RucListRow(
-                          title: item.text('name', a.name),
-                          titleStyle: item.title(context.type.rowTitle),
-                          titleEnd: item.titleEnd(),
-                          below: item.belowInfo(),
-                          meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
-                          marked: _updated.contains(a.watchKey),
-                          trailing: RucStatusTag(
-                            label: item.text('status', a.statusText),
-                            tone: a.ongoing
-                                ? context.colors.warning
-                                : a.finished != null
-                                    ? context.colors.positive
-                                    : null,
-                          ),
-                          onTap: () => _open(context, a),
-                        ),
-                      ),
-                    ),
-                  // 取满一页说明可能还有更早的；更早的申请极少再看，交给网页。
-                  if (applications.length >= hallApplicationsPageSize)
-                    Padding(
-                      padding: const EdgeInsets.only(top: Gap.m),
-                      child: RucTextButton(
-                        label: l10n.hallApplicationsEarlier,
-                        onPressed: () => openInApp(context,
-                            Uri.parse('https://service.ruc.edu.cn/v2/matter/launch'), l10n.hallApplications, refresh: [hallApplicationsProvider]),
-                      ),
-                    ),
-                ],
-              );
-            },
+            data: (applications) => RucSwitcher(
+              child: applications.isEmpty
+                  ? RucMessage(text: l10n.hallApplicationsEmpty)
+                  : _list(context, l10n, applications),
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _list(BuildContext context, L10n l10n, List<HallApplication> applications) {
+    final keys = distinctKeys(applications.map((a) => a.watchKey));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RucColumnChanges(
+          children: [
+            for (final (i, a) in applications.indexed)
+              RucGroupedItem(
+                key: keys[i],
+                first: i == 0,
+                last: i == applications.length - 1,
+                child: PluginWrap.item(
+                  point: applicationItem,
+                  rowInset: Gap.l,
+                  data: a,
+                  onOpen: () => _open(context, a),
+                  builder: (context, item) => RucListRow(
+                    title: item.text('name', a.name),
+                    titleStyle: item.title(context.type.rowTitle),
+                    titleEnd: item.titleEnd(),
+                    below: item.belowInfo(),
+                    meta: [?a.node, formatMoment(l10n, a.created)].join(' · '),
+                    marked: _updated.contains(a.watchKey),
+                    trailing: RucStatusTag(
+                      label: item.text('status', a.statusText),
+                      tone: a.ongoing
+                          ? context.colors.warning
+                          : a.finished != null
+                              ? context.colors.positive
+                              : null,
+                    ),
+                    onTap: () => _open(context, a),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        // 取满一页说明可能还有更早的；更早的申请极少再看，交给网页。
+        if (applications.length >= hallApplicationsPageSize)
+          Padding(
+            padding: const EdgeInsets.only(top: Gap.m),
+            child: RucTextButton(
+              label: l10n.hallApplicationsEarlier,
+              onPressed: () => openInApp(context, Uri.parse('https://service.ruc.edu.cn/v2/matter/launch'),
+                  l10n.hallApplications,
+                  refresh: [hallApplicationsProvider]),
+            ),
+          ),
+      ],
     );
   }
 
@@ -119,16 +137,68 @@ class _HallApplicationsPageState extends ConsumerState<HallApplicationsPage> {
 }
 
 /// 一条申请：状态、环节、时间，处理记录，以及查看申请内容。
-class HallApplicationPage extends ConsumerWidget {
+class HallApplicationPage extends ConsumerStatefulWidget {
   const HallApplicationPage({super.key, required this.application});
 
   final HallApplication application;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HallApplicationPage> createState() => _HallApplicationPageState();
+}
+
+class _HallApplicationPageState extends ConsumerState<HallApplicationPage> {
+  bool _revoking = false;
+
+  /// 撤回了。学校的清单里可能不再有这一条，手上这份还写着能撤回，不再给按钮。
+  bool _revoked = false;
+
+  Future<void> _confirmRevoke(HallApplication a) async {
+    final l10n = L10n.of(context);
+    final ok = await showRucConfirm(
+      context,
+      title: l10n.assistantRevokeTitle,
+      body: l10n.assistantRevokeBody,
+      confirm: l10n.assistantRevoke,
+      dismiss: l10n.actionCancel,
+      destructive: true,
+    );
+    if (ok && mounted) await _revoke(a);
+  }
+
+  Future<void> _revoke(HallApplication a) async {
+    final l10n = L10n.of(context);
+    setState(() => _revoking = true);
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).revokeHall(a.instId));
+    if (!mounted) return;
+    setState(() {
+      _revoking = false;
+      _revoked = result.hasValue;
+    });
+    switch (result) {
+      case AsyncData():
+        ScaffoldMessenger.of(context).showRucSnackBar(l10n.assistantRevoked);
+      case AsyncError(error: ActionDeclined()):
+        break;
+      case AsyncError(:final error):
+        await showRucNotice(context,
+            title: l10n.assistantRevokeFailed, body: errorReason(l10n, error), close: l10n.actionClose);
+      case AsyncLoading():
+        throw StateError('AsyncValue.guard 不会返回加载中');
+    }
+  }
+
+  /// 清单里的这一条。撤回、审批推进之后清单会重取，状态变了才换成新的那份：内容没变
+  /// 就不换，免得处理记录跟着白取一遍。
+  HallApplication get _current {
+    final fresh = ref.watch(hallApplicationsProvider).value?.where((a) => a.instId == widget.application.instId).firstOrNull;
+    return fresh == null || fresh.watchContent == widget.application.watchContent ? widget.application : fresh;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final t = context.type;
-    final a = application;
+    final a = _current;
     final fields = [
       (l10n.hallStatus, a.statusText),
       if (a.node case final String node when a.ongoing) (l10n.hallNode, node),
@@ -142,12 +212,17 @@ class HallApplicationPage extends ConsumerWidget {
         longTitle: true,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          for (final (i, (label, value)) in fields.indexed)
-            RucGroupedItem(
-              first: i == 0,
-              last: i == fields.length - 1,
-              child: RucFieldRow(label: label, value: value),
-            ),
+          RucColumnChanges(
+            children: [
+              for (final (i, (label, value)) in fields.indexed)
+                RucGroupedItem(
+                  key: ValueKey(label),
+                  first: i == 0,
+                  last: i == fields.length - 1,
+                  child: RucFieldRow(label: label, value: value),
+                ),
+            ],
+          ),
           PluginSlot(point: applicationDetail, data: a),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, 0),
@@ -156,6 +231,19 @@ class HallApplicationPage extends ConsumerWidget {
               onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => HallFormPage(application: a))),
             ),
+          ),
+          RucMaybe(
+            child: a.ongoing && a.revocable && !_revoked
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+                    child: RucButton(
+                      label: l10n.assistantRevokeTitle,
+                      danger: true,
+                      busy: _revoking,
+                      onPressed: () => _confirmRevoke(a),
+                    ),
+                  )
+                : null,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:rucgo/mail/mail_account.dart';
@@ -72,6 +73,9 @@ class FakeMailClient implements MailClient {
   MailFailure? failure;
   int calls = 0;
 
+  /// 给了就等它完成才答复：看等待时界面怎么样。
+  Completer<void>? hold;
+
   /// 只有某个邮箱出错。
   final failures = <String, MailFailure>{};
 
@@ -118,13 +122,20 @@ class FakeMailClient implements MailClient {
       };
 
   @override
-  Future<MailSlice> browse(MailAccount account, String folder, {int limit = 50, bool flagged = false, String? text}) async {
+  Future<MailSlice> browse(MailAccount account, String folder,
+      {int limit = 50, bool flagged = false, bool unseen = false, String? to, DateTime? since, String? text}) async {
     _enter(account);
+    if (hold case final hold?) await hold.future;
     final all = [
       for (final m in mails)
         if (m.summary.account == account.id && m.summary.folder == folder && !gone.contains(m.summary.key))
           if (text == null || '${m.summary.subject}${m.summary.from}${m.text}'.contains(text))
-            if (_now(m.summary) case final s when !flagged || s.flagged) s,
+            if (_now(m.summary) case final s
+                when (!flagged || s.flagged) &&
+                    (!unseen || !s.seen) &&
+                    (to == null || s.to.any((p) => p.same(to))) &&
+                    (since == null || !s.date.isBefore(since)))
+              s,
     ]..sort((a, b) => b.date.compareTo(a.date));
     return (mails: all.take(limit).toList(), more: all.length > limit);
   }
@@ -226,6 +237,7 @@ class FakeMailClient implements MailClient {
   @override
   Future<MailMessage> read(MailAccount account, MailSummary mail) async {
     _enter();
+    if (hold case final hold?) await hold.future;
     return mails.firstWhere((m) => m.summary.key == mail.key);
   }
 

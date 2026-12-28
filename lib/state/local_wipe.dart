@@ -13,8 +13,10 @@ import 'agenda_book.dart' show agendaStoreProvider;
 import 'agents.dart' show agentMailProvider, agentRecordsProvider;
 import 'assistant_config.dart' show secretStoreProvider;
 import 'authorization.dart' show authLogProvider, forgetAuthorization;
+import 'booking.dart' show BookingKeys;
 import 'chat_history.dart' show chatStoreProvider;
 import 'dependencies.dart';
+import 'hall.dart' show hallDraftsKey;
 import 'hall_history.dart';
 import 'handin.dart' show handinStoreProvider;
 import 'hospital.dart' show HospitalKeys;
@@ -24,9 +26,12 @@ import 'mailbox.dart' show mailStoreProvider;
 import 'obe.dart' show forgetObeAccounts;
 import 'obe_book.dart' show obeStoreProvider;
 import 'plugins.dart' show pluginStorageProvider;
+import 'smartcard.dart' show LastFee;
+import 'repair.dart' show RepairKeys;
 import 'snapshots.dart';
 import 'tasks.dart' show taskStoreProvider;
 import 'usage_log.dart';
+import 'visitor.dart' show visitorLastKey;
 
 enum WipeAt {
   /// 「存储空间」里清理：能从学校系统再取回来的（`LocalDataKind`）。
@@ -120,6 +125,12 @@ final builtinWipes = [
   // 挂过号、约了哪科的放号提醒。
   LocalWipe('hospital', _identity, (c) async {
     for (final key in HospitalKeys.all) {
+      await c.read(preferencesProvider).remove(key);
+    }
+  }),
+  // 填到一半的申请表，和替他记住的上次选择：场地、同伴、访客的审批人、缴费的数。
+  LocalWipe('forms', _identity, (c) async {
+    for (final key in [RepairKeys.drafts, hallDraftsKey, visitorLastKey, ...BookingKeys.all, ...LastFee.keys]) {
       await c.read(preferencesProvider).remove(key);
     }
   }),

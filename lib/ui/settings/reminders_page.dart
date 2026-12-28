@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../../background/refresh.dart' show planTaskNoticeBatch;
 import '../../design/menu.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -21,7 +22,9 @@ import '../../reminders/reminder_settings.dart';
 import '../../state/dependencies.dart';
 import '../../plugins/reminder_services.dart' show reminderPluginPrefix;
 import '../../state/reminders.dart';
+import '../../state/today_tiles.dart';
 import '../card/card_format.dart';
+import '../today/tiles/tile_options.dart';
 import 'plugin_settings.dart';
 import 'settings_widgets.dart';
 
@@ -123,20 +126,39 @@ class RemindersPage extends ConsumerWidget {
       return kind == focus ? SettingsSpotlight(child: tile) : tile;
     }
 
-    Widget threshold(ReminderKind kind, String title, String? below) {
+    // 磁贴上选了「关闭提醒」，开关开着也不会响：照实画成关。在这里打开时，阈值换回默认的。
+    Future<void> toggleThreshold(ReminderKind kind, String tile, TileChoice option, bool off, bool on) async {
+      if (on && off) {
+        final configs = ref.read(tileConfigProvider.notifier);
+        for (final slot in ref.read(todayTilesProvider)) {
+          if (slot.members.contains(tile)) await configs.set(slot.key, tile, option.id, option.initial);
+        }
+      }
+      await toggle(kind, on);
+    }
+
+    Widget threshold(ReminderKind kind, String title, String tile, TileChoice option, String? below) {
       if (taken(kind, title) case final row?) return row;
-      final on = choices.on[kind]!;
+      final on = choices.on[kind]! && below != null;
       final c = context.colors;
       return SettingsTile(
         title: title,
-        onTap: () => toggle(kind, !on),
+        onTap: () => toggleThreshold(kind, tile, option, below == null, !on),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(below ?? l10n.tileOptNoAlert,
-                style: context.type.rowMeta.copyWith(color: c.textSecondary)),
-            const SizedBox(width: Gap.s),
-            RucSwitch(value: on, onChanged: (v) => toggle(kind, v)),
+            RucSwitcher(
+              fast: true,
+              alignment: Alignment.centerRight,
+              child: below == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      key: ValueKey(below),
+                      padding: const EdgeInsets.only(right: Gap.s),
+                      child: Text(below, style: context.type.rowMeta.copyWith(color: c.textSecondary)),
+                    ),
+            ),
+            RucSwitch(value: on, onChanged: (v) => toggleThreshold(kind, tile, option, below == null, v)),
           ],
         ),
       );
@@ -183,24 +205,27 @@ class RemindersPage extends ConsumerWidget {
                 label: l10n.reminderChangeLabel,
                 footer: l10n.reminderThresholdFooter,
                 children: [
-                  threshold(ReminderKind.balance, l10n.reminderBalance,
+                  threshold(ReminderKind.balance, l10n.reminderBalance, 'balance', balanceAlertOption,
                       switch (thresholds.balance) { null => null, final v => yuanSign(v) }),
-                  threshold(ReminderKind.power, l10n.reminderPower,
+                  threshold(ReminderKind.power, l10n.reminderPower, 'power', powerAlertOption,
                       switch (thresholds.power) { null => null, final v => l10n.tileOptKwh(NumberFormat('0.#').format(v)) }),
                 ],
               ),
-              if (mailboxes.isNotEmpty)
-                SettingsGroup(
-                  label: l10n.reminderMail,
-                  children: [
-                    for (final a in mailboxes)
-                      SettingsSwitchTile(
-                        title: mailAccountName(l10n, a),
-                        value: mailPrefs.notifies(a),
-                        onChanged: (on) => toggleMail(a, on),
+              RucMaybe(
+                child: mailboxes.isEmpty
+                    ? null
+                    : SettingsGroup(
+                        label: l10n.reminderMail,
+                        children: [
+                          for (final a in mailboxes)
+                            SettingsSwitchTile(
+                              title: mailAccountName(l10n, a),
+                              value: mailPrefs.notifies(a),
+                              onChanged: (on) => toggleMail(a, on),
+                            ),
+                        ],
                       ),
-                  ],
-                ),
+              ),
               SettingsGroup(
                 children: [
                   if (graduate)
@@ -295,8 +320,10 @@ class _LeadMenu extends StatelessWidget {
         child: InkWell(
           onTap: enabled ? toggle : null,
           customBorder: rucShape(Radii.control),
-          child: Opacity(
+          child: AnimatedOpacity(
             opacity: enabled ? 1 : 0.4,
+            duration: Motion.press,
+            curve: Motion.pressCurve,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
               child: Padding(
@@ -304,7 +331,12 @@ class _LeadMenu extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(reminderLeadText(l10n, value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    RucSwitcher(
+                      fast: true,
+                      alignment: Alignment.centerRight,
+                      child: Text(reminderLeadText(l10n, value),
+                          key: ValueKey(value), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                    ),
                     const SizedBox(width: 2),
                     Icon(Icons.unfold_more_rounded, size: 18, color: c.textTertiary),
                   ],

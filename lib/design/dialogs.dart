@@ -411,6 +411,21 @@ class _RucDialogRoute<T> extends DialogRoute<T> {
     required super.barrierColor,
   }) : super(traversalEdgeBehavior: TraversalEdgeBehavior.closedLoop);
 
+  late final CurvedAnimation _fade = CurvedAnimation(
+    parent: animation!,
+    curve: Motion.pageCurve,
+    reverseCurve: Motion.backCurve,
+  );
+
+  /// 放大到哪了，0 到 1。
+  double _grown = 0;
+
+  @override
+  void dispose() {
+    _fade.dispose();
+    super.dispose();
+  }
+
   @override
   Duration get transitionDuration => Motion.page;
 
@@ -424,24 +439,16 @@ class _RucDialogRoute<T> extends DialogRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final faded = FadeTransition(
-      opacity: CurvedAnimation(
-        parent: animation,
-        curve: Motion.pageCurve,
-        reverseCurve: Motion.exitCurve,
-      ),
-      child: child,
-    );
+    final faded = FadeTransition(opacity: _fade, child: child);
     if (Motion.reduced(context)) return faded;
     return AnimatedBuilder(
       animation: animation,
-      // 关上时停在原大：只有进来的那一程放大。
-      builder: (context, child) => Transform.scale(
-        scale: animation.status == AnimationStatus.forward
-            ? _enterScale + (1 - _enterScale) * Motion.pageCurve.transform(animation.value)
-            : 1,
-        child: child,
-      ),
+      // 只有进来的那一程放大。还没放到原大就关上的，停在当时的大小淡出，不跳到原大。
+      builder: (context, child) {
+        if (animation.status == AnimationStatus.forward) _grown = Motion.pageCurve.transform(animation.value);
+        if (animation.isCompleted) _grown = 1;
+        return Transform.scale(scale: _enterScale + (1 - _enterScale) * _grown, child: child);
+      },
       child: faded,
     );
   }

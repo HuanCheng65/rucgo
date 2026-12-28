@@ -10,11 +10,10 @@ import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
-import '../../net/http_client.dart';
 import '../../state/campus_actions.dart';
 import '../../systems/hospital/hospital.dart';
-import '../async_view.dart';
 import '../failure.dart';
+import '../school_action.dart';
 import '../format.dart';
 import 'barcode.dart';
 
@@ -78,9 +77,13 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
       dismiss: l10n.hospitalKeep,
       destructive: true,
     );
-    if (!ok || !mounted) return;
+    if (ok && mounted) await _send();
+  }
+
+  Future<void> _send() async {
+    final l10n = L10n.of(context);
     setState(() => _cancelling = true);
-    final result = await AsyncValue.guard(() => ref.read(campusActionsProvider).cancelHospital(widget.booking));
+    final result = await guardSignedIn(context, ref, () => ref.read(campusActionsProvider).cancelHospital(widget.booking));
     if (!mounted) return;
     setState(() => _cancelling = false);
     switch (result) {
@@ -90,8 +93,6 @@ class _BookingSheetState extends ConsumerState<BookingSheet> {
         messenger.showRucSnackBar(l10n.hospitalCancelled);
       case AsyncError(error: ActionDeclined()):
         break;
-      case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
       case AsyncError(:final error):
         await showRucNotice(context,
             title: l10n.hospitalCancelFailed, body: errorReason(l10n, error), close: l10n.actionClose);

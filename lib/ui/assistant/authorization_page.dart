@@ -90,21 +90,40 @@ class AuthorizationPage extends ConsumerWidget {
                       label: l10n.authAlwaysGroup,
                       footer: l10n.authAlwaysNote,
                       children: [
-                        for (final g in groups)
-                          SettingsTile(
-                            title: g.title(l10n),
-                            subtitle: [
-                              if (g.places.isNotEmpty) g.places.join(l10n.listSeparator),
-                              l10n.authAddedOn(g.added),
-                            ].join(' · '),
-                            trailing: _RemoveButton(onPressed: () => notifier.removeRules(g.rules)),
-                          ),
-                        for (final d in s.declarations)
-                          SettingsTile(
-                            title: l10n.authDeclarationRule(d.matter),
-                            subtitle: l10n.authConfirmedOn(d.added),
-                            trailing: _RemoveButton(onPressed: () => notifier.removeDeclaration(d.matterId)),
-                          ),
+                        // 移除的一行收起，撤销再从原处展开。
+                        RucColumnChanges(
+                          children: [
+                            for (final g in groups)
+                              SettingsTile(
+                                key: ValueKey((g.action, g.subject)),
+                                title: g.title(l10n),
+                                subtitle: [
+                                  if (g.places.isNotEmpty) g.places.join(l10n.listSeparator),
+                                  l10n.authAddedOn(g.added),
+                                ].join(' · '),
+                                trailing: _RemoveButton(
+                                  onPressed: () => _remove(
+                                    context,
+                                    () => notifier.removeRules(g.rules),
+                                    undo: () => notifier.restoreRules(g.rules),
+                                  ),
+                                ),
+                              ),
+                            for (final d in s.declarations)
+                              SettingsTile(
+                                key: ValueKey(d.matterId),
+                                title: l10n.authDeclarationRule(d.matter),
+                                subtitle: l10n.authConfirmedOn(d.added),
+                                trailing: _RemoveButton(
+                                  onPressed: () => _remove(
+                                    context,
+                                    () => notifier.removeDeclaration(d.matterId),
+                                    undo: () => notifier.declare(d),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -118,6 +137,20 @@ class AuthorizationPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// 点了就移除，提示条上能撤销。
+  static Future<void> _remove(BuildContext context, Future<void> Function() remove,
+      {required Future<void> Function() undo}) async {
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await remove();
+    if (!messenger.mounted) return;
+    messenger.showRucSnackBar(
+      l10n.authRemoved,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: undo),
     );
   }
 
@@ -165,7 +198,8 @@ List<_RuleGroup> _ruleGroups(List<AllowRule> rules) {
   return groups.values.toList();
 }
 
-/// 行尾 `brand` 色的「移除」，点了就移除，不再确认：移除以后只是再遇到时要确认一次。
+/// 行尾 `brand` 色的「移除」，点了就移除，不再确认：移除以后只是再遇到时要确认一次，提示条上
+/// 还能撤销。
 class _RemoveButton extends StatelessWidget {
   const _RemoveButton({required this.onPressed});
 
@@ -207,34 +241,43 @@ class _CheckModelSheetState extends ConsumerState<_CheckModelSheet> {
     return FutureBuilder<List<String>>(
       future: _models,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return RucSheetFrame(title: l10n.authCheckModel, children: [RucMessage.loading()]);
-        }
+        final loading = snapshot.connectionState != ConnectionState.done;
         final options = <_ModelChoice>[const _ModelChoice(null), for (final m in snapshot.data ?? const <String>[]) _ModelChoice(m)];
         return RucSheetFrame(
           title: l10n.authCheckModel,
-          body: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
-            itemCount: options.length + (snapshot.hasError ? 1 : 0),
-            itemBuilder: (context, i) {
-              if (i == options.length) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, 0),
-                  child: Text(l10n.assistantModelListFailed(replyFailure(l10n, snapshot.error!)), style: t.rowMeta),
-                );
-              }
-              final option = options[i];
-              return RucSheetGroupItem(
-                first: i == 0,
-                last: i == options.length - 1,
-                child: RucSheetOption(
-                  label: option.model ?? l10n.authCheckModelSame,
-                  selected: option.model == widget.current,
-                  onTap: () => Navigator.of(context).pop(option),
-                ),
-              );
-            },
+          // 清单取到以后原地淡换，面板的上沿滑上去。
+          body: RucSwitcher(
+            child: loading
+                ? ListView(
+                    key: const ValueKey('loading'),
+                    primary: false,
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+                    children: [RucMessage.loading()],
+                  )
+                : ListView.builder(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.xs),
+                    itemCount: options.length + (snapshot.hasError ? 1 : 0),
+                    itemBuilder: (context, i) {
+                      if (i == options.length) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(Gap.s, Gap.m, Gap.s, 0),
+                          child: Text(l10n.assistantModelListFailed(replyFailure(l10n, snapshot.error!)), style: t.rowMeta),
+                        );
+                      }
+                      final option = options[i];
+                      return RucSheetGroupItem(
+                        first: i == 0,
+                        last: i == options.length - 1,
+                        child: RucSheetOption(
+                          label: option.model ?? l10n.authCheckModelSame,
+                          selected: option.model == widget.current,
+                          onTap: () => Navigator.of(context).pop(option),
+                        ),
+                      );
+                    },
+                  ),
           ),
         );
       },

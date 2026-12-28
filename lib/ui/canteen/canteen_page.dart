@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/canteen.dart';
+import '../../state/today_settings.dart';
 import '../../systems/canteen/canteen.dart';
 import '../async_view.dart';
 import '../card/card_format.dart';
@@ -45,6 +46,9 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
     final t = context.type;
     final c = context.colors;
 
+    // 常在的校区排在前面，见设置 › 今天。
+    final home = ref.watch(todaySettingsProvider.select((s) => s.campus));
+
     // 统计窗口两个校区相同，取先回来的那一个显示。
     final window = [
       for (final campus in Campus.values)
@@ -55,22 +59,25 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
       body: RucPage(
         title: l10n.canteenTitle,
         onRefresh: _refresh,
-        header: window == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.only(top: Gap.xs),
-                child: Text(
-                  l10n.canteenWindow(
-                    window.windowStart,
-                    window.windowEnd,
-                    _clock(window.updatedAt),
+        header: RucMaybe(
+          child: window == null
+              ? null
+              : Container(
+                  alignment: Alignment.topLeft,
+                  padding: const EdgeInsets.only(top: Gap.xs),
+                  child: Text(
+                    l10n.canteenWindow(
+                      window.windowStart,
+                      window.windowEnd,
+                      _clock(window.updatedAt),
+                    ),
+                    style: t.rowMeta.copyWith(color: c.textSecondary),
                   ),
-                  style: t.rowMeta.copyWith(color: c.textSecondary),
                 ),
-              ),
+        ),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          for (final campus in Campus.values) ...[
+          for (final campus in [home, for (final c in Campus.values) if (c != home) c]) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(
                 pageInset + Gap.xs,
@@ -81,6 +88,7 @@ class _CanteenPageState extends ConsumerState<CanteenPage> {
               child: Text(_campusLabel(l10n, campus), style: t.label),
             ),
             RucAsync(
+              resize: true,
               value: ref.watch(canteenCampusProvider(campus)),
               onRetry: () => ref.invalidate(canteenCampusProvider(campus)),
               data: (board) => Column(
@@ -246,7 +254,9 @@ class _PlaceRow extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
+                  AnimatedContainer(
+                    duration: Motion.enter,
+                    curve: Motion.enterCurve,
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
@@ -255,9 +265,13 @@ class _PlaceRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: Gap.xs),
-                  Text(
-                    crowdingLabel(l10n, level),
-                    style: t.rowMeta.copyWith(color: c.textSecondary),
+                  RucSwitcher(
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      crowdingLabel(l10n, level),
+                      key: ValueKey(level),
+                      style: t.rowMeta.copyWith(color: c.textSecondary),
+                    ),
                   ),
                 ],
               ),

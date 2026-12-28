@@ -17,11 +17,15 @@ import 'package:rucgo/systems/portal/identity.dart';
 import 'package:rucgo/systems/portal/portal_repository.dart';
 import 'package:rucgo/systems/portal/service_app.dart';
 import 'package:rucgo/systems/undergraduate/evaluation.dart';
+import 'package:rucgo/reminders/reminder_scheduler.dart';
+import 'package:rucgo/reminders/reminder_settings.dart';
+import 'package:rucgo/reminders/reminder_plan.dart' show ReminderKind;
+import 'package:rucgo/ui/settings/reminders_page.dart';
 import 'package:rucgo/ui/services/features.dart';
 import 'package:rucgo/ui/services/services_page.dart';
 import 'package:rucgo/ui/today/tiles/tile_specs.dart';
 
-import 'support/reminders.dart' show MemoryPrefs;
+import 'support/reminders.dart' show FakeNotifications, MemoryPrefs;
 
 /// 服务页用真实的服务清单渲染一遍：手机宽度下不溢出，入口与可办项数摆出来，搜索
 /// 能把清单筛下来，「全部」能按分类筛。
@@ -63,8 +67,7 @@ Future<void> _show(WidgetTester tester, {List<Override> overrides = const []}) a
           body: ServicesPage(nav: TodayNav(openCard: () {}, openTimetable: () {}))),
     ),
   ));
-  await tester.pump();
-  await tester.pump(const Duration(milliseconds: 100));
+  await tester.pumpAndSettle();
 }
 
 /// 只认屏幕上的这段字：find.text 也会算上搜索框里输入的字。
@@ -107,10 +110,30 @@ void main() {
     await _show(tester);
 
     await tester.enterText(find.byType(TextField), '电费');
-    await tester.pump();
+    // 首页与结果交替，等首页淡完。
+    await tester.pumpAndSettle();
 
     expect(find.text('功能'), findsOneWidget);
     expect(_label('电费'), findsOneWidget);
+  });
+
+  testWidgets('开始搜：首页淡出的途中结果已经在了；途中又清空，停下来只剩首页', (tester) async {
+    await _show(tester);
+    await tester.enterText(find.byType(TextField), '电费');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('功能'), findsOneWidget);
+    expect(find.text('学业'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // 点到的是新的那一份，不是正在淡出的。
+    expect(find.text('缴费').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('功能'), findsNothing);
+    expect(find.text('学业'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('搜「提醒」列出在别处的提醒，并说明在哪', (tester) async {
@@ -137,6 +160,33 @@ void main() {
     await tester.enterText(find.byType(TextField), '底栏');
     await tester.pump();
     expect(_label('助手'), findsOneWidget);
+  });
+
+  testWidgets('搜索不分大小写；考试提醒打开后停在考试那一块', (tester) async {
+    final prefs = MemoryPrefs();
+    await _show(tester, overrides: [
+      preferencesProvider.overrideWithValue(prefs),
+      reminderSchedulerProvider.overrideWithValue(ReminderScheduler(
+        port: FakeNotifications(),
+        settings: ReminderSettings(prefs),
+        locale: () => const Locale('zh'),
+      )),
+    ]);
+    final names = parseServiceApps(asJsonObject(File('test/fixtures/service_apps.json').readAsStringSync()))
+        .where((a) => a.allowed)
+        .map((a) => a.name);
+    final latin = names.firstWhere((n) => n.contains(RegExp('[A-Z]{2,}')));
+    final word = RegExp('[A-Z]{2,}').firstMatch(latin)!.group(0)!;
+    await tester.enterText(find.byType(TextField), word.toLowerCase());
+    await tester.pump();
+    expect(_label(latin), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '考试提醒');
+    await tester.pump();
+    await tester.tap(_label('考试提醒'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<RemindersPage>(find.byType(RemindersPage)).focus, ReminderKind.exams);
   });
 
   testWidgets('搜索把清单筛下来', (tester) async {

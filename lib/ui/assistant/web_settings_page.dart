@@ -22,10 +22,22 @@ String webValue(L10n l10n, WebSettings settings) => switch (settings) {
       _ => l10n.webWayEngines,
     };
 
-/// 打开 [site] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。
+/// 打开 [site] 的验证页；关掉以后再试一次，能用了就恢复，交回是否恢复。试的时候与没恢复
+/// 都用提示条说一声：要等几秒，不说像是没有反应。
 Future<bool> verifySite(BuildContext context, BlockedSite site) async {
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
   await openInApp(context, site.page, site.name);
-  return site.recheck();
+  final waiting =
+      messenger.mounted ? messenger.showRucSnackBarOf(Text(l10n.webVerifyChecking), duration: const Duration(minutes: 5)) : null;
+  var passed = false;
+  try {
+    passed = await site.recheck();
+  } finally {
+    waiting?.close();
+  }
+  if (!passed && messenger.mounted) messenger.showRucSnackBar(l10n.webVerifyFailed);
+  return passed;
 }
 
 /// Remi › 联网：开关、从哪里搜、论文来源。
@@ -43,10 +55,12 @@ class WebSettingsPage extends ConsumerWidget {
     // 至少留一项：只剩它开着时关不掉。
     Widget toggle(Iterable<String> group, String id, String name) {
       final on = [for (final e in group) if (!settings.off.contains(e)) e];
+      final locked = on.length == 1 && on.single == id;
       return SettingsSwitchTile(
         title: name,
+        subtitle: locked ? l10n.settingsKeepOne : null,
         value: on.contains(id),
-        onChanged: on.length == 1 && on.single == id ? null : (value) => notifier.toggle(id, value),
+        onChanged: locked ? null : (value) => notifier.toggle(id, value),
       );
     }
 
@@ -56,14 +70,18 @@ class WebSettingsPage extends ConsumerWidget {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (blocked != null)
-            SettingsBanner(
-              icon: Icons.shield_outlined,
-              title: l10n.webBlocked(blocked.name),
-              body: l10n.webBlockedNote,
-              actionLabel: l10n.webVerify,
-              onAction: () => verifySite(context, blocked),
-            ),
+          // 验证通过以后收起，下面的补上来。
+          RucMaybe(
+            child: blocked == null
+                ? null
+                : SettingsBanner(
+                    icon: Icons.shield_outlined,
+                    title: l10n.webBlocked(blocked.name),
+                    body: l10n.webBlockedNote,
+                    actionLabel: l10n.webVerify,
+                    onAction: () => verifySite(context, blocked),
+                  ),
+          ),
           SettingsGroup(
             first: true,
             footer: l10n.webAllowNote,
@@ -90,27 +108,38 @@ class WebSettingsPage extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (engines)
-                  SettingsGroup(
-                    label: l10n.webEngines,
-                    footer: l10n.webEnginesHow,
-                    children: [
-                      for (final e in searchEngines) toggle([for (final e in searchEngines) e.id], e.id, e.name),
-                    ],
-                  )
-                else
-                  const _DeepSeek(),
+                RucSwitcher(
+                  resize: true,
+                  child: engines
+                      ? SettingsGroup(
+                          key: const ValueKey('engines'),
+                          label: l10n.webEngines,
+                          footer: l10n.webEnginesHow,
+                          children: [
+                            for (final e in searchEngines) toggle([for (final e in searchEngines) e.id], e.id, e.name),
+                          ],
+                        )
+                      : const _DeepSeek(),
+                ),
                 SettingsGroup(
                   label: l10n.webPapers,
                   footer: l10n.webOpenAlexNote,
                   children: [
-                    for (final MapEntry(key: id, value: name) in paperSources.entries) toggle(paperSources.keys, id, name),
-                    if (!settings.off.contains('openalex'))
-                      _KeyRow(
-                        name: WebKeys.openAlexKey,
-                        label: l10n.webOpenAlexKey,
-                        hint: l10n.webOptional,
-                      ),
+                    // 放在一块里：Key 那一行收起以后，分组末尾的圆角还在。
+                    Column(
+                      children: [
+                        for (final MapEntry(key: id, value: name) in paperSources.entries)
+                          toggle(paperSources.keys, id, name),
+                        RucExpand(
+                          open: !settings.off.contains('openalex'),
+                          builder: (_) => _KeyRow(
+                            name: WebKeys.openAlexKey,
+                            label: l10n.webOpenAlexKey,
+                            hint: l10n.webOptional,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ],

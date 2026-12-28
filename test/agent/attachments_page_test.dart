@@ -190,6 +190,9 @@ void main() {
       expect(find.text('2 个工作表'), findsOneWidget);
       await _shot(tester, '2-pending-${brightness.name}');
       await tester.tap(find.bySemanticsLabel('移除').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.text('exams.xlsx'), findsOneWidget, reason: '收起的途中还在，不是一下子不见');
       await settle(tester);
       expect(find.text('exams.xlsx'), findsNothing);
 

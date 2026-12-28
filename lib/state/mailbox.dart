@@ -331,6 +331,25 @@ class Mailbox extends Notifier<MailboxState> {
     await Future.wait([for (final id in boxesOf(place)) _load(id)]);
   }
 
+  /// 因为连不上而没取到的，连同文件夹的清单再取一次。原因一直写着，取到了才收走：隔一阵自己试
+  /// 一次的，不该让那一行一闪一闪。返回是不是还有连不上的。
+  Future<bool> recover(MailPlace place) async {
+    List<MailBoxId> cut() => [
+          for (final MapEntry(key: id, value: box) in state.boxes.entries)
+            if ((place.account == null || place.account == id.account) && box.error is MailUnreachable) id,
+        ];
+    final ids = cut();
+    if (ids.isEmpty) return false;
+    await Future.wait([for (final a in {for (final id in ids) id.account}) _loadFolders(a)]);
+    if (!ref.mounted) return false;
+    // 文件夹清单刚取到的，[place] 可能多出几个还没取过的。
+    await Future.wait([
+      for (final id in {...ids, for (final id in boxesOf(place)) if (!(state.boxes[id]?.loaded ?? false)) id})
+        _load(id, quiet: true),
+    ]);
+    return ref.mounted && cut().isNotEmpty;
+  }
+
   /// 往前再取一段。
   Future<void> more(MailPlace place) async {
     await Future.wait([
@@ -375,13 +394,14 @@ class Mailbox extends Notifier<MailboxState> {
 
   final _running = <MailBoxId, Future<void>>{};
 
-  Future<void> _load(MailBoxId id, {int? limit}) {
+  /// [quiet] 时上次没取到的原因留到有结果为止。
+  Future<void> _load(MailBoxId id, {int? limit, bool quiet = false}) {
     final before = _running[id];
     if (before != null && limit == null) return before;
     return _running[id] = () async {
       await before;
       final size = limit ?? state.boxes[id]?.limit ?? MailBox.pageSize;
-      _put(id, (box) => box.copyWith(loading: true, error: () => null));
+      _put(id, (box) => box.copyWith(loading: true, error: quiet ? null : () => null));
       try {
         final slice = await _own(id.account, (a, client) => client.browse(a, id.path, limit: size, flagged: id.starred));
         _put(id, (_) => MailBox(mails: slice.mails, more: slice.more, loaded: true, limit: size));
@@ -400,21 +420,47 @@ class Mailbox extends Notifier<MailboxState> {
     await ref.read(mailStoreProvider).write(_file(id), [for (final m in box.mails.take(MailBox.pageSize)) m.toJson()]);
   }
 
-  /// 让服务器找。返回各邮箱命中的与没查成的。
-  Future<({List<MailSummary> mails, Object? error})> search(String text, {String? account}) async {
+  /// 让服务器找，[text] 可以为空，只按别的条件筛。每个文件夹至多 [limit] 封，新的在前。
+  ///
+  /// 返回各邮箱命中的、还有没有更早的没列出来，与没查成的原因。
+  Future<({List<MailSummary> mails, bool more, Object? error})> search(
+    String text, {
+    String? account,
+    bool unseen = false,
+    bool flagged = false,
+    bool toMe = false,
+    DateTime? since,
+    int limit = 50,
+  }) async {
     Object? failed;
+    var more = false;
     final found = await Future.wait([
       for (final a in _accounts)
         if (account == null || a.id == account)
           for (final role in const [MailRole.inbox, MailRole.sent])
             if (state.folder(a.id, role) case final folder?)
-              _own(a.id, (a, client) => client.browse(a, folder.path, limit: 50, text: text)).then((s) => s.mails, onError: (Object e) {
+              _own(
+                a.id,
+                (a, client) => client.browse(
+                  a,
+                  folder.path,
+                  limit: limit,
+                  flagged: flagged,
+                  unseen: unseen,
+                  to: toMe ? a.address : null,
+                  since: since,
+                  text: text.isEmpty ? null : text,
+                ),
+              ).then((s) {
+                more = more || s.more;
+                return s.mails;
+              }, onError: (Object e) {
                 if (e is! MailFailure) throw e;
                 failed = e;
                 return const <MailSummary>[];
               }),
     ]);
-    return (mails: [for (final part in found) ...part], error: failed);
+    return (mails: [for (final part in found) ...part], more: more, error: failed);
   }
 
   // -------------------------------------------------------------------------

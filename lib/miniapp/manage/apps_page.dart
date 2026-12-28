@@ -1,6 +1,8 @@
 /// 设置 › 迷你应用：装着的都有哪些，权限管理与使用记录从这里进。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +11,7 @@ import '../../design/tokens.dart';
 import '../../plugins/switches.dart';
 import '../../ui/settings/settings_widgets.dart';
 import '../apps.dart';
+import '../builder/build_screen.dart';
 import '../user_apps.dart';
 import 'app_page.dart';
 import 'manage_parts.dart';
@@ -45,7 +48,14 @@ class MiniAppsPage extends ConsumerWidget {
         ],
       ),
       if (allMiniApps.isEmpty)
-        const Padding(padding: EdgeInsets.only(top: Gap.xxl), child: RucMessage(text: '暂无迷你应用'))
+        Padding(
+          padding: const EdgeInsets.only(top: Gap.xxl),
+          child: RucMessage(
+            text: '暂无迷你应用',
+            actionLabel: '新建应用',
+            onAction: () => unawaited(BuildScreen.create(context, ref)),
+          ),
+        )
       else
         SettingsGroup(
           label: '已添加',

@@ -86,7 +86,12 @@ class RucTextButton extends StatelessWidget {
         overlayColor: style.color?.withValues(alpha: 0.10),
         shape: rucShape(Radii.inner),
       ),
-      child: Text(label, style: style),
+      child: RucSwitcher(
+        fast: true,
+        resize: true,
+        alignment: Alignment.center,
+        child: Text(label, key: ValueKey(label), style: style),
+      ),
     );
   }
 }
@@ -146,7 +151,10 @@ class RucStatusTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final tone = this.tone;
-    return Container(
+    // 状态变了（处理中变成已办结）：底色渐变过去，字交替，宽度跟着字走。
+    return AnimatedContainer(
+      duration: Motion.enter,
+      curve: Motion.enterCurve,
       padding: const EdgeInsets.symmetric(horizontal: Gap.s, vertical: 3),
       decoration: ShapeDecoration(
         color: tone == null
@@ -154,9 +162,14 @@ class RucStatusTag extends StatelessWidget {
             : Color.alphaBlend(tone.withValues(alpha: 0.14), c.surface),
         shape: rucShape(Radii.mark),
       ),
-      child: Text(
-        label,
-        style: context.type.badge.copyWith(color: tone ?? c.textSecondary),
+      child: RucSwitcher(
+        resize: true,
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          key: ValueKey((label, tone)),
+          style: context.type.badge.copyWith(color: tone ?? c.textSecondary),
+        ),
       ),
     );
   }
@@ -371,24 +384,30 @@ class RucFieldRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: wrap ? CrossAxisAlignment.start : CrossAxisAlignment.center,
           children: [
-            // 换行时栏目名也可能很长（办事大厅的栏目动辄十几个字），让它也能折行。
-            if (wrap)
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.4),
-                child: Text(label, style: t.rowTitle),
-              )
-            else
-              Text(label, style: t.rowTitle),
+            // 栏目名也可能很长（办事大厅的栏目动辄十几个字，窄屏又放大了字号），让它也能折行。
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * (wrap ? 0.4 : 0.55)),
+              child: Text(label, style: t.rowTitle),
+            ),
             const SizedBox(width: Gap.l),
+            // 选好回来，新的取值换掉旧的：交替淡入淡出，看得出是这一项变了。
             Expanded(
-              child: Text(
-                empty ? (placeholder ?? '') : value,
-                style: t.body.copyWith(
-                  color: empty ? c.textTertiary : c.textSecondary,
+              child: RucSwitcher(
+                alignment: Alignment.topRight,
+                resize: wrap,
+                child: SizedBox(
+                  key: ValueKey(empty ? null : value),
+                  width: double.infinity,
+                  child: Text(
+                    empty ? (placeholder ?? '') : value,
+                    style: t.body.copyWith(
+                      color: empty ? c.textTertiary : c.textSecondary,
+                    ),
+                    textAlign: TextAlign.right,
+                    maxLines: wrap ? null : 1,
+                    overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
+                  ),
                 ),
-                textAlign: TextAlign.right,
-                maxLines: wrap ? null : 1,
-                overflow: wrap ? TextOverflow.visible : TextOverflow.ellipsis,
               ),
             ),
             if (onTap != null) ...[
@@ -523,6 +542,7 @@ class RucChip extends StatelessWidget {
             // 胶囊上的字可能换（课程查询的学期胶囊显示所选学期）：新旧交替，不硬切。
             child: RucSwitcher(
               fast: true,
+              resize: true,
               alignment: Alignment.center,
               child: Text(
                 label,
@@ -802,9 +822,13 @@ class RucButton extends StatelessWidget {
     this.hug = false,
     this.danger = false,
     this.pill = false,
+    this.incomplete = false,
   });
 
   final String label;
+
+  /// 要填的还没填完：与按不了的一样淡下去，但仍能按，按了由 [onPressed] 说明还差什么。
+  final bool incomplete;
 
   /// 清空、删除这类，字用人大红。
   final bool danger;
@@ -830,70 +854,80 @@ class RucButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final bg = primary ? c.textPrimary : (muted ? c.surfaceMuted : c.surface);
-    final fg = primary ? c.surface : (danger ? c.brand : c.textPrimary);
     final enabled = onPressed != null && !busy;
 
     return AnimatedOpacity(
-      opacity: onPressed == null ? 0.4 : 1,
+      opacity: onPressed == null || (incomplete && !busy) ? 0.4 : 1,
       duration: Motion.press,
       curve: Motion.pressCurve,
       child: RucPressScale(
         scale: 0.97,
         enabled: enabled,
-        child: Material(
-          color: bg,
-          shape: pill ? const StadiumBorder() : rucShape(Radii.control),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),
-            onTap: enabled ? onPressed : null,
-            child: SizedBox(
-              height: actionHeight,
-              child: Center(
-                widthFactor: hug ? 1 : null,
-                // 字与转圈在原地交替淡入淡出，按钮的大小不变。
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : 0),
-                  child: RucSwitcher(
-                    fast: true,
-                    alignment: Alignment.center,
-                    child: busy
-                      ? RucSpinner(
-                          key: const ValueKey('busy'),
-                          size: 20,
-                          color: fg,
-                        )
-                      : Row(
-                          key: const ValueKey('idle'),
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (icon != null) ...[
-                              Icon(icon, size: 20, color: fg),
-                              const SizedBox(width: Gap.s + 2),
-                            ],
-                            Text(label,
-                                style: context.type.button.copyWith(color: fg)),
-                            if (detail case final detail?) ...[
-                              const SizedBox(width: Gap.s),
-                              Flexible(
-                                child: Text(detail,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
-                              ),
-                            ],
+        child: TweenAnimationBuilder<double>(
+          // 0 是次要，1 是主要：办完了从「提交」变成「已提交」这类，底色与字色一起过渡。
+          tween: Tween(end: primary ? 1 : 0),
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          builder: (context, on, _) => _face(
+            context,
+            bg: Color.lerp(muted ? c.surfaceMuted : c.surface, c.textPrimary, on)!,
+            fg: Color.lerp(danger ? c.brand : c.textPrimary, c.surface, on)!,
+            enabled: enabled,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _face(BuildContext context, {required Color bg, required Color fg, required bool enabled}) => Material(
+      color: bg,
+      shape: pill ? const StadiumBorder() : rucShape(Radii.control),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        highlightColor: fg.withValues(alpha: primary ? 0.16 : 0.08),
+        onTap: enabled ? onPressed : null,
+        child: SizedBox(
+          height: actionHeight,
+          child: Center(
+            widthFactor: hug ? 1 : null,
+            // 字与转圈在原地交替淡入淡出，按钮的大小不变。
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: hug ? Gap.l : Gap.s),
+              child: RucSwitcher(
+                fast: true,
+                alignment: Alignment.center,
+                child: busy
+                  ? RucSpinner(
+                      key: const ValueKey('busy'),
+                      size: 20,
+                      color: fg,
+                    )
+                  : FittedBox(
+                      // 按钮改口（「预约」变成「取消预约」）与换成转圈同样交替。
+                      key: ValueKey((label, icon)),
+                      // 窄屏又放大字号时排不下：整个缩小一点。省略了就看不出这个键做什么。
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (icon != null) ...[
+                            Icon(icon, size: 20, color: fg),
+                            const SizedBox(width: Gap.s + 2),
                           ],
-                        ),
-                  ),
-                ),
+                          Text(label, style: context.type.button.copyWith(color: fg)),
+                          if (detail case final detail?) ...[
+                            const SizedBox(width: Gap.s),
+                            Text(detail, style: context.type.figureS.copyWith(color: fg.withValues(alpha: 0.72))),
+                          ],
+                        ],
+                      ),
+                    ),
               ),
             ),
           ),
         ),
       ),
     );
-  }
 }
 
 /// 分页取的列表：已取到的一条条，末尾一个「加载更多」。
@@ -1191,6 +1225,8 @@ class RucGroupedItem extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: pageInset),
       child: Material(
         color: context.colors.surface,
+        // 前后加了、删了一行，这一行成了头一行或末一行：圆角与留白一起过渡。
+        animationDuration: Motion.of(context, Motion.enter),
         shape: RoundedSuperellipseBorder(
           borderRadius: BorderRadius.vertical(
             top: first ? r : Radius.zero,
@@ -1198,7 +1234,9 @@ class RucGroupedItem extends StatelessWidget {
           ),
         ),
         clipBehavior: Clip.antiAlias,
-        child: Padding(
+        child: AnimatedPadding(
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
           padding: EdgeInsets.only(top: first ? Gap.s : 0, bottom: last ? Gap.s : 0),
           child: child,
         ),
@@ -1207,9 +1245,51 @@ class RucGroupedItem extends StatelessWidget {
   }
 }
 
+/// 多选的勾选框：没选是一圈描边，选中填成深色、白勾从小长出来。待办、批量选择、清单都用它。
+///
+/// 只画样子；点击、触感与读屏由外面整行给。[square] 是小圆角方块，给「以后都允许」这类附带
+/// 的选项。
+class RucTick extends StatelessWidget {
+  const RucTick({super.key, required this.on, this.size = 22, this.square = false});
+
+  final bool on;
+  final double size;
+  final bool square;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final reduced = Motion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: on ? 1 : 0),
+      duration: Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, t, check) {
+        final side = BorderSide(color: Color.lerp(c.textTertiary, c.textPrimary, t)!, width: 1.6);
+        return Container(
+          width: size,
+          height: size,
+          decoration: ShapeDecoration(
+            color: c.textPrimary.withValues(alpha: t),
+            shape: square ? rucShape(Radii.mark).copyWith(side: side) : CircleBorder(side: side),
+          ),
+          child: t == 0
+              ? null
+              : Opacity(
+                  opacity: t,
+                  child: Transform.scale(scale: reduced ? 1 : 0.6 + 0.4 * t, child: check),
+                ),
+        );
+      },
+      child: Icon(Icons.check_rounded, size: size * 0.68, color: c.surface),
+    );
+  }
+}
+
 /// 分段控件：同一样东西的几种看法之间切换（制作页顶栏的「对话 / 预览」、迷你应用的
-/// Segmented）。胶囊里几段，选中的一段 `textPrimary` 底、背景色字。[dots] 给了就在对应那段
+/// Segmented）。胶囊里几段，选中的一段 `textPrimary` 底、背景色字，换一段时深色块滑过去。[dots] 给了就在对应那段
 /// 字的右上角挂一个红点（那一边有没看到的新东西）；[onSurface] 放在白色卡片里时用浅灰底。
+/// [expanded] 占满整行、几段等宽，用卡片的圆角：日期条、整页的两种看法。
 class RucSegmented extends StatelessWidget {
   const RucSegmented({
     super.key,
@@ -1218,6 +1298,7 @@ class RucSegmented extends StatelessWidget {
     required this.onChanged,
     this.dots,
     this.onSurface = false,
+    this.expanded = false,
   });
 
   final List<String> labels;
@@ -1225,48 +1306,95 @@ class RucSegmented extends StatelessWidget {
   final ValueChanged<int> onChanged;
   final List<bool>? dots;
   final bool onSurface;
+  final bool expanded;
+
+  /// 一段左右的留白。
+  static const _inset = Gap.l;
+
+  /// 深色块离外框多远。
+  double get _gap => expanded ? Gap.xs : 3;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => expanded
+      ? LayoutBuilder(
+          builder: (context, box) =>
+              _bar(context, List.filled(labels.length, (box.maxWidth - 2 * _gap) / labels.length)),
+        )
+      : _bar(context, _natural(context));
+
+  /// 每段按自己的字宽。深色块要知道从哪滑到哪，所以先量。
+  List<double> _natural(BuildContext context) {
+    final t = context.type;
+    final scaler = MediaQuery.textScalerOf(context);
+    final base = DefaultTextStyle.of(context).style;
+    return [
+      for (final label in labels)
+        () {
+          final p = TextPainter(
+            text: TextSpan(text: label, style: base.merge(t.button)),
+            textDirection: Directionality.of(context),
+            textScaler: scaler,
+            maxLines: 1,
+          )..layout();
+          final w = p.width.ceilToDouble() + 2 * _inset;
+          p.dispose();
+          return w;
+        }(),
+    ];
+  }
+
+  Widget _bar(BuildContext context, List<double> widths) {
     final c = context.colors;
     final t = context.type;
-    Widget segment(int i) {
-      final on = selected == i;
+    final track = onSurface ? c.surfaceMuted : c.surface;
+    final starts = [0.0];
+    for (final w in widths) {
+      starts.add(starts.last + w);
+    }
+
+    Widget segment(int i, double on) {
       final dot = dots != null && i < dots!.length && dots![i];
       return Semantics(
-        selected: on,
+        selected: selected == i,
         button: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () {
-            if (!on) HapticFeedback.selectionClick();
+            if (selected != i) HapticFeedback.selectionClick();
             onChanged(i);
           },
-          child: AnimatedContainer(
-            duration: Motion.of(context, Motion.press),
-            height: 36,
-            padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-            decoration: ShapeDecoration(color: on ? c.textPrimary : Colors.transparent, shape: const StadiumBorder()),
-            alignment: Alignment.center,
-            // 红点挂在字的右上角、不占位置，字才居中。
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Text(labels[i], style: t.button.copyWith(color: on ? c.surface : c.textPrimary)),
-                Positioned(
-                  top: 0,
-                  right: -(6 + Gap.xs),
-                  child: AnimatedOpacity(
-                    opacity: dot ? 1 : 0,
-                    duration: Motion.of(context, Motion.press),
-                    child: Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+          child: Container(
+            width: widths[i],
+            constraints: BoxConstraints(minHeight: expanded ? 44 : 36),
+            padding: EdgeInsets.symmetric(horizontal: expanded ? Gap.xs : 0),
+            child: Center(
+              // 不给就会撑满父级的高（顶栏里那一行）。
+              heightFactor: 1,
+              // 红点挂在字的右上角、不占位置，字才居中。
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Text(labels[i],
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.button.copyWith(color: Color.lerp(c.textPrimary, c.surface, on))),
+                  Positioned(
+                    top: 0,
+                    right: -(6 + Gap.xs),
+                    child: AnimatedOpacity(
+                      opacity: dot ? 1 : 0,
+                      duration: Motion.press,
+                      curve: Motion.pressCurve,
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1274,9 +1402,44 @@ class RucSegmented extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: ShapeDecoration(color: onSurface ? c.surfaceMuted : c.surface, shape: const StadiumBorder()),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [for (var i = 0; i < labels.length; i++) segment(i)]),
+      padding: EdgeInsets.all(_gap),
+      decoration: ShapeDecoration(
+        color: track,
+        shape: expanded ? rucShape(Radii.card) : const StadiumBorder(),
+      ),
+      // 深色块从原来那段滑到新的一段，经过的字跟着变色。滑到一半又点了别的，从半路接着走。
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: selected.toDouble()),
+        duration: Motion.of(context, Motion.enter),
+        curve: Motion.enterCurve,
+        builder: (context, at, _) {
+          final from = at.floor().clamp(0, labels.length - 1);
+          final to = at.ceil().clamp(0, labels.length - 1);
+          final f = at - at.floor();
+          return Stack(
+            children: [
+              PositionedDirectional(
+                start: starts[from] + (starts[to] - starts[from]) * f,
+                top: 0,
+                bottom: 0,
+                width: widths[from] + (widths[to] - widths[from]) * f,
+                child: DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: c.textPrimary,
+                    shape: expanded ? rucShape(Radii.concentric(Radii.card, _gap)) : const StadiumBorder(),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var i = 0; i < labels.length; i++) segment(i, (1 - (at - i).abs()).clamp(0.0, 1.0)),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }

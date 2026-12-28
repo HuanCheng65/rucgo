@@ -33,9 +33,15 @@ const _alumni = Identity(
   orgCode: '101700', orgName: '信息学院');
 
 class _Portal implements PortalRepository {
+  _Portal({this.guest = false});
+
+  /// 从没登录过。
+  final bool guest;
+
   @override
-  Future<Account> account() async =>
-      const Account(identities: [_student, _alumni], currentCode: '2026000000');
+  Future<Account> account() async => guest
+      ? throw SessionExpired(portalSystem, portalSystem.probe, portalSystem.probe)
+      : const Account(identities: [_student, _alumni], currentCode: '2026000000');
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -76,7 +82,7 @@ class _Switch implements IdentitySwitch {
 
 void main() {
   Future<void> show(WidgetTester tester, _Switch switcher, void Function() onBuild,
-      {SessionManager? sessions}) async {
+      {SessionManager? sessions, bool guest = false, Widget home = const AccountPage()}) async {
     tester.view.physicalSize = const Size(390 * 3, 844 * 3);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -94,7 +100,7 @@ void main() {
       taskStoreProvider.overrideWithValue(MemoryTaskStore()),
       authSettingsProvider.overrideWith(FixedAuthSettings.new),
       checkModelFactoryProvider.overrideWithValue((_) => const NoCheckModel()),
-            portalRepositoryProvider.overrideWithValue(_Portal()),
+            portalRepositoryProvider.overrideWithValue(_Portal(guest: guest)),
             sessionManagerProvider.overrideWithValue(sessions ?? _Sessions()),
             identitySwitchProvider.overrideWithValue(switcher),
           ],
@@ -103,7 +109,7 @@ void main() {
             supportedLocales: L10n.supportedLocales,
             locale: const Locale('zh'),
             theme: rucTheme(Brightness.light),
-            home: const AccountPage(),
+            home: home,
           ),
         );
       },
@@ -161,5 +167,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(switcher.signedOut, 1);
     expect(builds, 2);
+  });
+
+  testWidgets('没登录：账号卡写「未登录」与「登录」；账号页没有身份与退出登录', (tester) async {
+    await show(tester, _Switch(), () {}, guest: true, home: const Scaffold(body: AccountCard()));
+    expect(find.text('未登录'), findsOneWidget);
+    expect(find.text('登录'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await show(tester, _Switch(), () {}, guest: true);
+    expect(find.text('身份'), findsNothing);
+    expect(find.text('退出登录'), findsNothing);
+    expect(find.text('登录'), findsWidgets);
   });
 }

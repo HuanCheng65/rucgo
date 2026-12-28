@@ -21,6 +21,11 @@ import 'authorization.dart';
 import 'hall_history.dart';
 import 'tool.dart';
 
+/// 证件号、银行账号这类栏填了以后给模型看的取值，不能再填回去。还在填的那张表上给的带编号，
+/// 见 [HallFilling.toldOf]。
+const privateFilled = '已填（内容不提供）';
+const _placeholderStart = '已填（内容不提供';
+
 /// 助手能填的栏。附件由用户在卡片上选文件（见 [HallFillAttachment]）；图片栏只在
 /// 支付类事项里出现，交给填写页。
 const assistantFillable = {
@@ -162,12 +167,15 @@ class AttachmentTooLarge extends AttachmentRefusal {
 /// 一份申请到了哪一步。先后有序：[HallFillings.open] 只认提交完成以前的。
 enum HallFillState { filling, submitting, submitted, revoking, revoked }
 
-/// 分步骤事项里已经走过的一步：步骤名，加上这一步选了什么（栏目名 → 取值）。
+/// 分步骤事项里已经走过的一步：步骤名，加上这一步选了什么（栏目名 → 取值）。[HallFillStep.told]
+/// 是给模型看的，证件号这类不写出来。
 class HallFillStep {
   const HallFillStep({required this.name, required this.choices});
 
   final String name;
-  final List<({String label, String value})> choices;
+  final List<({String label, String value, bool private})> choices;
+
+  Map<String, String> get told => {for (final c in choices) c.label: c.private ? privateFilled : c.value};
 }
 
 /// 推进一步的结果。
@@ -577,7 +585,43 @@ class HallFilling extends CardAction {
         for (final r in (_draft.valueOf(t.form, t.repeat.key) as List?) ?? const []) (r as Map).cast<String, Object?>(),
       ];
 
-  /// 一行里一格给模型看的取值；空着为 null。勾上的勾写成「是」，界面另有说法。
+  /// 给模型的占位文字 → 真的内容。
+  final _placeholders = <String, String>{};
+
+  String _placeholderFor(String text) {
+    for (final MapEntry(:key, :value) in _placeholders.entries) {
+      if (value == text) return key;
+    }
+    final placeholder = '$_placeholderStart，编号 ${_placeholders.length + 1}）';
+    _placeholders[placeholder] = text;
+    return placeholder;
+  }
+
+  /// 模型原样传回的占位文字换成真的内容：改重复表要把整表各行重写一遍，没改的号码靠它留住。
+  /// 只能填回证件号、银行账号这类栏，填进别的栏就等于把内容给了模型。
+  Object? _unmask(HallFormField field, String name, Object? raw) {
+    if (raw is List && raw.length == 1) return _unmask(field, name, raw.single);
+    if (raw is! String || !raw.trim().startsWith(_placeholderStart)) return raw;
+    final text = _placeholders[raw.trim()];
+    if (text == null) throw ToolArgumentError('$name的占位文字对不上，要保留原来的内容就把占位文字原样传回');
+    if (!isPrivateField(field)) throw ToolArgumentError('$name不是证件号、银行账号这类栏，不能填占位文字');
+    return text;
+  }
+
+  /// [textOf] 给模型看的样子：证件号、银行账号这类只给占位文字。模型服务是外部的，而号码在
+  /// 卡片上看得到、由 App 直接填进表里，模型用不着。
+  String? toldOf(HallFillField f) => switch (textOf(f)) {
+        final String text => isPrivateField(f.field) ? _placeholderFor(text) : text,
+        null => null,
+      };
+
+  /// [cellText] 给模型看的样子，见 [toldOf]。
+  String? cellTold(HallFormField column, Map<String, Object?> row) => switch (cellText(column, row)) {
+        final String text => isPrivateField(column) ? _placeholderFor(text) : text,
+        null => null,
+      };
+
+  /// 一行里一格的取值；空着为 null。勾上的勾写成「是」，界面另有说法。
   String? cellText(HallFormField column, Map<String, Object?> row) {
     if (isTick(column)) return switch (row[column.key]) { final List l when l.isNotEmpty => '是', _ => null };
     try {
@@ -695,6 +739,23 @@ class HallFilling extends CardAction {
     await _settle();
     notifyListeners();
   }
+
+  /// 选填的这一栏能不能清空。单个对象的单选、日期、人员在网页上也清不掉，不算。
+  static bool clearable(HallFillField f) =>
+      !f.required &&
+      switch (f.field.kind) {
+        FieldKind.text || FieldKind.multiline || FieldKind.number || FieldKind.user || FieldKind.checkbox => true,
+        FieldKind.select => f.field.listValued,
+        _ => false,
+      };
+
+  /// 清空一栏，见 [clearable]。
+  Future<void> clear(HallFillField f) => setRaw(
+      f,
+      switch (f.field.kind) {
+        FieldKind.checkbox || FieldKind.select => const <Object?>[],
+        _ => '',
+      });
 
   // ---- 卡片上逐行改重复表 ----
   //
@@ -850,9 +911,12 @@ class HallFilling extends CardAction {
   /// 以前交过的一行叫什么：第一个填了的可写列（多半是姓名）。
   String pastRowName(HallFillTable t, PastRow p) => _nameOf(t, p.cells)!;
 
-  String? _nameOf(HallFillTable t, Map<String, String> cells) => [
+  /// 同上，给模型看的：跳过证件号这类列。
+  String pastRowTold(HallFillTable t, PastRow p) => _nameOf(t, p.cells, private: false) ?? privateFilled;
+
+  String? _nameOf(HallFillTable t, Map<String, String> cells, {bool private = true}) => [
         for (final c in t.repeat.columns)
-          if (t.writable(c) && c.key != t.repeat.numberColumn)
+          if (t.writable(c) && c.key != t.repeat.numberColumn && (private || !isPrivateField(c)))
             if (cells[c.label ?? c.key] case final String text) text,
       ].firstOrNull;
 
@@ -1034,9 +1098,10 @@ class HallFilling extends CardAction {
   Future<List<Map<String, dynamic>>> searchPeople(HallFillField f, String keyword) =>
       _data.hallSearchPeople(launch, f.form, f.field.key, keyword);
 
-  Future<Object?> _valueFor(HallFillField f, Object? raw, {String? label}) async {
+  Future<Object?> _valueFor(HallFillField f, Object? given, {String? label}) async {
     final field = f.field;
     final name = label ?? '「${f.label}」';
+    final raw = _unmask(field, name, given);
     List<String> texts() => switch (raw) {
           final String s => [s.trim()],
           final List l when l.every((e) => e is String) => [for (final e in l) (e as String).trim()],
@@ -1061,7 +1126,10 @@ class HallFilling extends CardAction {
         return one();
       case FieldKind.number:
         final text = one();
-        if (num.tryParse(text) == null) throw ToolArgumentError('$name要填数字，收到的是「$text」');
+        if (num.tryParse(text) == null) {
+          // 沿用上次时，这个值模型没见过：证件号这类不能从报错里漏出去。
+          throw ToolArgumentError('$name要填数字${isPrivateField(field) ? '' : '，收到的是「$text」'}');
+        }
         return text;
       case FieldKind.radio || FieldKind.select || FieldKind.checkbox:
         final options = optionsOf(f);
@@ -1370,7 +1438,7 @@ class HallFilling extends CardAction {
       final record = HallFillStep(name: stepName!, choices: [
         for (final f in fields)
           if (f.editable)
-            if (textOf(f) case final String value) (label: f.label, value: value),
+            if (textOf(f) case final String value) (label: f.label, value: value, private: isPrivateField(f.field)),
       ]);
       final outcome = await _data.hallSubmit(launch, await _draft.payload());
       if (outcome == HallSubmitOutcome.done) {
@@ -1387,7 +1455,7 @@ class HallFilling extends CardAction {
       try {
         await _enter(next);
       } on ToolUnavailable catch (e) {
-        throw ToolUnavailable('「${record.name}」已交上（${[for (final c in record.choices) '${c.label}：${c.value}'].join('；')}），'
+        throw ToolUnavailable('「${record.name}」已交上（${[for (final MapEntry(:key, :value) in record.told.entries) '$key：$value'].join('；')}），'
             '服务端已到「${next.stepNames[next.step]}」这一步，但这一步助手代填不了：${e.message}');
       }
       return HallAdvance.advanced;

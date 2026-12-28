@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -38,6 +41,29 @@ class _LocationPageState extends ConsumerState<LocationPage> {
     super.dispose();
   }
 
+  /// 开了「步行时间」却没有权限：顶上说明去哪里开。只在用户刚想打开时、或早先开着而权限
+  /// 后来被收走时出现。
+  bool _wantsWalk = false;
+
+  Future<void> _walk(bool on) async {
+    final notifier = ref.read(locationSettingsProvider.notifier);
+    if (!on) {
+      setState(() => _wantsWalk = false);
+      return notifier.setWalkInNow(false);
+    }
+    // 还没问过权限：就在这里问，不等到「此刻」里悄悄取不到。
+    var access = await ref.read(locationAccessProvider.future);
+    if (access == LocationAccess.notAsked) {
+      await _permission(access);
+      access = await ref.read(locationAccessProvider.future);
+    }
+    if (!mounted) return;
+    final allowed = access == LocationAccess.whileInUse || access == LocationAccess.coarse;
+    setState(() => _wantsWalk = !allowed);
+    // 没有权限就不存成开着：开着却什么都不显示。
+    if (allowed) await notifier.setWalkInNow(true);
+  }
+
   Future<void> _permission(LocationAccess? access) async {
     if (access == LocationAccess.notAsked) {
       await ref.read(preferencesProvider).setBool(LocationKeys.asked, true);
@@ -53,6 +79,12 @@ class _LocationPageState extends ConsumerState<LocationPage> {
     final l10n = L10n.of(context);
     final access = ref.watch(locationAccessProvider).value;
     final prefs = ref.watch(locationSettingsProvider);
+    // 去系统设置里允许了再回来：刚才想打开的接着打开。
+    ref.listen(locationAccessProvider, (_, now) {
+      if (_wantsWalk && (now.value == LocationAccess.whileInUse || now.value == LocationAccess.coarse)) {
+        unawaited(_walk(true));
+      }
+    });
     final notifier = ref.read(locationSettingsProvider.notifier);
     // 宿舍那一项要等电费绑定取到；没取到先列存下的其余几项。
     final places = ref.watch(resolvedPlacesProvider).value ??
@@ -65,6 +97,16 @@ class _LocationPageState extends ConsumerState<LocationPage> {
         title: l10n.locationTitle,
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
+          RucExpand(
+            open: access == LocationAccess.denied && (_wantsWalk || prefs.walkInNow),
+            builder: (_) => SettingsBanner(
+              icon: Icons.location_off_rounded,
+              title: l10n.locationOffTitle,
+              body: l10n.locationOffBody,
+              actionLabel: l10n.locationOpenSettings,
+              onAction: Geolocator.openAppSettings,
+            ),
+          ),
           SettingsGroup(
             first: true,
             children: [
@@ -87,15 +129,17 @@ class _LocationPageState extends ConsumerState<LocationPage> {
             children: [
               for (final place in places)
                 SettingsCategoryRow(
+                  key: ValueKey(place.id),
                   icon: placeBadge(context, place),
                   title: place.label,
                   value: placeSummary(place),
-                  onTap: () => push(SavedPlacePage(initial: place, dormRoom: place.isDorm ? dormRoom : null)),
+                  onTap: () => unawaited(SavedPlacePage.open(context, initial: place, dormRoom: place.isDorm ? dormRoom : null)),
                 ),
               SettingsCategoryRow(
+                key: const ValueKey(#add),
                 icon: SettingsCategoryIcon(color: context.colors.surfaceMuted, child: Icon(Icons.add_rounded, size: 20, color: context.colors.textPrimary)),
                 title: l10n.savedPlaceAdd,
-                onTap: () => push(const SavedPlacePage()),
+                onTap: () => unawaited(SavedPlacePage.open(context)),
               ),
             ],
           ),
@@ -126,11 +170,7 @@ class _LocationPageState extends ConsumerState<LocationPage> {
               SettingsSwitchTile(
                 title: l10n.locationWalkInNow,
                 value: prefs.walkInNow,
-                onChanged: (on) async {
-                  // 打开时还没问过权限：就在这里问，不等到「此刻」里悄悄取不到。
-                  if (on && access == LocationAccess.notAsked) await _permission(access);
-                  await notifier.setWalkInNow(on);
-                },
+                onChanged: (on) => unawaited(_walk(on)),
               ),
             ],
           ),

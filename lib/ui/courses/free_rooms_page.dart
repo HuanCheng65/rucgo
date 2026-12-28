@@ -10,6 +10,7 @@ import '../../l10n/l10n.dart';
 import '../../plugins/details.dart';
 import '../../plugins/ui.dart';
 import '../../state/academic.dart';
+import '../../state/today_settings.dart';
 import '../../systems/undergraduate/free_rooms.dart';
 import '../async_view.dart';
 
@@ -35,8 +36,11 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
 
   /// 两排标签里选中的那一个。默认值定下后把它滚进视野：默认的大节常在右边，
   /// 不滚过去看起来就像什么都没选。
-  final _selectedDay = GlobalKey();
-  final _selectedPeriod = GlobalKey();
+  ///
+  /// 每个标签各有各的 key，不把一个 key 在标签之间挪：挪过去的是原来那个标签的状态，选中
+  /// 的深色就不会淡过去。
+  final _dayKeys = <DateTime, GlobalKey>{};
+  final _periodKeys = <int, GlobalKey>{};
 
   /// 今天起最多列七天，且不出这学期。
   static List<DateTime> _days(RoomTerm term, DateTime now) {
@@ -71,8 +75,8 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
       _period = term.periods.length - 1;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      for (final key in [_selectedDay, _selectedPeriod]) {
-        if (key.currentContext case final context?) {
+      for (final key in [_dayKeys[_day], _periodKeys[_period]]) {
+        if (key?.currentContext case final context?) {
           Scrollable.ensureVisible(context, alignment: 0.5);
         }
       }
@@ -88,9 +92,16 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
       body: RucPage(
         title: l10n.freeRoomsTitle,
         onRefresh: () async {
-          if (_day case final day?) {
-            ref.invalidate(vacanciesProvider((day, _period!)));
-          }
+          final (day, period) = (_day, _period);
+          if (day == null || period == null) return;
+          final rooms = [for (final b in _open) freeRoomsProvider((day, period, b))];
+          ref.invalidate(vacanciesProvider((day, period)));
+          rooms.forEach(ref.invalidate);
+          await Future.wait([
+            ref.read(vacanciesProvider((day, period)).future).then((_) {}, onError: (Object _) {}),
+            // 展开着的楼，教室清单也是新的才算刷新过。
+            for (final p in rooms) ref.read(p.future).then((_) {}, onError: (Object _) {}),
+          ]);
         },
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
@@ -109,7 +120,7 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
                   _chips([
                     for (final day in days)
                       RucChip(
-                        key: day == _day ? _selectedDay : null,
+                        key: _dayKeys[day] ??= GlobalKey(),
                         label: _dayLabel(l10n, day),
                         selected: day == _day,
                         onPressed: () => setState(() {
@@ -122,7 +133,7 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
                   _chips([
                     for (final (i, period) in term.periods.indexed)
                       RucChip(
-                        key: i == _period ? _selectedPeriod : null,
+                        key: _periodKeys[i] ??= GlobalKey(),
                         label: l10n.freeRoomsPeriod(
                             _clock(period.from), _clock(period.to)),
                         selected: i == _period,
@@ -187,7 +198,7 @@ class _FreeRoomsPageState extends ConsumerState<FreeRoomsPage> {
 }
 
 /// 各楼的空闲数，按校区分组；点一栋楼在原地展开它的空教室。
-class _Buildings extends ConsumerWidget {
+class _Buildings extends ConsumerStatefulWidget {
   const _Buildings({
     required this.day,
     required this.period,
@@ -201,47 +212,93 @@ class _Buildings extends ConsumerWidget {
   final ValueChanged<BuildingVacancy> onToggle;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = L10n.of(context);
-    final t = context.type;
-    final key = (day, period);
-    return RucAsync(
-      value: ref.watch(vacanciesProvider(key)),
-      onRetry: () => ref.invalidate(vacanciesProvider(key)),
-      data: (buildings) {
-        if (buildings.every((b) => b.free == 0)) {
-          return RucMessage(text: l10n.freeRoomsNone);
-        }
-        // 校区按出现的先后排：接口已按空闲数排好，空得多的校区自然在前。
-        final campuses = <String, List<BuildingVacancy>>{};
-        for (final b in buildings) {
-          (campuses[b.campus] ??= []).add(b);
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final MapEntry(key: campus, value: list) in campuses.entries) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
-                child: Text(campus, style: t.label),
-              ),
-              for (final (i, b) in list.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == list.length - 1,
-                  child: _BuildingRow(
-                    building: b,
-                    day: day,
-                    period: period,
-                    open: open.contains(b),
-                    onTap: b.free == 0 ? null : () => onToggle(b),
+  ConsumerState<_Buildings> createState() => _BuildingsState();
+}
+
+class _BuildingsState extends ConsumerState<_Buildings> {
+  /// 最近一次画出来的是哪天哪节、各楼怎样。
+  ((DateTime, int), List<BuildingVacancy>)? _shown;
+
+  @override
+  Widget build(BuildContext context) {
+    final key = (widget.day, widget.period);
+    final value = ref.watch(vacanciesProvider(key));
+    if (value.showsValue) {
+      _shown = (key, value.requireValue);
+    } else if (!value.isLoading) {
+      _shown = null;
+    }
+    // 换了日子、节次，新的还没到：旧的淡下去垫着，到了以后各楼的条从那里走到新的长度。
+    final waiting = !value.showsValue && _shown != null;
+    return Stack(
+      children: [
+        IgnorePointer(
+          ignoring: waiting,
+          child: ExcludeSemantics(
+            excluding: waiting,
+            child: AnimatedOpacity(
+              opacity: waiting ? 0.3 : 1,
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
+              child: RucAsync(
+                value: _shown == null ? value : AsyncData(_shown!.$2),
+                onRetry: () => ref.invalidate(vacanciesProvider(key)),
+                // 各楼按空闲数排，次序变了就整块交替：条子对不上原来那栋楼。
+                data: (buildings) => RucSwitcher(
+                  child: KeyedSubtree(
+                    key: ValueKey(
+                        buildings.every((b) => b.free == 0) ? '' : [for (final b in buildings) b.id].join('\n')),
+                    child: _list(context, _shown?.$1 ?? key, buildings),
                   ),
                 ),
-            ],
-          ],
-        );
-      },
+              ),
+            ),
+          ),
+        ),
+        if (waiting) Positioned(top: 0, left: 0, right: 0, child: RucMessage.loading()),
+      ],
+    );
+  }
+
+  Widget _list(BuildContext context, (DateTime, int) at, List<BuildingVacancy> buildings) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    final (day, period) = at;
+    if (buildings.every((b) => b.free == 0)) {
+      return RucMessage(text: l10n.freeRoomsNone);
+    }
+    // 自己所在的校区排最前（没有也不列空组），其余按出现的先后：接口已按空闲数排好，
+    // 空得多的校区自然在前。
+    final mine = ref.watch(todaySettingsProvider).campus.query;
+    final campuses = <String, List<BuildingVacancy>>{
+      if (buildings.any((b) => b.campus == mine)) mine: [],
+    };
+    for (final b in buildings) {
+      (campuses[b.campus] ??= []).add(b);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final MapEntry(key: campus, value: list) in campuses.entries) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                pageInset + Gap.xs, Gap.xl, pageInset, Gap.s),
+            child: Text(campus, style: t.label),
+          ),
+          for (final (i, b) in list.indexed)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == list.length - 1,
+              child: _BuildingRow(
+                building: b,
+                day: day,
+                period: period,
+                open: widget.open.contains(b),
+                onTap: b.free == 0 ? null : () => widget.onToggle(b),
+              ),
+            ),
+        ],
+      ],
     );
   }
 }
@@ -313,10 +370,15 @@ class _BuildingRow extends ConsumerWidget {
                 // 定宽右对齐：各行的条才一样长，长短可比。
                 SizedBox(
                   width: 84,
-                  child: Text(
-                      l10n.freeRoomsCount(building.free, building.total),
-                      textAlign: TextAlign.right,
-                      style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  child: RucSwitcher(
+                    fast: true,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                        l10n.freeRoomsCount(building.free, building.total),
+                        key: ValueKey((building.free, building.total)),
+                        textAlign: TextAlign.right,
+                        style: t.rowMeta.copyWith(color: c.textSecondary)),
+                  ),
                 ),
                 if (onTap != null)
                   AnimatedRotation(
@@ -334,10 +396,8 @@ class _BuildingRow extends ConsumerWidget {
           ),
           ),
         ),
-        RucExpand(
-          open: open,
-          builder: (context) => _Rooms(building: data),
-        ),
+        // 收起的途中画的是收起之前那一份：换了日子时不为正在收走的楼去取新的一天。
+        RucMaybe(child: open ? _Rooms(building: data) : null),
       ],
     );
   }

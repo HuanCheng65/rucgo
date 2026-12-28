@@ -247,19 +247,20 @@ final builtinSettings = [
     icon: _icon((c) => c.settings.today, Icons.today_rounded),
     title: (l10n) => l10n.settingsToday,
     open: _push(TodaySettingsPage.new),
-    rows: (l10n, _) {
+    rows: (l10n, watch) {
       final today = [l10n.settingsToday];
+      final nowOn = watch(todaySettingsProvider.select((s) => s.nowOn));
       return [
         ..._page(today, TodaySettingsPage.new, [
           l10n.todaySetNow,
-          l10n.todaySetNowContent,
+          if (nowOn) l10n.todaySetNowContent,
           l10n.todaySetSuggestContent,
           l10n.todaySetCampus,
           l10n.todaySetShowScores,
           l10n.todaySetHabit,
           l10n.todaySetClearUsage,
         ]),
-        ..._page([...today, l10n.todaySetNowContent], NowKindsPage.new, [
+        if (nowOn) ..._page([...today, l10n.todaySetNowContent], NowKindsPage.new, [
           for (final k in NowKind.values) nowKindName(l10n, k),
         ]),
         ..._page([...today, l10n.todaySetSuggestContent], SuggestionLevelsPage.new, [
@@ -435,6 +436,8 @@ final builtinSettings = [
     title: (l10n) => l10n.assistantSettingsModel,
     value: (l10n, watch) => switch (watch(assistantConfigProvider).value) {
       null => null,
+      // 没填 Key 时用不了，不能写着一个模型名。
+      final config when !config.llm.complete => l10n.assistantModelNotSet,
       final config => assistantModelSummary(l10n, config),
     },
     open: ModelSettingsPage.open,

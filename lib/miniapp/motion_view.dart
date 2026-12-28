@@ -17,6 +17,7 @@ import 'tree.dart';
 Color? miniMotionColor(RucColors c, Object? v) => switch (v) {
   final String name => miniColor(c, name),
   ToneMix(:final a, :final b, :final t) => Color.lerp(miniColor(c, a), miniColor(c, b), t),
+  final Color color => color,
   _ => null,
 };
 
@@ -153,6 +154,9 @@ class _MiniMotionState extends State<MiniMotion> with _Watching {
   Object? _bgFrom, _bg;
   bool _started = false;
 
+  /// 裁过一次以后一直留着那一层：圆角动到 0 时拆掉它，里面的东西会整个重建。
+  bool _clipped = false;
+
   @override
   MiniMotions get motions => widget.motions;
 
@@ -214,7 +218,8 @@ class _MiniMotionState extends State<MiniMotion> with _Watching {
     if (MotionExpr.parse(bg, motions) case final e?) {
       _exprs['bg'] = e;
     } else if (!identical(bg, _bg) && bg != _bg) {
-      _bgFrom = _bg;
+      // 过渡到一半又变了：从此刻的颜色接着走。
+      _bgFrom = _tint.value < 1 ? _tinted(context.colors) : _bg;
       _bg = bg;
       _tint.value = 0;
       drive.add((_tint, 1));
@@ -241,16 +246,19 @@ class _MiniMotionState extends State<MiniMotion> with _Watching {
     return _own[name]?.value ?? _rest[name];
   }
 
+  /// 底色过渡到此刻的颜色。
+  Color? _tinted(RucColors c) => Color.lerp(
+        miniMotionColor(c, _bgFrom) ?? miniMotionColor(c, _bg)?.withValues(alpha: 0),
+        miniMotionColor(c, _bg) ?? miniMotionColor(c, _bgFrom)?.withValues(alpha: 0),
+        _tint.value.clamp(0, 1),
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
     final color = switch (_exprs['bg']) {
       final e? => miniMotionColor(c, motions.valueOf(e)),
-      null when _tint.value < 1 => Color.lerp(
-        miniMotionColor(c, _bgFrom) ?? miniMotionColor(c, _bg)?.withValues(alpha: 0),
-        miniMotionColor(c, _bg) ?? miniMotionColor(c, _bgFrom)?.withValues(alpha: 0),
-        _tint.value.clamp(0, 1),
-      ),
+      null when _tint.value < 1 => _tinted(c),
       null => miniMotionColor(c, _bg),
     };
     final opacity = _v('opacity')!.clamp(0.0, 1.0);
@@ -272,7 +280,7 @@ class _MiniMotionState extends State<MiniMotion> with _Watching {
         ),
       );
     }
-    if (color != null || radius > 0 || width != null || height != null) {
+    if (_clipped |= color != null || radius > 0 || width != null || height != null) {
       w = ClipRSuperellipse(
         borderRadius: BorderRadius.circular(radius),
         child: ColoredBox(color: color ?? const Color(0x00000000), child: w),
@@ -432,6 +440,12 @@ class _MiniHandGestureState extends State<MiniHandGesture> {
     _scale0 = _m.cellOf(_pinch?['scale'])?.value ?? 1;
     _turn0 = _m.cellOf(_pinch?['rotate'])?.value ?? 0;
     _pinched = d.pointerCount > 1;
+    // 捏过头正在弹回的，手指一放上来就接住。
+    if (_pinched) {
+      for (final k in ['scale', 'rotate']) {
+        if (_m.cellOf(_pinch?[k]) case final cell?) _m.stop(cell);
+      }
+    }
     if (_drag != null) _start();
   }
 

@@ -208,9 +208,15 @@ class MiniCanvas extends StatefulWidget {
   State<MiniCanvas> createState() => _MiniCanvasState();
 }
 
-class _MiniCanvasState extends State<MiniCanvas> {
+class _MiniCanvasState extends State<MiniCanvas> with TickerProviderStateMixin {
   double? _reported;
+
+  /// 按着的（松开后正在恢复的）那个图形，与按下去多深。
   int? _pressed;
+  late final _press = AnimationController(vsync: this, duration: Motion.press);
+
+  /// 等来的图片各自淡入。现成的不在里面。
+  final _arrive = <String, AnimationController>{};
   final _images = <String, ui.Image>{};
   final _loading = <String, (ImageStream, ImageStreamListener)>{};
   final _finding = <String>{};
@@ -223,7 +229,17 @@ class _MiniCanvasState extends State<MiniCanvas> {
     for (final image in _images.values) {
       image.dispose();
     }
+    for (final a in _arrive.values) {
+      a.dispose();
+    }
+    _press.dispose();
     super.dispose();
+  }
+
+  void _down(int? i) {
+    if (i == null) return;
+    setState(() => _pressed = i);
+    _press.forward();
   }
 
   void _report(double width) {
@@ -262,6 +278,7 @@ class _MiniCanvasState extends State<MiniCanvas> {
 
   void _resolve(String src, ImageProvider provider) {
     final stream = provider.resolve(createLocalImageConfiguration(context));
+    var waited = false;
     late final ImageStreamListener listener;
     listener = ImageStreamListener((info, _) {
       stream.removeListener(listener);
@@ -270,6 +287,7 @@ class _MiniCanvasState extends State<MiniCanvas> {
         info.dispose();
         return;
       }
+      if (waited) _arrive[src] = AnimationController(vsync: this, duration: Motion.enter)..forward();
       setState(() => _images[src] = info.image.clone());
       info.dispose();
     }, onError: (_, _) {
@@ -277,6 +295,7 @@ class _MiniCanvasState extends State<MiniCanvas> {
     });
     _loading[src] = (stream, listener);
     stream.addListener(listener);
+    waited = true;
   }
 
   @override
@@ -299,7 +318,7 @@ class _MiniCanvasState extends State<MiniCanvas> {
       _report(constraints.maxWidth.roundToDouble());
       Widget paint = CustomPaint(
         size: Size(constraints.maxWidth.isFinite ? constraints.maxWidth : 0, height),
-        painter: _CanvasPainter(shapes, _images, _pressed),
+        painter: _CanvasPainter(shapes, _images, _arrive, _pressed, _press),
       );
       if (widget.n.str('label') case final label?) {
         paint = Semantics(label: label, image: true, child: paint);
@@ -314,11 +333,11 @@ class _MiniCanvasState extends State<MiniCanvas> {
 
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: (d) => setState(() => _pressed = hit(d.localPosition)),
-        onTapCancel: () => setState(() => _pressed = null),
+        onTapDown: (d) => _down(hit(d.localPosition)),
+        onTapCancel: _press.reverse,
         onTapUp: (d) {
           final i = hit(d.localPosition);
-          setState(() => _pressed = null);
+          _press.reverse();
           if (i != null) widget.r.send(shapes[i].press!);
         },
         child: paint,
@@ -587,11 +606,15 @@ class _Picture extends _Shape {
 }
 
 class _CanvasPainter extends CustomPainter {
-  _CanvasPainter(this.shapes, this.images, this.pressed) : _imageCount = images.length;
+  _CanvasPainter(this.shapes, this.images, this.arrive, this.pressed, this.press)
+      : _imageCount = images.length,
+        super(repaint: Listenable.merge([press, ...arrive.values]));
 
   final List<_Shape> shapes;
   final Map<String, ui.Image> images;
+  final Map<String, Animation<double>> arrive;
   final int? pressed;
+  final Animation<double> press;
   final int _imageCount;
 
   @override
@@ -599,7 +622,12 @@ class _CanvasPainter extends CustomPainter {
     canvas.clipRect(Offset.zero & size);
     for (final (i, s) in shapes.indexed) {
       // 按下时淡一点。
-      s.paint(canvas, s.opacity * (i == pressed ? .6 : 1), images);
+      final dim = i == pressed ? 1 - .4 * Motion.pressCurve.transform(press.value) : 1;
+      final shown = switch (s) {
+        _Picture(:final src) => Motion.enterCurve.transform(arrive[src]?.value ?? 1),
+        _ => 1,
+      };
+      s.paint(canvas, s.opacity * dim * shown, images);
     }
   }
 

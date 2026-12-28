@@ -28,6 +28,7 @@ class ChatMessages extends ConsumerWidget {
     required this.nav,
     required this.onAnswer,
     required this.onOther,
+    this.onAskAgain,
     this.anchor,
     this.style,
     this.before = const {},
@@ -46,6 +47,9 @@ class ChatMessages extends ConsumerWidget {
 
   /// 点了「其他」。
   final VoidCallback onOther;
+
+  /// 最后一问没答成时点了「重试」。
+  final VoidCallback? onAskAgain;
 
   /// 停在顶上的是第几条，不给就是用户最近问的那一句。
   final int? anchor;
@@ -76,6 +80,7 @@ class ChatMessages extends ConsumerWidget {
             fileAt: item.fileAt,
             nav: item.nav,
             onRetry: item.onRetry,
+            onAskAgain: item.onAskAgain,
             onAnswer: item.onAnswer ?? (_) {},
             onOther: item.onOther ?? () {},
             answerable: item.answerable,
@@ -107,6 +112,10 @@ class ChatMessages extends ConsumerWidget {
         fileAt: ref.read(chat.notifier).fileAt,
         nav: nav,
         onRetry: state.busy ? null : (id) => ref.read(chat.notifier).retry(id),
+        onAskAgain: switch (turn) {
+          ReplyTurn(status: ReplyStatus.failed) when i == turns.length - 1 && i == lastUser + 1 && i > 0 => onAskAgain,
+          _ => null,
+        },
         onAnswer: onAnswer,
         onOther: onOther,
         answerable: i >= lastUser,

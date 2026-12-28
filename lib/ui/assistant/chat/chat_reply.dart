@@ -114,8 +114,12 @@ class ChatReply extends StatelessWidget {
     required this.onRetry,
     required this.onAnswer,
     required this.onOther,
+    this.onAskAgain,
     this.answerable = false,
   });
+
+  /// 这一问没答成，再问一遍。为空就不给「重试」。
+  final VoidCallback? onAskAgain;
 
   /// 这一条之后用户还没有说过话：问的问题还能点选项回答。
   final bool answerable;
@@ -205,12 +209,15 @@ class ChatReply extends StatelessWidget {
               ),
             ),
         // 搜索引擎要求验证，这一问没搜成：由用户去验证，回来接着问。
-        if (!running && answerable)
-          if (blockedSite(reply) case final String site)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
-              child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
-            ),
+        RucMaybe(
+          child: switch (!running && answerable ? blockedSite(reply) : null) {
+            final String site => Padding(
+                padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+                child: _VerifyButton(site: site, onDone: () => onAnswer(l10n.webContinue)),
+              ),
+            null => null,
+          },
+        ),
         // 模型问的问题：下面一排选项，答了以后这一排收起。
         if (reply.ask case final AskView ask)
           RucExpand(
@@ -237,11 +244,16 @@ class ChatReply extends StatelessWidget {
             key: const ValueKey('sources'),
             child: Padding(padding: inset.copyWith(top: Gap.xs), child: SourcesRow(citations: citations)),
           ),
-        if (status != null)
-          Padding(
-            padding: inset.copyWith(top: Gap.s),
-            child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
-          ),
+        RucMaybe(
+          child: status == null
+              ? null
+              : Container(
+                  width: double.infinity,
+                  padding: inset.copyWith(top: Gap.s),
+                  child: Text(status, style: t.rowMeta.copyWith(color: c.textTertiary)),
+                ),
+        ),
+        RucMaybe(child: switch (onAskAgain) { final again? => AskAgain(onTap: again), null => null }),
       ],
     );
   }
@@ -362,6 +374,22 @@ Future<void> verifySearch(BuildContext context, WidgetRef ref, String site, {req
   final BlockedSite? blocked = ref.read(blockedSitesProvider).where((s) => s.name == site).firstOrNull;
   // 已经在设置里验证过的，直接接着问。
   if (blocked == null || await verifySite(context, blocked) && context.mounted) onDone();
+}
+
+/// 没答成的那一问下面的「重试」。
+class AskAgain extends StatelessWidget {
+  const AskAgain({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset, Gap.m, pageInset, 0),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ChatOption(label: L10n.of(context).actionRetry, height: 44, onTap: onTap),
+        ),
+      );
 }
 
 class _VerifyButton extends ConsumerWidget {

@@ -1,6 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import '../../systems/hall/form.dart';
+import '../../systems/hall/form_draft.dart' show isPrivateField;
 import '../../systems/hall/hall.dart';
 import '../../systems/repair/repair.dart';
 import '../authorization.dart';
@@ -32,7 +36,8 @@ class HallFillTool extends AgentTool {
 - 后续调用保留已填内容，只返回有变化的栏目。
 - 只填写用户说过的内容。事由、电话、日期等没有说过的留空；系统带出的栏目不能修改；默认值在用户没有要求时不修改。
 - 附件栏和照片栏填用户发来的文件路径，可以填多个。不确定该用哪个文件时先问用户。
-- 用户说「和上次一样」时才传 reuse。''';
+- 用户说「和上次一样」时才传 reuse。
+- 证件号、银行账号等栏填好后只返回占位文字，内容在卡片上。重写重复表时，要保留的号码把占位文字原样传回，不要为此询问用户。''';
 
   @override
   Iterable<String> leadsTo(ToolOutput output) => const ['hall_submit'];
@@ -352,7 +357,7 @@ Map<String, Object?> _field(HallFilling filling, HallFillField f, Map<String, Li
     'name': f.label,
     'kind': _kind(field),
     if (f.required) 'required': true,
-    'value': ?filling.textOf(f),
+    'value': ?filling.toldOf(f),
     if (filling.fieldFrom(f) case final DateTime at) 'from': '沿用 ${pastDay(at)} 那次',
     if (!f.editable && field.kind != FieldKind.images)
       'source': 'system'
@@ -370,7 +375,7 @@ List<Map<String, Object?>> _pastRows(ToolContext context, HallFilling filling, H
         for (final p in filling.pastRows(t))
           {
             'ref': context.refs.put('pr', '${filling.matter.id}|${t.label}|${jsonEncode(p.cells)}', p),
-            'name': filling.pastRowName(t, p),
+            'name': filling.pastRowTold(t, p),
             'date': pastDay(p.at),
           },
     ];
@@ -403,7 +408,7 @@ Map<String, Object?> _table(HallFilling filling, HallFillTable t, {List<Map<Stri
           {
             '行': i + 1,
             for (final c in t.repeat.columns)
-              if (filling.cellText(c, r) case final String text) c.label ?? c.key: text,
+              if (filling.cellTold(c, r) case final String text) c.label ?? c.key: text,
             if (filling.rowFrom(t, r) case final DateTime at) 'from': '沿用 ${pastDay(at)} 那次',
           },
       ],
@@ -417,7 +422,7 @@ Map<String, Object?> _step(HallFilling filling) {
     'current': '第 ${launch.step + 1} 步，共 ${launch.stepNames.length} 步：${filling.stepName}',
     if (filling.previous.isNotEmpty)
       'done': [
-        for (final s in filling.previous) {'name': s.name, 'choices': {for (final c in s.choices) c.label: c.value}},
+        for (final s in filling.previous) {'name': s.name, 'choices': s.told},
       ]
     else if (launch.step > 0)
       'done': '前面的步骤是以前提交的，不知道选择了什么。用户要查看或修改时传 step: "back"。',
@@ -724,7 +729,7 @@ class HallSubmitTool extends WriteTool {
     final settings = await context.auth.read();
     final departments = matter.departments.join('、');
     return WriteStep(
-      intent: submitIntent(filling),
+      intent: submitIntent(filling, said: context.said),
       scope: AllowScope(tool: name, key: 'matter:${matter.id}', action: AllowAction.submit, subject: matter.name),
       // 同一事项第一次通过助手提交：先给预览卡，由用户按。
       needsUser: !settings.submitted.contains(matter.id),
@@ -761,14 +766,20 @@ class HallSubmitTool extends WriteTool {
 
 /// 交给授权关核对的这一步：交给哪、各栏与各行填了什么、哪些是从以前交过的表带进来的。
 /// 重复表逐行写出可写的各列（同行的人是谁要能核对），行由系统带出的表只写行数。
-String submitIntent(HallFilling filling) {
+///
+/// 证件号、银行账号这类不写出来，这一句要发给核对模型，见 [_privateNote]。[said] 是用户说过的话。
+String submitIntent(HallFilling filling, {List<String> said = const []}) {
   final matter = filling.matter;
+  final words = _compact(said.join('\n'));
+  // 不是沿用的、不是用户填的，就是助手填的：号码不写出来，核对模型看不出是不是编的，替它比对好。
+  String private(String text, {required bool byAssistant}) =>
+      _privateNote(text, byAssistant ? words.contains(_compact(text)) : null);
   String from(DateTime? at, bool byUser) => at != null ? '（沿用 ${pastDay(at)} 那次）' : byUser ? '（用户在卡片上填写）' : '';
   final fields = [
     for (final f in filling.fields)
       if (!filling.isConfirmation(f) && !HallFilling.isAttachment(f))
         if (filling.textOf(f) case final String value)
-          '${f.label}=$value${f.editable ? '' : '（系统带出）'}${from(filling.fieldFrom(f), f.editable && filling.fieldByUser(f))}',
+          '${f.label}=${isPrivateField(f.field) ? private(value, byAssistant: f.editable && filling.fieldFrom(f) == null && !filling.fieldByUser(f)) : value}${f.editable ? '' : '（系统带出）'}${from(filling.fieldFrom(f), f.editable && filling.fieldByUser(f))}',
     for (final t in filling.tables)
       if (!t.editable)
         ...[if (filling.rowsOf(t).isNotEmpty) '${t.label} ${filling.rowsOf(t).length} 行（系统带出）']
@@ -777,7 +788,8 @@ String submitIntent(HallFilling filling) {
           if ([
             for (final c in t.repeat.columns)
               if (t.writable(c) && c.key != t.repeat.numberColumn)
-                if (filling.cellText(c, r) case final String text) '${c.label ?? c.key}=$text',
+                if (filling.cellText(c, r) case final String text)
+                  '${c.label ?? c.key}=${isPrivateField(c) ? private(text, byAssistant: filling.rowFrom(t, r) == null && !filling.rowByUser(t, r)) : text}',
           ]
               case final cells when cells.isNotEmpty)
             '${t.label}第 ${i + 1} 行：${cells.join('，')}${from(filling.rowFrom(t, r), filling.rowByUser(t, r))}',
@@ -787,6 +799,23 @@ String submitIntent(HallFilling filling) {
   final departments = matter.departments.join('、');
   return '提交「${matter.name}」申请${departments.isEmpty ? '' : '（交给$departments审核）'}，提交后撤不回；各栏：${fields.join('；')}';
 }
+
+/// 证件号这类在提交说明里的写法。带一个随内容变的标记：授权按这一句是否一字不差来认，确认以后
+/// 又改了号码，要重新确认。标记用只在这次运行里有效的随机密钥算，推不回号码。
+String _privateNote(String text, bool? saidByUser) {
+  final mark = '${Hmac(sha256, _markKey).convert(utf8.encode(text))}'.substring(0, 8);
+  final source = switch (saidByUser) {
+    null => '',
+    true => '，与用户说的一致',
+    false => '，用户没有说过这个号码',
+  };
+  return '已填（内容不提供，标记 $mark$source）';
+}
+
+final _markKey = List.generate(32, (_) => Random.secure().nextInt(256));
+
+/// 比对号码用：去掉空白与连字符，字母不分大小写。
+String _compact(String text) => text.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
 
 /// 表上规则给出的问题（声明在卡片上确认，不算）。空着的必填栏另外列，不在这里。
 Future<List<({String message, bool blocking})>> _found(HallFilling filling) async {

@@ -66,13 +66,18 @@ class _ServiceListPageState extends State<ServiceListPage> {
             ),
             SliverPadding(
               padding: const EdgeInsets.only(bottom: Gap.xxl),
-              sliver: SliverList.builder(
-                itemCount: shown.length,
-                itemBuilder: (context, index) => RucGroupedItem(
-                  first: index == 0,
-                  last: index == shown.length - 1,
-                  child: ServiceRow(service: shown[index]),
-                ),
+              sliver: RucSliverSwitcher(
+                on: _filter ?? #all,
+                slivers: [
+                  SliverList.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (context, index) => RucGroupedItem(
+                      first: index == 0,
+                      last: index == shown.length - 1,
+                      child: ServiceRow(service: shown[index]),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

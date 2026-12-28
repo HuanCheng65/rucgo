@@ -17,6 +17,7 @@ import '../../state/evaluation.dart';
 import '../../systems/evaluation.dart';
 import '../async_view.dart';
 import '../failure.dart';
+import 'course_figure.dart';
 
 /// 一门课的评价：问卷导言（收起），各题，底部合计分与「保存」。
 ///
@@ -62,7 +63,8 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
     ref.read(evaluationDraftsProvider.notifier).put(_draftKey, _answers!.copy());
   }
 
-  Future<void> _save(Questionnaire form) async {
+  /// [again]：刚登录回来接着存的，再说要登录就不再重来。
+  Future<void> _save(Questionnaire form, {bool again = false}) async {
     final l10n = L10n.of(context);
     final answers = _answers!;
     final problems = checkAnswers(widget.batch, form, answers);
@@ -102,7 +104,7 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
       case AsyncError(error: ActionDeclined()):
         break;
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _save(form, again: true);
       case AsyncError(:final error):
         await showRucNotice(
           context,
@@ -149,12 +151,7 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(l10n.evaluationTotal, style: t.rowMeta.copyWith(color: c.textSecondary)),
-                        RucSwitcher(
-                          fast: true,
-                          alignment: Alignment.centerLeft,
-                          child: Text(_score(totalScore(form, _answers!)),
-                              key: ValueKey(totalScore(form, _answers!)), style: t.figureM),
-                        ),
+                        CourseFigure(_score(totalScore(form, _answers!)), style: t.figureM),
                       ],
                     ),
                     const SizedBox(width: Gap.xl),
@@ -216,7 +213,8 @@ class _EvaluationFormPageState extends ConsumerState<EvaluationFormPage> {
                       Expanded(child: Text(l10n.evaluationIntro, style: t.rowTitle)),
                       AnimatedRotation(
                         turns: _introOpen ? 0.5 : 0,
-                        duration: Motion.of(context, Motion.enter),
+                        // 与下面那段的展开、收起同一个节奏。
+                        duration: Motion.of(context, _introOpen ? Motion.enter : Motion.exit),
                         curve: Motion.enterCurve,
                         child: Icon(Icons.expand_more_rounded, color: c.textTertiary),
                       ),
@@ -363,7 +361,7 @@ class _QuestionView extends StatelessWidget {
       QuestionKind.multiple => answers.multiple[key] ?? const <String>[],
       _ => const <String>[],
     };
-    final extras = [for (final o in q.options) if (o.takesText && picked.contains(o.key)) o];
+    bool extra(QuestionOption o) => o.takesText && picked.contains(o.key);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(Gap.l + 2, Gap.m, Gap.l, Gap.m),
@@ -380,23 +378,30 @@ class _QuestionView extends StatelessWidget {
           ),
           const SizedBox(height: Gap.s + 2),
           input,
-          for (final o in extras) ...[
-            const SizedBox(height: Gap.m),
-            _TextInput(
-              label: o.textHint.isEmpty ? o.label : '${o.label}（${o.textHint}）',
-              value: answers.optionText[(key, o.key)] ?? '',
-              maxLength: 250,
-              enabled: editable,
-              onChanged: (v) => onChange((a) => a.optionText[(key, o.key)] = v),
-            ),
-          ],
-          RucExpand(
-            open: problem,
-            builder: (context) => Padding(
-              padding: const EdgeInsets.only(top: Gap.s),
-              child: Text(extras.isEmpty ? l10n.evaluationAnswerThis : l10n.evaluationFillText,
-                  style: t.rowMeta.copyWith(color: c.brand)),
-            ),
+          for (final o in q.options)
+            if (o.takesText)
+              RucExpand(
+                key: ValueKey(o.key),
+                open: extra(o),
+                builder: (_) => Padding(
+                  padding: const EdgeInsets.only(top: Gap.m),
+                  child: _TextInput(
+                    label: o.textHint.isEmpty ? o.label : '${o.label}（${o.textHint}）',
+                    value: answers.optionText[(key, o.key)] ?? '',
+                    maxLength: 250,
+                    enabled: editable,
+                    onChanged: (v) => onChange((a) => a.optionText[(key, o.key)] = v),
+                  ),
+                ),
+              ),
+          RucMaybe(
+            child: problem
+                ? Padding(
+                    padding: const EdgeInsets.only(top: Gap.s),
+                    child: Text(q.options.any(extra) ? l10n.evaluationFillText : l10n.evaluationAnswerThis,
+                        style: t.rowMeta.copyWith(color: c.brand)),
+                  )
+                : null,
           ),
         ],
       ),
@@ -439,15 +444,13 @@ class _Choices extends StatelessWidget {
     final c = context.colors;
     final t = context.type;
     final on = picked.contains(o.key);
-    return AnimatedContainer(
-      duration: Motion.of(context, Motion.press),
+    return TweenAnimationBuilder<double>(
+      // 0 是没选，1 是选中；底色与字色一起过去。
+      tween: Tween(end: on ? 1 : 0),
+      duration: Motion.press,
       curve: Motion.pressCurve,
-      decoration: ShapeDecoration(
-        color: on ? c.textPrimary : c.surfaceMuted,
-        shape: const StadiumBorder(),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
+      builder: (context, v, _) => Material(
+        color: Color.lerp(c.surfaceMuted, c.textPrimary, v),
         shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -463,9 +466,10 @@ class _Choices extends StatelessWidget {
               o.label,
               textAlign: TextAlign.center,
               // 字号行高两态相同，选中时胶囊不变高。
-              style: on
-                  ? t.rowTitle.copyWith(color: c.surface, fontWeight: t.button.fontWeight)
-                  : t.rowTitle.copyWith(color: enabled ? null : c.textSecondary),
+              style: t.rowTitle.copyWith(
+                color: Color.lerp(enabled ? c.textPrimary : c.textSecondary, c.surface, v),
+                fontWeight: on ? t.button.fontWeight : null,
+              ),
             ),
           ),
         ),

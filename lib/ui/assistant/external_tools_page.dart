@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../agent/mcp/mcp.dart' show McpServer;
+import '../../design/motion_list.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -27,13 +28,23 @@ class ExternalToolsPage extends ConsumerWidget {
             first: true,
             footer: l10n.mcpCustomNote,
             children: [
-              for (final server in servers)
-                SettingsTile(
-                  title: server.name,
-                  value: server.enabled ? l10n.mcpOn : l10n.mcpOff,
-                  onTap: () => push(McpServerPage(initial: server)),
-                ),
-              SettingsTile(title: l10n.mcpAdd, onTap: () => push(const McpServerPage())),
+              // 加了、删了一个回到这里：那一行展开或收起，别的让位。
+              RucColumnChanges(
+                children: [
+                  for (final server in servers)
+                    SettingsTile(
+                      key: ValueKey(server.id),
+                      title: server.name,
+                      value: server.enabled ? l10n.mcpOn : l10n.mcpOff,
+                      onTap: () => push(McpServerPage(initial: server)),
+                    ),
+                  SettingsTile(
+                    key: const ValueKey('add'),
+                    title: l10n.mcpAdd,
+                    onTap: () => push(const McpServerPage()),
+                  ),
+                ],
+              ),
             ],
           ),
         ],

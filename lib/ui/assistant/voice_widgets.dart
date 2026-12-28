@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
@@ -11,10 +10,12 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../../agent/sse.dart' show LlmError;
 import '../../design/floating.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../voice/voice_session.dart';
 import '../../net/http_client.dart' show isOffline;
+import '../failure.dart' show errorReason;
 import 'remi.dart';
 
 /// 语音输入里几处共用的小件：音量、波形、计时、外圈、提示胶囊。
@@ -378,13 +379,15 @@ String voiceFailure(L10n l10n, Object error) => switch (error) {
       LlmError(:final status?, :final message) => message.isEmpty ? 'HTTP $status' : '$status $message',
       LlmError(:final message) => message,
       _ when isOffline(error) => l10n.voiceFailedOffline,
-      DioException(:final message?) => message,
-      _ => '$error',
+      _ => errorReason(l10n, error),
     };
 
 /// 输入条（或底栏）上方居中的一颗玻璃胶囊：一句话，可带一个 `brand` 色的文字动作。
 /// 进来用 [Motion.enter] 淡入并上移 8，出去用 [Motion.exit]。按住时的那几句不接触摸，
 /// 免得手指滑上来时被它挡住。
+///
+/// 识别失败的那一句不自己消失，带一个关闭；它只留在说话的那一页，不跟着共用的 [VoiceSession]
+/// 出现在别的页上。
 class VoiceHintPill extends StatefulWidget {
   const VoiceHintPill({super.key, required this.hint, required this.onAction});
 
@@ -399,24 +402,34 @@ class _VoiceHintPillState extends State<VoiceHintPill> {
   /// 正在淡出的那一句：hint 没了以后还要画完退场。
   VoiceHint? _shown;
 
+  /// 关掉的、别的页上的那一句失败。
+  VoiceHint? _closed;
+
+  VoiceHint? get _hint => identical(widget.hint, _closed) ? null : widget.hint;
+
   @override
   void initState() {
     super.initState();
-    _shown = widget.hint;
+    // 打开这一页之前就有的，是在别的页上说的。
+    if (widget.hint case final VoiceFailedHint hint) _closed = hint;
+    _shown = _hint;
   }
 
   @override
   void didUpdateWidget(VoiceHintPill old) {
     super.didUpdateWidget(old);
-    if (widget.hint != null) _shown = widget.hint;
+    if (widget.hint case final VoiceFailedHint hint when !identical(hint, old.hint)) {
+      if (ModalRoute.of(context)?.isCurrent == false) _closed = hint;
+    }
+    if (_hint != null) _shown = _hint;
   }
 
   @override
   Widget build(BuildContext context) {
-    final on = widget.hint != null;
+    final on = _hint != null;
     final hint = _shown;
     final reduced = Motion.reduced(context);
-    final duration = reduced ? Duration.zero : (on ? Motion.enter : Motion.exit);
+    final duration = on ? Motion.enter : Motion.exit;
     final curve = on ? Motion.enterCurve : Motion.exitCurve;
     return IgnorePointer(
       ignoring: !on || hint!.passive,
@@ -428,10 +441,15 @@ class _VoiceHintPillState extends State<VoiceHintPill> {
           if (!on && mounted) setState(() => _shown = null);
         },
         child: AnimatedSlide(
+          // 减少动态效果时只淡入淡出，不移动。
           offset: on || reduced ? Offset.zero : const Offset(0, 0.22),
-          duration: duration,
+          duration: Motion.of(context, duration),
           curve: curve,
-          child: hint == null ? const SizedBox.shrink() : _Pill(hint: hint, onAction: () => widget.onAction(hint)),
+          child: hint == null ? const SizedBox.shrink() : _Pill(
+                  hint: hint,
+                  onAction: () => widget.onAction(hint),
+                  onClose: hint is VoiceFailedHint ? () => setState(() => _closed = hint) : null,
+                ),
         ),
       ),
     );
@@ -439,10 +457,11 @@ class _VoiceHintPillState extends State<VoiceHintPill> {
 }
 
 class _Pill extends StatelessWidget {
-  const _Pill({required this.hint, required this.onAction});
+  const _Pill({required this.hint, required this.onAction, this.onClose});
 
   final VoiceHint hint;
   final VoidCallback onAction;
+  final VoidCallback? onClose;
 
   static const height = 36.0;
 
@@ -463,33 +482,49 @@ class _Pill extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: height),
           child: Padding(
             padding: EdgeInsets.only(left: Gap.l, right: action == null ? Gap.l : Gap.xs, top: 7, bottom: 7),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: TweenAnimationBuilder<Color?>(
-                    tween: ColorTween(end: tone ?? c.textPrimary),
-                    duration: Motion.enter,
-                    curve: Motion.enterCurve,
-                    // 服务端的原话可能很长：至多三行。
-                    builder: (context, color, _) => Text(
+            // 一句换成另一句（上滑到「松手取消」、报出剩几秒）：字淡换，胶囊的宽跟着滑过去。剩几秒
+            // 每秒在变，只换数字，不逐秒淡一遍。
+            child: RucSwitcher(
+              fast: true,
+              resize: true,
+              alignment: Alignment.center,
+              child: Row(
+                key: ValueKey(hint.runtimeType),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      // 服务端的原话可能很长：至多三行。
                       text,
-                      style: t.rowMeta.copyWith(color: color),
+                      style: t.rowMeta.copyWith(color: tone ?? c.textPrimary),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                if (action != null)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onAction,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      child: Text(action, style: t.action),
+                  if (action != null)
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onAction,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                        child: Text(action, style: t.action),
+                      ),
                     ),
-                  ),
-              ],
+                  if (onClose case final close?)
+                    Semantics(
+                      button: true,
+                      label: L10n.of(context).actionClose,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: close,
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: Gap.xs, right: Gap.m),
+                          child: Icon(Icons.close_rounded, size: 18, color: c.textTertiary),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

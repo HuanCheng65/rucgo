@@ -382,8 +382,14 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
             .reduce((a, b) => a.index >= b.index ? a : b);
         final moving = slots.firstWhere((s) => s.key == drag.key).members.first;
         _pinned[onto] = (member: moving, level: highest);
-        _merged = drag.key;
-        tiles.stack(drag.key, onto);
+        final at = drag.start.firstWhere((r) => r.key == onto);
+        final from = drag.floating!;
+        _merged = (key: drag.key, from: from, by: Offset(at.x * _step, at.y * _step) - from);
+        // 存好才并进去，这期间停在松手的地方；没存成就回原处。
+        unawaited(tiles.stack(drag.key, onto).whenComplete(() {
+          if (!mounted || _merged?.key != drag.key) return;
+          if (ref.read(todayTilesProvider).any((s) => s.key == drag.key)) setState(() => _merged = null);
+        }));
       } else {
         tiles.arrange(swap(drag.start, drag.key, onto));
       }
@@ -437,14 +443,21 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
   /// 少了哪一块。
   var _shown = <String, ({GridRect rect, Widget tile})>{};
 
-  /// 正在缩小淡出的影子。
-  final _leaving = <String, ({GridRect rect, Widget tile})>{};
+  /// 正在缩小淡出的影子。[from] 与 [by] 是并进别的块的：从松手的地方往那一块上收。
+  final _leaving = <String, ({GridRect rect, Widget tile, Offset? from, Offset by})>{};
 
   /// 刚出现的块（加进来的、从叠放里移出来的），长出来一次。
   final _entering = <String>{};
 
-  /// 拖去叠放的那一块并进了别的块，不算移除，不留影子。
-  String? _merged;
+  /// 拖去叠放的那一块，与它离要并进去的那块多远。它不算移除，影子收到那一块上。
+  ({String key, Offset from, Offset by})? _merged;
+
+  /// 拖着的那块上一次画成的样子，并进别的块时从它接着收。
+  Widget? _held;
+
+  /// 落点那一框。松手以后淡掉再拿掉，每次拖动换一个编号：不从上一次的地方滑过来。
+  ({int id, GridRect rect})? _landing;
+  _Gesture? _landingOf;
 
   /// 头一次画：此时所有块都算原本就在，不做进场。
   bool _first = true;
@@ -453,14 +466,26 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
     final now = {for (final s in slots) s.key};
     if (!_first) {
       for (final key in now) {
-        if (!_shown.containsKey(key)) _entering.add(key);
+        if (_shown.containsKey(key)) continue;
+        _entering.add(key);
+        // 还在淡出就又回来了（撤销）：影子不留。
+        _leaving.remove(key);
       }
       for (final MapEntry(:key, :value) in _shown.entries) {
-        if (now.contains(key) || key == _merged) continue;
-        if (!Motion.reduced(context)) _leaving[key] = value;
+        if (now.contains(key) || Motion.reduced(context)) continue;
+        final merged = key == _merged?.key ? _merged : null;
+        _leaving[key] = (
+          rect: value.rect,
+          tile: merged == null ? value.tile : _held ?? value.tile,
+          from: merged?.from,
+          by: merged?.by ?? Offset.zero,
+        );
       }
     }
-    _merged = null;
+    if (!now.contains(_merged?.key)) {
+      _merged = null;
+      if (_drag == null) _held = null;
+    }
     _first = false;
   }
 
@@ -492,6 +517,30 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
       // 拖着的时候多留一行，好往最下面放。
       final rows = gridHeight(rects.values) + (_drag != null ? 1 : 0);
       final drag = _drag;
+      final aiming = active != null && (active != drag || drag!.lifted);
+      if (aiming) {
+        final same = identical(_landingOf, active);
+        _landing = (id: (_landing?.id ?? 0) + (same ? 0 : 1), rect: rects[active.key]!);
+        _landingOf = active;
+      }
+      Widget leaving(String key, ({GridRect rect, Widget tile, Offset? from, Offset by}) it) => Positioned(
+            key: ValueKey('#leaving:$key'),
+            left: it.from?.dx ?? offset(it.rect.x),
+            top: it.from?.dy ?? offset(it.rect.y),
+            width: _span(it.rect.w),
+            height: _span(it.rect.h),
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: _Vanish(
+                  by: it.by,
+                  onDone: () {
+                    if (mounted) setState(() => _leaving.remove(key));
+                  },
+                  child: it.tile,
+                ),
+              ),
+            ),
+          );
       final ordered = [
         for (final s in slots)
           if (s.key != active?.key) s,
@@ -500,7 +549,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
       ];
 
       return AnimatedSize(
-        duration: Motion.of(context, Motion.enter),
+        // AnimatedSize 不收零时长，见 [RucResize]。
+        duration: Motion.reduced(context) ? const Duration(microseconds: 1) : Motion.enter,
         curve: Motion.enterCurve,
         alignment: Alignment.topCenter,
         // 移除按钮伸出磁贴外一点，高度变化时不能裁掉它。
@@ -512,19 +562,27 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
           child: Stack(
             clipBehavior: Clip.none,
             children: [
-              // 拖动、改大小时的落点。
-              if (active != null && (active != drag || drag!.lifted))
+              // 拖动、改大小时的落点。拿起时淡入，放下时淡掉。
+              if (_landing case final landing?)
                 _placed(
-                  rects[active.key]!,
+                  landing.rect,
                   offset,
-                  key: const ValueKey('#landing'),
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      color: context.colors.textPrimary.withValues(alpha: 0.06),
-                      shape: rucShape(Radii.card).copyWith(
-                        side: BorderSide(
-                            color: context.colors.textPrimary.withValues(alpha: 0.22),
-                            width: 1.5),
+                  key: ValueKey('#landing${landing.id}'),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(begin: 0, end: aiming ? 1 : 0),
+                    duration: aiming ? Motion.press : Motion.exit,
+                    curve: Motion.enterCurve,
+                    onEnd: () {
+                      if (mounted && (_drag ?? _resize) == null) setState(() => _landing = null);
+                    },
+                    builder: (context, t, _) => DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: context.colors.textPrimary.withValues(alpha: 0.06 * t),
+                        shape: rucShape(Radii.card).copyWith(
+                          side: BorderSide(
+                              color: context.colors.textPrimary.withValues(alpha: 0.22 * t),
+                              width: 1.5),
+                        ),
                       ),
                     ),
                   ),
@@ -534,23 +592,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
               // 磁贴就停在原地不动了。
               // 被移除的块：在原处缩小淡出，压在别的块底下，不挡补位过来的那几块。
               for (final MapEntry(:key, :value) in _leaving.entries)
-                Positioned(
-                  key: ValueKey('#leaving:$key'),
-                  left: offset(value.rect.x),
-                  top: offset(value.rect.y),
-                  width: _span(value.rect.w),
-                  height: _span(value.rect.h),
-                  child: IgnorePointer(
-                    child: ExcludeSemantics(
-                      child: _Vanish(
-                        onDone: () {
-                          if (mounted) setState(() => _leaving.remove(key));
-                        },
-                        child: value.tile,
-                      ),
-                    ),
-                  ),
-                ),
+                if (value.from == null) leaving(key, value),
               for (final slot in ordered)
                 if (drag != null && drag.lifted && slot.key == drag.key)
                   SpringPositioned(
@@ -563,7 +605,17 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
                     // 与没拖起来时同一层结构（见 [_remember]），手势才接得上。
                     child: _Appear(
                         animate: false,
-                        child: _tile(slot, drag.from, stored, lifted: true)),
+                        child: _held = _tile(slot, drag.from, stored, lifted: true)),
+                  )
+                else if (_merged case final merged? when merged.key == slot.key && _held != null)
+                  SpringPositioned(
+                    key: ValueKey(slot.key),
+                    tracking: true,
+                    left: merged.from.dx,
+                    top: merged.from.dy,
+                    width: _span(rects[slot.key]!.w),
+                    height: _span(rects[slot.key]!.h),
+                    child: _remember(slot, rects[slot.key]!, _held!),
                   )
                 else
                   _placed(
@@ -572,6 +624,9 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
                     key: ValueKey(slot.key),
                     child: _remember(slot, rects[slot.key]!, _tile(slot, rects[slot.key]!, stored)),
                   ),
+              // 并进别的块的从手里收过去，压在上面。
+              for (final MapEntry(:key, :value) in _leaving.entries)
+                if (value.from != null) leaving(key, value),
             ],
           ),
         ),
@@ -620,8 +675,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
   /// 给一层内容挂上它的轻重；紧急的整块换成反色主题。
   ///
   /// 变成紧急、紧急解除时两种样子交叉淡入淡出：十分钟后上课那一刻整块反色是这块
-  /// 磁贴最要紧的一次变化，一下子翻过去像是闪了一下屏。
-  Widget _leveled(TileLevel level, Widget child) {
+  /// 磁贴最要紧的一次变化，一下子翻过去像是闪了一下屏。改大小跨过一格、换了排法时
+  /// 也一样：[child] 各按自己的大小排好，旧的淡出、新的淡入。「建议」除外：它一重建就会再
+  /// 记一次「露面」，几张卡也只是跟着变宽。
+  Widget _leveled(TileSpec spec, TileLevel level, GridRect r, Widget child) {
     final scoped = TileLevelScope(level: level, child: child);
     final urgent = level == TileLevel.urgent;
     final Widget body;
@@ -635,7 +692,8 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
         child: scoped,
       );
     }
-    return RucSwitcher(child: KeyedSubtree(key: ValueKey(urgent), child: body));
+    final shape = spec.id == 'suggestions' ? null : (r.w, r.h);
+    return RucSwitcher(child: KeyedSubtree(key: ValueKey((urgent, shape)), child: body));
   }
 
   /// 一块的外框怎么裁：单块按磁贴的圆角；叠放只按格子的方框，圆角归每一层自己。
@@ -707,10 +765,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
               },
               pages: [
                 for (final (i, m) in shown.indexed)
-                  _leveled(levels[i], sized(_content(slot.key, entries.tile(m), r, configs.of(slot.key, m)))),
+                  _leveled(entries.tile(m), levels[i], r, sized(_content(slot.key, entries.tile(m), r, configs.of(slot.key, m)))),
               ],
             )
-          : _leveled(levels[layer], sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
+          : _leveled(spec, levels[layer], r, sized(_content(slot.key, spec, r, configs.of(slot.key, spec.id)))),
     );
     final editing = widget.editing;
     final target = _drag?.over == slot.key;
@@ -763,7 +821,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
         // 手指下面那块放回原大，像是要把拖着的那块接住；拖着的那块缩小，露出它的
         // 描边：不缩就把它整个挡住了。
         scale: lifted
-            ? (_drag?.over != null ? 0.72 : 1.04)
+            ? (_drag?.over != null ? _overScale : 1.04)
             : (editing && !target ? _editScale : 1),
         duration: Motion.of(context, Motion.press),
         curve: Motion.pressCurve,
@@ -773,7 +831,10 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
           foregroundPainter: target
               ? _RingPainter(_ring, context.colors.textPrimary, armed: _drag!.center)
               : null,
-          child: DecoratedBox(
+          // 影子与放大一起出来、一起收掉。
+          child: AnimatedContainer(
+          duration: Motion.press,
+          curve: Motion.pressCurve,
           decoration: ShapeDecoration(
             shape: rucShape(Radii.card),
             shadows: lifted
@@ -816,9 +877,7 @@ class _TileBoardState extends ConsumerState<TileBoard> with TickerProviderStateM
               child: _RemoveBadge(
                 onTap: stacked
                     ? openStack
-                    : () => ref
-                        .read(todayTilesProvider.notifier)
-                        .remove(slot.key, slot.members.first),
+                    : () => unawaited(removeTile(context, ref, slot.key, slot.members.first)),
               ),
             ),
           ),
@@ -1174,6 +1233,9 @@ class _CornerPainter extends CustomPainter {
 /// 编辑时磁贴缩到多大。
 const _editScale = 0.95;
 
+/// 拖到别的块上面时缩到多大。
+const _overScale = 0.72;
+
 /// 编辑时才有的小控件（移除键、拖柄）：出现时从 0.6 长到原大并淡入，消失时反过来。
 /// 看不见的时候点不到、读屏也不念。
 class _Badge extends StatelessWidget {
@@ -1185,7 +1247,7 @@ class _Badge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = Motion.of(context, shown ? Motion.enter : Motion.exit);
+    final duration = shown ? Motion.enter : Motion.exit;
     final curve = shown ? Motion.enterCurve : Motion.exitCurve;
     return IgnorePointer(
       ignoring: !shown,
@@ -1196,9 +1258,10 @@ class _Badge extends StatelessWidget {
           duration: duration,
           curve: curve,
           child: AnimatedScale(
-            scale: shown ? 1 : 0.6,
+            // 减少动态效果时只淡，不缩。
+            scale: shown || Motion.reduced(context) ? 1 : 0.6,
             alignment: alignment,
-            duration: duration,
+            duration: Motion.of(context, duration),
             curve: curve,
             child: child,
           ),
@@ -1222,8 +1285,8 @@ class _Appear extends StatefulWidget {
 
 class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(
-      vsync: this, duration: Motion.page, value: widget.animate ? 0 : 1);
-  late final _t = CurvedAnimation(parent: _c, curve: Motion.pageCurve);
+      vsync: this, duration: Motion.enter, value: widget.animate ? 0 : 1);
+  late final _t = CurvedAnimation(parent: _c, curve: Motion.enterCurve);
 
   @override
   void initState() {
@@ -1251,10 +1314,12 @@ class _AppearState extends State<_Appear> with SingleTickerProviderStateMixin {
   }
 }
 
-/// 被移除的那一块留下的影子：缩到 0.85 并淡出，然后报告做完了。
+/// 被移除的那一块留下的影子：缩到 0.85 并淡出，然后报告做完了。并进别的块的同时挪过去
+/// [by] 那么远。
 class _Vanish extends StatefulWidget {
-  const _Vanish({required this.onDone, required this.child});
+  const _Vanish({required this.onDone, required this.child, this.by = Offset.zero});
 
+  final Offset by;
   final VoidCallback onDone;
   final Widget child;
 
@@ -1280,11 +1345,15 @@ class _VanishState extends State<_Vanish> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => FadeTransition(
-        opacity: ReverseAnimation(_t),
-        child: ScaleTransition(
-          scale: Tween(begin: 1.0, end: 0.85).animate(_t),
-          child: widget.child,
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _t,
+        builder: (context, child) => Transform.translate(offset: widget.by * _t.value, child: child),
+        child: FadeTransition(
+          opacity: ReverseAnimation(_t),
+          child: ScaleTransition(
+            scale: Tween(begin: 1.0, end: 0.85).animate(_t),
+            child: widget.child,
+          ),
         ),
       );
 }

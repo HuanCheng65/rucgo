@@ -11,6 +11,7 @@ import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/menu.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -209,34 +210,45 @@ class _RepeatSheetState extends ConsumerState<_RepeatSheet> {
               ),
             ),
         ]),
-        AnimatedSize(
-          duration: Motion.enter,
-          curve: Motion.enterCurve,
-          alignment: Alignment.topCenter,
+        RucMaybe(
           child: calendar == null
-              ? const SizedBox(width: double.infinity)
+              ? null
               : RucSheetGroup(children: [
-                  if (weekly != null && (term != null || weekly.every > 1))
-                    _Choice(
-                      label: l10n.repeatWeeks,
-                      value: weeksText(l10n, weekly, term) ?? l10n.repeatWeekly,
-                      options: _weeks(l10n, weekly, term),
-                    ),
-                  _Choice(
-                    label: l10n.repeatEnd,
-                    value: switch (calendar.until) {
-                      null => l10n.repeatEndNever,
-                      final until when until == term?.lastDay => l10n.repeatEndTerm,
-                      final until => formatDate(l10n, until, now: DateTime.now()),
-                    },
-                    options: [
-                      if (term != null)
-                        (l10n.repeatEndTerm, calendar.until == term.lastDay, () => _until(term.lastDay)),
-                      (l10n.repeatEndNever, calendar.until == null, () => _until(null)),
-                      (
-                        l10n.repeatEndOn,
-                        calendar.until != null && calendar.until != term?.lastDay,
-                        () => unawaited(_pickUntil(calendar.until)),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 只有每周的才有周次：连同它下面的线一起展开、收起。
+                      RucMaybe(
+                        child: weekly == null || (term == null && weekly.every <= 1)
+                            ? null
+                            : Column(
+                                children: [
+                                  _Choice(
+                                    label: l10n.repeatWeeks,
+                                    value: weeksText(l10n, weekly, term) ?? l10n.repeatWeekly,
+                                    options: _weeks(l10n, weekly, term),
+                                  ),
+                                  const Divider(),
+                                ],
+                              ),
+                      ),
+                      _Choice(
+                        label: l10n.repeatEnd,
+                        value: switch (calendar.until) {
+                          null => l10n.repeatEndNever,
+                          final until when until == term?.lastDay => l10n.repeatEndTerm,
+                          final until => formatDate(l10n, until, now: DateTime.now()),
+                        },
+                        options: [
+                          if (term != null)
+                            (l10n.repeatEndTerm, calendar.until == term.lastDay, () => _until(term.lastDay)),
+                          (l10n.repeatEndNever, calendar.until == null, () => _until(null)),
+                          (
+                            l10n.repeatEndOn,
+                            calendar.until != null && calendar.until != term?.lastDay,
+                            () => unawaited(_pickUntil(calendar.until)),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -249,11 +261,13 @@ class _RepeatSheetState extends ConsumerState<_RepeatSheet> {
                     ),
                 ]),
         ),
-        if (nothing)
-          Padding(
+        RucExpand(
+          open: nothing,
+          builder: (_) => Padding(
             padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.m),
             child: Text(l10n.repeatNothing, style: t.rowMeta.copyWith(color: c.brand)),
           ),
+        ),
       ],
     );
   }
@@ -292,12 +306,8 @@ class _Unfold extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           top,
-          AnimatedSize(
-            duration: Motion.enter,
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
-            child: open ? child : const SizedBox(width: double.infinity),
-          ),
+          // 换成别的以后，收起的途中还是选着时的样子。
+          RucMaybe(child: open ? child : null),
         ],
       );
 }
@@ -331,7 +341,11 @@ class _ChoiceState extends State<_Choice> {
             return Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(widget.value, style: context.type.body),
+                RucSwitcher(
+                  resize: true,
+                  alignment: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+                  child: Text(widget.value, key: ValueKey(widget.value), style: context.type.body),
+                ),
                 const SizedBox(width: Gap.xs),
                 Icon(Icons.unfold_more_rounded, size: 20, color: context.colors.textTertiary),
               ],
@@ -370,7 +384,9 @@ class _Weekdays extends StatelessWidget {
                   child: SizedBox(
                     height: 48,
                     child: Center(
-                      child: AnimatedContainer(
+                      child: RucPressScale(
+                        scale: 0.94,
+                        child: AnimatedContainer(
                         duration: Motion.press,
                         curve: Motion.pressCurve,
                         width: 36,
@@ -380,14 +396,17 @@ class _Weekdays extends StatelessWidget {
                           shape: BoxShape.circle,
                           color: chosen.contains(d) ? c.textPrimary : c.surface,
                         ),
-                        child: Text(
-                          letters[d - 1],
-                          textScaler: TextScaler.noScaling,
+                        // 字色跟着底一起变。
+                        child: AnimatedDefaultTextStyle(
+                          duration: Motion.press,
+                          curve: Motion.pressCurve,
                           style: context.type.rowTitle.copyWith(
                             fontSize: 14,
                             color: chosen.contains(d) ? c.surface : c.textPrimary,
                           ),
+                          child: Text(letters[d - 1], textScaler: TextScaler.noScaling),
                         ),
+                      ),
                       ),
                     ),
                   ),

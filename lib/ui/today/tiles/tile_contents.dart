@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../design/motion.dart';
 import '../../../design/motion_kit.dart';
 import '../../../design/tokens.dart';
 import '../../../agenda/agenda.dart';
@@ -69,6 +70,8 @@ class TileFrame extends StatelessWidget {
     this.meta,
     this.color,
     this.foreground,
+    this.turn,
+    this.tone,
   }) : assert((body == null) != (rows == null), '主体与清单只给一样');
 
   final TileExtent extent;
@@ -83,8 +86,20 @@ class TileFrame extends StatelessWidget {
   /// 底色不是白的时候，字跟着换的颜色。
   final Color? foreground;
 
+  /// 主体说的是哪一件事。它变了，或主体换了一种（占位换成了数、出错换成了清单），新旧交替
+  /// 淡入淡出；没变就是同一件事更新了数，原地换。
+  final Object? turn;
+
+  /// 底色是哪一种（课程色板里的第几个）。变了整块交替：底色单独跳过去会闪一下。
+  final Object? tone;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => RucSwitcher(
+        child: KeyedSubtree(key: ValueKey(tone), child: _face(context)),
+      );
+
+  Widget _face(BuildContext context) {
+    final rows = this.rows;
     final t = context.type;
     final level = TileLevelScope.of(context);
     // 紧急时整块已经由网格换成反色主题，这里自带的底色（课的颜色、余额的红）让位。
@@ -130,54 +145,62 @@ class TileFrame extends StatelessWidget {
       padding: padding,
       child: DefaultTextStyle.merge(
         style: TextStyle(color: foreground),
-        child: switch (rows) {
-          final rows? => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                head,
-                const SizedBox(height: Gap.xs),
-                Expanded(
-                  child: LayoutBuilder(builder: (context, box) {
-                    final fit = (box.maxHeight / _Row.height).floor();
-                    // 行数够填满时，各行均分整块高度：只列整行的话，余下不到一行的
-                    // 高度会全堆在底下，像是少了点什么。
-                    if (rows.length >= fit && fit > 0) {
-                      return ClipRect(
-                        clipper: const _ClipRows(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (final row in rows.take(fit)) Expanded(child: Center(child: row)),
-                          ],
-                        ),
-                      );
-                    }
-                    // 只裁上下：未读的点挂在左边的空白里，左右裁掉就看不见了。
-                    return ClipRect(
-                      clipper: const _ClipRows(),
-                      child: OverflowBox(
-                        alignment: Alignment.topLeft,
-                        maxHeight: double.infinity,
-                        child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisSize: MainAxisSize.min,
-                        children: rows.take(fit).toList(),
-                      ),
-                      ),
-                    );
-                  }),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            head,
+            Expanded(
+              child: RucSwitcher(
+                alignment: rows == null ? Alignment.bottomLeft : Alignment.topLeft,
+                child: KeyedSubtree(
+                  key: ValueKey((rows == null ? body.runtimeType : List, turn)),
+                  child: rows == null
+                      ? Align(
+                          alignment: Alignment.bottomLeft,
+                          child: SizedBox(width: double.infinity, child: body),
+                        )
+                      : _list(rows),
                 ),
-              ],
+              ),
             ),
-          null => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [head, body!],
-            ),
-        },
+          ],
+        ),
       ),
     );
   }
+
+  Widget _list(List<Widget> rows) => Padding(
+        padding: const EdgeInsets.only(top: Gap.xs),
+        child: LayoutBuilder(builder: (context, box) {
+          final fit = (box.maxHeight / _Row.height).floor();
+          // 行数够填满时，各行均分整块高度：只列整行的话，余下不到一行的
+          // 高度会全堆在底下，像是少了点什么。
+          if (rows.length >= fit && fit > 0) {
+            return ClipRect(
+              clipper: const _ClipRows(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final row in rows.take(fit)) Expanded(child: Center(child: row)),
+                ],
+              ),
+            );
+          }
+          // 只裁上下：未读的点挂在左边的空白里，左右裁掉就看不见了。
+          return ClipRect(
+            clipper: const _ClipRows(),
+            child: OverflowBox(
+              alignment: Alignment.topLeft,
+              maxHeight: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: rows.take(fit).toList(),
+              ),
+            ),
+          );
+        }),
+      );
 }
 
 /// 清单只裁上下，左右各让出一段：未读的点挂在左边的空白里。
@@ -270,7 +293,7 @@ class _Row extends StatelessWidget {
     required this.text,
     this.trailing,
     this.trailingColor,
-    this.marked = false,
+    this.marked,
     this.dim = false,
     this.onTap,
   });
@@ -282,8 +305,9 @@ class _Row extends StatelessWidget {
   /// 行尾的字用别的颜色（到期的待办）。
   final Color? trailingColor;
 
-  /// 未读：字加粗，左边空白里挂一个点，与通知列表一样。
-  final bool marked;
+  /// 未读：字加粗，左边空白里挂一个点，与通知列表一样。读过以后点淡掉。不分已读未读的
+  /// 清单为 null。
+  final bool? marked;
 
   /// 已经过去的：整行淡一些。
   final bool dim;
@@ -307,7 +331,7 @@ class _Row extends StatelessWidget {
             child: Text(text,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: t.rowTitle.copyWith(fontWeight: marked ? FontWeight.w600 : null)),
+                style: t.rowTitle.copyWith(fontWeight: marked ?? false ? FontWeight.w600 : null)),
           ),
           if (trailing case final trailing?) ...[
             const SizedBox(width: Gap.s),
@@ -317,7 +341,7 @@ class _Row extends StatelessWidget {
       ),
       ),
     );
-    final marker = marked
+    final marker = marked != null
         ? Stack(
             clipBehavior: Clip.none,
             children: [
@@ -325,10 +349,15 @@ class _Row extends StatelessWidget {
               Positioned(
                 left: -11,
                 top: height / 2 - 3,
-                child: Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                child: AnimatedOpacity(
+                  opacity: marked! ? 1 : 0,
+                  duration: Motion.enter,
+                  curve: Motion.enterCurve,
+                  child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                  ),
                 ),
               ),
             ],
@@ -408,33 +437,48 @@ class _Note extends StatelessWidget {
 }
 
 /// 数据还没到、出错、要登录时的磁贴：标签照留，主体换成状态。
+///
+/// 与有内容时用同一个 [TileFrame]：取到以后只有主体交替，标签与底不动。
+Widget tileState<T>({
+  required AsyncValue<T> value,
+  required VoidCallback onRetry,
+  required TileExtent extent,
+  required String label,
+  Color? color,
+  Color? foreground,
+}) =>
+    TileFrame(
+      extent: extent,
+      label: label,
+      color: color,
+      foreground: foreground,
+      turn: value.hasError && !value.isLoading ? 'failed' : 'loading',
+      body: TileState<T>(value: value, onRetry: onRetry, extent: extent, foreground: foreground),
+    );
+
 class TileState<T> extends ConsumerWidget {
   const TileState({
     super.key,
     required this.value,
     required this.onRetry,
     required this.extent,
-    required this.label,
-    this.color,
     this.foreground,
   });
 
   final AsyncValue<T> value;
   final VoidCallback onRetry;
   final TileExtent extent;
-  final String label;
-  final Color? color;
   final Color? foreground;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
-    final Widget body;
     if (!value.hasError || value.isLoading) {
       // 加载中：主体的位置上一块浅色占位，大小像将要出现的那个数。
       final figure = tileFigure(context, extent);
-      body = Align(
+      return Align(
         alignment: Alignment.bottomLeft,
+        heightFactor: 1,
         child: FractionallySizedBox(
           widthFactor: extent.single ? 0.8 : 0.55,
           child: Container(
@@ -446,26 +490,17 @@ class TileState<T> extends ConsumerWidget {
           ),
         ),
       );
-    } else {
-      body = switch (value.error) {
-        SessionExpired(:final system) => _Note(l10n.tileNeedsLogin,
-            action: l10n.actionLogin,
-            onAction: () => signIn(context, ref, system),
-            extent: extent,
-            foreground: foreground),
-        AccessDenied() =>
-          _Note(l10n.tileUnavailable, extent: extent, foreground: foreground),
-        _ => _Note(l10n.tileFailed,
-            action: l10n.actionRetry, onAction: onRetry, extent: extent, foreground: foreground),
-      };
     }
-    return TileFrame(
-      extent: extent,
-      label: label,
-      color: color,
-      foreground: foreground,
-      body: body,
-    );
+    return switch (value.error) {
+      SessionExpired(:final system) => _Note(l10n.tileNeedsLogin,
+          action: l10n.actionLogin,
+          onAction: () => signIn(context, ref, system),
+          extent: extent,
+          foreground: foreground),
+      AccessDenied() => _Note(l10n.tileUnavailable, extent: extent, foreground: foreground),
+      _ => _Note(l10n.tileFailed,
+          action: l10n.actionRetry, onAction: onRetry, extent: extent, foreground: foreground),
+    };
   }
 }
 
@@ -487,26 +522,29 @@ class ScheduleTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final outlook = ref.watch(scheduleOutlookProvider);
+    // 高块分成上下两张，与占位、没有安排时的一整块不是同一种样子：整块交替。
+    Widget face(Widget child) =>
+        RucSwitcher(child: KeyedSubtree(key: ValueKey(child.runtimeType), child: child));
     if (!outlook.showsValue) {
-      return TileState(
+      return face(tileState(
         value: outlook,
         onRetry: () => ref.invalidate(scheduleOutlookProvider),
         extent: extent,
         label: l10n.tileNextClass,
-      );
+      ));
     }
     final courses = ref.watch(scheduleCoursesProvider).value ?? const {};
     final o = outlook.requireValue;
-    if (o.remaining.isNotEmpty) return _today(context, o, courses);
+    if (o.remaining.isNotEmpty) return face(_today(context, o, courses));
     final ahead = o.ahead;
     if (ahead == null) {
-      return TileFrame(
+      return face(TileFrame(
         extent: extent,
         label: l10n.tileSchedule,
         body: _Note(l10n.tileNoScheduleSoon, extent: extent),
-      );
+      ));
     }
-    return _ahead(context, o, ahead, courses);
+    return face(_ahead(context, o, ahead, courses));
   }
 
   static String _name(ScheduleEvent e, Map<String, ({String course, int tint})> courses) =>
@@ -550,6 +588,7 @@ class ScheduleTile extends ConsumerWidget {
     final t = context.type;
     final hm = DateFormat.Hm();
     final next = events.first;
+    final turn = (next.title, next.from);
     final name = _name(next, courses);
     // 两格宽放不下节次，只写地点。
     final where = [
@@ -562,6 +601,7 @@ class ScheduleTile extends ConsumerWidget {
         extent: extent,
         label: label,
         meta: meta(extent),
+        turn: turn,
         body: _Line(
           lead: [?rowPrefix, hm.format(next.from)].join(' '),
           text: [name, if (extent.w >= 4 && next.location.isNotEmpty) next.location].join(' · '),
@@ -572,16 +612,16 @@ class ScheduleTile extends ConsumerWidget {
     // 今天的下一节整块用这门课的颜色；课表里对不上的（自己加的日程）用白底。
     // 紧急时整块反色，课的颜色让位。
     final urgent = TileLevelScope.of(context) == TileLevel.urgent;
-    final tint = switch (tinted && !urgent ? courses[next.title] : null) {
-      final course? => c.courses[course.tint % c.courses.length],
-      null => null,
-    };
+    final tone = tinted && !urgent ? courses[next.title]?.tint : null;
+    final tint = tone == null ? null : c.courses[tone % c.courses.length];
     Widget nextBlock(TileExtent shape) => TileFrame(
           extent: shape,
           label: label,
           meta: meta(shape),
           color: tint?.surface,
           foreground: tint?.text,
+          turn: turn,
+          tone: tone,
           body: shape.w >= 3
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -693,21 +733,24 @@ class ReservationsTile extends ConsumerWidget {
     final t = context.type;
     final label = l10n.bookingMine;
     final records = ref.watch(myReservationsProvider);
+    // 点了去哪随有没有预约而变，层级不变：里面的主体才能交替过去。
+    Widget face(Widget child, {VoidCallback? onTap}) =>
+        TileTap(onTap: onTap ?? TileTap.of(context), child: child);
     if (!records.showsValue) {
-      return TileState(
+      return face(tileState(
         value: records,
         onRetry: () => ref.invalidate(myReservationsProvider),
         extent: extent,
         label: label,
-      );
+      ));
     }
     final upcoming = upcomingReservations(records.requireValue);
     if (upcoming.isEmpty) {
       // 没有要去的：磁贴留在原处，变成订一间的入口。
-      return TileTap(
+      return face(
         onTap: () => Navigator.of(context)
             .push(MaterialPageRoute<void>(builder: (_) => AppPages.booking(const BookingPage()))),
-        child: TileFrame(
+        TileFrame(
           extent: extent,
           label: label,
           body: extent.h == 1
@@ -724,7 +767,7 @@ class ReservationsTile extends ConsumerWidget {
     final more = upcoming.length > 1 ? l10n.tileReservationsMore(upcoming.length - 1) : null;
 
     if (extent.h == 1) {
-      return TileFrame(
+      return face(TileFrame(
         extent: extent,
         label: label,
         meta: more,
@@ -732,10 +775,10 @@ class ReservationsTile extends ConsumerWidget {
           lead: tomorrow ? '${day(true)} ${clockText(first.from)}' : clockText(first.from),
           text: first.roomName,
         ),
-      );
+      ));
     }
     if (extent.w < 3) {
-      return TileFrame(
+      return face(TileFrame(
         extent: extent,
         label: label,
         meta: day(tomorrow),
@@ -751,16 +794,16 @@ class ReservationsTile extends ConsumerWidget {
                 style: t.rowTitle.copyWith(fontWeight: FontWeight.w600)),
           ],
         ),
-      );
+      ));
     }
-    return TileFrame(
+    return face(TileFrame(
       extent: extent,
       label: label,
       rows: [
           for (final (Reservation r, bool tomorrow) in upcoming)
             _Row(lead: clockText(r.from), text: r.roomName, trailing: day(tomorrow)),
         ],
-    );
+    ));
   }
 }
 
@@ -794,10 +837,15 @@ Widget _figureTile(
         _Figure(figure(style)),
         // 高两格以上一律留出细节这一行，没有细节也留：并排的两块大数才对得齐。
         if (extent.h >= 2)
-          Text(detail ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.rowMeta.copyWith(color: foreground?.withValues(alpha: 0.78))),
+          // 晚一步取到的（本月支出）淡进来。
+          RucSwitcher(
+            alignment: Alignment.topLeft,
+            child: Text(detail ?? '',
+                key: ValueKey(detail == null),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.rowMeta.copyWith(color: foreground?.withValues(alpha: 0.78))),
+          ),
       ],
     ),
   );
@@ -815,7 +863,7 @@ class BalanceTile extends ConsumerWidget {
     final label = extent.single ? l10n.tileBalanceShort : l10n.cardBalance;
     final account = ref.watch(cardAccountProvider);
     if (!account.showsValue) {
-      return TileState(
+      return tileState(
         value: account,
         onRetry: () => ref.invalidate(cardAccountProvider),
         extent: extent,
@@ -833,7 +881,7 @@ class BalanceTile extends ConsumerWidget {
       detail: spent == null ? null : l10n.tileMonthSpent(yuanSign(-spent)),
       color: c.cardSurface,
       foreground: c.onCardSurface,
-      figure: (style) => Text(yuanSign(account.requireValue.balance), style: style),
+      figure: (style) => RucNumberText(yuanSign(account.requireValue.balance), style: style),
     );
   }
 }
@@ -849,7 +897,7 @@ class PowerTile extends ConsumerWidget {
     final label = extent.single ? l10n.tilePowerShort : l10n.cardElectricity;
     final power = ref.watch(dormPowerProvider);
     if (!power.showsValue) {
-      return TileState(
+      return tileState(
         value: power,
         onRetry: () => ref.invalidate(dormPowerProvider),
         extent: extent,
@@ -876,9 +924,12 @@ class PowerTile extends ConsumerWidget {
         final dorm? => dormLabel(dorm),
         null => null,
       },
-      figure: (style) => extent.single
-          ? Text(kwh(reading.kwh), style: style)
-          : FigureWithUnit(figure: kwh(reading.kwh), unit: l10n.unitKwh, style: style),
+      figure: (style) => RucNumberText(
+        kwh(reading.kwh),
+        style: style,
+        suffix: extent.single ? null : ' ${l10n.unitKwh}',
+        suffixStyle: context.type.unit,
+      ),
     );
   }
 }
@@ -894,7 +945,7 @@ class FreeRoomsTile extends ConsumerWidget {
     final label = extent.single ? l10n.tileFreeRoomsShort : l10n.freeRoomsTitle;
     final now = ref.watch(freeRoomsNowProvider);
     if (!now.showsValue) {
-      return TileState(
+      return tileState(
         value: now,
         onRetry: () => ref.invalidate(freeRoomsNowProvider),
         extent: extent,
@@ -925,7 +976,7 @@ class FreeRoomsTile extends ConsumerWidget {
         context,
         extent: extent,
         label: b.name,
-        figure: (style) => Text('${b.free}', style: style),
+        figure: (style) => RucNumberText('${b.free}', style: style),
         detail: [
           l10n.tileBuildingTotal(b.total),
           if (extent.w >= 3) l10n.freeRoomsPeriod(clock(n.period.from), clock(n.period.to)),
@@ -941,7 +992,7 @@ class FreeRoomsTile extends ConsumerWidget {
         l10n.freeRoomsPeriod(clock(n.period.from), clock(n.period.to)),
         if (extent.w >= 3) n.period.name,
       ].join(' · '),
-      figure: (style) => Text('${n.total}', style: style),
+      figure: (style) => RucNumberText('${n.total}', style: style),
     );
   }
 }
@@ -965,7 +1016,7 @@ class TrafficTile extends ConsumerWidget {
     final site = trafficSites.firstWhere((s) => s.id == chosen);
     final state = ref.watch(venueTrafficProvider);
     if (!state.showsValue) {
-      return TileState(
+      return tileState(
         value: state,
         onRetry: () => ref.invalidate(venueTrafficProvider),
         extent: extent,
@@ -992,7 +1043,7 @@ class TrafficTile extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(count(s), style: tileFigure(context, extent)),
+                    RucNumberText(count(s), style: tileFigure(context, extent)),
                     Text(s.site.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1010,11 +1061,12 @@ class TrafficTile extends ConsumerWidget {
       context,
       extent: extent,
       label: site.name,
-      figure: (style) => Text.rich(TextSpan(children: [
-        TextSpan(text: count(traffic), style: style),
-        if (traffic.inside != null && extent.w >= 2)
-          TextSpan(text: ' ${l10n.sportsPeopleUnit}', style: t.unit),
-      ])),
+      figure: (style) => RucNumberText(
+        count(traffic),
+        style: style,
+        suffix: traffic.inside != null && extent.w >= 2 ? ' ${l10n.sportsPeopleUnit}' : null,
+        suffixStyle: t.unit,
+      ),
       detail: traffic.today == null ? l10n.sportsNoEntriesToday : l10n.sportsTodayEntries(traffic.today!),
     );
   }
@@ -1036,7 +1088,7 @@ class NoticesTile extends ConsumerWidget {
     final label = l10n.cardNotices;
     final state = ref.watch(noticePreviewProvider);
     if (!state.showsValue) {
-      return TileState(
+      return tileState(
         value: state,
         onRetry: () => ref.invalidate(noticePreviewProvider),
         extent: extent,
@@ -1098,7 +1150,7 @@ class ExamTile extends ConsumerWidget {
     final t = context.type;
     final exams = ref.watch(examsProvider);
     if (!exams.showsValue) {
-      return TileState(
+      return tileState(
         value: exams,
         onRetry: () => ref.invalidate(examsProvider),
         extent: extent,
@@ -1279,7 +1331,7 @@ class WeekTile extends ConsumerWidget {
     final l10n = L10n.of(context);
     final calendar = ref.watch(termCalendarProvider);
     if (!calendar.showsValue) {
-      return TileState(
+      return tileState(
         value: calendar,
         onRetry: () => ref.invalidate(termCalendarProvider),
         extent: extent,
@@ -1528,7 +1580,7 @@ class SpendingTile extends ConsumerWidget {
     final label = extent.single || extent.w == 1 ? l10n.tileSpendingShort : l10n.tileSpending;
     final trades = ref.watch(monthTradesProvider((thisMonth(), TradeKind.all)));
     if (!trades.showsValue) {
-      return TileState(
+      return tileState(
         value: trades,
         onRetry: () => ref.invalidate(monthTradesProvider),
         extent: extent,
@@ -1638,7 +1690,7 @@ class WeekClassesTile extends ConsumerWidget {
     final label = extent.single || extent.w == 1 ? l10n.tileWeekShort : l10n.tileWeekClasses;
     final week = ref.watch(weekScheduleProvider);
     if (!week.showsValue) {
-      return TileState(
+      return tileState(
         value: week,
         onRetry: () => ref.invalidate(weekScheduleProvider),
         extent: extent,
@@ -1788,20 +1840,22 @@ class ServiceTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = L10n.of(context);
     final apps = ref.watch(serviceAppsProvider);
+    Widget face(Widget child) =>
+        RucSwitcher(child: KeyedSubtree(key: ValueKey(child.runtimeType), child: child));
     if (!apps.showsValue) {
-      return TileState(
+      return face(tileState(
         value: apps,
         onRetry: () => ref.invalidate(serviceAppsProvider),
         extent: extent,
         label: l10n.tileService,
-      );
+      ));
     }
     final app = apps.requireValue.where((a) => a.id == serviceId).firstOrNull;
     if (app == null) {
       // 学校把这项撤下了：说清楚，留给人自己移除。
-      return TileFrame(extent: extent, label: l10n.tileService, body: _Note(l10n.tileServiceGone, extent: extent));
+      return face(TileFrame(extent: extent, label: l10n.tileService, body: _Note(l10n.tileServiceGone, extent: extent)));
     }
-    return IconTile(extent: extent, icon: Icons.public_rounded, label: app.name, image: app.icon);
+    return face(IconTile(extent: extent, icon: Icons.public_rounded, label: app.name, image: app.icon));
   }
 }
 
@@ -1825,7 +1879,7 @@ class NewGradesTile extends ConsumerWidget {
     final label = l10n.tileNewGrades;
     final changes = ref.watch(newGradesProvider);
     if (!changes.showsValue) {
-      return TileState(
+      return tileState(
         value: changes,
         onRetry: () => ref.invalidate(gradeRecordsProvider),
         extent: extent,
@@ -1906,7 +1960,7 @@ class ApplicationsTile extends ConsumerWidget {
     final label = l10n.hallApplications;
     final updates = ref.watch(hallUpdatesProvider);
     if (!updates.showsValue) {
-      return TileState(
+      return tileState(
         value: updates,
         onRetry: () => ref.invalidate(hallApplicationsProvider),
         extent: extent,
@@ -1980,7 +2034,7 @@ class TodosTile extends ConsumerWidget {
     final label = l10n.todosTitle;
     final book = ref.watch(agendaBookProvider);
     if (!book.showsValue) {
-      return TileState(value: book, onRetry: () => ref.invalidate(agendaBookProvider), extent: extent, label: label);
+      return tileState(value: book, onRetry: () => ref.invalidate(agendaBookProvider), extent: extent, label: label);
     }
     final todos = ref.watch(agendaTodosProvider).open;
     if (todos.isEmpty) {
@@ -2036,7 +2090,7 @@ class EvaluationTile extends ConsumerWidget {
     final label = l10n.evaluationTitle;
     final value = ref.watch(evaluationReminderProvider);
     if (!value.showsValue) {
-      return TileState(
+      return tileState(
         value: value,
         onRetry: () => ref.invalidate(evaluationBatchesProvider),
         extent: extent,

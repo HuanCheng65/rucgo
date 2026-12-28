@@ -112,7 +112,8 @@ class _RowTag extends StatelessWidget {
   }
 }
 
-/// 卡片摘要里的一行：名字在左，右边是一排标签或一段标红的字。版式同 [RucFieldRow]。
+/// 卡片摘要里的一行：名字在左，右边是一排标签或一段标红的字。版式同 [RucFieldRow]；右边的
+/// 换了也同它一样原地淡换，所以 [child] 要带 key。
 class _SummaryRow extends StatelessWidget {
   const _SummaryRow({required this.label, required this.child, this.onTap});
 
@@ -135,7 +136,12 @@ class _SummaryRow extends StatelessWidget {
               child: Text(label, style: t.rowTitle),
             ),
             const SizedBox(width: Gap.m),
-            Expanded(child: Align(alignment: Alignment.centerRight, child: child)),
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: RucSwitcher(resize: true, alignment: Alignment.topRight, child: child),
+              ),
+            ),
           ],
         ),
       ),
@@ -168,23 +174,25 @@ class _TableSummary extends StatelessWidget {
       );
     }
     final filled = filling.filledRows(table);
+    final tags = [
+      if (_withSelf(table)) (label: l10n.assistantSelf, missing: false),
+      for (final i in filled)
+        (
+          label: filling.rowName(table, rows[i]) ?? l10n.assistantRowNumber(i + 1),
+          missing: filling.rowGaps(table, i).isNotEmpty,
+        ),
+    ];
     return _SummaryRow(
       label: table.label,
       onTap: onTap,
       child: filled.isEmpty && !_withSelf(table)
           ? Text(l10n.assistantNotFilled, style: t.rowTitle.copyWith(color: c.textTertiary))
           : Wrap(
+              key: ValueKey(tags.join()),
               alignment: WrapAlignment.end,
               spacing: Gap.xs + 2,
               runSpacing: Gap.xs + 2,
-              children: [
-                if (_withSelf(table)) _RowTag(label: l10n.assistantSelf),
-                for (final i in filled)
-                  _RowTag(
-                    label: filling.rowName(table, rows[i]) ?? l10n.assistantRowNumber(i + 1),
-                    missing: filling.rowGaps(table, i).isNotEmpty,
-                  ),
-              ],
+              children: [for (final tag in tags) _RowTag(label: tag.label, missing: tag.missing)],
             ),
     );
   }
@@ -233,11 +241,31 @@ class _HallFormSheetState extends State<_HallFormSheet> {
   }
 
   Future<void> _removeRow(HallFillTable table, int index) async {
+    _removing = (table: table.id, index: index);
     try {
       await _filling.removeRow(table, index);
     } on ToolUnavailable {
       // 同上：面板上给转网页的入口。
     }
+  }
+
+  /// 各张表每一行的编号：行本身没有，删中间一行时靠它认出收起的是哪一行。
+  final _rowKeys = <String, List<Key>>{};
+  ({String table, int index})? _removing;
+
+  List<Key> _keysOf(HallFillTable table, int count) {
+    final keys = _rowKeys[table.id] ??= [];
+    if (_removing case (table: final id, :final index) when id == table.id && count < keys.length) {
+      keys.removeAt(index);
+      _removing = null;
+    }
+    while (keys.length > count) {
+      keys.removeLast();
+    }
+    while (keys.length < count) {
+      keys.add(UniqueKey());
+    }
+    return keys;
   }
 
   @override
@@ -256,7 +284,7 @@ class _HallFormSheetState extends State<_HallFormSheet> {
           title: _filling.matter.name,
           trailing: (label: l10n.actionDone, onTap: () => Navigator.of(context).pop()),
           children: [
-            if (_filling.needsWeb && !locked) _WebExit(filling: _filling),
+            RucMaybe(child: _filling.needsWeb && !locked ? _WebExit(filling: _filling) : null),
             if (system.isNotEmpty)
               RucSheetGroup(
                 label: _filling.reserveId == null ? l10n.assistantBasicInfo : l10n.assistantReservationInfo,
@@ -310,6 +338,7 @@ class _HallFormSheetState extends State<_HallFormSheet> {
     final count = shown.length;
     final min = _filling.minRows(table);
     final people = _ofPeople(table);
+    final keys = _keysOf(table, rows.length);
     return RucSheetGroup(
       label: switch ((people, min > 0 && table.growable)) {
         (true, true) => l10n.assistantTablePeopleMin(table.label, count, min),
@@ -318,31 +347,54 @@ class _HallFormSheetState extends State<_HallFormSheet> {
         (false, false) => l10n.assistantTableRows(table.label, count),
       },
       children: [
-        for (final i in shown)
-          _RowTile(
-            filling: _filling,
-            table: table,
-            index: i,
-            onTap: locked || !table.editable ? null : () => _openRow(table, i),
-            onRemove: !locked && _filling.canRemoveRow(table) ? () => _removeRow(table, i) : null,
-          ),
-        if (addable)
-          _AddRowTile(
-            label: l10n.assistantAddRow(_rowNoun(table)),
-            onTap: _filling.canAddRow(table) ? () => _openRow(table, null) : null,
-          ),
+        // 发丝线跟着上面那一行一起收走。
+        RucColumnChanges(
+          children: [
+            for (final (n, i) in shown.indexed)
+              Column(
+                key: keys[i],
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _RowTile(
+                    title: _filling.rowName(table, rows[i]) ?? l10n.assistantRowNumber(i + 1),
+                    gaps: _rowGaps(_filling, table, i),
+                    rest: _rowRest(table, rows[i]),
+                    onTap: locked || !table.editable ? null : () => _openRow(table, i),
+                    onRemove: !locked && _filling.canRemoveRow(table) ? () => _removeRow(table, i) : null,
+                  ),
+                  if (addable || n < shown.length - 1) const Divider(),
+                ],
+              ),
+            if (addable)
+              _AddRowTile(
+                key: const ValueKey('add'),
+                label: l10n.assistantAddRow(_rowNoun(table)),
+                onTap: _filling.canAddRow(table) ? () => _openRow(table, null) : null,
+              ),
+          ],
+        ),
       ],
     );
   }
+
+  /// 一行的附注：名字以外的头两格。
+  String _rowRest(HallFillTable table, Map<String, Object?> row) {
+    final name = _filling.rowName(table, row);
+    return [
+      for (final col in _filling.rowColumns(table))
+        if (_filling.cellText(col, row) case final String text when text != name) text,
+    ].take(2).join(' · ');
+  }
 }
 
-/// 全表里重复表的一行：名字，下面一行是其余两格，缺项时换成标红的「待补充：……」。
+/// 全表里重复表的一行：名字，下面一行是其余两格，缺项时换成标红的「待补充：……」。要画的字
+/// 都给现成的：删掉以后收起的那一段时间里，草稿里已经没有这一行了。
 class _RowTile extends StatelessWidget {
-  const _RowTile({required this.filling, required this.table, required this.index, this.onTap, this.onRemove});
+  const _RowTile({required this.title, required this.gaps, required this.rest, this.onTap, this.onRemove});
 
-  final HallFilling filling;
-  final HallFillTable table;
-  final int index;
+  final String title;
+  final List<String> gaps;
+  final String rest;
   final VoidCallback? onTap;
   final VoidCallback? onRemove;
 
@@ -351,13 +403,7 @@ class _RowTile extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    final row = filling.rowsOf(table)[index];
-    final name = filling.rowName(table, row);
-    final gaps = _rowGaps(filling, table, index);
-    final rest = [
-      for (final col in filling.rowColumns(table))
-        if (filling.cellText(col, row) case final String text when text != name) text,
-    ].take(2).join(' · ');
+    final meta = gaps.isNotEmpty ? l10n.assistantRowMissing(gaps.join(l10n.listSeparator)) : rest;
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
@@ -371,14 +417,21 @@ class _RowTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(name ?? l10n.assistantRowNumber(index + 1), style: t.rowTitle),
-                    if (gaps.isNotEmpty || rest.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        gaps.isNotEmpty ? l10n.assistantRowMissing(gaps.join(l10n.listSeparator)) : rest,
-                        style: t.rowMeta.copyWith(color: gaps.isNotEmpty ? c.brand : c.textSecondary),
-                      ),
-                    ],
+                    Text(title, style: t.rowTitle),
+                    RucSwitcher(
+                      resize: true,
+                      alignment: Alignment.topLeft,
+                      child: meta.isEmpty
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              key: ValueKey(meta),
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(
+                                meta,
+                                style: t.rowMeta.copyWith(color: gaps.isNotEmpty ? c.brand : c.textSecondary),
+                              ),
+                            ),
+                    ),
                   ],
                 ),
               ),
@@ -398,7 +451,7 @@ class _RowTile extends StatelessWidget {
 
 /// 「＋ 添加申请人」：到了最多行数时淡下去。
 class _AddRowTile extends StatelessWidget {
-  const _AddRowTile({required this.label, required this.onTap});
+  const _AddRowTile({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback? onTap;
@@ -407,19 +460,21 @@ class _AddRowTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final t = context.type;
-    final color = onTap == null ? c.textTertiary : c.textPrimary;
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: RucSheetOption.height),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-          child: Row(
-            children: [
-              Icon(Icons.add_rounded, size: 20, color: color),
-              const SizedBox(width: Gap.s),
-              Text(label, style: t.button.copyWith(color: color)),
-            ],
+          child: FadedTint(
+            faded: onTap == null,
+            builder: (context, tint) => Row(
+              children: [
+                Icon(Icons.add_rounded, size: 20, color: tint(c.textPrimary)),
+                const SizedBox(width: Gap.s),
+                Text(label, style: t.button.copyWith(color: tint(c.textPrimary))),
+              ],
+            ),
           ),
         ),
       ),
@@ -613,7 +668,7 @@ class _RowSheetState extends State<_RowSheet> {
           title: widget.adding ? l10n.assistantAddRow(noun) : l10n.assistantEditRow(noun),
           trailing: (label: widget.adding ? l10n.assistantAdd : l10n.actionDone, onTap: ready ? _done : null),
           children: [
-            if (_filling.needsWeb) _WebExit(filling: _filling),
+            RucMaybe(child: _filling.needsWeb ? _WebExit(filling: _filling) : null),
             if (past.isNotEmpty)
               RucSheetGroup(
                 label: l10n.assistantPastRows,
@@ -647,17 +702,21 @@ class _RowSheetState extends State<_RowSheet> {
                     _AttachmentSlot(filling: _filling, slot: a, title: a.buttonText ?? a.label, locked: _busy),
                 ],
               ),
-            if (gaps.isNotEmpty || _errors[null] != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.s),
-                child: Text(
-                  [
-                    if (gaps.isNotEmpty) l10n.assistantRowMissing(gaps.join(l10n.listSeparator)),
-                    ?_errors[null],
-                  ].join('\n'),
-                  style: t.rowMeta.copyWith(color: c.brand),
-                ),
-              ),
+            RucMaybe(
+              child: gaps.isNotEmpty || _errors[null] != null
+                  ? Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.s, Gap.s),
+                      child: Text(
+                        [
+                          if (gaps.isNotEmpty) l10n.assistantRowMissing(gaps.join(l10n.listSeparator)),
+                          ?_errors[null],
+                        ].join('\n'),
+                        style: t.rowMeta.copyWith(color: c.brand),
+                      ),
+                    )
+                  : null,
+            ),
           ],
         );
       },
@@ -762,31 +821,40 @@ class _RowSheetState extends State<_RowSheet> {
             ],
             editor,
           ],
-          if (_people[column.key] case final people? when people.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.s),
-              child: Wrap(
-                spacing: Gap.s,
-                runSpacing: Gap.s,
-                children: [
-                  for (final p in people.take(12))
-                    RucChip(
-                      label: [p['name'], p['college'] ?? p['number']].where((v) => '${v ?? ''}'.trim().isNotEmpty).join(' · '),
-                      selected: false,
-                      onPressed: () {
-                        setState(() => _people.remove(column.key));
-                        _inputs[column.key]?.text = '${p['name'] ?? ''}';
-                        _apply(column, () => _filling.setCell(_table, _index, column, personValue(column.person!, p)));
-                      },
-                    ),
-                ],
-              ),
-            ),
-          if (error != null && error.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Gap.xs),
-              child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
-            ),
+          RucMaybe(
+            child: switch (_people[column.key]) {
+              final people? when people.isNotEmpty => Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.only(top: Gap.s),
+                  child: Wrap(
+                    spacing: Gap.s,
+                    runSpacing: Gap.s,
+                    children: [
+                      for (final p in people.take(12))
+                        RucChip(
+                          label: [p['name'], p['college'] ?? p['number']].where((v) => '${v ?? ''}'.trim().isNotEmpty).join(' · '),
+                          selected: false,
+                          onPressed: () {
+                            setState(() => _people.remove(column.key));
+                            _inputs[column.key]?.text = '${p['name'] ?? ''}';
+                            _apply(column, () => _filling.setCell(_table, _index, column, personValue(column.person!, p)));
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              _ => null,
+            },
+          ),
+          RucMaybe(
+            child: error != null && error.isNotEmpty
+                ? Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.only(top: Gap.xs),
+                    child: Text(error, style: t.rowMeta.copyWith(color: c.brand)),
+                  )
+                : null,
+          ),
         ],
       ),
     );

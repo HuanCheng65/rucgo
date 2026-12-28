@@ -262,6 +262,7 @@ class _CardPageState extends ConsumerState<CardPage> {
             shape: rucShape(Radii.card),
             clipBehavior: Clip.antiAlias,
             child: RucAsync(
+              resize: true,
               value: trades,
               onRetry: () => ref.invalidate(monthTradesProvider(tradesKey)),
               data: (trades) => Column(
@@ -269,8 +270,8 @@ class _CardPageState extends ConsumerState<CardPage> {
                     if (trades.isEmpty)
                       RucMessage(text: l10n.tradesEmptyMonth)
                     else
-                      for (final trade in trades.take(3))
-                        TradeRow(trade: trade),
+                      // 刚付的一笔从最上面展开，其余的往下让。
+                      RucColumnChanges(children: _latest(trades)),
                     const Divider(),
                     InkWell(
                       onTap: () => _push(AppPages.trades(const TradesPage())),
@@ -289,6 +290,20 @@ class _CardPageState extends ConsumerState<CardPage> {
         ),
       ],
     );
+  }
+
+  /// 最近三笔。流水没有编号，按时刻、终端、商户、金额认；完全一样的几笔再按次序分开。
+  static List<Widget> _latest(List<Trade> trades) {
+    final seen = <Object, int>{};
+    return [
+      for (final trade in trades.take(3))
+        TradeRow(
+          key: ValueKey(switch ((trade.at, trade.terminal, trade.merchant, trade.amount)) {
+            final id => (id, seen.update(id, (n) => n + 1, ifAbsent: () => 0)),
+          }),
+          trade: trade,
+        ),
+    ];
   }
 
   /// 「11月 ›   −¥65.55」：本月支出合计，点进去看账单。
@@ -310,7 +325,12 @@ class _CardPageState extends ConsumerState<CardPage> {
             const SizedBox(width: 2),
             const Icon(Icons.chevron_right_rounded, size: 22),
             const Spacer(),
-            if (spent != null) Text(yuanSign(-spent), style: t.figureM),
+            RucSwitcher(
+              alignment: Alignment.centerRight,
+              child: spent == null
+                  ? const SizedBox.shrink()
+                  : RucNumberText(yuanSign(-spent), value: spent, style: t.figureM),
+            ),
           ],
         ),
       ),
@@ -344,31 +364,53 @@ class _PowerTile extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Expanded(
-                      child: Text(l10n.cardElectricity, style: t.label)),
-                  if (power.value case DormPower(dorm: final dorm?))
-                    Text(dormLabel(dorm),
-                        style: t.rowMeta),
+                  Text(l10n.cardElectricity, maxLines: 1, style: t.label),
+                  const SizedBox(width: Gap.s),
+                  Expanded(child: RucSwitcher(
+                    alignment: Alignment.centerRight,
+                    child: switch (power.value) {
+                      DormPower(dorm: final dorm?) =>
+                        Text(
+                          dormLabel(dorm),
+                          key: ValueKey(dormLabel(dorm)),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: t.rowMeta,
+                        ),
+                      _ => const SizedBox.shrink(),
+                    },
+                  )),
                 ],
               ),
-              switch (power) {
-                AsyncValue(hasError: true, isLoading: false) => Icon(
-                    Icons.error_outline_rounded,
-                    color: c.textSecondary,
-                    size: 32),
-                AsyncValue(value: DormPower(power: final p?)) => FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: FigureWithUnit(
-                      figure: kwh(p.kwh),
-                      unit: l10n.unitKwh,
-                      style: t.figureXL,
-                    ),
-                  ),
-                AsyncValue(hasValue: true) =>
-                  Text(l10n.dormChoose, style: t.heading),
-                _ => Text('—', style: t.figureXL),
-              },
+              // 字号放大时下面这一块让着上面那行，缩小，不溢出。
+              Flexible(
+                child: RucSwitcher(
+                  alignment: Alignment.bottomLeft,
+                  child: switch (power) {
+                    AsyncValue(error: SessionExpired(), isLoading: false) =>
+                      Text(l10n.cardSignInToSee, key: const ValueKey(#signIn), style: t.heading),
+                    AsyncValue(hasError: true, isLoading: false) => Icon(
+                        Icons.error_outline_rounded,
+                        key: const ValueKey(#error),
+                        color: c.textSecondary,
+                        size: 32),
+                    AsyncValue(value: DormPower(power: final p?)) => FittedBox(
+                        key: const ValueKey(#value),
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: FigureWithUnit(
+                          figure: kwh(p.kwh),
+                          unit: l10n.unitKwh,
+                          style: t.figureXL,
+                        ),
+                      ),
+                    AsyncValue(hasValue: true) =>
+                      Text(l10n.dormChoose, key: const ValueKey(#choose), style: t.heading),
+                    _ => Text('—', key: const ValueKey(#loading), style: t.figureXL),
+                  },
+                ),
+              ),
             ],
           ),
         ),

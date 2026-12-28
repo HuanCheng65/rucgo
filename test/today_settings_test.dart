@@ -86,7 +86,7 @@ void main() {
     expect(container.read(usageLogProvider), isEmpty);
   });
 
-  testWidgets('三组：此刻、建议、使用习惯；关掉此刻，显示内容变灰、点不进去', (tester) async {
+  testWidgets('三组：此刻、建议、使用习惯；关掉此刻，显示内容收起来', (tester) async {
     await _show(tester, MemoryPrefs());
 
     expect(find.text('今天'), findsOneWidget);
@@ -99,9 +99,7 @@ void main() {
 
     await tester.tap(find.text('此刻').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('显示内容'));
-    await tester.pumpAndSettle();
-    expect(find.text('访客、报修、挂号、图书到期仅在使用过相应功能后显示。'), findsNothing);
+    expect(find.text('显示内容'), findsNothing);
 
     await tester.tap(find.text('按使用习惯推荐'));
     await tester.pumpAndSettle();

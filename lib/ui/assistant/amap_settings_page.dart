@@ -9,6 +9,7 @@ import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/places.dart';
+import '../failure.dart' show errorReason;
 import '../settings/settings_widgets.dart';
 import 'assistant_model_page.dart' show SettingsInputRow;
 
@@ -90,7 +91,8 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
     } on AmapError catch (error) {
       result = _TestFailed(error.reason);
     } on Object catch (error) {
-      result = _TestFailed('$error');
+      if (!mounted) return;
+      result = _TestFailed(errorReason(L10n.of(context), error));
     }
     if (!mounted) return;
     setState(() {
@@ -115,9 +117,9 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              RucExpand(
-                open: result != null,
-                builder: (context) => Padding(
+              RucMaybe(
+                child: result == null ? null : Container(
+                  width: double.infinity,
                   padding: const EdgeInsets.fromLTRB(Gap.xs, 0, Gap.xs, Gap.m),
                   child: switch (result) {
                     _TestOk(:final ms) => Row(
@@ -131,7 +133,6 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
                     _TestFailed(:final message) =>
                       Text(l10n.amapTestFailed(message), style: t.rowMeta.copyWith(color: c.brand)),
                     _TestEmpty() => Text(l10n.amapTestEmpty, style: t.rowMeta.copyWith(color: c.warning)),
-                    null => const SizedBox.shrink(),
                   },
                 ),
               ),
@@ -159,6 +160,7 @@ class _AmapSettingsPageState extends ConsumerState<AmapSettingsPage> {
                   onPressed: () => setState(() => _showKey = !_showKey),
                   icon: RucSwitcher(
                     fast: true,
+                    scale: true,
                     alignment: Alignment.center,
                     child: Icon(
                       _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,

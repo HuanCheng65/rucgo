@@ -23,14 +23,14 @@ class AllyBarName extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final duration = Motion.reduced(context) ? Duration.zero : Motion.enter;
     return ExcludeSemantics(
       excluding: !shown,
       child: IgnorePointer(
         ignoring: !shown,
         child: AnimatedOpacity(
           opacity: shown ? 1 : 0,
-          duration: duration,
+          duration: Motion.enter,
+          curve: Motion.enterCurve,
           child: ChatTitleLink(
             link: link,
             child: SizedBox(
@@ -40,7 +40,7 @@ class AllyBarName extends StatelessWidget {
                 children: [
                   TweenAnimationBuilder(
                     tween: Tween<double>(end: withRemi ? 1 : 0),
-                    duration: duration,
+                    duration: Motion.of(context, Motion.enter),
                     curve: Motion.enterCurve,
                     // 收起时也排在原处：大 Remi 飞来时量得到落点。名字让开了才淡入，不压在字上。
                     builder: (context, t, child) => Align(

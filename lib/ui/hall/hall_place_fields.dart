@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/hall.dart';
 import '../../systems/hall/form.dart';
 import '../async_view.dart';
+import '../booking/change_parts.dart';
 
 /// 点开选择的一栏：显示已选的文字，没选时显示提示。
 class _PickRow extends StatelessWidget {
@@ -20,14 +22,13 @@ class _PickRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = context.type;
     final c = context.colors;
     return InkWell(
       onTap: onTap,
       child: Row(
         children: [
           Expanded(
-            child: Text(text ?? hint, style: t.body.copyWith(color: text == null ? c.textTertiary : c.textPrimary)),
+            child: PickedText(text: text, hint: hint),
           ),
           Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
         ],
@@ -200,52 +201,70 @@ class _RegionSheetState extends ConsumerState<_RegionSheet> {
           : !_pick.requireFull && _province != null
               ? RucButton(label: l10n.actionDone, primary: true, onPressed: _finish)
               : null,
-      header: crumbs.isEmpty
-          ? null
-          : Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
-              child: Wrap(
-                spacing: Gap.s,
-                runSpacing: Gap.s,
-                children: [
-                  for (final (level, label) in crumbs)
-                    RucChip(
-                      label: label,
-                      muted: true,
-                      selected: false,
-                      onPressed: () => setState(() => _step = level),
-                    ),
-                ],
+      header: RucMaybe(
+        child: crumbs.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.m, 0, Gap.m, Gap.s),
+                child: WrapChanges(
+                  children: [
+                    for (final (level, label) in crumbs)
+                      RucSwitcher(
+                        key: ValueKey(level),
+                        fast: true,
+                        resize: true,
+                        alignment: Alignment.centerLeft,
+                        child: RucChip(
+                          key: ValueKey(label),
+                          label: label,
+                          muted: true,
+                          selected: false,
+                          onPressed: () => setState(() => _step = level),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-            ),
+      ),
       child: RucAsync(
         value: regions,
         onRetry: () => ref.invalidate(hallRegionsProvider),
-        data: (all) {
-          if (_step == 4) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.m),
-              child: RucTextField(
-                controller: _details,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
-                hint: l10n.hallRegionDetails,
-              ),
-            );
-          }
-          final nodes = switch (_step) {
-            1 => [for (final p in all) if (!_pick.hidden.contains(p.value)) p],
-            2 => _province!.children,
-            _ => _city!.children,
-          };
-          final current = switch (_step) { 1 => _province?.value, 2 => _city?.value, _ => _area?.value };
-          return _options(
-            nodes,
-            label: (n) => n.label,
-            checked: (n) => n.value == current,
-            more: (n) => _step < _pick.levels && (n.children.isNotEmpty || _pick.levels > 3),
-            onTap: (n) => _choose(_step, n),
-          );
+        // 一级换到下一级淡入淡出。
+        data: (all) => RucSwitcher(child: _level(l10n, all)),
+      ),
+    );
+  }
+
+  Widget _level(L10n l10n, List<RegionNode> all) {
+    final step = _step;
+    if (step == 4) {
+      return Padding(
+        key: const ValueKey(4),
+        padding: const EdgeInsets.fromLTRB(Gap.m, Gap.s, Gap.m, Gap.m),
+        child: RucTextField(
+          controller: _details,
+          autofocus: true,
+          onChanged: (_) => setState(() {}),
+          hint: l10n.hallRegionDetails,
+        ),
+      );
+    }
+    final nodes = switch (step) {
+      1 => [for (final p in all) if (!_pick.hidden.contains(p.value)) p],
+      2 => _province!.children,
+      _ => _city!.children,
+    };
+    final current = switch (step) { 1 => _province?.value, 2 => _city?.value, _ => _area?.value };
+    return KeyedSubtree(
+      key: ValueKey(step),
+      child: _options(
+        nodes,
+        label: (n) => n.label,
+        checked: (n) => n.value == current,
+        more: (n) => step < _pick.levels && (n.children.isNotEmpty || _pick.levels > 3),
+        onTap: (n) {
+          // 正在淡出的上一级不再接点击。
+          if (step == _step) _choose(step, n);
         },
       ),
     );
@@ -347,21 +366,22 @@ class _CountrySheetState extends ConsumerState<_CountrySheet> {
             for (final row in all)
               if (!_pick.hidden.contains(row['id']) && '${row['name']}'.contains(_query)) row,
           ];
-          if (shown.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.l),
-              child: Text(l10n.hallCountryNotFound, style: t.body.copyWith(color: c.textTertiary)),
-            );
-          }
-          return _options(
-            shown,
-            label: (row) => '${row['name']}',
-            checked: (row) => _picked.contains('${row['id']}'),
-            onTap: (row) {
-              final id = '${row['id']}';
-              if (!_pick.multiple) return Navigator.of(context).pop([row]);
-              setState(() => _picked.contains(id) ? _picked.remove(id) : _picked.add(id));
-            },
+          return RucSwitcher(
+            child: shown.isEmpty
+                ? Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, Gap.xl, Gap.l),
+                    child: Text(l10n.hallCountryNotFound, style: t.body.copyWith(color: c.textTertiary)),
+                  )
+                : _options(
+                    shown,
+                    label: (row) => '${row['name']}',
+                    checked: (row) => _picked.contains('${row['id']}'),
+                    onTap: (row) {
+                      final id = '${row['id']}';
+                      if (!_pick.multiple) return Navigator.of(context).pop([row]);
+                      setState(() => _picked.contains(id) ? _picked.remove(id) : _picked.add(id));
+                    },
+                  ),
           );
         },
       ),

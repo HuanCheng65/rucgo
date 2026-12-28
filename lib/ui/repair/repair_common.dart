@@ -1,10 +1,41 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/repair/repair.dart';
+
+/// 信息技术中心的服务电话，线上三张表都归它受理。
+const repairItPhone = '62516251';
+
+/// 拨 [phone]。拨不出去（平板、没有电话应用）说一声。
+Future<void> dialRepair(BuildContext context, String phone) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final failed = L10n.of(context).repairCallFailed;
+  if (!await launchUrl(Uri(scheme: 'tel', path: phone))) messenger.showRucSnackBar(failed);
+}
+
+/// 页尾的一行服务电话，点了就拨。
+class RepairHotline extends StatelessWidget {
+  const RepairHotline(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(pageInset, Gap.s, pageInset, 0),
+        child: Center(
+          child: RucTextButton(
+            label: text,
+            color: context.colors.textSecondary,
+            onPressed: () => dialRepair(context, repairItPhone),
+          ),
+        ),
+      );
+}
 
 /// 「线上报修」格子上的短名。
 String repairKindName(L10n l10n, RepairKind kind) => switch (kind) {

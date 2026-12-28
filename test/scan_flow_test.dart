@@ -16,6 +16,7 @@ import 'package:rucgo/systems/smartcard/smartcard.dart';
 import 'package:rucgo/systems/smartcard/smartcard_repository.dart';
 import 'package:rucgo/ui/card/card_page.dart';
 import 'package:rucgo/ui/card/scan_flow.dart';
+import 'package:rucgo/ui/card/trades_page.dart';
 import 'package:rucgo/ui/card/scan_session.dart';
 
 import 'support/auth.dart';
@@ -159,6 +160,46 @@ void main() {
     expect(find.text('¥4.30'), findsOneWidget);
   });
 
+  testWidgets('回话没到之前一直是等待，不提前显示成功', (tester) async {
+    final hold = Completer<Map<String, dynamic>>();
+    final waiting = await _open(tester, _Card(() => hold.future));
+    waiting.show('.s:p010_A');
+    await _settle(tester);
+    expect(find.text('已付款'), findsNothing);
+    expect(find.text('¥5.00'), findsNothing);
+    hold.complete({
+      'success': true,
+      'resultData': {'url': '/pages/common/inputPass/inputPass', 'qrcode': 'Q'},
+    });
+    await _settle(tester);
+    expect(find.text('输入支付密码'), findsOneWidget);
+  });
+
+  testWidgets('输满密码：键盘从原处退场，圆环从看不见开始淡入', (tester) async {
+    final card = _Card(
+      () => {
+        'success': true,
+        'resultData': {'url': '/pages/common/inputPass/inputPass', 'qrcode': 'Q'},
+      },
+      passwordAnswer: {'success': true, 'message': ''},
+    );
+    final reader = await _open(tester, card);
+    reader.show('.s:p010_A');
+    await _settle(tester);
+    for (final d in ['1', '2', '3', '4', '5', '6']) {
+      await tester.tap(find.text(d));
+    }
+    await tester.pump();
+    expect(find.text('输入支付密码'), findsOneWidget);
+    final ring = tester.widget<Opacity>(
+      find.ancestor(of: find.text('已付款'), matching: find.byType(Opacity)).first,
+    );
+    expect(ring.opacity, 0);
+    await _settle(tester);
+    expect(find.text('输入支付密码'), findsNothing);
+    expect(find.text('已付款'), findsOneWidget);
+  });
+
   testWidgets('学校说没成：写原因，可以重新扫', (tester) async {
     final card = _Card(() => {'success': false, 'message': '二维码已失效'});
     final reader = await _open(tester, card);
@@ -184,6 +225,12 @@ void main() {
     await _settle(tester);
     expect(find.text('未收到结果'), findsOneWidget);
     expect(find.text('请先在流水中确认是否已扣款，再决定是否重新付款。'), findsOneWidget);
+    expect(card.scanned, hasLength(1));
+
+    // 就地给流水，不让人自己去找。
+    await tester.tap(find.text('查看流水'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TradesPage), findsOneWidget);
     expect(card.scanned, hasLength(1));
   });
 

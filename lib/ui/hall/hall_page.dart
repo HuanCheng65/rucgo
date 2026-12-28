@@ -172,9 +172,12 @@ class _HallPageState extends ConsumerState<HallPage> {
   /// 搜全部事项。事项不到一百项，一次建完，不必按需建行。
   Widget _search(BuildContext context, List<HallMatter> all) {
     final l10n = L10n.of(context);
+    // 不分大小写：事项名里有 VPN、IT 这类。
+    final query = _query.toLowerCase();
+    bool hit(String text) => text.toLowerCase().contains(query);
     final hits = [
       for (final m in all)
-        if (m.name.contains(_query) || m.departments.any((d) => d.contains(_query))) m,
+        if (hit(m.name) || m.departments.any(hit)) m,
     ];
     if (hits.isEmpty) return RucMessage(text: l10n.hallNoMatch(_query));
     return HallMatterGroup(matters: hits);
@@ -242,37 +245,40 @@ class _CountTile extends StatelessWidget {
     final t = context.type;
     final base = context.colors;
     final c = inverse ? base.inverse : base;
-    return Material(
-      color: c.surface,
-      shape: rucShape(Radii.card),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(label, style: t.label.copyWith(color: c.textSecondary)),
-                  ),
-                  const SizedBox(width: Gap.xs),
-                  RucUnreadDot(color: base.brand, shown: marked),
-                ],
-              ),
-              const SizedBox(height: Gap.m),
-              SizedBox(
-                height: 40,
-                child: RucRollingNumber(
-                  value: figure,
-                  style: t.figureL.copyWith(color: c.textPrimary),
-                  unit: unit,
-                  unitStyle: t.unit.copyWith(color: c.textPrimary),
+    return RucPressScale(
+      scale: 0.97,
+      child: Material(
+        color: c.surface,
+        shape: rucShape(Radii.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.l, Gap.l, Gap.m),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(label, style: t.label.copyWith(color: c.textSecondary)),
+                    ),
+                    const SizedBox(width: Gap.xs),
+                    RucUnreadDot(color: base.brand, shown: marked),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: Gap.m),
+                SizedBox(
+                  height: 40,
+                  child: RucRollingNumber(
+                    value: figure,
+                    style: t.figureL.copyWith(color: c.textPrimary),
+                    unit: unit,
+                    unitStyle: t.unit.copyWith(color: c.textPrimary),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -325,29 +331,32 @@ class _TopicGrid extends StatelessWidget {
     );
   }
 
-  Widget _topicTile(BuildContext context, HallMatter topic, IconData? icon, CourseTint tint) => Material(
-    color: tint.surface,
-    shape: rucShape(Radii.card),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: () => openHallMatter(context, topic),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 108),
-        child: Padding(
-          padding: const EdgeInsets.all(Gap.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (icon != null) Icon(icon, size: 26, color: tint.text) else const SizedBox.shrink(),
-              const SizedBox(height: Gap.m),
-              Text(
-                topic.name,
-                style: context.type.barTitle.copyWith(color: tint.text),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+  Widget _topicTile(BuildContext context, HallMatter topic, IconData? icon, CourseTint tint) => RucPressScale(
+    scale: 0.97,
+    child: Material(
+      color: tint.surface,
+      shape: rucShape(Radii.card),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => openHallMatter(context, topic),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 108),
+          child: Padding(
+            padding: const EdgeInsets.all(Gap.l),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (icon != null) Icon(icon, size: 26, color: tint.text) else const SizedBox.shrink(),
+                const SizedBox(height: Gap.m),
+                Text(
+                  topic.name,
+                  style: context.type.barTitle.copyWith(color: tint.text),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -389,7 +398,7 @@ class _Entry extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: switch (trailing) {
                 final String text =>
-                  Text(text, key: const ValueKey(true), style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
+                  RucNumberText(text, key: const ValueKey(true), style: t.rowMeta.copyWith(color: marked ? c.brand : null)),
                 null => const SizedBox.shrink(key: ValueKey(false)),
               },
             ),

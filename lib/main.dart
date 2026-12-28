@@ -16,7 +16,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 import 'background/refresh.dart' show planClassTaskBatch;
 import 'background/worker.dart';
-import 'design/motion.dart';
 import 'l10n/l10n.dart';
 import 'miniapp/user_apps.dart';
 import 'reminders/reminder_observer.dart';
@@ -150,9 +149,8 @@ class RucGoApp extends ConsumerWidget {
       themeMode: theme,
       theme: themes.light,
       darkTheme: themes.dark,
-      // 切深浅色时整套颜色一起过渡，与别处元素变化同一档快慢。
-      themeAnimationDuration: Motion.enter,
-      themeAnimationCurve: Motion.enterCurve,
+      // 切深浅色时整套直接换：`RucColors` 没有中间状态，只有系统控件在渐变反而一前一后。
+      themeAnimationDuration: Duration.zero,
       // 调试页里的帧耗时记录要知道页面什么时候推入、退出。
       navigatorObservers: [FrameRecorder.instance.observer],
       // 插件包住的界面组件从这里找到内核（见 PluginWrap）。

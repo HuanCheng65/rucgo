@@ -55,13 +55,20 @@ class TodaySettingsPage extends ConsumerWidget {
             footer: l10n.todaySetNowFooter,
             children: [
               SettingsSwitchTile(title: l10n.todaySetNow, value: settings.nowOn, onChanged: notifier.setNowOn),
-              SettingsTile(
-                title: l10n.todaySetNowContent,
-                value: hidden == 0 ? l10n.todaySetAll : l10n.todaySetKinds(NowKind.values.length - hidden),
-                enabled: settings.nowOn,
-                onTap: () => push(const NowKindsPage()),
-              ),
             ],
+          ),
+          // 关着时没有内容可挑，不出现。
+          RucExpand(
+            open: settings.nowOn,
+            builder: (_) => SettingsGroup(
+              children: [
+                SettingsTile(
+                  title: l10n.todaySetNowContent,
+                  value: hidden == 0 ? l10n.todaySetAll : l10n.todaySetKinds(NowKind.values.length - hidden),
+                  onTap: () => push(const NowKindsPage()),
+                ),
+              ],
+            ),
           ),
           SettingsGroup(
             label: l10n.tileSuggestions,
@@ -255,11 +262,14 @@ class CampusPage extends ConsumerWidget {
   }
 }
 
-/// 改一类建议的档位，提示条说一声。设置页与长按建议卡共用。
+/// 改一类建议的档位，提示条说一声，能撤销。设置页与长按建议卡共用。
 void setSuggestLevel(BuildContext context, WidgetRef ref, SuggestionKind kind, SuggestLevel level) {
   final l10n = L10n.of(context);
   final name = suggestionKindName(l10n, kind);
-  unawaited(ref.read(todaySettingsProvider.notifier).setLevel(kind, level));
+  final settings = ref.read(todaySettingsProvider.notifier);
+  final before = ref.read(todaySettingsProvider).level(kind);
+  if (before == level) return;
+  unawaited(settings.setLevel(kind, level));
   // 接连改几类时，新的一句替掉旧的，不排队。
   ScaffoldMessenger.of(context).showRucSnackBar(
     switch (level) {
@@ -268,6 +278,7 @@ void setSuggestLevel(BuildContext context, WidgetRef ref, SuggestionKind kind, S
       SuggestLevel.off => l10n.todaySnackOff(name),
     },
     replace: true,
+    action: SnackBarAction(label: l10n.actionUndo, onPressed: () => unawaited(settings.setLevel(kind, before))),
   );
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
 import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -38,6 +39,9 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   final _more = <LibraryQuery, _More>{};
   bool _loadingMore = false;
 
+  /// 上一次往后取失败了：不再自动取，留着按钮由人点。
+  bool _moreFailed = false;
+
   LibraryQuery get _query => (keyword: _keyword, campus: _campus);
 
   @override
@@ -49,24 +53,30 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
   void _search(String keyword) {
     final trimmed = keyword.trim();
     if (trimmed.isNotEmpty) ref.read(librarySearchesProvider.notifier).remember(trimmed);
-    setState(() => _keyword = trimmed);
+    setState(() {
+      _keyword = trimmed;
+      _moreFailed = false;
+    });
   }
 
-  Future<void> _loadMore(int page) async {
+  /// [query] 是哪一份结果要的：换了条件，正在淡出的那一份也可能刚好滚到底，它要的不取。
+  Future<void> _loadMore(LibraryQuery query, int page) async {
+    if (query != _query) return;
     setState(() => _loadingMore = true);
-    final query = _query;
     final result = await AsyncValue.guard(
         () => ref.read(libraryRepositoryProvider).search(query.keyword, campus: query.campus, page: page));
     if (!mounted) return;
     setState(() {
       _loadingMore = false;
+      // 等的时候换了词或校区：失败的是刚才那次，不算到现在这次头上。
+      if (query == _query) _moreFailed = result.hasError;
       if (result case AsyncData(:final value)) {
         (_more[query] ??= _More())
           ..books.addAll(value.books)
           ..next = value.next;
       }
     });
-    if (result case AsyncError(:final error)) {
+    if (result case AsyncError(:final error) when query == _query) {
       final l10n = L10n.of(context);
       ScaffoldMessenger.of(context).showRucSnackBar(l10n.loadMoreFailed(errorReason(l10n, error)));
     }
@@ -92,47 +102,72 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
           onSubmitted: _search,
         ),
         padding: const EdgeInsets.only(top: Gap.s, bottom: Gap.xxl),
-        children: _keyword.isEmpty ? _recent(l10n) : _results(l10n),
+        children: [
+          // 最近搜索与结果是同一处的两样东西。
+          RucSwitcher(
+            child: Column(
+              key: ValueKey(_keyword.isEmpty),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _keyword.isEmpty ? [_recent(l10n)] : _results(l10n),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  List<Widget> _recent(L10n l10n) {
+  void _clearRecent(List<String> recent) {
+    final l10n = L10n.of(context);
+    final searches = ref.read(librarySearchesProvider.notifier);
+    searches.clear();
+    ScaffoldMessenger.of(context).showRucSnackBar(
+      l10n.libraryRecentCleared,
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: () => searches.restore(recent)),
+    );
+  }
+
+  Widget _recent(L10n l10n) {
     final recent = ref.watch(librarySearchesProvider);
-    if (recent.isEmpty) return const [];
-    return [
-      RucSectionLabel(
-        text: l10n.libraryRecent,
-        first: true,
-        trailing: RucTextButton(
-          label: l10n.mailClear,
-          color: context.colors.textSecondary,
-          onPressed: ref.read(librarySearchesProvider.notifier).clear,
-        ),
-      ),
-      for (final (i, s) in recent.indexed)
-        RucGroupedItem(
-          first: i == 0,
-          last: i == recent.length - 1,
-          child: InkWell(
-            onTap: () {
-              _text.text = s;
-              FocusScope.of(context).unfocus();
-              _search(s);
-            },
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.rowTitle),
+    if (recent.isEmpty) return const RucMaybe(child: null);
+    return RucMaybe(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RucSectionLabel(
+            text: l10n.libraryRecent,
+            first: true,
+            trailing: RucTextButton(
+              label: l10n.mailClear,
+              color: context.colors.textSecondary,
+              onPressed: () => _clearRecent(recent),
+            ),
+          ),
+          for (final (i, s) in recent.indexed)
+            RucGroupedItem(
+              first: i == 0,
+              last: i == recent.length - 1,
+              child: InkWell(
+                onTap: () {
+                  _text.text = s;
+                  FocusScope.of(context).unfocus();
+                  _search(s);
+                },
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.type.rowTitle),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-    ];
+        ],
+      ),
+    );
   }
 
   List<Widget> _results(L10n l10n) {
@@ -148,36 +183,44 @@ class _LibrarySearchPageState extends ConsumerState<LibrarySearchPage> {
               RucChip(
                 label: campusLabel(l10n, campus),
                 selected: _campus == campus,
-                onPressed: () => setState(() => _campus = campus),
+                onPressed: () => setState(() {
+                  _campus = campus;
+                  _moreFailed = false;
+                }),
               ),
           ],
         ),
       ),
       const SizedBox(height: Gap.l),
-      RucAsync(
-        key: ValueKey(query),
-        value: ref.watch(librarySearchProvider(query)),
-        onRetry: () => ref.invalidate(librarySearchProvider(query)),
-        data: (first) {
-          final more = _more[query];
-          final books = [...first.books, ...?more?.books];
-          final next = more == null ? first.next : more.next;
-          if (books.isEmpty && next == null) return RucMessage(text: l10n.libraryNoResults);
-          return RucLoadMore(
-            hasMore: next != null,
-            busy: _loadingMore,
-            label: l10n.libraryHistoryMore,
-            onLoadMore: () => _loadMore(next!),
-            children: [
-              for (final (i, book) in books.indexed)
-                RucGroupedItem(
-                  first: i == 0,
-                  last: i == books.length - 1,
-                  child: _BookRow(book: book, campus: query.campus),
-                ),
-            ],
-          );
-        },
+      RucSwitcher(
+        child: RucAsync(
+          key: ValueKey(query),
+          value: ref.watch(librarySearchProvider(query)),
+          onRetry: () => ref.invalidate(librarySearchProvider(query)),
+          data: (first) {
+            final more = _more[query];
+            final books = [...first.books, ...?more?.books];
+            final next = more == null ? first.next : more.next;
+            if (books.isEmpty && next == null) return RucMessage(text: l10n.libraryNoResults);
+            return RucNearEnd(
+              onReach: next != null && !_loadingMore && !_moreFailed ? () => _loadMore(query, next) : null,
+              child: RucLoadMore(
+                hasMore: next != null,
+                busy: _loadingMore,
+                label: _moreFailed ? l10n.actionRetry : l10n.libraryHistoryMore,
+                onLoadMore: () => _loadMore(query, next!),
+                children: [
+                  for (final (i, book) in books.indexed)
+                    RucGroupedItem(
+                      first: i == 0,
+                      last: i == books.length - 1,
+                      child: _BookRow(book: book, campus: query.campus),
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     ];
   }

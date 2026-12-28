@@ -18,6 +18,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart' show GlassButton
 import 'package:rucgo/capabilities/campus/mail.dart' show mailKeyProvider;
 import 'package:rucgo/design/floating.dart';
 import 'package:rucgo/miniapp/permissions.dart';
+import 'package:rucgo/design/motion_kit.dart' show RucListEntry;
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
 import 'package:rucgo/mail/mail_account.dart';
@@ -33,6 +34,8 @@ import 'package:rucgo/state/mail_translation.dart';
 import 'package:rucgo/state/mail_subscriptions.dart';
 import 'package:rucgo/state/mailbox.dart';
 import 'package:rucgo/state/voice.dart';
+import 'package:rucgo/ui/mail/mail_compose_page.dart';
+import 'package:rucgo/ui/mail/mail_connect_page.dart';
 import 'package:rucgo/ui/mail/mail_people_field.dart';
 import 'package:rucgo/ui/mail/mail_task_cards.dart';
 import 'package:rucgo/ui/mail/mail_task_kinds.dart';
@@ -554,6 +557,46 @@ wrap('mail.item.detail@1', (m, Original) => h('Button', { text: '记下' + m.tit
     await _end(tester);
   });
 
+  testWidgets('左滑甩出去：一路往外走，空出来的那条收拢，下面的跟上来', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: false));
+    final row = find.text('小组作业分工');
+    double x() => tester.getTopLeft(row).dx;
+    double height() => tester.getSize(find.ancestor(of: row, matching: find.byType(RucListEntry)).first).height;
+    final start = x();
+    final full = height();
+    await tester.fling(row, const Offset(-100, 0), 1500);
+    var last = x();
+    expect(last, lessThan(start));
+    for (var i = 0; i < 30 && height() == full; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(x(), lessThanOrEqualTo(last), reason: '不往回走，也不停住');
+      last = x();
+    }
+    expect(height(), lessThan(full), reason: '收拢时那一行还在');
+    expect(last, lessThan(start - 300), reason: '收拢时停在外面，不闪回来');
+    await _settle(tester);
+    expect(row, findsNothing);
+    await _end(tester);
+  });
+
+  testWidgets('在已删除里左滑先问一句，取消了这一行自己回来', (tester) async {
+    await _show(tester, prefs: const MailPrefs(todo: false));
+    await tester.drag(find.text('小组作业分工'), const Offset(-200, 0));
+    await _settle(tester, 8000);
+    await tester.tap(find.text('收件箱'));
+    await _settle(tester);
+    await tester.tap(find.text('已删除'));
+    await _settle(tester);
+    final row = find.byType(MailTile).first;
+    final at = tester.getTopLeft(find.descendant(of: row, matching: find.byType(MailAvatar)));
+    await tester.drag(row, const Offset(-200, 0));
+    await _settle(tester);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    expect(tester.getTopLeft(find.descendant(of: row, matching: find.byType(MailAvatar))), at);
+    await _end(tester);
+  });
+
   testWidgets('顶栏右边合成一块玻璃，里面的「更多」照样打开菜单', (tester) async {
     await _show(tester);
     await tester.tap(find.text('小组作业分工'));
@@ -882,6 +925,157 @@ wrap('mail.item.detail@1', (m, Original) => h('Button', { text: '记下' + m.tit
     expect(find.text('个人邮箱：授权码已失效'), findsOneWidget);
     expect(find.text('小组作业分工'), findsOneWidget);
     await _shot(tester, 'box-failed');
+    await _end(tester);
+  });
+
+  testWidgets('授权码失效：直接到更新授权码那一页', (tester) async {
+    final client = _client()..failures['qq'] = const MailAuthFailure();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.text('更新授权码'));
+    await _settle(tester);
+    expect(tester.widget<MailConnectPage>(find.byType(MailConnectPage)).account?.id, 'qq');
+    await _end(tester);
+  });
+
+  testWidgets('连不上：过一会儿自己再取，原因一直写着，取到了自己收走', (tester) async {
+    final client = _client()..failures['qq'] = const MailUnreachable('imap.qq.com');
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    expect(find.text('个人邮箱：无法连接 imap.qq.com'), findsOneWidget);
+    expect(find.text('面试时间确认'), findsNothing);
+    final before = client.calls;
+    await _settle(tester, 6000);
+    expect(client.calls, greaterThan(before), reason: '没人点「重试」也在试');
+    expect(find.text('个人邮箱：无法连接 imap.qq.com'), findsOneWidget);
+    client.failures.clear();
+    await _settle(tester, 16000);
+    expect(find.text('个人邮箱：无法连接 imap.qq.com'), findsNothing);
+    expect(find.text('面试时间确认'), findsOneWidget);
+    final settled = client.calls;
+    await _settle(tester, 40000);
+    expect(client.calls, settled, reason: '取到了就不再试');
+    await _end(tester);
+  });
+
+  testWidgets('全部标为已读：说一声标了几封，撤销只变回原来没读过的', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await _settle(tester);
+    await tester.tap(find.text('全部标为已读'));
+    await _settle(tester);
+    expect(find.text('已将 3 封邮件标为已读'), findsOneWidget);
+    expect(client.marks['ruc/INBOX/11']?.seen, isTrue);
+    await tester.tap(find.text('撤销'));
+    await _settle(tester);
+    expect(
+      {for (final MapEntry(:key, :value) in client.marks.entries) if (value.seen == false) key},
+      {'ruc/INBOX/11', 'ruc/INBOX/10', 'qq/INBOX/31'},
+      reason: '本来就读过的不动',
+    );
+    await _end(tester);
+  });
+
+  testWidgets('没发出去：提示条上能回去接着编辑', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.text('小组作业分工'));
+    await _read(tester);
+    await tester.tap(find.text('回复'));
+    await _settle(tester);
+    await tester.enterText(find.byWidgetPredicate((w) => w is TextField && w.minLines == 5), '可以。');
+    await _settle(tester);
+    client.failure = const MailUnreachable('smtp.example.com');
+    await tester.tap(find.text('发送'));
+    await _settle(tester, 6500);
+    expect(find.text('未发出：无法连接 smtp.example.com'), findsOneWidget);
+    client.failure = null;
+    await tester.tap(find.text('编辑'));
+    await _settle(tester);
+    expect(find.text('可以。'), findsOneWidget);
+    await _end(tester);
+  });
+
+  testWidgets('打开别处写的草稿：等的时候说一声，连点几下只开一页', (tester) async {
+    final client = _client([
+      ..._all(),
+      _mail(50, 'ruc', _me, '寒假安排', DateTime(2026, 12, 21, 9), '写到一半', folder: 'Drafts', to: const [_li]),
+    ]);
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.text('收件箱').first);
+    await _settle(tester);
+    await tester.tap(find.text('草稿').last);
+    await _settle(tester);
+    client.hold = Completer<void>();
+    await tester.tap(find.text('寒假安排'));
+    await _settle(tester, 500);
+    expect(find.text('正在打开草稿'), findsOneWidget);
+    await tester.tap(find.text('寒假安排'));
+    await tester.pump();
+    client.hold!.complete();
+    client.hold = null;
+    await _settle(tester);
+    expect(find.text('正在打开草稿'), findsNothing);
+    expect(find.byType(MailComposePage, skipOffstage: false), findsOneWidget);
+    await _end(tester);
+  });
+
+  testWidgets('读信页退订：等的时候说一声，退过的不能再点', (tester) async {
+    final posted = Completer<void>();
+    await _show(tester, prefs: const MailPrefs(todo: false, fold: false), post: (_) => posted.future);
+    await tester.tap(find.text('本周推荐阅读'));
+    await _read(tester);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+    await _settle(tester);
+    await tester.tap(find.text('退订'));
+    await _settle(tester);
+    await tester.tap(find.text('退订').last);
+    await _settle(tester);
+    expect(find.text('正在退订'), findsOneWidget);
+    posted.complete();
+    await _settle(tester);
+    expect(find.text('正在退订'), findsNothing);
+    expect(find.text('已退订「示例周刊」'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded).last);
+    await _settle(tester);
+    expect(find.text('退订'), findsNothing);
+    expect(find.text('已退订'), findsOneWidget);
+    await _end(tester);
+  });
+
+  testWidgets('搜索：只选了筛选也让服务器找更早的；有附件的说明只找了较近的', (tester) async {
+    final client = _client([
+      ..._all(),
+      for (var i = 0; i < 120; i++) _mail(1000 + i, 'ruc', _li, '例行通知$i', DateTime(2026, 11, 1).subtract(Duration(days: i)), '正文'),
+      _mail(2000, 'ruc', _li, '很早的一封', DateTime(2026, 3, 1), '正文', seen: false),
+    ]);
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    await tester.tap(find.text('未读'));
+    await _settle(tester, 1200);
+    expect(find.text('很早的一封'), findsOneWidget, reason: '手机上没有，服务器上有');
+    expect(find.text('4 封邮件'), findsOneWidget);
+    expect(find.text('仅列出较近的邮件，可输入更具体的关键词'), findsNothing);
+    await tester.tap(find.text('未读').first);
+    await tester.tap(find.text('有附件'));
+    await _settle(tester, 1200);
+    expect(find.text('1 封邮件'), findsOneWidget);
+    expect(find.text('仅列出较近的邮件，可输入更具体的关键词'), findsOneWidget);
+    await _end(tester);
+  });
+
+  testWidgets('搜索时连不上：自己再试，连上了直接出结果', (tester) async {
+    final client = _client();
+    await _show(tester, client: client, prefs: const MailPrefs(todo: false));
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await _settle(tester);
+    client.failure = const MailUnreachable('imap.example.com');
+    await tester.enterText(find.byType(TextField), '合稿');
+    await _settle(tester, 1200);
+    expect(find.text('无法连接 imap.example.com'), findsOneWidget);
+    client.failure = null;
+    await _settle(tester, 6000);
+    expect(find.text('无法连接 imap.example.com'), findsNothing);
     await _end(tester);
   });
 

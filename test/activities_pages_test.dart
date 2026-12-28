@@ -3,8 +3,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rucgo/auth/topology.dart';
 import 'package:rucgo/design/theme.dart';
 import 'package:rucgo/l10n/l10n.dart';
+import 'package:rucgo/net/http_client.dart';
+import 'package:rucgo/state/activities.dart';
 import 'package:rucgo/state/dependencies.dart';
 import 'package:rucgo/systems/activities/activities_repository.dart';
 import 'package:rucgo/systems/activities/activity.dart';
@@ -14,6 +17,7 @@ import 'package:rucgo/ui/activities/activity_page.dart';
 import 'package:rucgo/ui/activities/scores_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fills.dart';
+import 'support/sign_in.dart';
 
 /// 活动几页用脱敏样本走一遍：列表、报名前确认联系方式、取消前确认、办不了的转网页。
 
@@ -38,8 +42,14 @@ class _Repo implements ActivitiesRepository {
   final String? phone;
   final Map<String, dynamic> _detail;
   final calls = <String>[];
+  /// 交报名时登录过期一次。
+  bool expired = false;
+  final signIn = SignInDone();
   final List<Map<String, dynamic>>? joinedRows;
   final bool scoresFail;
+
+  /// 一共只取得到这么多页，之后是空的；不给就每页都有。
+  int? pages;
 
   /// 往期、搜索回的行；没给就用列表的样本。
   final List<Map<String, dynamic>>? pastRows;
@@ -53,7 +63,7 @@ class _Repo implements ActivitiesRepository {
   @override
   Future<({int total, List<ActivitySummary> activities})> browse({int page = 1, String query = '', ActivityKind? kind}) async {
     calls.add('browse $page "$query" $kind');
-    final rows = pastRows ?? _rows('xwzx_search');
+    final rows = pages != null && page > pages! ? const <Map<String, dynamic>>[] : pastRows ?? _rows('xwzx_search');
     return (total: 40, activities: [for (final r in rows) ActivitySummary.fromJson(r)]);
   }
 
@@ -84,6 +94,11 @@ class _Repo implements ActivitiesRepository {
 
   @override
   Future<String> register(int id) async {
+    if (expired) {
+      expired = false;
+      signIn.expect = true;
+      throw SessionExpired(portalSystem, Uri(), Uri());
+    }
     calls.add('register $id');
     state = const RegistrationState(action: RegistrationAction.cancel, label: '取消报名', note: '', registrationId: 7);
     return '报名成功';
@@ -140,6 +155,7 @@ Future<void> _show(WidgetTester tester, Widget page, _Repo repo, {_Prefs? prefs}
       builder: fillsHost,
       locale: const Locale('zh'),
       theme: rucTheme(Brightness.light),
+      navigatorObservers: [repo.signIn],
       home: page,
     ),
   ));
@@ -279,6 +295,23 @@ void main() {
     expect(find.text('共 40 个活动'), findsOneWidget);
   });
 
+  testWidgets('搜索：总数比实际条数多，取到空页就停，不反复请求', (tester) async {
+    final repo = _Repo(state: _open)..pages = 2;
+    await _show(tester, const ActivitiesPage(), repo);
+    await tester.tap(find.byTooltip('搜索活动'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '读书会');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 6; i++) {
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+    }
+    expect([for (final c in repo.calls) if (c.contains('读书会')) c],
+        ['browse 1 "读书会" null', 'browse 2 "读书会" null', 'browse 3 "读书会" null']);
+    expect(find.text('加载更多'), findsNothing);
+  });
+
   testWidgets('报了名、还没开始的活动：最近的一个做主角，开始时刻用大号数字', (tester) async {
     final next = DateTime.now().add(const Duration(days: 2));
     String at(DateTime d, int h) =>
@@ -391,5 +424,37 @@ void main() {
     await installFills(tester);
     await _show(tester, const ActivitiesPage(), _Repo(state: _open));
     await expectFills(tester, 'activities');
+  });
+
+  testWidgets('确认报名后登录过期：登录回来接着报，不再问一遍', (tester) async {
+    final repo = _Repo(state: _open)..expired = true;
+    await _show(tester, const ActivityPage(id: 49650, name: '读书会'), repo);
+    await tester.tap(find.text('我要报名'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我要报名').last);
+    await tester.pumpAndSettle();
+    expect(repo.signIn.count, 1);
+    expect(repo.calls.where((c) => c == 'register 49650'), hasLength(1));
+    expect(find.text('取消报名'), findsOneWidget);
+  });
+
+  testWidgets('筛得一个不剩时就地重置', (tester) async {
+    final repo = _Repo(state: _open);
+    final campus = (await repo.campuses()).first.code;
+    final here = {for (final a in await repo.upcoming()) a.type.kind};
+    final empty = (await repo.typeNames()).keys.firstWhere((kind) => !here.contains(kind));
+    final prefs = _Prefs()..values[activityCampusKey] = campus;
+    await _show(tester, const ActivitiesPage(), repo, prefs: prefs);
+    final container = ProviderScope.containerOf(tester.element(find.byType(ActivitiesPage)));
+    await container
+        .read(activityFilterProvider.notifier)
+        .set(ActivityFilter(kind: empty, campus: campus));
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合条件的活动'), findsOneWidget);
+    await tester.ensureVisible(find.text('清除筛选'));
+    await tester.tap(find.text('清除筛选'));
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合条件的活动'), findsNothing);
+    expect(prefs.values, isNot(contains(activityCampusKey)));
   });
 }

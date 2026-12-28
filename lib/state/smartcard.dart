@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -83,6 +84,46 @@ final _dormPowerSnapshot = SnapshotCodec<DormPower>(
     return DormPower(dorm, power);
   },
 );
+
+/// 缴完电费以后替人盯着到账：电量要过一阵才加上，隔一会儿重取一次，不用人回来下拉。
+///
+/// 只查电量，与缴费无关。间隔越拉越长，查完这几次就停，之后照数据源的新鲜期来。
+class PowerArrival extends Notifier<void> {
+  static const _gaps = [Duration(minutes: 1), Duration(minutes: 2), Duration(minutes: 4), Duration(minutes: 8)];
+
+  Timer? _timer;
+
+  @override
+  void build() => ref.onDispose(() => _timer?.cancel());
+
+  void watch([int step = 0]) {
+    _timer?.cancel();
+    if (step == _gaps.length) return;
+    _timer = Timer(_gaps[step], () {
+      ref.invalidate(dormPowerProvider);
+      watch(step + 1);
+    });
+  }
+}
+
+final powerArrivalProvider = NotifierProvider<PowerArrival, void>(PowerArrival.new, name: 'powerArrival');
+
+/// 上次缴成的数：多数人每次缴的都一样，下次打开先选上。只存本机，电量存度数，其余存分。
+enum LastFee {
+  power,
+  net,
+  topUp;
+
+  String get key => 'card.lastFee.$name';
+
+  static final keys = {for (final fee in values) fee.key};
+}
+
+int? lastFee(WidgetRef ref, LastFee fee) => ref.read(preferencesProvider).getInt(fee.key);
+
+/// 收 [ProviderContainer] 的缘故同 [invalidateBalance]。
+void rememberFee(ProviderContainer container, LastFee fee, int value) =>
+    unawaited(container.read(preferencesProvider).setInt(fee.key, value));
 
 /// 某个月的流水，键是那个月的头一天与类别。当月只取到今天。
 ///

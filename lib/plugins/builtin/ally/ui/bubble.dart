@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 
@@ -81,10 +82,8 @@ class Bubble extends StatelessWidget {
       builder: (context) => DecoratedBox(
         decoration: ShapeDecoration(color: mine ? c.bubble : c.surface, shape: rucShape(radius)),
         // 「正在思考」换成字、又多了一行时，大小跟着变过去。
-        child: AnimatedSize(
-          duration: Motion.of(context, Motion.enter),
-          curve: Motion.enterCurve,
-          alignment: mine ? AlignmentDirectional.topEnd : AlignmentDirectional.topStart,
+        child: RucResize(
+          alignment: (mine ? AlignmentDirectional.topEnd : AlignmentDirectional.topStart).resolve(Directionality.of(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s + 2),
             child: Column(
@@ -100,18 +99,26 @@ class Bubble extends StatelessWidget {
       ),
     );
     final row = MessageFrame(mine: mine, actions: actions, reaction: reaction, child: bubble);
-    if (!edited) return row;
+    // 只有自己说的话能改。
+    if (!mine) return row;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        Padding(
-          padding: mineInset.add(const EdgeInsetsDirectional.only(top: Gap.xs, end: Gap.m + 2)),
-          child: Text(
-            L10n.of(context).messageEdited,
-            textAlign: TextAlign.end,
-            style: context.type.rowMeta.copyWith(color: c.textTertiary),
-          ),
+        RucMaybe(
+          child: !edited
+              ? null
+              : Padding(
+                  padding: mineInset.add(const EdgeInsetsDirectional.only(top: Gap.xs, end: Gap.m + 2)),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Text(
+                      L10n.of(context).messageEdited,
+                      textAlign: TextAlign.end,
+                      style: context.type.rowMeta.copyWith(color: c.textTertiary),
+                    ),
+                  ),
+                ),
         ),
       ],
     );
@@ -216,10 +223,13 @@ class _Reacted extends StatelessWidget {
 
 /// 气泡里能点的一行小字：顶上的名字，末尾的来源。
 class BubbleLink extends StatelessWidget {
-  const BubbleLink(this.label, {super.key, this.strong = false, this.onTap});
+  const BubbleLink(this.label, {super.key, this.strong = false, this.lines = 1, this.onTap});
 
   final String label;
   final bool strong;
+
+  /// 最多几行。
+  final int lines;
   final VoidCallback? onTap;
 
   @override
@@ -233,7 +243,7 @@ class BubbleLink extends StatelessWidget {
           Flexible(
             child: Text(
               label,
-              maxLines: 1,
+              maxLines: lines,
               overflow: TextOverflow.ellipsis,
               style: context.type.rowMeta.copyWith(
                 height: 20 / 13,
@@ -338,26 +348,36 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
   late final _shift = AnimationController.unbounded(vsync: this);
   double _pulled = 0;
 
+  /// 越拉越沉：手走 1，气泡走它的这么多次方。
+  static const _drag = 0.9;
+
   @override
   void dispose() {
     _shift.dispose();
     super.dispose();
   }
 
+  /// 还在弹回时又按住：从气泡此刻的位置接着拉，不跳回原处。
+  void _start(DragStartDetails details) {
+    _shift.stop();
+    _pulled = math.pow(math.max(0, _shift.value), 1 / _drag).toDouble();
+  }
+
   void _update(DragUpdateDetails details) {
     final before = _pulled;
     _pulled += details.delta.dx;
     if (before <= _trigger && _pulled > _trigger) HapticFeedback.selectionClick();
-    _shift.value = math.min(_reach, math.pow(math.max(0, _pulled), 0.9).toDouble());
+    _shift.value = math.min(_reach, math.pow(math.max(0, _pulled), _drag).toDouble());
   }
 
-  void _end({required bool reply}) {
+  void _end({required bool reply, double velocity = 0}) {
     final due = reply && _pulled > _trigger;
     _pulled = 0;
     if (Motion.reduced(context)) {
       _shift.value = 0;
-    } else {
-      _shift.animateTo(0, duration: Motion.enter, curve: Motion.enterCurve);
+    } else if (_shift.value != 0) {
+      // 往回甩的接着那个速度；往外甩的不再往外送，本来就拉不动了。
+      _shift.animateWith(SpringSimulation(Motion.spring, _shift.value, 0, math.min(0, velocity), snapToEnd: true));
     }
     if (due) widget.onReply?.call(context);
   }
@@ -367,8 +387,9 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
     if (widget.onReply == null) return widget.child;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: _start,
       onHorizontalDragUpdate: _update,
-      onHorizontalDragEnd: (_) => _end(reply: true),
+      onHorizontalDragEnd: (d) => _end(reply: true, velocity: d.primaryVelocity ?? 0),
       onHorizontalDragCancel: () => _end(reply: false),
       child: AnimatedBuilder(
         animation: _shift,
@@ -390,7 +411,7 @@ class _SwipeToReplyState extends State<_SwipeToReply> with SingleTickerProviderS
                     ),
                   ),
                 ),
-              Transform.translate(offset: Offset(_shift.value, 0), child: child),
+              Transform.translate(offset: Offset(math.max(0, _shift.value), 0), child: child),
             ],
           );
         },

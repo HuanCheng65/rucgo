@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/booking/booking.dart';
@@ -118,6 +119,21 @@ class _SlotPickerState extends State<SlotPicker> {
   /// 正在拖的是哪一头，以及按下时的位置与选区。
   ({_Grip grip, double x, TimeRange range})? _drag;
 
+  /// 拖动途中手指所在的那一段，不收到整格：深色块跟着手指走，松手才滑到选中的那几格上。
+  final _finger = ValueNotifier<TimeRange?>(null);
+
+  /// 写在块外面的时刻，最近一次的样子：放大以后淡掉，淡的时候还跟着块走。
+  final _outside = <TimeRange, BlockLabel>{};
+
+  /// 最近一次放大时刻度隔多久标一个。
+  Duration? _zoomedStep;
+
+  @override
+  void dispose() {
+    _finger.dispose();
+    super.dispose();
+  }
+
   TimeRange? get _block {
     final s = widget.selection;
     if (s == null) return null;
@@ -187,13 +203,21 @@ class _SlotPickerState extends State<SlotPicker> {
   void _dragTo(double dx, double width) {
     final drag = _drag, block = _block, s = widget.selection;
     if (drag == null || block == null || s == null) return;
-    final by = _rules.snap((_window.to - _window.from) * ((dx - drag.x) / width));
     final from = drag.range;
-    _change(switch (drag.grip) {
-      _Grip.start => _rules.dragStart(block, from, from.from + by),
-      _Grip.end => _rules.dragEnd(block, from, from.to + by),
-      _Grip.whole => _rules.move(block, from, from.from + by),
-    });
+    TimeRange after(Duration by) => switch (drag.grip) {
+          _Grip.start => _rules.dragStart(block, from, from.from + by),
+          _Grip.end => _rules.dragEnd(block, from, from.to + by),
+          _Grip.whole => _rules.move(block, from, from.from + by),
+        };
+    final by = (_window.to - _window.from) * ((dx - drag.x) / width);
+    _finger.value = after(by);
+    _change(after(_rules.snap(by)));
+  }
+
+  /// 松手：从手指停下的地方滑到选中的那几格上。
+  void _dragEnd() {
+    _drag = null;
+    _finger.value = null;
   }
 
   @override
@@ -211,15 +235,23 @@ class _SlotPickerState extends State<SlotPicker> {
           child: Row(
             children: [
               Expanded(child: Text(l10n.bookingSelectSlot, style: t.heading)),
-              if (window != _wholeDay)
-                Transform.translate(
-                  // 按钮自带左右留白，字要与卡片内容右缘对齐。
-                  offset: const Offset(Gap.m, 0),
-                  child: RucTextButton(
-                    label: l10n.bookingWholeDay,
-                    onPressed: () => setState(() => _zoomed = false),
-                  ),
+              Transform.translate(
+                // 按钮自带左右留白，字要与卡片内容右缘对齐。
+                offset: const Offset(Gap.m, 0),
+                child: RucSwitcher(
+                  fast: true,
+                  alignment: Alignment.centerRight,
+                  child: window == _wholeDay
+                      ? const SizedBox.shrink(key: ValueKey(false))
+                      : KeyedSubtree(
+                          key: const ValueKey(true),
+                          child: RucTextButton(
+                            label: l10n.bookingWholeDay,
+                            onPressed: () => setState(() => _zoomed = false),
+                          ),
+                        ),
                 ),
+              ),
             ],
           ),
         ),
@@ -257,18 +289,35 @@ class _SlotPickerState extends State<SlotPicker> {
     }
     // 选中的那一段由下面的开始、结束来说。
     labels.remove(block);
+    for (final MapEntry(key: b, value: label) in labels.entries) {
+      if (!label.inside) _outside[b] = label;
+    }
+
+    // 全天与放大以后的刻度疏密不同：两排都跟着时间轴走，一排淡出、一排淡入，不在途中跳出
+    // 几个来。
+    final zoomed = window != _wholeDay;
+    final wholeStep = TimelineScale.stepFor(_wholeDay);
+    if (zoomed) _zoomedStep = TimelineScale.stepFor(window);
+    final steps = {wholeStep, ?_zoomedStep};
+    final step = zoomed ? _zoomedStep : wholeStep;
+
+    Widget shown(bool on, Widget child) => AnimatedOpacity(
+          opacity: on ? 1 : 0,
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          child: child,
+        );
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTapUp: (d) => _tap(d.localPosition.dx, width),
       onHorizontalDragDown: (d) => _dragDown(d.localPosition.dx, width),
-      onHorizontalDragStart: (_) => setState(() {}),
       onHorizontalDragUpdate: (d) => _dragTo(d.localPosition.dx, width),
-      onHorizontalDragEnd: (_) => setState(() => _drag = null),
-      onHorizontalDragCancel: () => _drag = null,
+      onHorizontalDragEnd: (_) => _dragEnd(),
+      onHorizontalDragCancel: _dragEnd,
       child: TweenAnimationBuilder<_View>(
-        tween: _ViewTween(end: _View.of(window, widget.selection)),
-        duration: _drag == null ? Motion.of(context, Motion.enter) : Duration.zero,
+        tween: _ViewTween(end: _View.of(window)),
+        duration: Motion.of(context, Motion.enter),
         curve: Motion.enterCurve,
         builder: (context, view, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -285,36 +334,59 @@ class _SlotPickerState extends State<SlotPicker> {
                         width: view.x(b.to, width) - view.x(b.from, width),
                         top: 0,
                         bottom: 0,
-                        child: FreeBlock(label: labels[b], style: style),
+                        child: FreeBlock(label: labels[b], style: style, live: true),
                       ),
-                      if (labels[b] case final label? when !label.inside)
+                      if (_outside[b] case final label?)
                         Positioned(
                           left: label.after ? view.x(b.to, width) : view.x(b.from, width) - label.width,
                           width: label.width,
                           top: 0,
                           bottom: 0,
-                          child: OutsideLabel(label: label, style: style),
+                          child: shown(labels[b] == label, OutsideLabel(label: label, style: style)),
                         ),
                     ],
-                    if (view.selected case (final from, final to))
-                      Positioned(
-                        left: view.at(from, width),
-                        width: view.at(to, width) - view.at(from, width),
-                        top: 0,
-                        bottom: 0,
-                        child: const _Pill(),
-                      ),
+                    if (widget.selection case final selection?) _selected(selection, view, width),
                   ],
                 ),
               ),
             ),
             const SizedBox(height: Gap.s),
-            TimelineScale(window: view.window),
+            Stack(
+              children: [
+                for (final s in steps) shown(s == step, TimelineScale(window: view.window, step: s)),
+              ],
+            ),
           ],
         ),
       ),
     );
   }
+
+  /// 选中的一截。拖着的时候就在手指底下，不经过动画；其余时候滑到新的位置上。第一次出现
+  /// 直接在那一段上淡入，跟着时间轴一起放大。
+  Widget _selected(TimeRange selection, _View view, double width) => ValueListenableBuilder(
+        valueListenable: _finger,
+        builder: (context, finger, pill) => TweenAnimationBuilder<_Span>(
+          tween: _SpanTween(end: _span(finger ?? selection)),
+          duration: finger == null ? Motion.of(context, Motion.enter) : Duration.zero,
+          curve: Motion.enterCurve,
+          builder: (context, span, pill) => Positioned(
+            left: view.at(span.$1, width),
+            width: view.at(span.$2, width) - view.at(span.$1, width),
+            top: 0,
+            bottom: 0,
+            child: pill!,
+          ),
+          child: pill,
+        ),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          builder: (context, t, pill) => Opacity(opacity: t, child: pill),
+          child: const _Pill(),
+        ),
+      );
 
   /// 没选时一句提示，选了以后是开始与结束。两种状态等高，下面的表单不跳动。
   Widget _editor(BuildContext context) {
@@ -357,8 +429,25 @@ class _SlotPickerState extends State<SlotPicker> {
     return Stack(
       alignment: Alignment.centerLeft,
       children: [
-        Visibility.maintain(visible: chosen, child: ExcludeFocus(excluding: !chosen, child: editor)),
-        if (!chosen) Text(l10n.bookingPickHint, style: context.type.body),
+        IgnorePointer(
+          ignoring: !chosen,
+          child: ExcludeFocus(
+            excluding: !chosen,
+            child: AnimatedOpacity(
+              opacity: chosen ? 1 : 0,
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
+              child: editor,
+            ),
+          ),
+        ),
+        RucSwitcher(
+          fast: true,
+          alignment: Alignment.centerLeft,
+          child: chosen
+              ? const SizedBox.shrink(key: ValueKey(true))
+              : Text(l10n.bookingPickHint, key: const ValueKey(false), style: context.type.body),
+        ),
       ],
     );
   }
@@ -437,7 +526,11 @@ class _Stepper extends StatelessWidget {
               Expanded(
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(clockText(value), style: t.figureM.copyWith(fontSize: 17)),
+                  child: RucNumberText(
+                    clockText(value),
+                    value: value.inMinutes,
+                    style: t.figureM.copyWith(fontSize: 17),
+                  ),
                 ),
               ),
               key(Icons.add_rounded, l10n.bookingLater(step.inMinutes), onLater),
@@ -449,21 +542,32 @@ class _Stepper extends StatelessWidget {
   }
 }
 
-/// 动画的一帧：时间轴的两端与选中的两端，单位分钟。
-class _View {
-  const _View(this.from, this.to, this.selected);
+/// 一段时间的两端，单位分钟。拖动途中不在整分上，所以是小数。
+typedef _Span = (double, double);
 
-  factory _View.of(TimeRange window, TimeRange? selection) => _View(
-        window.from.inMinutes.toDouble(),
-        window.to.inMinutes.toDouble(),
-        selection == null
-            ? null
-            : (selection.from.inMinutes.toDouble(), selection.to.inMinutes.toDouble()),
-      );
+_Span _span(TimeRange range) => (
+      range.from.inMicroseconds / Duration.microsecondsPerMinute,
+      range.to.inMicroseconds / Duration.microsecondsPerMinute,
+    );
+
+class _SpanTween extends Tween<_Span> {
+  _SpanTween({super.end});
+
+  @override
+  _Span lerp(double t) => (lerpDouble(begin!.$1, end!.$1, t)!, lerpDouble(begin!.$2, end!.$2, t)!);
+}
+
+/// 放大、缩小途中的一帧：时间轴的两端，单位分钟。
+class _View {
+  const _View(this.from, this.to);
+
+  factory _View.of(TimeRange window) {
+    final (from, to) = _span(window);
+    return _View(from, to);
+  }
 
   final double from;
   final double to;
-  final (double, double)? selected;
 
   double at(double minutes, double width) => (minutes - from) / (to - from) * width;
   double x(Duration time, double width) => at(time.inMinutes.toDouble(), width);
@@ -473,27 +577,15 @@ class _View {
       Duration(microseconds: (minutes * Duration.microsecondsPerMinute).round());
 
   @override
-  bool operator ==(Object other) =>
-      other is _View && other.from == from && other.to == to && other.selected == selected;
+  bool operator ==(Object other) => other is _View && other.from == from && other.to == to;
 
   @override
-  int get hashCode => Object.hash(from, to, selected);
+  int get hashCode => Object.hash(from, to);
 }
 
 class _ViewTween extends Tween<_View> {
   _ViewTween({super.end});
 
   @override
-  _View lerp(double t) {
-    final a = begin!, b = end!;
-    // 从没有到有：直接出现在那一段上，跟着时间轴一起放大。
-    final target = b.selected, start = a.selected ?? target;
-    return _View(
-      lerpDouble(a.from, b.from, t)!,
-      lerpDouble(a.to, b.to, t)!,
-      target == null || start == null
-          ? null
-          : (lerpDouble(start.$1, target.$1, t)!, lerpDouble(start.$2, target.$2, t)!),
-    );
-  }
+  _View lerp(double t) => _View(lerpDouble(begin!.from, end!.from, t)!, lerpDouble(begin!.to, end!.to, t)!);
 }

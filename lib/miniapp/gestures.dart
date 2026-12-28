@@ -103,11 +103,9 @@ class _MiniSwipeRowState extends State<MiniSwipeRow> with SingleTickerProviderSt
   }
 
   void _drag(DragUpdateDetails d) {
-    var x = _x.value + d.delta.dx;
-    // 往右只能收回，不能拉出左边的空白；往左拉过按钮宽度以后越拉越沉。
-    if (x > 0) x = 0;
-    if (x < _open) x = _open + (x - _open) * 0.4;
-    _x.value = x;
+    // 往右只能收回，不能拉出左边的空白。往左一直跟手，拉过按钮的宽度也不变沉：再往左是要直接做
+    // 第一个按钮的事，拖不动就到不了那里。
+    _x.value = (_x.value + d.delta.dx).clamp(-_width, 0.0);
   }
 
   void _end(DragEndDetails d) {
@@ -156,16 +154,21 @@ class _MiniSwipeRowState extends State<MiniSwipeRow> with SingleTickerProviderSt
                 children: [
                   if (shown > 0)
                     Positioned.fill(
-                      child: Row(
-                        children: [
-                          const Spacer(),
-                          for (final (i, a) in widget.actions.indexed)
-                            // 拉过一大半时第一个按钮铺满露出的部分：松手就做它。
-                            if (!full || i == 0)
+                      // 拉过一大半时第一个按钮把别的挤出去、铺满露出的部分：松手就做它。
+                      child: TweenAnimationBuilder<double>(
+                        tween: Tween(end: full ? 1 : 0),
+                        duration: Motion.of(context, Motion.press),
+                        curve: Motion.pressCurve,
+                        builder: (context, grown, _) => Row(
+                          children: [
+                            const Spacer(),
+                            for (final (i, a) in widget.actions.indexed)
                               SizedBox(
-                                width: full ? shown : shown / widget.actions.length,
+                                width: shown / widget.actions.length *
+                                    (i == 0 ? 1 + (widget.actions.length - 1) * grown : 1 - grown),
                                 child: Material(
                                   color: miniColor(c, a.tone) ?? c.textSecondary,
+                                  clipBehavior: Clip.hardEdge,
                                   child: InkWell(
                                     onTap: () => _fire(a),
                                     child: Center(
@@ -184,7 +187,8 @@ class _MiniSwipeRowState extends State<MiniSwipeRow> with SingleTickerProviderSt
                                   ),
                                 ),
                               ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   Transform.translate(

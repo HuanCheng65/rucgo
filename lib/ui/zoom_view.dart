@@ -47,7 +47,8 @@ class _ZoomViewState extends State<ZoomView> with SingleTickerProviderStateMixin
       return;
     }
     _zoomTo = Matrix4Tween(begin: _transform.value, end: target)
-        .animate(CurvedAnimation(parent: _zoom, curve: Motion.enterCurve));
+        .chain(CurveTween(curve: Motion.enterCurve))
+        .animate(_zoom);
     _zoom.forward(from: 0);
   }
 
@@ -55,6 +56,12 @@ class _ZoomViewState extends State<ZoomView> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) => GestureDetector(
         onDoubleTapDown: (d) => _tap = d.localPosition,
         onDoubleTap: _toggleZoom,
-        child: InteractiveViewer(transformationController: _transform, maxScale: 6, child: widget.child),
+        child: InteractiveViewer(
+          transformationController: _transform,
+          maxScale: 6,
+          // 放大到一半就捏住：停在此刻，跟着手走。
+          onInteractionStart: (_) => _zoom.stop(),
+          child: widget.child,
+        ),
       );
 }

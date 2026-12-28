@@ -107,31 +107,38 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           RucAsync(
             value: ref.watch(libraryLoansProvider),
             onRetry: () => ref.invalidate(libraryLoansProvider),
-            data: (all) => all.loans.isEmpty
-                ? RucMessage(text: l10n.libraryNoLoans)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset + Gap.xs, Gap.s),
-                        child: Row(
+            data: (all) => RucSwitcher(
+              child: all.loans.isEmpty
+                  ? RucMessage(text: l10n.libraryNoLoans)
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(pageInset + Gap.xs, 0, pageInset + Gap.xs, Gap.s),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(l10n.libraryOnLoan(all.loans.length), style: t.label)),
+                              if (all.remaining case final left?)
+                                Text(l10n.libraryRemaining(left),
+                                    style: t.label.copyWith(fontWeight: FontWeight.w400)),
+                            ],
+                          ),
+                        ),
+                        // 还了的从原位收起。
+                        RucColumnChanges(
                           children: [
-                            Expanded(child: Text(l10n.libraryOnLoan(all.loans.length), style: t.label)),
-                            if (all.remaining case final left?)
-                              Text(l10n.libraryRemaining(left),
-                                  style: t.label.copyWith(fontWeight: FontWeight.w400)),
+                            for (final (i, loan) in all.loans.indexed)
+                              RucGroupedItem(
+                                key: ValueKey(loan.loanId),
+                                first: i == 0,
+                                last: i == all.loans.length - 1,
+                                child: _LoanRow(loan: loan, now: now),
+                              ),
                           ],
                         ),
-                      ),
-                      for (final (i, loan) in all.loans.indexed)
-                        RucGroupedItem(
-                          key: ValueKey(loan.loanId),
-                          first: i == 0,
-                          last: i == all.loans.length - 1,
-                          child: _LoanRow(loan: loan, now: now),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+            ),
           ),
         ],
       ),
@@ -175,22 +182,23 @@ class _LoanRow extends StatelessWidget {
                     if (days != null)
                       SizedBox(
                         width: 64,
-                        child: days == 0
-                            ? Text(l10n.agendaToday, style: t.heading.copyWith(color: tone))
-                            : Text.rich(
-                                TextSpan(children: [
-                                  TextSpan(
-                                    text: '${days.abs()}',
+                        // 续借以后天数滚上去。字号调大了排不下时缩一点，不截掉单位。
+                        child: RucSwitcher(
+                          alignment: Alignment.centerLeft,
+                          child: days == 0
+                              ? Text(l10n.agendaToday, style: t.heading.copyWith(color: tone))
+                              : FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: RucNumberText(
+                                    '${days.abs()}',
+                                    value: days,
                                     style: t.figureL.copyWith(fontSize: 28, letterSpacing: 0, color: tone),
+                                    suffix: ' ${l10n.libraryDaysUnit}',
+                                    suffixStyle: t.rowMeta.copyWith(color: tone),
                                   ),
-                                  TextSpan(
-                                    text: ' ${l10n.libraryDaysUnit}',
-                                    style: t.rowMeta.copyWith(color: tone),
-                                  ),
-                                ]),
-                                maxLines: 1,
-                                softWrap: false,
-                              ),
+                                ),
+                        ),
                       ),
                     Expanded(
                       child: Column(
@@ -200,11 +208,16 @@ class _LoanRow extends StatelessWidget {
                           Text(loan.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.rowTitle),
                           if (due != null) ...[
                             const SizedBox(height: 2),
-                            Text(
-                              overdue
-                                  ? l10n.libraryOverdueSince(formatNearDate(l10n, due, now: now))
-                                  : l10n.libraryDue(formatNearDate(l10n, due, now: now)),
-                              style: t.rowMeta.copyWith(color: overdue ? c.warning : null),
+                            RucSwitcher(
+                              fast: true,
+                              alignment: Alignment.topLeft,
+                              child: Text(
+                                overdue
+                                    ? l10n.libraryOverdueSince(formatNearDate(l10n, due, now: now))
+                                    : l10n.libraryDue(formatNearDate(l10n, due, now: now)),
+                                key: ValueKey((due, overdue)),
+                                style: t.rowMeta.copyWith(color: overdue ? c.warning : null),
+                              ),
                             ),
                           ],
                         ],
@@ -216,16 +229,22 @@ class _LoanRow extends StatelessWidget {
             ),
           ),
         ),
-        if (loan.canRenew(now))
-          Padding(
-            padding: const EdgeInsets.only(right: Gap.m),
-            child: RenewButton(loan: loan),
-          )
-        else if (loan.renewed)
-          Padding(
-            padding: const EdgeInsets.only(right: Gap.l),
-            child: Text(l10n.libraryRenewed, style: t.rowMeta.copyWith(color: c.textTertiary)),
-          ),
+        RucSwitcher(
+          alignment: Alignment.centerRight,
+          child: loan.canRenew(now)
+              ? Padding(
+                  key: const ValueKey(#renew),
+                  padding: const EdgeInsets.only(right: Gap.m),
+                  child: RenewButton(loan: loan),
+                )
+              : loan.renewed
+                  ? Padding(
+                      key: const ValueKey(#renewed),
+                      padding: const EdgeInsets.only(right: Gap.l),
+                      child: Text(l10n.libraryRenewed, style: t.rowMeta.copyWith(color: c.textTertiary)),
+                    )
+                  : const SizedBox.shrink(),
+        ),
       ],
     );
   }

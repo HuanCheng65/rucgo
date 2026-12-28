@@ -44,10 +44,6 @@ class ActivityPage extends ConsumerStatefulWidget {
 class _ActivityPageState extends ConsumerState<ActivityPage> {
   bool _busy = false;
 
-  /// 最近一次不为空的报名说明。说明消失时它还要收回去，收的过程中画的是这一段，
-  /// 不然看到的是一个空框往回缩。
-  String _note = '';
-
   Widget _html(String html, {bool card = true, TextStyle? style}) {
     try {
       return GuideView(blocks: parseGuide(html, base: _site), card: card, style: style);
@@ -69,8 +65,10 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
     await AsyncValue.guard(() => ref.read(activityRegistrationProvider(widget.id).future));
   }
 
-  /// [failed] 把失败原因写成「哪个操作失败」的一句。
-  Future<void> _run(Future<String> Function() action, String Function(String reason) failed) async {
+  /// [failed] 把失败原因写成「哪个操作失败」的一句。登录过期的，登录回来接着做：到这里都已
+  /// 确认过，不再问。只重来一次（[again]）。
+  Future<void> _run(Future<String> Function() action, String Function(String reason) failed,
+      {bool again = false}) async {
     setState(() => _busy = true);
     final result = await AsyncValue.guard(action);
     if (!mounted) return;
@@ -83,7 +81,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         break;
       case AsyncError(error: SessionExpired(:final system)):
         setState(() => _busy = false);
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _run(action, failed, again: true);
         return;
       case AsyncError(:final error):
         // 学务中心的拒绝（CampusRefusal）是给人看的原话，接在「…失败：」后面；其余的原样示出，便于排查。
@@ -112,7 +110,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
   /// 不做，转网页。
   /// [label] 是服务端给按钮的字（「我要报名」「候补报名」）。确认框照用它，候补
   /// 报名就不会被说成报名。
-  Future<void> _register(ActivityDetail detail, String label) async {
+  Future<void> _register(ActivityDetail detail, String label, {bool again = false}) async {
     final l10n = L10n.of(context);
     setState(() => _busy = true);
     final phone = await AsyncValue.guard(() => ref.read(activitiesRepositoryProvider).contactPhone());
@@ -128,7 +126,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         }
         await _run(() => ref.read(campusActionsProvider).joinActivity(detail.id, detail: detail), l10n.activityRegisterFailed);
       case AsyncError(error: SessionExpired(:final system)):
-        await signIn(context, ref, system);
+        if (await signIn(context, ref, system) && mounted && !again) await _register(detail, label, again: true);
       case AsyncError(:final error):
         ScaffoldMessenger.of(context)
             .showRucSnackBar(l10n.activityRegisterFailed(errorReason(l10n, error)));
@@ -163,6 +161,7 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
         RucButton(label: state.label, primary: true, busy: _busy, onPressed: _busy ? null : () => _register(detail, state.label)),
       RegistrationAction.cancel => RucButton(
           label: state.label,
+          danger: true,
           busy: _busy,
           onPressed: _busy
               ? null
@@ -212,24 +211,25 @@ class _ActivityPageState extends ConsumerState<ActivityPage> {
                 onRetry: () => ref.invalidate(activityRegistrationProvider(d.id)),
                 // 与按钮同高：默认的加载块比按钮高一倍，底栏一开页就往回缩，正文跟着跳。
                 loading: const SizedBox(height: actionHeight),
-                data: (state) {
-                  if (state.note.isNotEmpty) _note = state.note;
-                  return Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // 报名前后说明会出现、消失：展开收起，按钮跟着平移，不跳。
-                      RucExpand(
-                        open: state.note.isNotEmpty,
-                        builder: (_) => Padding(
-                          padding: const EdgeInsets.only(bottom: Gap.s),
-                          child: _html(_note, card: false, style: t.rowMeta.copyWith(color: c.textSecondary)),
-                        ),
-                      ),
-                      _switchedButton(d, state),
-                    ],
-                  );
-                },
+                data: (state) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // 报名前后说明会出现、消失、换一段：展开收起，按钮跟着平移，不跳。
+                    RucMaybe(
+                      child: state.note.isEmpty
+                          ? null
+                          : RucSwitcher(
+                              child: Padding(
+                                key: ValueKey(state.note),
+                                padding: const EdgeInsets.only(bottom: Gap.s),
+                                child: _html(state.note, card: false, style: t.rowMeta.copyWith(color: c.textSecondary)),
+                              ),
+                            ),
+                    ),
+                    _switchedButton(d, state),
+                  ],
+                ),
               ),
             ),
             // 大标题一行换成「标题＋海报缩略图」：海报是内容的一部分，但不该占掉第一屏。
@@ -403,12 +403,10 @@ class _PosterThumb extends StatelessWidget {
           barrierDismissible: true,
           barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
           transitionDuration: Motion.page,
-          reverseTransitionDuration: Motion.exit,
+          // 收回去的路有大半屏长，与底部面板同一档。
+          reverseTransitionDuration: Motion.sheetExit,
           pageBuilder: (_, _, _) => _PosterView(poster: poster, thumb: thumb),
-          transitionsBuilder: (_, animation, _, child) => FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
-            child: child,
-          ),
+          transitionsBuilder: (_, animation, _, child) => _PosterFade(animation: animation, child: child),
         )),
         child: HeroMode(
           enabled: !Motion.reduced(context),
@@ -422,6 +420,7 @@ class _PosterThumb extends StatelessWidget {
                 height: 96,
                 fit: BoxFit.cover,
                 cacheWidth: 216,
+                placeholder: ColoredBox(color: c.surfaceMuted),
                 errorBuilder: (_, _, _) => Container(width: 72, height: 96, color: c.surfaceMuted),
               ),
             ),
@@ -430,6 +429,41 @@ class _PosterThumb extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 看大图那一页的淡入淡出。曲线留着一条，关到一半再点开接得上。
+class _PosterFade extends StatefulWidget {
+  const _PosterFade({required this.animation, required this.child});
+
+  final Animation<double> animation;
+  final Widget child;
+
+  @override
+  State<_PosterFade> createState() => _PosterFadeState();
+}
+
+class _PosterFadeState extends State<_PosterFade> {
+  late CurvedAnimation _curve = _make();
+
+  CurvedAnimation _make() =>
+      CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
+
+  @override
+  void didUpdateWidget(_PosterFade old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _curve.dispose();
+    _curve = _make();
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(opacity: _curve, child: widget.child);
 }
 
 /// 缩略图与大图之间飞的那一段：直线过去，曲线取页面转场那一档。默认的弧线与曲线是

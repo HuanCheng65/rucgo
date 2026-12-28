@@ -154,6 +154,12 @@ abstract interface class McpSession {
   Future<void> close();
 }
 
+/// 人填的服务地址没写协议的，补上 https://。
+String tidyMcpUrl(String text) {
+  final url = text.trim();
+  return url.isEmpty || url.contains('://') ? url : 'https://$url';
+}
+
 /// 连接一个服务。测试里换成假的。
 typedef McpConnector = Future<McpSession> Function(McpServer server);
 
@@ -191,7 +197,10 @@ Future<McpSession> connectMcp(McpServer server) async {
     throw const McpFailure('服务要求登录授权：请填写令牌，或换用地址里带 Key 的接入方式');
   } on Object catch (error) {
     unawaited(client.close().catchError((_) {}));
-    throw McpFailure('连不上：$error');
+    // 没连上的原话是几行套接字信息，对人没有用；服务自己的回话照样写出来。
+    final text = '$error';
+    throw McpFailure(
+        text.contains('SocketException') || text.contains('ClientException') ? '无法连接，请检查地址与网络' : '连不上：$text');
   }
   return _Session(client);
 }

@@ -2,6 +2,9 @@
 /// 状态的变化（「看过的」游标，见 [WatchedSource]）。
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -134,6 +137,16 @@ final hallLaunchProvider =
   name: 'hallLaunch',
 );
 
+/// 这一步已经交上去了，下一步的发起数据没取到。
+class HallNextStepFailed implements Exception {
+  const HallNextStepFailed(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'HallNextStepFailed($cause)';
+}
+
 class HallLaunchState extends AsyncNotifier<HallLaunch> {
   HallLaunchState(this.target);
 
@@ -142,22 +155,51 @@ class HallLaunchState extends AsyncNotifier<HallLaunch> {
 
   HallFormMatter get matter => target.matter;
 
+  /// 已经取到的不因为重新登录而重取：填到一半登录过期、登录回来，重取会换掉整张表，
+  /// 填的内容就没了。还没取到的（多半就是在等登录）登录后重取。
   @override
-  Future<HallLaunch> build() => _repo(ref).launch(matter, reserveId: target.reserveId);
+  Future<HallLaunch> build() {
+    ref.listen(signInEpochProvider, (_, _) {
+      if (state.error is HallNextStepFailed) {
+        loadNext();
+      } else if (!state.hasValue) {
+        ref.invalidateSelf();
+      }
+    });
+    return ref.watch(hallRepositoryProvider).launch(matter, reserveId: target.reserveId);
+  }
 
-  /// 提交当前这一步。还有下一步时换成下一步，返回 [HallSubmitOutcome.nextStep]。
+  /// 提交当前这一步，交上就删掉它的本机草稿。还有下一步时换成下一步，返回
+  /// [HallSubmitOutcome.nextStep]。
+  ///
+  /// 抛错只说明没交成：下一步取不到不从这里抛，见 [loadNext]，否则已经交了的一步会被再交一遍。
   Future<HallSubmitOutcome> submit(Map<int, Map<String, Object?>> formData) async {
-    final outcome = await ref.read(campusActionsProvider).submitHall(state.requireValue, formData);
-    if (outcome == HallSubmitOutcome.nextStep) {
-      state = AsyncData(await ref.read(hallRepositoryProvider).launch(matter, reserveId: target.reserveId));
-    }
+    final launch = state.requireValue;
+    final outcome = await ref.read(campusActionsProvider).submitHall(launch, formData);
+    unawaited(ref.read(hallDraftsProvider.notifier).remove(launch));
+    if (outcome == HallSubmitOutcome.nextStep) await loadNext();
     return outcome;
   }
 
-  /// 退回上一步：先把这一步存一下（不检查），再取上一步。
+  /// 取下一步，只取，不提交。取不到时状态是 [HallNextStepFailed]，页面给「重试」再来这里。
+  Future<void> loadNext() async {
+    if (state.hasError) state = const AsyncLoading();
+    final next =
+        await AsyncValue.guard(() => ref.read(hallRepositoryProvider).launch(matter, reserveId: target.reserveId));
+    if (!ref.mounted) return;
+    state = switch (next) {
+      AsyncError(:final error, :final stackTrace) => AsyncError(HallNextStepFailed(error), stackTrace),
+      _ => next,
+    };
+  }
+
+  /// 退回上一步：先把这一步存一下（不检查），再取上一步。填的已经存在学校那边，退回来会
+  /// 带着，本机的草稿不再用。
   Future<void> back(Map<int, Map<String, Object?>> formData) async {
     final repo = ref.read(hallRepositoryProvider);
-    await ref.read(campusActionsProvider).saveHallStep(state.requireValue, formData);
+    final launch = state.requireValue;
+    await ref.read(campusActionsProvider).saveHallStep(launch, formData);
+    unawaited(ref.read(hallDraftsProvider.notifier).remove(launch));
     state = AsyncData(await repo.launch(matter, back: true, reserveId: target.reserveId));
   }
 }
@@ -195,6 +237,58 @@ final hallDraftProvider = FutureProvider.autoDispose.family<({HallDraft? draft, 
   },
   name: 'hallDraft',
 );
+
+/// 本机草稿存在哪个键下，见 [HallDrafts]。
+const hallDraftsKey = 'hall.drafts';
+
+/// 办理表单的本机草稿：填到一半离开时存下，下次打开同一个事项时填回去，提交成功后
+/// 删掉。只存在本机，不向学校提交任何东西。
+class HallDrafts extends Notifier<Map<String, List<HallSavedField>>> {
+  /// 最多留几份，旧的先丢：从预约进来的按预约号各存一份，不会再打开的没有别的时机删。
+  static const _keep = 20;
+
+  /// 哪一次办理。从预约进来的与单独发起的分开存。
+  static String keyOf(HallLaunch launch) =>
+      launch.reserveId == null ? '${launch.appId}' : '${launch.appId}:${launch.reserveId}';
+
+  @override
+  Map<String, List<HallSavedField>> build() {
+    final text = ref.watch(preferencesProvider).getString(hallDraftsKey);
+    if (text == null) return const {};
+    return {
+      for (final MapEntry(:key, :value) in (jsonDecode(text) as Map<String, dynamic>).entries)
+        key: [for (final f in value as List) HallSavedField.fromJson(f as Map<String, dynamic>)],
+    };
+  }
+
+  Future<void> save(HallLaunch launch, List<HallSavedField> fields) {
+    final key = keyOf(launch);
+    final next = {...state}..remove(key);
+    next[key] = fields;
+    while (next.length > _keep) {
+      next.remove(next.keys.first);
+    }
+    return _write(next);
+  }
+
+  Future<void> remove(HallLaunch launch) async {
+    final key = keyOf(launch);
+    if (state.containsKey(key)) await _write({...state}..remove(key));
+  }
+
+  Future<void> _write(Map<String, List<HallSavedField>> next) {
+    state = next;
+    return ref.read(preferencesProvider).setString(
+          hallDraftsKey,
+          jsonEncode({
+            for (final MapEntry(:key, :value) in next.entries) key: [for (final f in value) f.toJson()],
+          }),
+        );
+  }
+}
+
+final hallDraftsProvider =
+    NotifierProvider<HallDrafts, Map<String, List<HallSavedField>>>(HallDrafts.new, name: 'hallDrafts');
 
 /// 怎么起规则引擎。应用里起在后台 isolate；界面测试的时钟是假的，等不到别的
 /// isolate 的回信，换成在当前 isolate 里执行的。
@@ -234,7 +328,11 @@ class HallMessages extends AsyncNotifier<HallMessagePage> {
     if (current.messages.length >= current.total) return;
     final next = current.messages.length ~/ pageSize + 1;
     final page = await ref.read(hallRepositoryProvider).messages(page: next, pageSize: pageSize);
-    state = AsyncData(HallMessagePage(messages: [...current.messages, ...page.messages], total: page.total));
+    state = AsyncData(HallMessagePage(
+      messages: [...current.messages, ...page.messages],
+      // 总数说还有、取回来却是空的：以取到的为准，否则翻到底会一直取下去。
+      total: page.messages.isEmpty ? current.messages.length : page.total,
+    ));
   }
 
   /// 标为已读，就地改这一条，并让未读计数重取。

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
@@ -159,21 +160,27 @@ class _AccountChip extends StatelessWidget {
       button: true,
       child: RucPressScale(
         scale: 0.96,
-        child: Material(
-          color: selected ? c.textPrimary : c.surfaceMuted,
-          shape: const StadiumBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.l, 0),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Transform.scale(scale: 0.82, child: icon),
-                  const SizedBox(width: Gap.s),
-                  Text(label, style: context.type.rowTitle.copyWith(color: selected ? c.surface : c.textPrimary)),
-                ],
+        // 与 [RucChip] 同一种换法：底色与字色一起过去。
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(end: selected ? 1 : 0),
+          duration: Motion.press,
+          curve: Motion.pressCurve,
+          builder: (context, on, _) => Material(
+            color: Color.lerp(c.surfaceMuted, c.textPrimary, on),
+            shape: const StadiumBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.s, 0, Gap.l, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Transform.scale(scale: 0.82, child: icon),
+                    const SizedBox(width: Gap.s),
+                    Text(label, style: context.type.rowTitle.copyWith(color: Color.lerp(c.textPrimary, c.surface, on))),
+                  ],
+                ),
               ),
             ),
           ),

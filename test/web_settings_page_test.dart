@@ -152,4 +152,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('前往验证'), findsNothing);
   });
+
+  testWidgets('只剩一项时写明为什么关不掉', (tester) async {
+    final c = await open(tester);
+    expect(find.text('至少保留 1 项'), findsNothing);
+    for (final e in searchEngines.skip(1)) {
+      await c.read(webSettingsProvider.notifier).toggle(e.id, false);
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('至少保留 1 项'), findsOneWidget);
+  });
 }

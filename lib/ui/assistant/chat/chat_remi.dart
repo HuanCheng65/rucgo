@@ -62,7 +62,7 @@ class ChatRemi extends ChangeNotifier {
     final context = this.context();
     final target = to ?? titleKey;
     final from = _rectOf(heroKey);
-    if (context == null || from == null || Motion.reduced(context)) return;
+    if (context == null || from == null || _flight != null || Motion.reduced(context)) return;
     final controller = _flight = AnimationController(vsync: vsync, duration: Motion.page);
     final curve = CurvedAnimation(parent: controller, curve: Motion.pageCurve);
     Rect? landing;

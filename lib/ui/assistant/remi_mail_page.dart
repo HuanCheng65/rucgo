@@ -129,29 +129,39 @@ class _ScopeState extends ConsumerState<_Scope> {
       first: widget.first,
       footer: widget.footer,
       children: [
-        SettingsSwitchTile(
-          title: mailAccountName(l10n, account),
-          value: account.remi,
-          onChanged: (on) => _notifier.change(account.id, (a) => a.copyWith(remi: on)),
+        // 放在一块里：关掉以后范围那几行收起，分组末尾的圆角还在。
+        Column(
+          children: [
+            SettingsSwitchTile(
+              title: mailAccountName(l10n, account),
+              value: account.remi,
+              onChanged: (on) => _notifier.change(account.id, (a) => a.copyWith(remi: on)),
+            ),
+            RucExpand(
+              open: account.remi,
+              builder: (_) => Column(
+                children: [
+                  SettingsTile(
+                    title: l10n.mailFolders,
+                    value: account.folders.map((f) => mailFolderName(l10n, f)).join('、'),
+                    onTap: _pickFolders,
+                  ),
+                  SettingsTile(
+                    title: l10n.mailRange,
+                    value: mailRangeName(l10n, account.range),
+                    popup: true,
+                    onTap: _pickRange,
+                  ),
+                  SettingsTile(
+                    title: l10n.mailBlocked,
+                    value: account.blocked.isEmpty ? l10n.mailBlockedNone : l10n.mailBlockedCount(account.blocked.length),
+                    onTap: _pickBlocked,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        if (account.remi) ...[
-          SettingsTile(
-            title: l10n.mailFolders,
-            value: account.folders.map((f) => mailFolderName(l10n, f)).join('、'),
-            onTap: _pickFolders,
-          ),
-          SettingsTile(
-            title: l10n.mailRange,
-            value: mailRangeName(l10n, account.range),
-            popup: true,
-            onTap: _pickRange,
-          ),
-          SettingsTile(
-            title: l10n.mailBlocked,
-            value: account.blocked.isEmpty ? l10n.mailBlockedNone : l10n.mailBlockedCount(account.blocked.length),
-            onTap: _pickBlocked,
-          ),
-        ],
       ],
     );
   }
@@ -218,34 +228,50 @@ class _PickSheetState<T> extends State<_PickSheet<T>> {
                   last: i == items.length - 1,
                   child: RucSheetOption(
                     label: widget.label(item),
-                    meta: widget.meta?.call(item),
+                    meta: widget.atLeastOne && _chosen.length == 1 && _chosen.contains(item)
+                        ? l10n.settingsKeepOne
+                        : widget.meta?.call(item),
                     selected: _chosen.contains(item),
                     onTap: () => _toggle(item),
                   ),
                 ),
-              if (snapshot.connectionState != ConnectionState.done)
-                const Padding(padding: EdgeInsets.all(Gap.xl), child: Center(child: RucDelayedSpinner()))
-              else if (snapshot.error case final Object error)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, 0, Gap.s),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(mailFailureText(l10n, error), style: t.rowMeta.copyWith(color: c.textSecondary)),
+              // 清单底下的一句：在取、没取到、没有人。取到了就收掉。
+              RucSwitcher(
+                resize: true,
+                child: switch ((snapshot.connectionState, snapshot.error)) {
+                  (!= ConnectionState.done, _) => const Padding(
+                      key: ValueKey('loading'),
+                      padding: EdgeInsets.all(Gap.xl),
+                      child: Center(child: RucDelayedSpinner()),
+                    ),
+                  (_, final Object error) => Padding(
+                      key: const ValueKey('failed'),
+                      padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, 0, Gap.s),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(mailFailureText(l10n, error), style: t.rowMeta.copyWith(color: c.textSecondary)),
+                          ),
+                          RucTextButton(
+                            label: l10n.mailRetry,
+                            onPressed: () => setState(() => _loading = widget.load()),
+                          ),
+                        ],
                       ),
-                      RucTextButton(
-                        label: l10n.mailRetry,
-                        onPressed: () => setState(() => _loading = widget.load()),
+                    ),
+                  _ when items.isEmpty => Container(
+                      key: const ValueKey('empty'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(Gap.xl),
+                      child: Text(
+                        l10n.mailNoSenders,
+                        textAlign: TextAlign.center,
+                        style: t.rowMeta.copyWith(color: c.textSecondary),
                       ),
-                    ],
-                  ),
-                )
-              else if (items.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(Gap.xl),
-                  child: Text(l10n.mailNoSenders,
-                      textAlign: TextAlign.center, style: t.rowMeta.copyWith(color: c.textSecondary)),
-                ),
+                    ),
+                  _ => const SizedBox(width: double.infinity),
+                },
+              ),
             ],
           );
         },

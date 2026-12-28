@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../design/components.dart';
+import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
+import '../../design/near_end.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -16,7 +19,7 @@ import 'card_format.dart';
 /// 流水：按天分组，每组标出当天的净额。
 ///
 /// 接口不分页、一次给全区间，网页把区间限在 6 个月以内。这里一个月一个月往前取：
-/// 打开时只取本月，到底了再要上一个月。每个月是 [monthTradesProvider] 的一份，
+/// 打开时只取本月，快翻到底就接着取上一个月；这个月没有流水（月初常见）也一样。每个月是 [monthTradesProvider] 的一份，
 /// 本月那份与校园卡页共用。
 class TradesPage extends ConsumerStatefulWidget {
   const TradesPage({super.key});
@@ -27,7 +30,7 @@ class TradesPage extends ConsumerStatefulWidget {
 
 class _TradesPageState extends ConsumerState<TradesPage> {
   /// 网页的上限，再往前服务端未必给。
-  static const _maxMonthsBack = 6;
+  static const _maxMonths = 6;
 
   TradeKind _kind = TradeKind.all;
 
@@ -69,11 +72,32 @@ class _TradesPageState extends ConsumerState<TradesPage> {
     return Scaffold(
       body: RucPage(
         title: l10n.tradesTitle,
+        onRefresh: () async {
+          ref.invalidate(monthTradesProvider);
+          await Future.wait([
+            for (var back = 0; back < _months; back++)
+              ref
+                  .read(monthTradesProvider((DateTime(first.year, first.month - back), _kind)).future)
+                  .then((_) {}, onError: (Object _) {}),
+          ]);
+        },
         slivers: [
           SliverToBoxAdapter(child: _KindFilter(selected: _kind, onPick: _pick)),
-          ..._days(context, trades),
+          // 换一种类型是另一份流水：取到了整份淡进来。往前接的月份直接接在后面。
+          if (trades.isNotEmpty)
+            _FadeInSliver(key: ValueKey(_kind), sliver: SliverMainAxisGroup(slivers: _days(context, trades))),
           SliverToBoxAdapter(
-            child: pending ?? _footer(l10n, trades.isEmpty),
+            // 上一个月还没回来、或者取失败了（要点重试）时不再往前要。
+            child: RucNearEnd(
+              onReach: pending == null && _months < _maxMonths
+                  ? () => setState(() => _months++)
+                  : null,
+              // 到了最后一个月才淡：前几个月 [RucNearEnd] 要量这一块的高度，留着淡出的旧内容会
+              // 量错。
+              child: _months < _maxMonths
+                  ? pending ?? const SizedBox.shrink()
+                  : RucSwitcher(child: pending ?? _end(context, trades.isEmpty)),
+            ),
           ),
         ],
       ),
@@ -135,22 +159,44 @@ class _TradesPageState extends ConsumerState<TradesPage> {
     ];
   }
 
-  Widget _footer(L10n l10n, bool empty) {
-    final canGoBack = _months < _maxMonthsBack;
+  /// 能取的几个月都取完了。
+  Widget _end(BuildContext context, bool empty) {
+    final l10n = L10n.of(context);
+    if (empty) return RucMessage(text: l10n.tradesEmptyAll);
     return Padding(
       padding: const EdgeInsets.fromLTRB(pageInset, Gap.l, pageInset, Gap.xxl),
-      child: Column(
-        children: [
-          if (empty) RucMessage(text: l10n.tradesEmptyMonth),
-          if (canGoBack)
-            RucButton(
-              label: l10n.tradesEarlier,
-              onPressed: () => setState(() => _months++),
-            ),
-        ],
+      child: Text(
+        l10n.tradesEnd,
+        textAlign: TextAlign.center,
+        style: context.type.rowMeta.copyWith(color: context.colors.textTertiary),
       ),
     );
   }
+}
+
+/// 一建出来就淡入的一段列表。淡完不留透明度那一层。
+class _FadeInSliver extends StatefulWidget {
+  const _FadeInSliver({super.key, required this.sliver});
+
+  final Widget sliver;
+
+  @override
+  State<_FadeInSliver> createState() => _FadeInSliverState();
+}
+
+class _FadeInSliverState extends State<_FadeInSliver> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter)..forward();
+  late final _opacity = CurvedAnimation(parent: _controller, curve: Motion.enterCurve);
+
+  @override
+  void dispose() {
+    _opacity.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SliverFadeTransition(opacity: _opacity, sliver: widget.sliver);
 }
 
 class _KindFilter extends StatelessWidget {
@@ -162,7 +208,6 @@ class _KindFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final c = context.colors;
     String label(TradeKind kind) => switch (kind) {
           TradeKind.all => l10n.tradeKindAll,
           TradeKind.spending => l10n.tradeKindSpending,
@@ -179,22 +224,10 @@ class _KindFilter extends StatelessWidget {
           for (final kind in TradeKind.values)
             Padding(
               padding: const EdgeInsets.only(right: Gap.s),
-              child: Material(
-                color: kind == selected ? c.textPrimary : c.surface,
-                shape: const StadiumBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () => onPick(kind),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: Gap.l, vertical: 10),
-                    child: Text(
-                      label(kind),
-                      style: context.type.button.copyWith(
-                          color: kind == selected ? c.surface : c.textPrimary),
-                    ),
-                  ),
-                ),
+              child: RucChip(
+                label: label(kind),
+                selected: kind == selected,
+                onPressed: () => onPick(kind),
               ),
             ),
         ],

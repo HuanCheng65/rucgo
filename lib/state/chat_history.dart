@@ -48,7 +48,16 @@ class ChatHistorySettingsNotifier extends Notifier<ChatHistorySettings> {
     state = ChatHistorySettings(save: save, keep: state.keep);
   }
 
-  /// 改短了期限，超出的立刻删掉（开着的那段不删）。
+  /// 改成 [keep] 会马上删掉几段。
+  Future<int> expiring(ChatKeep keep) async => (await expiredChats(
+        ref.read(chatStoreProvider),
+        keep,
+        now: ref.read(assistantClockProvider)(),
+        except: ref.read(assistantChatProvider.notifier).conversation,
+      ))
+          .length;
+
+  /// 改短了期限，超出的立刻删掉（开着的那段不删）。要删的先由界面请用户确认，见 [expiring]。
   Future<void> setKeep(ChatKeep keep) async {
     await ref.read(preferencesProvider).setString(ChatHistoryKeys.keep, keep.name);
     state = ChatHistorySettings(save: state.save, keep: keep);

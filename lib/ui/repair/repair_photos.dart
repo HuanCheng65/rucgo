@@ -8,11 +8,13 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../systems/repair/repair.dart';
+import '../booking/change_parts.dart';
 
 /// 从相册选或拍一张。格式不收、太大的说明原因，返回空。
 Future<XFile?> pickRepairPhoto(BuildContext context, RepairField field) async {
@@ -74,7 +76,17 @@ Future<XFile?> pickRepairPhoto(BuildContext context, RepairField field) async {
   return picked;
 }
 
-class RepairPhotoGrid extends StatelessWidget {
+/// 照片解码出来以后淡入，不是从灰底一下子跳成图。已经在内存里的直接画。
+Widget repairPhotoFrame(BuildContext context, Widget child, int? frame, bool sync) => sync
+    ? child
+    : AnimatedOpacity(
+        opacity: frame == null ? 0 : 1,
+        duration: Motion.enter,
+        curve: Motion.enterCurve,
+        child: child,
+      );
+
+class RepairPhotoGrid extends StatefulWidget {
   const RepairPhotoGrid({super.key, required this.photos, this.uploading = 0, this.onRemove, this.onAdd, this.alignment = WrapAlignment.start});
 
   final WrapAlignment alignment;
@@ -90,41 +102,126 @@ class RepairPhotoGrid extends StatelessWidget {
   final VoidCallback? onAdd;
 
   @override
-  Widget build(BuildContext context) {
-    final l10n = L10n.of(context);
-    final c = context.colors;
-    const size = 72.0;
-    Widget tile({required Widget child}) => SizedBox.square(
-      dimension: size,
-      child: ClipRSuperellipse(
-        borderRadius: BorderRadius.circular(Radii.control),
-        child: ColoredBox(color: c.surfaceMuted, child: child),
-      ),
-    );
-    return Wrap(
-      alignment: alignment,
-      spacing: Gap.s,
-      runSpacing: Gap.s,
-      children: [
-        for (final (i, path) in photos.indexed)
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              tile(
-                child: Image.file(File(path), fit: BoxFit.cover, width: size, height: size, cacheWidth: 216),
+  State<RepairPhotoGrid> createState() => _RepairPhotoGridState();
+}
+
+class _RepairPhotoGridState extends State<RepairPhotoGrid> {
+  /// 每一格一个编号，传完了在原位从转圈换成照片，移除时知道收起的是哪一格。
+  int _next = 0;
+  late final _photos = [for (final _ in widget.photos) _next++];
+  late final _pending = [for (var i = 0; i < widget.uploading; i++) _next++];
+
+  @override
+  void initState() {
+    super.initState();
+    _photos;
+    _pending;
+  }
+
+  @override
+  void didUpdateWidget(RepairPhotoGrid old) {
+    super.didUpdateWidget(old);
+    final before = old.photos;
+    final after = widget.photos;
+    // 头尾一样的不动，中间的是移除了、添上了的。
+    var head = 0;
+    while (head < before.length && head < after.length && before[head] == after[head]) {
+      head++;
+    }
+    var tail = 0;
+    while (tail < before.length - head &&
+        tail < after.length - head &&
+        before[before.length - 1 - tail] == after[after.length - 1 - tail]) {
+      tail++;
+    }
+    var finished = old.uploading - widget.uploading;
+    _photos.replaceRange(head, before.length - tail, [
+      for (var i = head; i < after.length - tail; i++) finished-- > 0 ? _pending.removeAt(0) : _next++,
+    ]);
+    while (_pending.length > widget.uploading) {
+      _pending.removeLast();
+    }
+    while (_pending.length < widget.uploading) {
+      _pending.add(_next++);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => WrapChanges(
+        alignment: widget.alignment,
+        children: [
+          for (final (i, path) in widget.photos.indexed) _slot(context, _photos[i], path: path, index: i),
+          for (final id in _pending) _slot(context, id),
+          if (widget.onAdd case final add?)
+            Semantics(
+              key: const ValueKey(#add),
+              button: true,
+              label: L10n.of(context).repairAddPhoto,
+              child: RucPressScale(
+                child: GestureDetector(
+                  onTap: add,
+                  child: _tile(
+                    context,
+                    Icon(Icons.photo_camera_outlined, size: 24, color: context.colors.textSecondary),
+                  ),
+                ),
               ),
-              if (onRemove case final remove?)
-                Positioned(
-                  top: -Gap.s,
-                  right: -Gap.s,
-                  child: Semantics(
+            ),
+        ],
+      );
+
+  static const _size = 72.0;
+
+  Widget _tile(BuildContext context, Widget child) => SizedBox.square(
+        dimension: _size,
+        child: ClipRSuperellipse(
+          borderRadius: BorderRadius.circular(Radii.control),
+          child: ColoredBox(color: context.colors.surfaceMuted, child: child),
+        ),
+      );
+
+  /// 一格：传着的时候转圈（没有 [path]），传完是照片，右上角可以移除。
+  Widget _slot(BuildContext context, int id, {String? path, int index = 0}) {
+    final c = context.colors;
+    final remove = widget.onRemove;
+    return Stack(
+      key: ValueKey(id),
+      clipBehavior: Clip.none,
+      children: [
+        _tile(
+          context,
+          RucSwitcher(
+            child: path == null
+                ? const Center(key: ValueKey(null), child: RucSpinner(size: 20))
+                : Image.file(
+                    File(path),
+                    key: ValueKey(path),
+                    fit: BoxFit.cover,
+                    width: _size,
+                    height: _size,
+                    cacheWidth: 216,
+                    frameBuilder: repairPhotoFrame,
+                  ),
+          ),
+        ),
+        Positioned(
+          top: -Gap.s,
+          right: -Gap.s,
+          child: RucSwitcher(
+            fast: true,
+            scale: true,
+            alignment: Alignment.topRight,
+            child: path == null || remove == null
+                ? const SizedBox.shrink(key: ValueKey(false))
+                : Semantics(
+                    key: const ValueKey(true),
                     button: true,
-                    label: l10n.repairRemovePhoto,
+                    label: L10n.of(context).repairRemovePhoto,
                     child: RucPressScale(
                       scale: 0.88,
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () => remove(i),
+                        onTap: () => remove(index),
                         child: SizedBox.square(
                           dimension: 44,
                           child: Center(
@@ -139,21 +236,8 @@ class RepairPhotoGrid extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-            ],
           ),
-        for (var i = 0; i < uploading; i++) tile(child: const Center(child: RucSpinner(size: 20))),
-        if (onAdd != null)
-          Semantics(
-            button: true,
-            label: l10n.repairAddPhoto,
-            child: RucPressScale(
-              child: GestureDetector(
-                onTap: onAdd,
-                child: tile(child: Icon(Icons.photo_camera_outlined, size: 24, color: c.textSecondary)),
-              ),
-            ),
-          ),
+        ),
       ],
     );
   }

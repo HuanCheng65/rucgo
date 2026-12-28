@@ -154,63 +154,78 @@ class _CoursePageState extends ConsumerState<CoursePage> {
         ],
         children: [
           RucSectionLabel(text: l10n.courseWorks, first: true),
-          if (book.hasError)
-            RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
-          else if (works.isEmpty && late.isEmpty && done.isEmpty)
-            CourseNone(book.hasValue ? l10n.courseWorksEmpty : '')
-          else
-            CourseGroup(children: [
-              for (final w in works)
-                HomeworkRow(
-                  key: ValueKey(w.id),
-                  data: w.data,
-                  onOpen: () => unawaited(w.open(context)),
-                  builder: (item) => CourseDueRow(
-                    item: item,
-                    title: item.text('title', w.title),
-                    due: w.due,
-                    onTap: () => unawaited(w.open(context)),
+          RucSwitcher(
+            resize: true,
+            child: book.hasError
+                ? RucFailure(error: book.error!, onRetry: () => ref.invalidate(handinBookProvider))
+                : works.isEmpty && late.isEmpty && done.isEmpty
+                    ? CourseNone(book.hasValue ? l10n.courseWorksEmpty : '')
+                    : CourseGroup(
+                        rest: past,
+                        more: _allDone || past.isEmpty
+                            ? null
+                            : _all(l10n.courseDone(past.length), () => setState(() => _allDone = true)),
+                        children: [
+                          for (final w in works)
+                            HomeworkRow(
+                              key: ValueKey(w.id),
+                              data: w.data,
+                              onOpen: () => unawaited(w.open(context)),
+                              builder: (item) => CourseDueRow(
+                                item: item,
+                                title: item.text('title', w.title),
+                                due: w.due,
+                                onTap: () => unawaited(w.open(context)),
+                              ),
+                            ),
+                          for (final w in late) ObeLateRow(key: ValueKey(w.id), work: w),
+                          for (final d in done)
+                            if (!d.past) d.row,
+                        ],
+                      ),
+          ),
+          RucMaybe(
+            child: todos.isEmpty
+                ? null
+                : _section(
+                    l10n.todosTitle,
+                    CourseGroup(children: [
+                      for (final t in todos)
+                        PluginWrap.item(
+                          key: ValueKey(t.id),
+                          point: todoItem,
+                          rowInset: Gap.l,
+                          data: t,
+                          onOpen: () => unawaited(TodoSheet.open(context, t)),
+                          builder: (context, item) => CourseDueRow(
+                            item: item,
+                            title: item.text('title', t.title),
+                            due: t.due,
+                            onTap: () => unawaited(TodoSheet.open(context, t)),
+                          ),
+                        ),
+                    ]),
                   ),
-                ),
-              for (final w in late)
-                ObeLateRow(key: ValueKey(w.id), work: w),
-              for (final d in done)
-                if (!d.past) d.row,
-              if (_allDone) ...past else if (past.isNotEmpty)
-                _all('done', l10n.courseDone(past.length), () => setState(() => _allDone = true)),
-            ]),
-          if (todos.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.todosTitle),
-            CourseGroup(children: [
-              for (final t in todos)
-                PluginWrap.item(
-                  key: ValueKey(t.id),
-                  point: todoItem,
-                  rowInset: Gap.l,
-                  data: t,
-                  onOpen: () => unawaited(TodoSheet.open(context, t)),
-                  builder: (context, item) => CourseDueRow(
-                    item: item,
-                    title: item.text('title', t.title),
-                    due: t.due,
-                    onTap: () => unawaited(TodoSheet.open(context, t)),
+          ),
+          RucMaybe(
+            child: docs.isEmpty
+                ? null
+                : _section(
+                    l10n.courseDocs,
+                    CourseGroup(
+                      rest: [for (final d in docs.skip(_mailsShown)) _doc(d)],
+                      more: _allDocs || docs.length <= _mailsShown
+                          ? null
+                          : _all(l10n.courseShowAllDocs(docs.length), () => setState(() => _allDocs = true)),
+                      children: [for (final d in docs.take(_mailsShown)) _doc(d)],
+                    ),
                   ),
-                ),
-            ]),
-          ],
-          if (docs.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.courseDocs),
-            CourseGroup(children: [
-              for (final d in _allDocs ? docs : docs.take(_mailsShown))
-                ObeFileRow(key: ValueKey('${d.file.path}-${d.file.id}'), file: d.file, courseware: d),
-              if (!_allDocs && docs.length > _mailsShown)
-                _all('docs', l10n.courseShowAllDocs(docs.length), () => setState(() => _allDocs = true)),
-            ]),
-          ],
+          ),
           // 邮件要联网，晚到时展开，不把上面的挤一下。
-          RucExpand(
-            open: mails.isNotEmpty || mailsFailed || (found.value?.failed.isNotEmpty ?? false),
-            builder: (_) => _mails(l10n, now, found, mails),
+          RucMaybe(
+            child: mails.isNotEmpty || mailsFailed || (found.value?.failed.isNotEmpty ?? false)
+                ? _mails(l10n, now, found, mails)
+                : null,
           ),
           const SizedBox(height: Gap.xl),
         ],
@@ -224,12 +239,24 @@ class _CoursePageState extends ConsumerState<CoursePage> {
   static String _time(L10n l10n, DateTime at, DateTime now) =>
       l10n.agendaDayTime(formatDate(l10n, at, now: now), clockText(at));
 
-  Widget _all(String key, String text, VoidCallback onTap) =>
-      CourseMoreRow(key: ValueKey(key), text: text, onTap: onTap);
+  static Widget _all(String text, VoidCallback onTap) => CourseMoreRow(text: text, onTap: onTap);
+
+  static Widget _section(String label, Widget group) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [RucSectionLabel(text: label), group],
+      );
+
+  static Widget _doc(CoursewareProps d) =>
+      ObeFileRow(key: ValueKey('${d.file.path}-${d.file.id}'), file: d.file, courseware: d);
 
   Widget _mails(L10n l10n, DateTime now, AsyncValue<MailFound> found, List<MailSummary> mails) {
     void retry() => ref.invalidate(courseMailsProvider);
-    final shown = _allMails ? mails : mails.take(_mailsShown);
+    Widget row(MailSummary m) => CourseRow(
+          key: ValueKey(m.key),
+          title: m.subject.isEmpty ? l10n.mailNoSubject : m.subject,
+          meta: l10n.courseMailMeta(m.from.label, formatDate(l10n, m.date, now: now)),
+          onTap: () => unawaited(MailPage.open(context, m)),
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -250,17 +277,13 @@ class _CoursePageState extends ConsumerState<CoursePage> {
               ),
             ),
         if (mails.isNotEmpty)
-          CourseGroup(children: [
-            for (final m in shown)
-              CourseRow(
-                key: ValueKey(m.key),
-                title: m.subject.isEmpty ? l10n.mailNoSubject : m.subject,
-                meta: l10n.courseMailMeta(m.from.label, formatDate(l10n, m.date, now: now)),
-                onTap: () => unawaited(MailPage.open(context, m)),
-              ),
-            if (shown.length < mails.length)
-              _all('all', l10n.courseShowAll(mails.length), () => setState(() => _allMails = true)),
-          ]),
+          CourseGroup(
+            rest: [for (final m in mails.skip(_mailsShown)) row(m)],
+            more: _allMails || mails.length <= _mailsShown
+                ? null
+                : _all(l10n.courseShowAll(mails.length), () => setState(() => _allMails = true)),
+            children: [for (final m in mails.take(_mailsShown)) row(m)],
+          ),
       ],
     );
   }

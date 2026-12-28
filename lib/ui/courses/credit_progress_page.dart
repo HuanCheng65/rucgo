@@ -174,7 +174,7 @@ class _RowState extends State<_Row> {
                     const SizedBox(width: Gap.xs),
                     AnimatedRotation(
                       turns: _open ? 0.5 : 0,
-                      duration: Motion.of(context, Motion.enter),
+                      duration: Motion.of(context, _open ? Motion.enter : Motion.exit),
                       curve: Motion.enterCurve,
                       child: Icon(Icons.expand_more_rounded, size: 20, color: c.textTertiary),
                     ),
@@ -266,13 +266,20 @@ class _Bar extends StatelessWidget {
       borderRadius: BorderRadius.circular(height / 2),
       child: SizedBox(
         height: height,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: track),
-            FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: b, child: ColoredBox(color: pending)),
-            FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: a, child: ColoredBox(color: done)),
-          ],
+        // 刷新以后学分变了，两段从原来的长度走到新的长度。
+        child: TweenAnimationBuilder<Offset>(
+          tween: Tween(end: Offset(a, b)),
+          duration: Motion.of(context, Motion.enter),
+          curve: Motion.enterCurve,
+          builder: (context, at, _) => Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: track),
+              FractionallySizedBox(
+                  alignment: Alignment.centerLeft, widthFactor: at.dy, child: ColoredBox(color: pending)),
+              FractionallySizedBox(alignment: Alignment.centerLeft, widthFactor: at.dx, child: ColoredBox(color: done)),
+            ],
+          ),
         ),
       ),
     );

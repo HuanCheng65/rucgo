@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../design/components.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -49,19 +50,32 @@ class HallPersonEditor extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: picked == null
-                ? Text(l10n.hallPersonChoose, style: t.body.copyWith(color: c.textTertiary))
-                : _PersonLine(config: _config, person: picked),
+            child: RucSwitcher(
+              alignment: Alignment.centerLeft,
+              resize: true,
+              child: SizedBox(
+                key: ValueKey(picked?['uid']),
+                width: double.infinity,
+                child: picked == null
+                    ? Text(l10n.hallPersonChoose, style: t.body.copyWith(color: c.textTertiary))
+                    : _PersonLine(config: _config, person: picked),
+              ),
+            ),
           ),
-          if (picked != null)
-            IconButton(
-              tooltip: l10n.hallPersonClear,
-              visualDensity: VisualDensity.compact,
-              onPressed: () => onChanged(emptyPersonValue),
-              icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
-            )
-          else
-            Icon(Icons.search_rounded, size: 20, color: c.textTertiary),
+          RucSwitcher(
+            fast: true,
+            resize: true,
+            alignment: Alignment.centerRight,
+            child: picked != null
+                ? IconButton(
+                    key: const ValueKey(true),
+                    tooltip: l10n.hallPersonClear,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => onChanged(emptyPersonValue),
+                    icon: Icon(Icons.close_rounded, size: 20, color: c.textTertiary),
+                  )
+                : Icon(key: const ValueKey(false), Icons.search_rounded, size: 20, color: c.textTertiary),
+          ),
         ],
       ),
     );
@@ -112,6 +126,9 @@ class _PersonSheetState extends State<_PersonSheet> {
   /// 最近一次发出的关键词；回来的结果不是它的就丢掉，免得慢的旧结果盖住新的。
   String _asked = '';
   List<Map<String, dynamic>>? _rows;
+
+  /// [_rows] 是搜哪个词搜到的。
+  String _found = '';
   Object? _error;
   bool _searching = false;
 
@@ -159,6 +176,7 @@ class _PersonSheetState extends State<_PersonSheet> {
       if (!mounted || keyword != _asked) return;
       setState(() {
         _rows = rows;
+        _found = keyword;
         _searching = false;
       });
     } on Exception catch (error) {
@@ -184,9 +202,6 @@ class _PersonSheetState extends State<_PersonSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = L10n.of(context);
-    final t = context.type;
-    final c = context.colors;
-    final rows = _rows;
     return RucSheetFrame(
       title: widget.field.label ?? l10n.hallPersonChoose,
       body: Column(
@@ -208,44 +223,53 @@ class _PersonSheetState extends State<_PersonSheet> {
               },
             ),
           ),
-          if (_error case final Object error)
-            Padding(
-              padding: const EdgeInsets.all(Gap.xl),
-              child: Text(
-                l10n.hallPersonSearchFailed(errorReason(l10n, error)),
-                style: t.body.copyWith(color: c.brand),
-              ),
-            )
-          else if (rows != null && rows.isEmpty && !_searching)
-            Padding(
-              padding: const EdgeInsets.all(Gap.xl),
-              child: Text(l10n.hallPersonNotFound, style: t.body.copyWith(color: c.textTertiary)),
-            )
-          else if (rows != null)
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(Gap.m, Gap.m, Gap.m, Gap.m),
-                itemCount: rows.length,
-                itemBuilder: (context, i) => RucSheetGroupItem(
-                  first: i == 0,
-                  last: i == rows.length - 1,
-                  child: InkWell(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      Navigator.of(context).pop(rows[i]);
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
-                      child: _PersonLine(config: widget.field.person!, person: rows[i]),
-                    ),
-                  ),
-                ),
-              ),
-            )
-          else
-            const SizedBox(height: Gap.l),
+          // 没搜、搜到了、没搜到、出错了之间淡入淡出；还在搜的时候留着上一次的结果。
+          Flexible(child: RucSwitcher(child: _results(l10n))),
         ],
+      ),
+    );
+  }
+
+  Widget _results(L10n l10n) {
+    final t = context.type;
+    final c = context.colors;
+    final rows = _rows;
+    if (_error case final Object error) {
+      return Padding(
+        key: const ValueKey(#error),
+        padding: const EdgeInsets.all(Gap.xl),
+        child: Text(
+          l10n.hallPersonSearchFailed(errorReason(l10n, error)),
+          style: t.body.copyWith(color: c.brand),
+        ),
+      );
+    }
+    if (rows == null) return const SizedBox(key: ValueKey(#idle), height: Gap.l);
+    if (rows.isEmpty) {
+      return Padding(
+        key: const ValueKey(#empty),
+        padding: const EdgeInsets.all(Gap.xl),
+        child: Text(l10n.hallPersonNotFound, style: t.body.copyWith(color: c.textTertiary)),
+      );
+    }
+    return ListView.builder(
+      key: ValueKey((#rows, _found)),
+      shrinkWrap: true,
+      padding: const EdgeInsets.all(Gap.m),
+      itemCount: rows.length,
+      itemBuilder: (context, i) => RucSheetGroupItem(
+        first: i == 0,
+        last: i == rows.length - 1,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            Navigator.of(context).pop(rows[i]);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.m),
+            child: _PersonLine(config: widget.field.person!, person: rows[i]),
+          ),
+        ),
       ),
     );
   }

@@ -51,8 +51,8 @@ class StepTimeline extends StatelessWidget {
       // 撑满整行：展开区外面是一层放宽了约束的对齐，不撑满就缩到中间去了。
       width: double.infinity,
       padding: const EdgeInsets.only(top: Gap.xs, bottom: Gap.xs),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      // 跑起来以后一条条接在后面：新的一条展开、淡入。打开时已有的直接在。
+      child: RucColumnChanges(
         children: [
           for (final (i, entry) in entries.indexed)
             _Row(key: ValueKey(i), last: i == entries.length - 1, icon: _iconOf(context, entry), child: _body(context, entry)),
@@ -118,7 +118,10 @@ TextStyle _title(BuildContext context) =>
 TextStyle _text(BuildContext context, Color color, {double height = 20}) =>
     context.type.label.copyWith(fontWeight: FontWeight.w400, height: height / 14, color: color);
 
-/// 一条的骨架：图标、往下一条去的竖线、内容。竖线不碰图标，最后一条没有。
+/// 一条的骨架：图标、往下一条去的竖线、内容。竖线不碰图标，最后一条没有；后面接上一条时
+/// 竖线淡入、间距同时让开。
+///
+/// 办着的办成了、没查到，图标原地换；内容变高变矮时下面的几条滑着让位。
 class _Row extends StatelessWidget {
   const _Row({super.key, required this.icon, required this.last, required this.child});
 
@@ -129,24 +132,39 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(
         children: [
-          if (!last)
-            PositionedDirectional(
-              start: (traceLead - 1.5) / 2,
-              top: _line + 3,
-              bottom: 3,
-              width: 1.5,
+          PositionedDirectional(
+            start: (traceLead - 1.5) / 2,
+            top: _line + 3,
+            bottom: 3,
+            width: 1.5,
+            child: AnimatedOpacity(
+              opacity: last ? 0 : 1,
+              duration: Motion.enter,
+              curve: Motion.enterCurve,
               child: DecoratedBox(
                 decoration: BoxDecoration(color: context.colors.border, borderRadius: BorderRadius.circular(1)),
               ),
             ),
-          Padding(
+          ),
+          AnimatedPadding(
+            duration: Motion.of(context, Motion.enter),
+            curve: Motion.enterCurve,
             padding: EdgeInsets.only(bottom: last ? 0 : 14),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(width: traceLead, height: _line, child: Center(child: Icon(icon.$1, size: 18, color: icon.$2))),
+                SizedBox(
+                  width: traceLead,
+                  height: _line,
+                  child: RucSwitcher(
+                    fast: true,
+                    scale: true,
+                    alignment: Alignment.center,
+                    child: Center(key: ValueKey(icon.$1), child: Icon(icon.$1, size: 18, color: icon.$2)),
+                  ),
+                ),
                 const SizedBox(width: traceGap),
-                Expanded(child: child),
+                Expanded(child: RucSwitcher(resize: true, alignment: Alignment.topLeft, child: child)),
               ],
             ),
           ),
@@ -175,10 +193,12 @@ class _Work extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (live)
-          RucShimmerText(title, style: _title(context), base: c.textTertiary, highlight: c.textPrimary)
-        else
-          Text(title, style: _title(context)),
+        RucSwitcher(
+          alignment: Alignment.topLeft,
+          child: live
+              ? RucShimmerText(title, style: _title(context), base: c.textTertiary, highlight: c.textPrimary)
+              : Text(title, style: _title(context)),
+        ),
         if (groups.length == 1)
           _Results(group: groups.single, running: running, citations: citations)
         else
@@ -195,20 +215,33 @@ class _Work extends StatelessWidget {
             ),
         if (code?.run case final run? when groups.isEmpty && run.failure != null)
           Text(l10n.assistantStepFailed, style: _text(context, c.textSecondary)),
-        if (onRetry case final retry? when failed.isNotEmpty)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: failed.any((s) => s.retrying)
-                ? const Padding(padding: EdgeInsets.symmetric(vertical: Gap.m), child: RucDelayedSpinner(size: 14))
-                : RucTextButton(
-                    label: l10n.actionRetry,
-                    onPressed: () {
-                      for (final s in failed) {
-                        retry(s.id);
-                      }
-                    },
+        RucMaybe(
+          child: switch (onRetry) {
+            final retry? when failed.isNotEmpty => Align(
+                alignment: AlignmentDirectional.centerStart,
+                // 按钮淡出的途中再点不算：已经在重取了。
+                child: IgnorePointer(
+                  ignoring: failed.any((s) => s.retrying),
+                  child: RucSwitcher(
+                    fast: true,
+                    resize: true,
+                    alignment: Alignment.centerLeft,
+                    child: failed.any((s) => s.retrying)
+                        ? const Padding(padding: EdgeInsets.symmetric(vertical: Gap.m), child: RucDelayedSpinner(size: 14))
+                        : RucTextButton(
+                            label: l10n.actionRetry,
+                            onPressed: () {
+                              for (final s in failed) {
+                                retry(s.id);
+                              }
+                            },
+                          ),
                   ),
-          ),
+                ),
+              ),
+            _ => null,
+          },
+        ),
         if (entry.source case final source?)
           Padding(
             padding: const EdgeInsets.only(top: Gap.s),
@@ -577,10 +610,7 @@ class _FoldedState extends State<_Folded> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _full = !_full),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.enter),
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
+          child: RucResize(
             child: Text(
               widget.text,
               style: widget.style,

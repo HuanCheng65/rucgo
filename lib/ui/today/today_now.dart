@@ -29,6 +29,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../design/menu.dart';
+import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -89,51 +90,165 @@ class _TodayNowState extends ConsumerState<TodayNow> {
   Widget build(BuildContext context) {
     final items = nowItems(ref, L10n.of(context), ref.watch(sourceClockProvider)());
     widget.onShown(items);
-    return RucExpand(
-      open: items.isNotEmpty,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.only(bottom: tileGap),
-        child: _Row(items: items, nav: widget.nav),
-      ),
+    return RucMaybe(
+      child: items.isEmpty
+          ? null
+          : Padding(
+              padding: const EdgeInsets.only(bottom: tileGap),
+              child: _Row(items: items, nav: widget.nav),
+            ),
     );
   }
 }
 
-class _Row extends StatelessWidget {
+/// 一张卡，连同它进出走到了哪。
+class _Entry {
+  _Entry(this.item, this.controller)
+      : room = CurvedAnimation(parent: controller, curve: Motion.enterCurve, reverseCurve: Motion.backCurve);
+
+  NowItem item;
+  final AnimationController controller;
+
+  /// 占了几成宽。
+  final CurvedAnimation room;
+  bool leaving = false;
+
+  void dispose() {
+    room.dispose();
+    controller.dispose();
+  }
+}
+
+/// 横着的一排。多一张时让出它的宽、淡入，少一张时从原位收窄、淡出，后面的跟着补上来。
+class _Row extends StatefulWidget {
   const _Row({required this.items, required this.nav});
 
   final List<NowItem> items;
   final TodayNav nav;
 
   @override
+  State<_Row> createState() => _RowState();
+}
+
+class _RowState extends State<_Row> with TickerProviderStateMixin {
+  late List<_Entry> _entries = [for (final item in widget.items) _entry(item, 1)];
+
+  _Entry _entry(NowItem item, double value) => _Entry(
+        item,
+        AnimationController(vsync: this, value: value, duration: Motion.enter, reverseDuration: Motion.exit),
+      );
+
+  @override
+  void didUpdateWidget(_Row old) {
+    super.didUpdateWidget(old);
+    final reduced = Motion.reduced(context);
+    final gone = {for (final e in _entries) e.item.key: e};
+    final next = <_Entry>[];
+    for (final item in widget.items) {
+      final kept = gone.remove(item.key);
+      if (kept == null) {
+        final e = _entry(item, reduced ? 1 : 0);
+        if (!reduced) e.controller.forward();
+        next.add(e);
+        continue;
+      }
+      kept.item = item;
+      // 收到一半又回来了（撤销）：从半路重新展开。
+      if (kept.leaving) {
+        kept.leaving = false;
+        kept.controller.forward();
+      }
+      next.add(kept);
+    }
+    // 没了的留在原来的邻居后面，收完再拿掉。
+    for (final (i, e) in _entries.indexed) {
+      if (!gone.containsKey(e.item.key)) continue;
+      if (reduced) {
+        e.dispose();
+        continue;
+      }
+      final before = _entries.take(i).toList().reversed.where(next.contains).firstOrNull;
+      next.insert(before == null ? 0 : next.indexOf(before) + 1, e);
+      if (e.leaving) continue;
+      e.leaving = true;
+      e.controller.reverse().whenCompleteOrCancel(() {
+        if (!mounted || !e.leaving || !_entries.contains(e)) return;
+        setState(() => _entries.remove(e));
+        e.dispose();
+      });
+    }
+    _entries = next;
+  }
+
+  @override
+  void dispose() {
+    for (final e in _entries) {
+      e.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final content = box.maxWidth - pageInset * 2;
-        final single = items.length == 1;
-        final width = single ? content : content - TodayNow.peek;
+        final single = widget.items.length == 1;
         return SizedBox(
           height: TodayNow.cardHeight,
           child: RucMenuFocus(
-            child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: pageInset),
-            physics: single
-                ? const NeverScrollableScrollPhysics()
-                : _SnapPhysics(step: width + TodayNow.spacing),
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: TodayNow.spacing),
-              itemBuilder: (context, i) => SizedBox(
-                key: ValueKey(items[i].key),
-                width: width,
-                child: _Card(item: items[i], nav: nav),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              // 每张卡自己带着右边的间距，进出时一起收放；最后一张多出来的从边距里扣掉。
+              padding: const EdgeInsets.only(left: pageInset, right: pageInset - TodayNow.spacing),
+              physics: single
+                  ? const NeverScrollableScrollPhysics()
+                  : _SnapPhysics(step: content - TodayNow.peek + TodayNow.spacing),
+              // 从一张变成几张时，原来那张让出一截，露出旁边的。
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(end: single ? 0 : TodayNow.peek),
+                duration: Motion.of(context, Motion.enter),
+                curve: Motion.enterCurve,
+                builder: (context, peek, _) => Row(
+                  children: [for (final e in _entries) _slot(e, content - peek)],
+                ),
               ),
             ),
           ),
         );
       });
+
+  Widget _slot(_Entry e, double width) => AnimatedBuilder(
+        key: ValueKey(e.item.key),
+        animation: e.room,
+        builder: (context, card) => ClipRect(
+          clipBehavior: e.room.value >= 1 ? Clip.none : Clip.hardEdge,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: e.room.value,
+            child: Opacity(opacity: const Interval(0.3, 1).transform(e.room.value), child: card),
+          ),
+        ),
+        child: IgnorePointer(
+          ignoring: e.leaving,
+          child: ExcludeSemantics(
+            excluding: e.leaving,
+            child: Padding(
+              padding: const EdgeInsets.only(right: TodayNow.spacing),
+              child: SizedBox(
+                width: width,
+                height: TodayNow.cardHeight,
+                // 到了紧急那一刻整张反色：两种样子交替淡入淡出，不闪一下。
+                child: RucSwitcher(
+                  child: _Card(key: ValueKey(e.item.urgent), item: e.item, nav: widget.nav),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
 class _Card extends ConsumerWidget {
-  const _Card({required this.item, required this.nav});
+  const _Card({super.key, required this.item, required this.nav});
 
   final NowItem item;
   final TodayNav nav;
@@ -149,9 +264,16 @@ class _Card extends ConsumerWidget {
             RucMenuItem(
               label: l10n.todayMenuHideNow(nowKindName(l10n, kind)),
               onTap: () {
-                unawaited(ref.read(todaySettingsProvider.notifier).setNowShown(kind, false));
-                ScaffoldMessenger.of(context)
-                    .showRucSnackBar(l10n.todaySnackHideNow(nowKindName(l10n, kind)), replace: true);
+                final settings = ref.read(todaySettingsProvider.notifier);
+                unawaited(settings.setNowShown(kind, false));
+                ScaffoldMessenger.of(context).showRucSnackBar(
+                  l10n.todaySnackHideNow(nowKindName(l10n, kind)),
+                  replace: true,
+                  action: SnackBarAction(
+                    label: l10n.actionUndo,
+                    onPressed: () => unawaited(settings.setNowShown(kind, true)),
+                  ),
+                );
               },
             ),
           ]

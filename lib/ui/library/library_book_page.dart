@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../design/components.dart';
-import '../../design/motion.dart';
 import '../../design/motion_kit.dart';
 import '../../design/page.dart';
 import '../../design/tokens.dart';
@@ -84,39 +83,28 @@ class LibraryBookPage extends ConsumerWidget {
         onRefresh: () => ref.refresh(libraryCopiesProvider(book.recordId).future),
         padding: const EdgeInsets.only(bottom: Gap.xxl),
         children: [
-          if (loan case LibraryLoan(:final due?)) ...[
-            RucGroupedItem(
-              first: true,
-              last: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(loan.daysLeft(now) < 0 ? l10n.libraryOverdue : l10n.libraryOnLoanLabel, style: t.rowMeta),
-                          const SizedBox(height: 2),
-                          Text(l10n.libraryDue(formatNearDate(l10n, due, now: now)), style: t.heading),
-                        ],
-                      ),
-                    ),
-                    if (loan.canRenew(now))
-                      RenewButton(loan: loan, primary: true)
-                    else if (loan.renewed)
-                      Text(l10n.libraryRenewed, style: t.rowMeta.copyWith(color: context.colors.textTertiary)),
-                  ],
+          // 在借、简介、目录、图书信息各取各的，先后到：到了以后展开，不把下面的一下子顶开。
+          RucMaybe(
+            child: switch (loan) {
+              LibraryLoan(:final due?) => Padding(
+                  padding: const EdgeInsets.only(bottom: Gap.xl),
+                  child: RucGroupedItem(first: true, last: true, child: _OnLoan(loan: loan, due: due, now: now)),
                 ),
-              ),
-            ),
-            const SizedBox(height: Gap.xl),
-          ],
-          if (summary != null) ...[
-            RucSectionLabel(text: l10n.librarySummary, first: true),
-            _Card(child: _Summary(text: summary)),
-            const SizedBox(height: Gap.xl),
-          ],
+              _ => null,
+            },
+          ),
+          RucMaybe(
+            child: summary == null
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RucSectionLabel(text: l10n.librarySummary, first: true),
+                      _Card(child: _Summary(text: summary)),
+                      const SizedBox(height: Gap.xl),
+                    ],
+                  ),
+          ),
           RucAsync(
             value: ref.watch(libraryCopiesProvider(book.recordId)),
             onRetry: () => ref.invalidate(libraryCopiesProvider(book.recordId)),
@@ -137,55 +125,118 @@ class LibraryBookPage extends ConsumerWidget {
                     ],
                   ),
           ),
-          if (notes.contents.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.libraryContents),
-            _Card(child: _Contents(lines: notes.contents)),
-          ],
-          if (info.isNotEmpty) ...[
-            RucSectionLabel(text: l10n.libraryInfo),
-            for (final (i, (name, value)) in info.indexed)
-              RucGroupedItem(
-                first: i == 0,
-                last: i == info.length - 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    spacing: Gap.l,
+          RucMaybe(
+            child: notes.contents.isEmpty
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(name, style: t.body),
-                      Expanded(
-                        child: Text(value,
-                            textAlign: TextAlign.end, style: t.body.copyWith(color: context.colors.textPrimary)),
+                      RucSectionLabel(text: l10n.libraryContents),
+                      _Card(child: _Contents(lines: notes.contents)),
+                    ],
+                  ),
+          ),
+          RucMaybe(
+            child: info.isEmpty
+                ? null
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RucSectionLabel(text: l10n.libraryInfo),
+                      for (final (i, (name, value)) in info.indexed)
+                        RucGroupedItem(
+                          first: i == 0,
+                          last: i == info.length - 1,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              spacing: Gap.l,
+                              children: [
+                                Text(name, style: t.body),
+                                Expanded(
+                                  child: Text(value,
+                                      textAlign: TextAlign.end,
+                                      style: t.body.copyWith(color: context.colors.textPrimary)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+          RucMaybe(
+            child: book.plainIsbn.isEmpty
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.m),
+                    child: RucGroupedItem(
+                      first: true,
+                      last: true,
+                      child: InkWell(
+                        onTap: () => openInApp(
+                          context,
+                          Uri.https('book.douban.com', '/subject_search', {'search_text': book.plainIsbn}),
+                          book.title,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+                          child: Row(
+                            children: [
+                              Expanded(child: Text(l10n.libraryDouban, style: t.rowTitle)),
+                              Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
+                            ],
+                          ),
+                        ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
-          ],
-          if (book.plainIsbn.isNotEmpty) ...[
-            const SizedBox(height: Gap.m),
-            RucGroupedItem(
-              first: true,
-              last: true,
-              child: InkWell(
-                onTap: () => openInApp(
-                  context,
-                  Uri.https('book.douban.com', '/subject_search', {'search_text': book.plainIsbn}),
-                  book.title,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(l10n.libraryDouban, style: t.rowTitle)),
-                      Icon(Icons.chevron_right_rounded, size: 20, color: context.colors.textTertiary),
-                    ],
-                  ),
-                ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 自己正借着这一本：什么时候还，能续的给「续借」。续成了，日期与按钮在原处换掉。
+class _OnLoan extends StatelessWidget {
+  const _OnLoan({required this.loan, required this.due, required this.now});
+
+  final LibraryLoan loan;
+  final DateTime due;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final t = context.type;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l, vertical: Gap.s),
+      child: Row(
+        children: [
+          Expanded(
+            child: RucSwitcher(
+              alignment: Alignment.centerLeft,
+              child: Column(
+                key: ValueKey(due),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(loan.daysLeft(now) < 0 ? l10n.libraryOverdue : l10n.libraryOnLoanLabel, style: t.rowMeta),
+                  const SizedBox(height: 2),
+                  Text(l10n.libraryDue(formatNearDate(l10n, due, now: now)), style: t.heading),
+                ],
               ),
             ),
-          ],
+          ),
+          RucSwitcher(
+            alignment: Alignment.centerRight,
+            child: loan.canRenew(now)
+                ? RenewButton(loan: loan, primary: true)
+                : loan.renewed
+                    ? Text(l10n.libraryRenewed, style: t.rowMeta.copyWith(color: context.colors.textTertiary))
+                    : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
@@ -340,10 +391,7 @@ class _SummaryState extends State<_Summary> {
           onTap: folded ? () => setState(() => _open = true) : null,
           child: Padding(
             padding: const EdgeInsets.all(Gap.l),
-            child: AnimatedSize(
-              duration: Motion.of(context, Motion.enter),
-              curve: Motion.enterCurve,
-              alignment: Alignment.topCenter,
+            child: RucResize(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -397,7 +445,7 @@ class _ContentsState extends State<_Contents> {
                 children: [for (final text in widget.lines.skip(_shown)) line(text)],
               ),
             ),
-            if (folded) const _More(),
+            RucExpand(open: folded, builder: (_) => const _More()),
           ],
         ),
       ),

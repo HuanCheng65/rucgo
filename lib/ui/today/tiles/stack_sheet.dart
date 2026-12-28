@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../entries.dart';
+import '../../../design/components.dart';
 import '../../../design/menu.dart';
 import '../../../design/motion.dart';
+import '../../../design/motion_kit.dart';
 import '../../../design/sheet.dart';
 import '../../../design/tokens.dart';
 import '../../../l10n/l10n.dart';
@@ -25,7 +29,7 @@ import 'tile_specs.dart';
 ///
 /// 面板开着时布局照样在变（移走一层），所以按键去取当前那一块，不拿打开时的快照；
 /// 只剩一层时就不再是叠放了，面板自己关掉。
-class StackSheet extends ConsumerWidget {
+class StackSheet extends ConsumerStatefulWidget {
   const StackSheet({super.key, required this.slotKey});
 
   final String slotKey;
@@ -37,7 +41,78 @@ class StackSheet extends ConsumerWidget {
       );
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<StackSheet> createState() => _StackSheetState();
+}
+
+/// 移除一块磁贴，提示条上能撤销。连同它自己的设置一起放回原处。
+Future<void> removeTile(BuildContext context, WidgetRef ref, String slotKey, String member) async {
+  final l10n = L10n.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final name = ref.read(appEntriesProvider).tile(member).label(l10n);
+  final undo = await ref.read(todayTilesProvider.notifier).remove(slotKey, member);
+  _sayRemoved(messenger, l10n, name, undo);
+}
+
+void _sayRemoved(ScaffoldMessengerState messenger, L10n l10n, String name, Future<void> Function() undo) =>
+    messenger.showRucSnackBar(
+      l10n.tileRemoved(name),
+      replace: true,
+      action: SnackBarAction(label: l10n.actionUndo, onPressed: () => unawaited(undo())),
+    );
+
+class _StackSheetState extends ConsumerState<StackSheet> {
+  String get slotKey => widget.slotKey;
+
+  /// 刚移除的一层。提示条会被面板挡住，撤销写在面板里。
+  ({String name, Future<void> Function() undo})? _removed;
+
+  /// 正在收起的几层：先从原位收起，收完再真的移走。
+  final _going = <String>{};
+
+  /// 收起 [member] 那一行。移走以后只剩一层的不收：面板自己就关了。
+  Future<void> _fold(String member, {required bool last}) async {
+    if (last) return;
+    final wait = Motion.of(context, Motion.exit);
+    setState(() => _going.add(member));
+    await Future<void>.delayed(wait);
+  }
+
+  Future<void> _takeOut(String member) async {
+    if (_going.contains(member)) return;
+    final tiles = ref.read(todayTilesProvider.notifier);
+    final (w, h) = ref.read(appEntriesProvider).tile(member).size;
+    await _fold(member, last: ref.read(todayTilesProvider).firstWhere((s) => s.key == slotKey).members.length <= 2);
+    try {
+      await tiles.takeOut(slotKey, member, w: w, h: h);
+    } finally {
+      if (mounted) setState(() => _going.remove(member));
+    }
+  }
+
+  Future<void> _remove(String member) async {
+    if (_going.contains(member)) return;
+    final l10n = L10n.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final tiles = ref.read(todayTilesProvider.notifier);
+    final name = ref.read(appEntriesProvider).tile(member).label(l10n);
+    // 只剩一层时面板自己关掉，改由提示条说。
+    final last = ref.read(todayTilesProvider).firstWhere((s) => s.key == slotKey).members.length <= 2;
+    await _fold(member, last: last);
+    final Future<void> Function() undo;
+    try {
+      undo = await tiles.remove(slotKey, member);
+    } finally {
+      if (mounted) setState(() => _going.remove(member));
+    }
+    if (last) {
+      _sayRemoved(messenger, l10n, name, undo);
+    } else if (mounted) {
+      setState(() => _removed = (name: name, undo: undo));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = L10n.of(context);
     final slot = ref.watch(todayTilesProvider).where((s) => s.key == slotKey).firstOrNull;
     if (slot == null || slot.members.length < 2) {
@@ -82,11 +157,7 @@ class StackSheet extends ConsumerWidget {
         // 各层合成一块，一层一行。
         Padding(
           padding: const EdgeInsets.only(bottom: Gap.m),
-          child: AnimatedSize(
-            duration: Motion.of(context, Motion.enter),
-            curve: Motion.enterCurve,
-            alignment: Alignment.topCenter,
-            child: ReorderableListView(
+          child: ReorderableListView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               buildDefaultDragHandles: false,
@@ -124,25 +195,42 @@ class StackSheet extends ConsumerWidget {
                   ReorderableDelayedDragStartListener(
                     key: ValueKey(member),
                     index: i,
-                    child: RucSheetGroupItem(
-                      first: i == 0,
-                      last: i == members.length - 1,
-                      child: _LayerRow(
-                        spec: entries.tile(member),
-                        rect: slot.rect,
-                        config: configs.of(slotKey, member),
-                        index: i,
-                        onSettings: entries.tile(member).options.isEmpty
-                            ? null
-                            : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
-                        onTakeOut: () {
-                          final (w, h) = entries.tile(member).size;
-                          tiles.takeOut(slotKey, member, w: w, h: h);
-                        },
-                        onRemove: () => tiles.remove(slotKey, member),
+                    child: RucExpand(
+                      open: !_going.contains(member),
+                      builder: (context) => RucSheetGroupItem(
+                        first: i == 0,
+                        last: i == members.length - 1,
+                        child: _LayerRow(
+                          spec: entries.tile(member),
+                          rect: slot.rect,
+                          config: configs.of(slotKey, member),
+                          index: i,
+                          onSettings: entries.tile(member).options.isEmpty
+                              ? null
+                              : () => TileSettingsSheet.open(context, slotKey, member, slot.rect),
+                          onTakeOut: () => unawaited(_takeOut(member)),
+                          onRemove: () => unawaited(_remove(member)),
+                        ),
                       ),
                     ),
                   ),
+              ],
+            ),
+        ),
+        RucMaybe(
+          child: _removed == null ? null : Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.s, 0, 0, Gap.s),
+            child: Row(
+              children: [
+                Expanded(child: Text(l10n.tileRemoved(_removed?.name ?? ''), style: context.type.rowMeta)),
+                RucTextButton(
+                  label: l10n.actionUndo,
+                  onPressed: () {
+                    final undo = _removed?.undo;
+                    setState(() => _removed = null);
+                    if (undo != null) unawaited(undo());
+                  },
+                ),
               ],
             ),
           ),

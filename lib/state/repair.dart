@@ -165,6 +165,11 @@ class RepairDrafts extends Notifier<Map<RepairKind, RepairValues>> {
 
   Future<void> remove(RepairKind kind) => _write({...state}..remove(kind));
 
+  /// 撤销删除。删掉之后又新写了一份的，留新的。
+  Future<void> restore(RepairKind kind, RepairValues values) async {
+    if (!state.containsKey(kind)) await save(kind, values);
+  }
+
   Future<void> _write(Map<RepairKind, RepairValues> next) async {
     state = next;
     await _prefs.setString(

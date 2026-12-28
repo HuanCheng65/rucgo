@@ -71,14 +71,23 @@ void main() {
     expect(container.read(shellTabsProvider), ['timetable', 'card']);
     await _shot(tester, 'tabbar-default');
 
-    // 满了：点「取快递」不加。
+    // 满了：点「取快递」不加，页面上写着为什么。
+    expect(find.text('最多放 2 项，请先移除 1 项再添加'), findsOneWidget);
     await tester.tap(find.text('取快递').last);
     await tester.pump();
     expect(container.read(shellTabsProvider), ['timetable', 'card']);
 
-    // 拿掉日程，再加取快递。
+    // 拿掉日程，再加取快递。上面的底栏里「校园卡」滑到新位置，不跳。
+    double card() => tester.getCenter(find.text('校园卡').first).dx;
+    final from = card();
     await tester.tap(find.text('日程').last);
     await tester.pump();
+    expect(card(), from);
+    await tester.pump(const Duration(milliseconds: 60));
+    final midway = card();
+    await tester.pumpAndSettle();
+    expect(midway, inExclusiveRange(card(), from));
+    expect(find.text('最多放 2 项，请先移除 1 项再添加'), findsNothing);
     await tester.tap(find.text('取快递').last);
     await tester.pumpAndSettle();
     expect(container.read(shellTabsProvider), ['card', 'app:parcels']);

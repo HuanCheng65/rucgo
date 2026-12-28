@@ -17,6 +17,7 @@ class ChatItem {
     required this.fileAt,
     required this.nav,
     this.onRetry,
+    this.onAskAgain,
     this.onAnswer,
     this.onOther,
     this.answerable = false,
@@ -39,6 +40,9 @@ class ChatItem {
 
   /// 重新取没查到的那一步。回答进行中、只看的为空。
   final Future<void> Function(String stepId)? onRetry;
+
+  /// 这一问没答成，再问一遍。只有最后一条、出了错的有。
+  final VoidCallback? onAskAgain;
 
   /// 点了问题下面的一个选项、点了「其他」。只看的为空。
   final ValueChanged<String>? onAnswer;

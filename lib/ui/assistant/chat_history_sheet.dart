@@ -6,6 +6,7 @@ import '../../agent/memory.dart' show matchesAll;
 import '../../design/components.dart';
 import '../../design/dialogs.dart';
 import '../../design/menu.dart';
+import '../../design/motion_kit.dart';
 import '../../design/sheet.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
@@ -81,30 +82,50 @@ class _ChatHistorySheetState extends ConsumerState<_ChatHistorySheet> {
           value: ref.watch(chatListProvider),
           onRetry: () => ref.invalidate(chatListProvider),
           data: (all) {
-            if (all.isEmpty) return note(l10n.chatHistoryEmpty);
+            // 删光了、搜不到：清单与这句话之间淡换。
+            Widget state(String key, Widget child) =>
+                RucSwitcher(fast: true, child: KeyedSubtree(key: ValueKey(key), child: child));
+            if (all.isEmpty) return state('empty', note(l10n.chatHistoryEmpty));
             final words = _query.text.trim();
             final shown = [
               for (final chat in all)
                 if (words.isEmpty || matchesAll('${chat.title}\n${chat.text}', words)) chat,
             ];
-            if (shown.isEmpty) return note(l10n.chatHistoryNoMatch);
+            if (shown.isEmpty) return state('none', note(l10n.chatHistoryNoMatch));
             final groups = <_Group, List<ChatSummary>>{};
             for (final chat in shown) {
               (groups[_groupOf(chat.updated, now)] ??= []).add(chat);
             }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final group in _Group.values)
-                  if (groups[group] case final chats?)
-                    RucSheetGroup(
-                      label: group.label(l10n),
-                      children: [
-                        for (final chat in chats)
-                          _ChatRow(chat: chat, current: chat.id == current, now: now, today: group == _Group.today),
-                      ],
-                    ),
-              ],
+            // 删掉一段：那一行收起，下面的补上，这一组空了连名字一起收走。边输边筛的换了一批，
+            // 直接换：每打一个字收放一遍跟不上手。
+            return state(
+              'list',
+              RucColumnChanges(
+                key: ValueKey(words),
+                children: [
+                  for (final group in _Group.values)
+                    if (groups[group] case final chats?)
+                      RucSheetGroup(
+                        key: ValueKey(group),
+                        label: group.label(l10n),
+                        children: [
+                          RucColumnChanges(
+                            children: [
+                              for (final (i, chat) in chats.indexed)
+                                Column(
+                                  key: ValueKey(chat.id),
+                                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (i > 0) const Divider(),
+                                    _ChatRow(chat: chat, current: chat.id == current, now: now, today: group == _Group.today),
+                                  ],
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                ],
+              ),
             );
           },
         ),

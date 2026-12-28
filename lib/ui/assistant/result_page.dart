@@ -16,6 +16,7 @@ import '../../design/page_transitions.dart';
 import '../../design/tokens.dart';
 import '../../l10n/l10n.dart';
 import '../../state/assistant_config.dart' show attachNoticeProvider;
+import '../../state/chat_drafts.dart';
 import '../../state/child_now.dart';
 import '../../state/tasks.dart';
 import '../../state/voice.dart';
@@ -80,6 +81,10 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   );
   late final _input = ChatInput(vsync: this, voice: ref.read(voiceSessionProvider), context: _here);
   late final RunningTasks _tasks = ref.read(runningTasksProvider);
+  late final ChatDrafts _drafts = ref.read(chatDraftsProvider);
+
+  /// 在 [ChatDrafts] 里与任务页分开：这里写的是对这份结果说的。
+  String get _draftKey => '${widget.id}/result';
 
   TaskResults? _results;
 
@@ -98,7 +103,7 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   @override
   void initState() {
     super.initState();
-    _input;
+    _input.restore(_drafts.of(_draftKey));
     _tasks.addListener(_onRunning);
     _running = _tasks.find(widget.id);
     // 从卡片点进来的，结果已经读过：第一帧就有内容。
@@ -110,6 +115,7 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
   void dispose() {
     _tasks.removeListener(_onRunning);
     _scroll.dispose();
+    _drafts.keep(_draftKey, _input.draft);
     _input.dispose();
     super.dispose();
   }
@@ -280,8 +286,11 @@ class _ResultPageState extends ConsumerState<ResultPage> with TickerProviderStat
                   onPick: (text) => setState(() => _picked = _picked == text ? null : text),
                   picked: _picked,
                 ),
-                if (!citations.isEmpty)
-                  Padding(padding: const EdgeInsets.only(top: Gap.s), child: SourcesRow(citations: citations)),
+                RucMaybe(
+                  child: citations.isEmpty
+                      ? null
+                      : Padding(padding: const EdgeInsets.only(top: Gap.s), child: SourcesRow(citations: citations)),
+                ),
                 SizedBox(key: _scroll.endKey, height: Gap.l),
               ],
             ),
@@ -350,23 +359,34 @@ class _ExchangeBar extends StatelessWidget {
               ),
             ),
           ),
-          if (onUndo != null)
-            Semantics(
-              button: true,
-              child: RucPressScale(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onUndo,
-                  child: SizedBox(
-                    height: 44,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: Gap.m),
-                      child: Center(widthFactor: 1, child: Text(l10n.assistantUndo, style: t.button.copyWith(fontSize: 15))),
+          // 撤销以后让出地方，左边的字跟着补上。淡出的途中再点不算。
+          IgnorePointer(
+            ignoring: onUndo == null,
+            child: RucSwitcher(
+              resize: true,
+              alignment: Alignment.centerRight,
+              child: switch (onUndo) {
+                null => const SizedBox.shrink(),
+                final undo =>
+                  Semantics(
+                    button: true,
+                    child: RucPressScale(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: undo,
+                        child: SizedBox(
+                          height: 44,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.m),
+                            child: Center(widthFactor: 1, child: Text(l10n.assistantUndo, style: t.button.copyWith(fontSize: 15))),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
+              },
             ),
+          ),
           const SizedBox(width: Gap.xs),
         ],
       ),

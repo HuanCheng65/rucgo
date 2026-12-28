@@ -9,6 +9,9 @@ String yuan(int cents) {
   return '${cents < 0 ? '-' : ''}${abs ~/ 100}.${(abs % 100).toString().padLeft(2, '0')}';
 }
 
+/// 分 → 输入框里预填的写法：整元不带小数，「30」「2.50」。
+String yuanInput(int cents) => cents % 100 == 0 ? '${cents ~/ 100}' : yuan(cents);
+
 /// 分 → 「¥4.30」。
 String yuanSign(int cents) =>
     cents < 0 ? '−¥${yuan(-cents)}' : '¥${yuan(cents)}';
@@ -24,7 +27,7 @@ String signedYuan(int cents) =>
 String kwh(double value) =>
     value == value.roundToDouble() ? '${value.round()}' : value.toStringAsFixed(1);
 
-/// 「数字 + 单位」排在同一条基线上，单位小一截。
+/// 「数字 + 单位」排在同一条基线上，单位小一截。数变了按位滚过去，单位不动。
 class FigureWithUnit extends StatelessWidget {
   const FigureWithUnit({
     super.key,
@@ -42,11 +45,11 @@ class FigureWithUnit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = context.type;
-    return Text.rich(
-      TextSpan(children: [
-        TextSpan(text: figure, style: style.copyWith(color: color)),
-        TextSpan(text: ' $unit', style: t.unit.copyWith(color: color)),
-      ]),
+    return RucNumberText(
+      figure,
+      style: style.copyWith(color: color),
+      suffix: ' $unit',
+      suffixStyle: t.unit.copyWith(color: color),
     );
   }
 }

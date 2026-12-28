@@ -117,6 +117,9 @@ class AppServices {
     changed: taskChanges.ping,
   );
   final TaskChanges taskChanges = TaskChanges();
+
+  /// 交上去的申请表，助手沿用上次时用。
+  late final hallHistory = FileHallHistory(File('$support/assistant/hall_history.json'));
   final PluginFolders plugins;
   final SessionStore store;
   final SessionManager sessions;
@@ -276,10 +279,11 @@ class AppServices {
     }
   }
 
-  /// 以前版本留下的明文登录状态换成密文。各处用到时自己会换，这里补上用不到的：
+  /// 以前版本留下的明文登录状态与申请表记录换成密文。各处用到时自己会换，这里补上用不到的：
   /// 不再打开的迷你应用、早已过期的教务凭据。
   Future<void> sealEarlierSessions() async {
     try {
+      await hallHistory.seal();
       await sessions.tokens.read(SystemId.undergraduate);
       final cipher = await SessionCipher.shared();
       final apps = Directory('$support/capabilities');
@@ -317,7 +321,7 @@ class AppServices {
         agentMailProvider.overrideWithValue(FileJsonRecords(Directory('$support/assistant/agent_mail'))),
         agentRecordsProvider.overrideWithValue(FileJsonRecords(Directory('$support/assistant/agents'))),
         authLogProvider.overrideWithValue(FileAuthLog(File('$support/assistant/auth_log.jsonl'))),
-        hallHistoryProvider.overrideWithValue(FileHallHistory(File('$support/assistant/hall_history.json'))),
+        hallHistoryProvider.overrideWithValue(hallHistory),
         taskStoreProvider.overrideWithValue(tasks),
         taskChangesProvider.overrideWithValue(taskChanges),
         sessionStoreProvider.overrideWithValue(store),

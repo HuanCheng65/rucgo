@@ -28,6 +28,9 @@ abstract final class AssistantKeys {
   static const provider = 'assistant.provider';
   static const baseUrl = 'assistant.baseUrl';
   static const model = 'assistant.model';
+
+  /// 各服务商上次填的接口地址与模型（见 [ServiceBook]），换回来时照旧。
+  static const services = 'assistant.services';
   static const thinking = 'assistant.thinking';
   /// 以前「使用记忆」存在这里，现在由记忆插件自己存，启动时搬过去。
   static const memory = 'assistant.memory';
@@ -42,7 +45,7 @@ abstract final class AssistantKeys {
   /// 安全存储里的键。
   static const apiKey = 'assistant.apiKey';
 
-  static const all = {provider, baseUrl, model, thinking, memory, imageInput, attachNotice};
+  static const all = {provider, baseUrl, model, services, thinking, memory, imageInput, attachNotice};
 }
 
 class AssistantConfig {
@@ -75,6 +78,50 @@ final secretStoreProvider = Provider<SecretStore>((ref) => systemSecretStore, na
 
 /// 系统的安全存储（安卓 Keystore）。
 const SecretStore systemSecretStore = _SystemSecretStore();
+
+/// 一家服务商填过的连接。
+typedef ServiceEntry = ({String baseUrl, String apiKey, String? model});
+
+/// 按服务商记着各自填过的地址、Key 与模型：换走再换回来不用重填，也不会把一家的 Key 发给
+/// 另一家。此刻用的那份另外存在原来的几个键里，这里只管换服务商时存取。
+///
+/// 地址与模型在设置里一个键存整张表，Key 在安全存储里按服务商各一个键。
+class ServiceBook {
+  const ServiceBook(this._prefs, this._secrets, {required this.table, required this.secret});
+
+  final SharedPreferencesWithCache _prefs;
+  final SecretStore _secrets;
+
+  /// 设置里存表的键。
+  final String table;
+
+  /// 安全存储里的键的开头，后面接服务商。
+  final String secret;
+
+  Map<String, dynamic> _table() => switch (_prefs.getString(table)) {
+        null => {},
+        final raw => jsonDecode(raw) as Map<String, dynamic>,
+      };
+
+  /// 没填过为空。
+  Future<ServiceEntry?> read(String id) async {
+    final saved = _table()[id] as Map<String, dynamic>?;
+    if (saved == null) return null;
+    return (
+      baseUrl: saved['baseUrl'] as String,
+      apiKey: await _secrets.read('$secret.$id') ?? '',
+      model: saved['model'] as String?,
+    );
+  }
+
+  Future<void> write(String id, ServiceEntry entry) async {
+    await _prefs.setString(
+      table,
+      jsonEncode({..._table(), id: {'baseUrl': entry.baseUrl.trim(), 'model': ?entry.model?.trim()}}),
+    );
+    await _secrets.write('$secret.$id', entry.apiKey.trim());
+  }
+}
 
 /// 读存下的模型设置。后台 isolate（迷你应用调模型）没有 Riverpod，也用它。[providers] 是登记着的服务商。
 Future<AssistantConfig> readAssistantConfig(
@@ -115,14 +162,24 @@ class AssistantConfigNotifier extends AsyncNotifier<AssistantConfig> {
         providers: ref.watch(llmProvidersProvider),
       );
 
+  ServiceBook get _book => ServiceBook(ref.read(preferencesProvider), ref.read(secretStoreProvider),
+      table: AssistantKeys.services, secret: AssistantKeys.apiKey);
+
+  /// 这家上次填的，没填过为空。
+  Future<ServiceEntry?> lastFor(LlmProvider provider) => _book.read(provider.id);
+
   Future<void> save(AssistantConfig config) async {
     final prefs = ref.read(preferencesProvider);
+    final secrets = ref.read(secretStoreProvider);
+    final book = _book;
     await prefs.setString(AssistantKeys.provider, config.provider.id);
     await prefs.setString(AssistantKeys.baseUrl, config.llm.baseUrl.trim());
     await prefs.setString(AssistantKeys.model, config.llm.model.trim());
     await prefs.setString(AssistantKeys.thinking, config.llm.thinking.name);
-    await ref.read(secretStoreProvider).write(AssistantKeys.apiKey, config.llm.apiKey.trim());
+    await secrets.write(AssistantKeys.apiKey, config.llm.apiKey.trim());
     state = AsyncData(config);
+    await book.write(
+        config.provider.id, (baseUrl: config.llm.baseUrl, apiKey: config.llm.apiKey, model: config.llm.model));
   }
 }
 

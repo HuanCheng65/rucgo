@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/semantics.dart';
@@ -59,7 +62,9 @@ class MailAvatar extends StatelessWidget {
     final label = text ?? person.label.characters.firstOrNull?.toUpperCase() ?? '';
     return ExcludeSemantics(
       child: AnimatedContainer(
-        duration: Motion.of(context, Motion.press),
+        // 换底色不是位移，减少动态效果时也留着，与里面的勾同一拍。
+        duration: Motion.press,
+        curve: Motion.pressCurve,
         width: size,
         height: size,
         alignment: Alignment.center,
@@ -106,7 +111,7 @@ class SharedMail extends ConsumerWidget {
 /// 列表里的一段往来。
 ///
 /// 点头像或长按开始多选；左滑删除，右滑标已读未读。
-class MailTile extends StatelessWidget {
+class MailTile extends StatefulWidget {
   const MailTile({
     super.key,
     required this.thread,
@@ -128,7 +133,9 @@ class MailTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onStar;
   final VoidCallback? onSelect;
-  final VoidCallback? onDelete;
+
+  /// 结果为真是已经从列表里拿掉；没删（问了一句又取消）的话滑开的这一行自己回来。
+  final Future<bool> Function()? onDelete;
   final VoidCallback? onToggleRead;
   final bool selecting;
   final bool selected;
@@ -143,14 +150,22 @@ class MailTile extends StatelessWidget {
   final MailEcho? echo;
 
   @override
+  State<MailTile> createState() => _MailTileState();
+}
+
+class _MailTileState extends State<MailTile> {
+  /// 进出多选时外面那层（左右滑、应用加的按钮）会拆掉装上，行本身原样留着：头像才能就地翻成勾。
+  final _row = GlobalKey();
+
+  @override
   Widget build(BuildContext context) => SharedMail(
-    mail: thread.latest,
+    mail: widget.thread.latest,
     builder: (props) => switch (props) {
       // 正在多选时，应用加的按钮会抢点按。
-      final props? when !selecting => PluginWrap.item(
+      final props? when !widget.selecting => PluginWrap.item(
         point: mailItem,
         data: props,
-        onOpen: onTap,
+        onOpen: widget.onTap,
         rowInset: Gap.l + 40 + Gap.m,
         builder: (context, item) => _build(context, item),
       ),
@@ -162,34 +177,36 @@ class MailTile extends StatelessWidget {
     final l10n = L10n.of(context);
     final c = context.colors;
     final t = context.type;
-    final mail = thread.latest;
+    final mail = widget.thread.latest;
     final subject = mail.subject.isEmpty ? l10n.mailNoSubject : mail.subject;
-    final subjectStyle = t.body.copyWith(color: c.textPrimary, fontWeight: thread.unread && !outgoing ? t.button.fontWeight : null);
+    final subjectStyle = t.body.copyWith(color: c.textPrimary, fontWeight: widget.thread.unread && !widget.outgoing ? t.button.fontWeight : null);
     final title = Text(
       item?.text('title', subject) ?? subject,
       style: item?.title(subjectStyle) ?? subjectStyle,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final unread = thread.unread && !outgoing;
-    final other = outgoing ? mail.to.firstOrNull : mail.from;
+    final unread = widget.thread.unread && !widget.outgoing;
+    final other = widget.outgoing ? mail.to.firstOrNull : mail.from;
     final strong = t.button.fontWeight;
-    final name = !outgoing
+    final name = !widget.outgoing
         ? mail.from.label
         : other == null
             ? l10n.mailNoOne
             : l10n.mailSentTo(mail.to.map((p) => p.label).join(l10n.listSeparator));
-    final detail = switch (echo) {
+    final detail = switch (widget.echo) {
       MailAnswered() => l10n.mailAnswered,
       MailWaiting(:final days) => l10n.mailWaiting(days),
       null => mail.preview,
     };
     final row = InkWell(
-      onTap: onTap,
-      onLongPress: selecting ? null : onSelect,
+      key: _row,
+      onTap: widget.onTap,
+      onLongPress: widget.selecting ? null : widget.onSelect,
       child: AnimatedContainer(
-        duration: Motion.of(context, Motion.press),
-        color: selected ? c.surfaceMuted : c.surface.withValues(alpha: 0),
+        duration: Motion.press,
+        curve: Motion.pressCurve,
+        color: widget.selected ? c.surfaceMuted : c.surface.withValues(alpha: 0),
         child: Stack(
           children: [
             Positioned(left: 5, top: 0, bottom: 0, child: Center(child: RucUnreadDot(color: c.brand, shown: unread))),
@@ -203,13 +220,13 @@ class MailTile extends StatelessWidget {
                     excludeSemantics: true,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: onSelect,
+                      onTap: widget.onSelect,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: Gap.l),
                         child: MailAvatar(
                           person: other ?? const MailPerson(''),
                           text: other == null ? '?' : null,
-                          checked: selected,
+                          checked: widget.selected,
                         ),
                       ),
                     ),
@@ -231,27 +248,27 @@ class MailTile extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (thread.mails.length > 1) ...[
+                              if (widget.thread.mails.length > 1) ...[
                                 const SizedBox(width: Gap.s),
-                                _Count(thread.mails.length),
+                                _Count(widget.thread.mails.length),
                               ],
                               const SizedBox(width: Gap.s),
                               Text(
-                                dated ? formatMomentShort(l10n, mail.date, now: now) : mailMoment(l10n, mail.date, now),
+                                widget.dated ? formatMomentShort(l10n, mail.date, now: widget.now) : mailMoment(l10n, mail.date, widget.now),
                                 style: t.rowMeta.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
                               ),
                             ],
                           ),
                           const SizedBox(height: 1),
                           item?.withAfterTitle(title) ?? title,
-                          if (detail.isNotEmpty || thread.hasFiles) ...[
+                          if (detail.isNotEmpty || widget.thread.hasFiles) ...[
                             const SizedBox(height: 1),
                             Row(
                               children: [
                                 Expanded(
                                   child: Text(detail, style: t.rowMeta, maxLines: 1, overflow: TextOverflow.ellipsis),
                                 ),
-                                if (thread.hasFiles) ...[
+                                if (widget.thread.hasFiles) ...[
                                   const SizedBox(width: Gap.s),
                                   Icon(Icons.attach_file_rounded, size: 15, color: c.textTertiary, semanticLabel: l10n.mailFile),
                                 ],
@@ -263,7 +280,7 @@ class MailTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                  MailStar(on: thread.flagged, onTap: onStar),
+                  MailStar(on: widget.thread.flagged, onTap: widget.onStar),
                 ],
               ),
             ),
@@ -271,10 +288,10 @@ class MailTile extends StatelessWidget {
         ),
       ),
     );
-    if (selecting || (onDelete == null && onToggleRead == null)) return Semantics(selected: selected, child: row);
+    if (widget.selecting || (widget.onDelete == null && widget.onToggleRead == null)) return Semantics(selected: widget.selected, child: row);
     return _Swipe(
-      onDelete: onDelete,
-      onToggleRead: onToggleRead,
+      onDelete: widget.onDelete,
+      onToggleRead: widget.onToggleRead,
       readLabel: unread ? l10n.mailRead : l10n.mailUnreadShort,
       child: row,
     );
@@ -378,25 +395,26 @@ class _Swipe extends StatefulWidget {
 
   final Widget child;
   final String readLabel;
-  final VoidCallback? onDelete;
+  final Future<bool> Function()? onDelete;
   final VoidCallback? onToggleRead;
 
   @override
   State<_Swipe> createState() => _SwipeState();
 }
 
-class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
+class _SwipeState extends State<_Swipe> with SingleTickerProviderStateMixin {
   /// 露出多少就算数。
   static const _threshold = 84.0;
 
   late final _x = AnimationController.unbounded(vsync: this, value: 0);
-  late final _size = AnimationController(vsync: this, value: 1, duration: Motion.exit);
   bool _armed = false;
+
+  /// 已经滑出去、等着从列表里收起，这时不再接手势。
+  bool _gone = false;
 
   @override
   void dispose() {
     _x.dispose();
-    _size.dispose();
     super.dispose();
   }
 
@@ -418,31 +436,38 @@ class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
     final left = _x.value < 0;
     final go = _armed || (v.abs() > 900 && (v < 0) == left && _x.value.abs() > 24);
     if (go && left) {
-      final width = context.size!.width;
-      if (Motion.reduced(context)) {
-        _x.value = 0;
-      } else {
-        await _x.animateTo(-width, duration: Motion.exit, curve: Motion.exitCurve);
-        await _size.reverse();
-      }
-      if (!mounted) return;
-      widget.onDelete!();
-      // 撤销后这一行原样回来；没拿掉（没能删）也不能留一道空。
-      _x.value = 0;
-      _size.value = 1;
-      setState(() => _armed = false);
+      await _fling(math.min(v, 0));
       return;
     }
     if (go) widget.onToggleRead!();
     _back(v);
   }
 
+  /// 滑出去，删掉。这一行收起高度由所在的列表做：滑空了的一条跟着收拢。
+  Future<void> _fling(double velocity) async {
+    setState(() => _gone = true);
+    if (!Motion.reduced(context)) {
+      // 接着手上的速度走，甩得快就出去得快。跑出边就算到了，不等弹簧完全停住。
+      final width = context.size!.width;
+      await _x.animateWith(_Until(SpringSimulation(Motion.spring, _x.value, -width * 1.1, velocity), -width));
+      if (!mounted) return;
+    }
+    final gone = await widget.onDelete!();
+    // 列表收起这一行要一会儿，收完就没有这个 State 了；还在的是没删成，不能留一道空。
+    if (gone) await Future<void>.delayed(Motion.enter);
+    if (!mounted) return;
+    _gone = false;
+    _back(0);
+  }
+
   void _back(double velocity) {
     setState(() => _armed = false);
+    if (_x.value == 0) return;
     if (Motion.reduced(context)) {
       _x.value = 0;
     } else {
-      _x.animateWith(SpringSimulation(Motion.spring, _x.value, 0, velocity / 4, snapToEnd: true));
+      // 速度原样接过来，但到了原位就停：冲过头会露出另一边的底色。
+      _x.animateWith(_Until(SpringSimulation(Motion.spring, _x.value, 0, velocity), 0));
     }
   }
 
@@ -452,17 +477,18 @@ class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
     final style = context.type.button;
     return Semantics(
           customSemanticsActions: {
-            CustomSemanticsAction(label: L10n.of(context).mailDelete): ?widget.onDelete,
+            if (widget.onDelete case final delete?)
+              CustomSemanticsAction(label: L10n.of(context).mailDelete): () => unawaited(delete()),
             CustomSemanticsAction(label: widget.readLabel): ?widget.onToggleRead,
           },
-          child: GestureDetector(
-            onHorizontalDragStart: (_) => _x.stop(),
-            onHorizontalDragUpdate: _update,
-            onHorizontalDragEnd: _end,
-            onHorizontalDragCancel: () => _back(0),
-            child: SizeTransition(
-              sizeFactor: _size,
-              alignment: Alignment.topCenter,
+          child: IgnorePointer(
+            ignoring: _gone,
+            child: GestureDetector(
+              // 回弹到一半又按住：从此刻的位置接着拖。
+              onHorizontalDragStart: (_) => _x.stop(),
+              onHorizontalDragUpdate: _update,
+              onHorizontalDragEnd: _end,
+              onHorizontalDragCancel: () => _back(0),
               child: AnimatedBuilder(
                 animation: _x,
                 builder: (context, child) {
@@ -480,6 +506,7 @@ class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
                                 child: AnimatedScale(
                                   scale: _armed ? 1.12 : 1,
                                   duration: Motion.of(context, Motion.press),
+                                  curve: Motion.pressCurve,
                                   child: Text(
                                     x < 0 ? L10n.of(context).mailDelete : widget.readLabel,
                                     style: style.copyWith(color: x < 0 ? Colors.white : c.textPrimary),
@@ -502,4 +529,24 @@ class _SwipeState extends State<_Swipe> with TickerProviderStateMixin {
           ),
         );
   }
+}
+
+/// 照 [inner] 跑，碰到 [end] 就停在那里。
+class _Until extends Simulation {
+  _Until(this.inner, this.end) : _above = inner.x(0) > end;
+
+  final Simulation inner;
+  final double end;
+  final bool _above;
+
+  bool _past(double x) => _above ? x <= end : x >= end;
+
+  @override
+  double x(double time) => isDone(time) ? end : inner.x(time);
+
+  @override
+  double dx(double time) => inner.dx(time);
+
+  @override
+  bool isDone(double time) => _past(inner.x(time)) || inner.isDone(time);
 }

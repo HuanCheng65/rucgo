@@ -1031,7 +1031,8 @@ void main() {
         'todo',
         {'items': [for (final (i, text) in items.indexed) {'text': text, 'status': i < at ? 'done' : i == at ? 'in_progress' : 'pending'}]},
       );
-      (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2026-12-$n'});
+      // 用去年的日子：过程行里「今天」照真实的今天写，今年的日子到了那天就换了写法。
+      (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2025-12-$n'});
       await met();
       await show(tester, brightness);
       final first = models.gate = Completer<void>();
@@ -1561,7 +1562,8 @@ void main() {
       'todo',
       {'items': [for (final (i, text) in items.indexed) {'text': text, 'status': i < at ? 'done' : i == at ? 'in_progress' : 'pending'}]},
     );
-    (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2026-12-$n'});
+    // 用去年的日子：过程行里「今天」照真实的今天写，今年的日子到了那天就换了写法。
+    (String, String, Map<String, Object?>) day(int n) => ('d$n', 'day_overview', {'from': '2025-12-$n'});
     await met();
     await show(tester, Brightness.light);
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;

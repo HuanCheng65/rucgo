@@ -111,7 +111,18 @@ class QuotedBar extends StatelessWidget {
             Icon(over.icon, size: 16, color: c.textSecondary),
             const SizedBox(width: Gap.s),
             Expanded(
-              child: Text(over.label, style: context.type.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+              // 换了一条来回复：原地换字，不收起再展开。
+              child: RucSwitcher(
+                fast: true,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  over.label,
+                  key: ValueKey(over.label),
+                  style: context.type.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
             IconButton(
               tooltip: over.cancel,
