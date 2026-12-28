@@ -197,7 +197,7 @@ class _PillTransition extends StatelessWidget {
     final curved = CurvedAnimation(
       parent: animation,
       curve: Motion.pageCurve,
-      reverseCurve: Motion.pageCurve.flipped,
+      reverseCurve: Motion.backCurve,
     );
     final fade = CurvedAnimation(
       parent: animation,

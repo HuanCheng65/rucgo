@@ -172,6 +172,12 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     widget.scrollerTitleHeight?.addListener(_onScrollerTitle);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bar.reduced = Motion.reduced(context);
+  }
+
   void _onScrollerTitle() => _onLargeHeight(widget.scrollerTitleHeight!.value);
 
   @override
@@ -184,6 +190,8 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     if (old.large != widget.large || (old.pinned != null) != (widget.pinned != null)) {
       _syncScroll();
     }
+    // 换成临时的顶栏（多选）时，让开了的顶栏先回来，不是凭空出现。
+    if (old.mode == null && widget.mode != null) _bar.show();
   }
 
   @override
@@ -241,7 +249,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
         _syncScroll();
       }
     }
-    if (widget.keepBar) return false;
+    if (widget.keepBar || widget.mode != null) return false;
     // 大标题还看得见时顶栏不让开：返回键与右侧的动作都在这一行上。大标题滚完以后
     // 才开始跟着内容走，回到大标题那一段时顶栏也跟着完全回来。
     final room = widget.large ? y - _largeH : y;
@@ -396,7 +404,7 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
             leading: widget.mode == null ? widget.titleLeading : null,
             actions: widget.mode?.actions ?? widget.actions,
             titleOpacity: widget.mode == null && widget.barChild == null ? _titleOpacity : kAlwaysCompleteAnimation,
-            shift: widget.mode == null ? _bar : kAlwaysDismissedAnimation,
+            shift: _bar,
             onClose: widget.mode?.onClose,
             child: widget.mode == null ? widget.barChild : null,
           ),
@@ -407,15 +415,20 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
     if (scaffold != null && (widget.bottomBar != null || snackFloors[scaffold] == _floor)) {
       snackFloors[scaffold] = widget.bottomBar == null ? null : _floor;
     }
-    if (widget.bottomBar case final bar?) {
-      page = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: page),
-          SafeArea(key: _floor, top: false, child: bar),
-        ],
-      );
-    }
+    // 底部那一块有了、没了时从下沿滑进来、滑出去。没有时也留着这一层：换掉父级，整页会被
+    // 拆掉重建，滚到哪里都丢了。
+    page = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: page),
+        _BottomSlot(
+          child: switch (widget.bottomBar) {
+            final bar? => SafeArea(key: _floor, top: false, child: bar),
+            null => null,
+          },
+        ),
+      ],
+    );
     return RucSystemBars(
       child: ColoredBox(
         color: widget.color ?? context.colors.background,
@@ -428,6 +441,73 @@ class _RucPageState extends State<RucPage> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// [RucPage.bottomBar] 的位置：给了就从下沿升上来，换成 null 就降下去，降完才拿掉。
+///
+/// 高度与位移一起变，看着是整块在滑，不是被压扁。页面一建出来就有的直接在。
+class _BottomSlot extends StatefulWidget {
+  const _BottomSlot({required this.child});
+
+  final Widget? child;
+
+  @override
+  State<_BottomSlot> createState() => _BottomSlotState();
+}
+
+class _BottomSlotState extends State<_BottomSlot> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    value: widget.child == null ? 0 : 1,
+    duration: Motion.enter,
+    reverseDuration: Motion.exit,
+  )..addStatusListener((s) {
+      if (s == AnimationStatus.dismissed && mounted) setState(() => _last = null);
+    });
+  late final _curve = CurvedAnimation(
+    parent: _controller,
+    curve: Motion.enterCurve,
+    reverseCurve: Motion.backCurve,
+  );
+  late Widget? _last = widget.child;
+
+  @override
+  void initState() {
+    super.initState();
+    _curve;
+    _last;
+  }
+
+  @override
+  void didUpdateWidget(_BottomSlot old) {
+    super.didUpdateWidget(old);
+    if (widget.child != null) _last = widget.child;
+    if ((old.child == null) == (widget.child == null)) return;
+    final show = widget.child != null;
+    if (Motion.reduced(context)) {
+      _controller.value = show ? 1 : 0;
+      if (!show) _last = null;
+    } else {
+      show ? _controller.forward() : _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _controller,
+        builder: (context, child) => ClipRect(
+          clipBehavior: _controller.isCompleted ? Clip.none : Clip.hardEdge,
+          child: Align(alignment: Alignment.topCenter, heightFactor: _curve.value, child: child),
+        ),
+        child: IgnorePointer(ignoring: widget.child == null, child: _last ?? const SizedBox.shrink()),
+      );
 }
 
 /// 不滚动的页面（付款码、扫码）的骨架：与 [RucPage] 收起后的样子一样，一行
@@ -572,11 +652,9 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
         message: tooltip,
         child: _Counted(
           count: count,
-          child: Badge(
-          isLabelVisible: badge,
-          backgroundColor: c.brand,
-          smallSize: 7,
-          offset: const Offset(-6, 6),
+          child: _Dotted(
+          shown: badge,
+          inset: 6,
           // 可点时不套 Opacity（避免打断顶栏按钮的 GlassBackdropGroup 共用读取）。
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: onPressed == null ? 0.4 : 1.0),
@@ -615,11 +693,9 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
               child: SizedBox.square(
               dimension: 44,
               child: Center(
-                child: Badge(
-                  isLabelVisible: badge,
-                  backgroundColor: c.brand,
-                  smallSize: 7,
-                  offset: const Offset(2, -2),
+                child: _Dotted(
+                  shown: badge,
+                  inset: -2,
                   child: AnimatedOpacity(
                     opacity: onPressed == null ? 0.4 : 1.0,
                     duration: Motion.press,
@@ -648,6 +724,46 @@ class RucBarAction extends StatelessWidget implements RucBarItem {
       ),
     );
   }
+}
+
+/// 右上角的小红点：筛选生效时长出来，清掉时缩回去。
+class _Dotted extends StatelessWidget {
+  const _Dotted({required this.shown, required this.inset, required this.child});
+
+  final bool shown;
+
+  /// 离右上角两边多远，负数是挂在外面。
+  final double inset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        clipBehavior: Clip.none,
+        children: [
+          child,
+          PositionedDirectional(
+            top: inset,
+            end: inset,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: shown ? 1 : 0,
+                duration: Motion.press,
+                curve: Motion.pressCurve,
+                child: AnimatedScale(
+                  scale: shown || Motion.reduced(context) ? 1 : 0.4,
+                  duration: Motion.press,
+                  curve: Motion.pressCurve,
+                  child: SizedBox.square(
+                    dimension: 7,
+                    child: DecoratedBox(
+                        decoration: BoxDecoration(color: context.colors.brand, shape: BoxShape.circle)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
 }
 
 /// 顶栏图标右上角的件数，有了、没了时淡入淡出。
@@ -776,9 +892,13 @@ class _GroupedBarActions extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: actions,
+              // 多了、少了一个按钮，玻璃的宽跟着滑过去。
+              child: RucResize(
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: actions,
+                ),
               ),
             ),
           ),
@@ -900,6 +1020,7 @@ class _BarRow extends StatelessWidget {
     // 与 Material 的 AppBar 一致：从下往上推入的全屏对话框用「关闭」，其余用「返回」。
     final closes = route is PageRoute && route.fullscreenDialog;
     final material = MaterialLocalizations.of(context);
+    final grouped = actions.length > 1 && actions.every((a) => a is RucBarItem);
     return Padding(
       padding: EdgeInsets.only(
           top: statusInset ? MediaQuery.paddingOf(context).top : 0),
@@ -920,8 +1041,12 @@ class _BarRow extends StatelessWidget {
               )
             else
               const SizedBox(width: pageInset + Gap.xs),
+            // 换了标题、换成临时的顶栏时新旧交替；跟着滚动显隐的那一下不归它管。
             Expanded(
-              child: ValueListenableBuilder<double>(
+              child: RucSwitcher(
+                alignment: AlignmentDirectional.centerStart.resolve(Directionality.of(context)),
+                child: ValueListenableBuilder<double>(
+                key: ValueKey((title, onClose != null, child != null)),
                 valueListenable: titleOpacity,
                 builder: (context, opacity, child) {
                   // 完全淡出时不放进树里：大标题还在的时候，读屏不该把标题念两遍。
@@ -943,12 +1068,19 @@ class _BarRow extends StatelessWidget {
                     ),
                   ],
                 ),
+              )),
+            ),
+            // 多选时动作整组换掉、从一个变成一组：交替淡入淡出。同一组里增减由玻璃自己变宽变窄。
+            RucSwitcher(
+              glass: true,
+              alignment: AlignmentDirectional.centerEnd.resolve(Directionality.of(context)),
+              child: KeyedSubtree(
+                key: ValueKey((onClose != null, grouped, grouped ? 0 : actions.length)),
+                child: grouped
+                    ? _GroupedBarActions(actions)
+                    : Row(mainAxisSize: MainAxisSize.min, children: actions),
               ),
             ),
-            if (actions.length > 1 && actions.every((a) => a is RucBarItem))
-              _GroupedBarActions(actions)
-            else
-              ...actions,
             const SizedBox(width: floatInset - 2),
           ],
         ),
@@ -985,9 +1117,14 @@ class _LargeTitle extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             custom ??
-                Text(title,
-                    style:
-                        long ? context.type.heading : context.type.pageTitle),
+                RucSwitcher(
+                  resize: true,
+                  alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+                  child: Text(title,
+                      key: ValueKey(title),
+                      style:
+                          long ? context.type.heading : context.type.pageTitle),
+                ),
             ?header,
           ],
         ),
@@ -1116,6 +1253,9 @@ class ScrollFollower extends ValueNotifier<double> {
   double extent;
   final AnimationController _snap;
 
+  /// 减少动态效果时补完那一段直接到位。
+  bool reduced = false;
+
   /// 滚了 [delta]（往下为正）。[room] 是此刻最多能让开多少：离顶端还近、内容不够
   /// 长时为 0，让开的部分也随之退回来。
   void follow(double delta, {double room = double.infinity}) {
@@ -1139,6 +1279,11 @@ class ScrollFollower extends ValueNotifier<double> {
 
   void _animate(double target) {
     if (value == target) return;
+    if (reduced) {
+      _snap.stop();
+      value = target;
+      return;
+    }
     _snap
       ..value = value
       ..animateTo(target,

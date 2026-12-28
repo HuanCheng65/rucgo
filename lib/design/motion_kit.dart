@@ -8,6 +8,9 @@ import '../net/disk_image.dart';
 import 'motion.dart';
 import 'tokens.dart';
 
+export 'motion_list.dart';
+export 'motion_number.dart';
+
 /// 几种反复出现的状态变化，各做成一个组件，调用处不再自己拼 AnimatedSwitcher、
 /// AnimatedSize 与曲线。时长与曲线都取 [Motion]。
 
@@ -26,10 +29,15 @@ class RucSwitcher extends StatelessWidget {
     this.scale = false,
     this.alignment = Alignment.topCenter,
     this.glass = false,
+    this.resize = false,
   });
 
   final Widget child;
   final bool fast;
+
+  /// 新旧两块不一样高、下面还有别的东西时打开：高度跟着过渡，下面的不会被一下子顶开。
+  /// 整页只有它一块时不用：内容淡进来就够了，再改高度只是多一个动作。
+  final bool resize;
 
   /// 内容里有高画质玻璃、外面套着 GlassBackdropGroup 时打开：淡入淡出只在动的时候套
   /// 透明度，停下来就拿掉。玻璃库把任何透明度祖先（1 也算）都当成另起一层，那块玻璃
@@ -46,12 +54,12 @@ class RucSwitcher extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reduced = Motion.reduced(context);
-    return AnimatedSwitcher(
+    final switcher = AnimatedSwitcher(
       // 减少动态效果时仍然淡入淡出：淡入淡出不是位移，不晕；而硬切会闪一下。
       duration: fast ? Motion.press : Motion.enter,
       reverseDuration: fast ? Motion.press : Motion.exit,
       switchInCurve: fast ? Motion.pressCurve : Motion.enterCurve,
-      switchOutCurve: fast ? Motion.pressCurve : Motion.exitCurve,
+      switchOutCurve: fast ? Motion.pressCurve.flipped : Motion.backCurve,
       // 约束原样交给内容：换成默认的放宽约束，原本被撑满的内容会缩回去。
       layoutBuilder: (current, previous) => Stack(
         fit: StackFit.passthrough,
@@ -69,6 +77,96 @@ class RucSwitcher extends StatelessWidget {
         );
       },
       child: child,
+    );
+    return resize ? RucResize(alignment: alignment, child: switcher) : switcher;
+  }
+}
+
+/// 内容的大小变了，外框滑过去，不是一下子跳到新的大小。
+///
+/// 内容只按终点的大小排一次版，动的是框：长内容里也不会每帧重排。里面自己在一帧帧地变
+/// （[RucExpand] 展开、键盘升起）时，框直接跟着走，两层动画不会叠出拖尾。
+class RucResize extends StatelessWidget {
+  const RucResize({super.key, required this.child, this.alignment = Alignment.topCenter, this.fast = false});
+
+  final Widget child;
+  final Alignment alignment;
+
+  /// 即时反馈那一档：标签里的字换了、勾选后让出一个勾的宽。
+  final bool fast;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+        // 减少动态效果时直接到位。AnimatedSize 不收零时长（会除以零），给一微秒。
+        duration: Motion.reduced(context)
+            ? const Duration(microseconds: 1)
+            : fast
+                ? Motion.press
+                : Motion.enter,
+        curve: fast ? Motion.pressCurve : Motion.enterCurve,
+        alignment: alignment,
+        child: child,
+      );
+}
+
+/// 可有可无的一块：给了就展开、淡入，换成 null 就收起、淡出，收完才拿掉。
+///
+/// 与 [RucExpand] 是同一个动作，给「要画的东西跟着数据一起没了」的地方用（错误说明、一行
+/// 附注）：收起的途中画的是最后一次的样子，调用处不必自己留一份旧数据。
+class RucMaybe extends StatefulWidget {
+  const RucMaybe({super.key, required this.child});
+
+  final Widget? child;
+
+  @override
+  State<RucMaybe> createState() => _RucMaybeState();
+}
+
+class _RucMaybeState extends State<RucMaybe> {
+  Widget? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = widget.child;
+    if (child != null) _last = child;
+    return RucExpand(open: child != null, builder: (_) => _last ?? const SizedBox.shrink());
+  }
+}
+
+/// 选中的勾：点一下从小长出来，取消时淡掉。单选、多选的行尾都用它。
+///
+/// 平时不管有没有都占着位置，行里别的字不动。[collapse] 用在取值也写在行尾的行（面板里的
+/// 选项）：没选中时不占宽，连同它左边的间距一起收掉。
+class RucCheck extends StatelessWidget {
+  const RucCheck({super.key, required this.shown, this.color, this.size = 22, this.collapse = false});
+
+  final bool shown;
+  final Color? color;
+  final double size;
+  final bool collapse;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = Motion.reduced(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: shown ? 1 : 0),
+      // 让出宽度是位移：减少动态效果时连同勾一起直接到位。
+      duration: collapse ? Motion.of(context, Motion.press) : Motion.press,
+      curve: Motion.pressCurve,
+      builder: (context, t, icon) {
+        if (collapse && t == 0) return const SizedBox.shrink();
+        final check = Opacity(
+          opacity: t,
+          child: Transform.scale(scale: reduced ? 1 : 0.6 + 0.4 * t, child: icon),
+        );
+        if (!collapse) return check;
+        return Align(
+          alignment: AlignmentDirectional.centerEnd,
+          widthFactor: t,
+          child: Padding(padding: const EdgeInsetsDirectional.only(start: Gap.m), child: check),
+        );
+      },
+      child: Icon(Icons.check_rounded, size: size, color: color ?? context.colors.textPrimary),
     );
   }
 }
@@ -129,7 +227,7 @@ class _RucExpandState extends State<RucExpand>
   late final _curve = CurvedAnimation(
     parent: _controller,
     curve: Motion.enterCurve,
-    reverseCurve: Motion.enterCurve.flipped,
+    reverseCurve: Motion.backCurve,
   );
 
   @override
@@ -261,56 +359,6 @@ class _RucDelayedSpinnerState extends State<RucDelayedSpinner> {
               : null,
         ),
       );
-}
-
-/// 一个数：还没有时不画，第一次有了淡入，之后数值变了从旧值滚到新值。
-///
-/// 规范要求「数值变化时数字滚动过去，而不是闪一下换掉」：积分从 12 变成 15，依次
-/// 经过 13、14，看得出是涨了、涨了多少。数字属于内容，时长与曲线取元素变化那一档。
-/// 滚到一半数值又变了，从此刻显示的数接着滚向新值，不跳回起点。
-///
-/// 第一次有数时直接显示终值、淡入，不从 0 滚上来：那等于说「刚刚涨了这么多」，是
-/// 错的。减少动态效果时不滚，直接换成新值；有无之间的淡入淡出照旧（见 [RucSwitcher]）。
-///
-/// 只管整数：带小数的金额滚动时位数忽多忽少，另当别论。
-class RucRollingNumber extends StatelessWidget {
-  const RucRollingNumber({
-    super.key,
-    required this.value,
-    required this.style,
-    this.unit,
-    this.unitStyle,
-  });
-
-  final int? value;
-
-  /// 数字的样式。数字类样式本身是等宽数字，滚动时宽度不抖。
-  final TextStyle style;
-
-  /// 跟在数字后面的单位，空一格。
-  final String? unit;
-  final TextStyle? unitStyle;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = this.value;
-    return RucSwitcher(
-      alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
-      child: value == null
-          ? const SizedBox.shrink(key: ValueKey(false))
-          : TweenAnimationBuilder<double>(
-              key: const ValueKey(true),
-              // 不给起点：第一次建出来就停在终值上。之后每次换终值，从当前显示的数起步。
-              tween: Tween(end: value.toDouble()),
-              duration: Motion.of(context, Motion.enter),
-              curve: Motion.enterCurve,
-              builder: (context, shown, _) => Text.rich(TextSpan(children: [
-                TextSpan(text: '${shown.round()}', style: style),
-                if (unit case final String unit) TextSpan(text: ' $unit', style: unitStyle),
-              ])),
-            ),
-    );
-  }
 }
 
 /// 网络图片：取到以后淡入，不是一下子冒出来。全应用的网络图片都用它。

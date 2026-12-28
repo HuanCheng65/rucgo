@@ -1,0 +1,267 @@
+import 'package:flutter/material.dart';
+
+import 'motion.dart';
+import 'motion_kit.dart';
+
+/// 带数字的一小段字（余额、件数、倒计时）：变了的那几位滚过去，没变的不动。
+///
+/// 数涨了往上滚，跌了往下滚，看得出是涨是跌、动的是哪几位；金额、「3 项」「12:05」都能用。
+/// 每一位在自己的一条竖带上滚：滚到一半又变了，从此刻的位置接着滚向新的那一位，不跳。
+///
+/// 按 [text] 从右往左对位，所以小数点后的位数要固定、单位要跟在数后面。涨跌从字里的数读，
+/// 读不出来的（日期、时刻）按 [value] 比，都没有就当涨。只排一行，字体要是等宽数字
+/// （`figure` 几种样式本身就是）。
+///
+/// 停着的时候就是一个普通的 [Text]；滚的时候只重画自己这一块，不重新排版。减少动态效果时
+/// 直接换。读屏只念终值。
+class RucNumberText extends StatefulWidget {
+  const RucNumberText(this.text, {super.key, this.style, this.value, this.textAlign, this.suffix, this.suffixStyle});
+
+  final String text;
+  final TextStyle? style;
+  final num? value;
+  final TextAlign? textAlign;
+
+  /// 紧跟在后面、样式不同、不参与滚动的一段（单位）。与数排在同一行字里，读屏连着念。
+  final String? suffix;
+  final TextStyle? suffixStyle;
+
+  @override
+  State<RucNumberText> createState() => _RucNumberTextState();
+}
+
+/// 一位的竖带。[at] 是此刻滚到哪一格（可以是半格），[to] 是要去的那一格。
+class _Reel {
+  _Reel(String char) : chars = {0: char};
+
+  final Map<int, String> chars;
+  double from = 0;
+  int to = 0;
+
+  double at(double t) => from + (to - from) * t;
+
+  void roll(String char, bool up, double t) {
+    from = at(t);
+    to += up ? 1 : -1;
+    chars[to] = char;
+    // 滚过去了的不留着。
+    chars.removeWhere((k, _) => (k - from).abs() > 1 && k != to);
+  }
+
+  void hold(double t) => from = at(t);
+}
+
+class _RucNumberTextState extends State<RucNumberText> with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this, duration: Motion.enter, value: 1)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && mounted) setState(() => _reels = null);
+    });
+
+  /// 从右往左的每一位。没在滚时为空。
+  List<_Reel>? _reels;
+
+  /// 滚动开始时那段字（从右往左）各位的左缘，离右缘多远；与现在的位置之间过渡。
+  static List<String> _split(String s) => s.characters.toList().reversed.toList();
+
+  static final _number = RegExp(r'-?\d[\d,]*(\.\d+)?');
+
+  static num? _read(String s) {
+    final m = _number.firstMatch(s)?.group(0);
+    return m == null ? null : num.tryParse(m.replaceAll(',', ''));
+  }
+
+  @override
+  void didUpdateWidget(RucNumberText old) {
+    super.didUpdateWidget(old);
+    if (old.text == widget.text) return;
+    if (Motion.reduced(context)) {
+      _controller.value = 1;
+      _reels = null;
+      return;
+    }
+    final before = old.value ?? _read(old.text);
+    final after = widget.value ?? _read(widget.text);
+    final up = before == null || after == null || after >= before;
+    final t = Motion.enterCurve.transform(_controller.value);
+    final reels = _reels ?? [for (final c in _split(old.text)) _Reel(c)];
+    final next = _split(widget.text);
+    while (reels.length < next.length) {
+      reels.add(_Reel(''));
+    }
+    for (final (i, reel) in reels.indexed) {
+      final char = i < next.length ? next[i] : '';
+      if (reel.chars[reel.to] == char) {
+        reel.hold(t);
+      } else {
+        reel.roll(char, up, t);
+      }
+    }
+    _reels = reels;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reels = _reels;
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
+    // 滚的时候这一行字还在，只是不画出来：大小、基线、读屏都照它。
+    return CustomPaint(
+      foregroundPainter: reels == null
+          ? null
+          : _ReelPainter(
+              reels: reels,
+              turn: _controller,
+              text: widget.text,
+              suffix: widget.suffix == null ? null : TextSpan(text: widget.suffix, style: style.merge(widget.suffixStyle)),
+              style: style,
+              scaler: MediaQuery.textScalerOf(context),
+              direction: Directionality.of(context),
+              align: widget.textAlign ?? TextAlign.start,
+            ),
+      child: Text.rich(
+        TextSpan(children: [
+          TextSpan(
+            text: widget.text,
+            style: reels == null ? widget.style : style.copyWith(color: Colors.transparent),
+          ),
+          if (widget.suffix case final suffix?) TextSpan(text: suffix, style: widget.suffixStyle),
+        ]),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textAlign: widget.textAlign,
+        // 省略号与行高照数字的样式，不照外面继承来的。
+        style: widget.style,
+      ),
+    );
+  }
+}
+
+class _ReelPainter extends CustomPainter {
+  _ReelPainter({
+    required this.reels,
+    required this.turn,
+    required this.text,
+    required this.suffix,
+    required this.style,
+    required this.scaler,
+    required this.direction,
+    required this.align,
+  }) : super(repaint: turn);
+
+  final List<_Reel> reels;
+  final Animation<double> turn;
+  final String text;
+  final TextSpan? suffix;
+  final TextStyle style;
+  final TextScaler scaler;
+  final TextDirection direction;
+  final TextAlign align;
+
+  /// 一格滚多远，按字高的几成。
+  static const _step = 0.5;
+
+  /// 淡入淡出直接改字色，不另开图层。
+  TextPainter _glyph(String s, [TextSpan? then, double alpha = 1]) => TextPainter(
+        text: TextSpan(
+          style: alpha == 1 ? style : style.copyWith(color: style.color?.withValues(alpha: style.color!.a * alpha)),
+          children: [TextSpan(text: s), ?then],
+        ),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = Motion.enterCurve.transform(turn.value);
+    final whole = _glyph(text, suffix);
+    // 排不下、要省略号的极窄处不逐位滚。
+    if (whole.width > size.width + 0.5) {
+      whole.layout(maxWidth: size.width);
+      whole.paint(canvas, Offset.zero);
+      whole.dispose();
+      return;
+    }
+    final free = size.width - whole.width;
+    final left = switch (align) {
+      TextAlign.center => free / 2,
+      TextAlign.right => free,
+      TextAlign.end when direction == TextDirection.ltr => free,
+      TextAlign.start when direction == TextDirection.rtl => free,
+      _ => 0.0,
+    };
+    // 每一位在终点的左缘。多出来、正在退场的几位接着往左排。
+    final chars = text.characters.toList();
+    final x = <double>[];
+    var at = 0;
+    for (final c in chars) {
+      x.add(left + whole.getOffsetForCaret(TextPosition(offset: at), Rect.zero).dx);
+      at += c.length;
+    }
+    final height = whole.height;
+    final base = whole.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    whole.dispose();
+    var edge = left;
+    for (final (i, reel) in reels.indexed) {
+      final pos = reel.at(t);
+      double? dx = i < chars.length ? x[chars.length - 1 - i] : null;
+      for (final MapEntry(key: k, value: char) in reel.chars.entries) {
+        final away = k - pos;
+        final alpha = (1 - away.abs()).clamp(0.0, 1.0);
+        if (char.isEmpty || alpha == 0) continue;
+        final p = _glyph(char, null, alpha);
+        dx ??= edge -= p.width;
+        final where = Offset(dx, base - p.computeDistanceToActualBaseline(TextBaseline.alphabetic) + away * height * _step);
+        p.paint(canvas, where);
+        p.dispose();
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ReelPainter old) => true;
+}
+
+/// 一个整数：还没有时不画，第一次有了淡入，之后变了按位滚过去（见 [RucNumberText]）。
+///
+/// 第一次有数时直接显示终值、淡入，不从 0 滚上来：那等于说「刚刚涨了这么多」，是错的。
+class RucRollingNumber extends StatelessWidget {
+  const RucRollingNumber({
+    super.key,
+    required this.value,
+    required this.style,
+    this.unit,
+    this.unitStyle,
+  });
+
+  final int? value;
+  final TextStyle style;
+
+  /// 跟在数字后面的单位，空一格。
+  final String? unit;
+  final TextStyle? unitStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = this.value;
+    return RucSwitcher(
+      alignment: AlignmentDirectional.topStart.resolve(Directionality.of(context)),
+      child: value == null
+          ? const SizedBox.shrink(key: ValueKey(false))
+          : RucNumberText(
+              '$value',
+              key: const ValueKey(true),
+              style: style,
+              suffix: unit == null ? null : ' $unit',
+              suffixStyle: unitStyle,
+            ),
+    );
+  }
+}

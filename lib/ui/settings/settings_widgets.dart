@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../design/components.dart';
 import '../../design/motion.dart';
+import '../../design/motion_kit.dart';
 import '../../design/tokens.dart';
 
 /// 设置页的分组：可选的组名、几行、可选的组下说明。
@@ -414,13 +415,7 @@ class SettingsChoiceTile extends StatelessWidget {
                   dimension: 22,
                   child: Center(child: RucSpinner(size: 16)),
                 )
-              : AnimatedOpacity(
-                  opacity: selected ? 1 : 0,
-                  duration: selected ? Motion.press : Motion.exit,
-                  curve: selected ? Motion.pressCurve : Motion.exitCurve,
-                  child: Icon(Icons.check_rounded,
-                      size: 22, color: context.colors.textPrimary),
-                ),
+              : RucCheck(shown: selected),
         ),
       );
 }

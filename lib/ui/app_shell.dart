@@ -694,6 +694,7 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   Widget build(BuildContext context) {
+    _bar.reduced = Motion.reduced(context);
     final l10n = L10n.of(context);
     final c = context.colors;
     final media = MediaQuery.of(context);

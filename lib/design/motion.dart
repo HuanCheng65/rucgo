@@ -22,13 +22,23 @@ abstract final class Motion {
   static const enter = Duration(milliseconds: 240);
   static const enterCurve = Cubic(0.2, 0, 0, 1);
 
-  /// 元素退出：比进入更快，向外加速离开。
+  /// 元素退出：比进入更快。同样一出手就快：退场多半是点出来的，前几十毫秒看不出动静，
+  /// 就像没点着。
   static const exit = Duration(milliseconds: 160);
-  static const exitCurve = Cubic(0.3, 0, 1, 1);
+  static const exitCurve = Cubic(0.2, 0, 0, 1);
+
+  /// 同一个控制器倒着放（1 回到 0）时用的曲线，接在 `reverseCurve` 上。
+  ///
+  /// 倒放时曲线是从右往左读的：照搬 [enterCurve] 会先停着不动、最后一下子没了，看着像没反应。
+  /// 翻过来以后，倒放也是一出手就走、落点前慢下来。
+  static final backCurve = enterCurve.flipped;
 
   /// 页面与层级转场，稍慢，交代前后关系。
   static const page = Duration(milliseconds: 360);
   static const pageCurve = Cubic(0.2, 0, 0, 1);
+
+  /// 底部面板收回去。比进来快，但走的路有大半屏长，取 [exit] 那一档就只剩两三帧看得见。
+  static const sheetExit = Duration(milliseconds: 240);
 
   /// 从一个圆钮展开成整页（进入助手）、再收回圆钮。与 [page] 同一条曲线，慢一档：
   /// 圆要从圆钮那么大一直长到盖住整屏，走的路比横推长。

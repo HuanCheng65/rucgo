@@ -354,11 +354,15 @@ abstract class _GrowingRoute<T> extends PageRoute<T> {
   @override
   bool get maintainState => true;
 
+  /// 减少动态效果时直接切换，不空等这段时间：等转场走完才做的事（Remi 打招呼）不会晚半拍。
   @override
-  Duration get transitionDuration => Motion.reveal;
+  Duration get transitionDuration => switch (navigator) {
+        final navigator? => Motion.of(navigator.context, Motion.reveal),
+        null => Motion.reveal,
+      };
 
   @override
-  Duration get reverseTransitionDuration => Motion.reveal;
+  Duration get reverseTransitionDuration => transitionDuration;
 
   @override
   Widget buildPage(BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation) =>
@@ -393,10 +397,9 @@ abstract class _GrowingRoute<T> extends PageRoute<T> {
     if (Motion.reduced(context) || !DebugRender.recede.value) return child;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final center = origin.center;
-    return AnimatedBuilder(
+    return _Paced(
       animation: secondaryAnimation,
-      builder: (context, child) {
-        final t = _paced(secondaryAnimation);
+      builder: (context, t, child) {
         final scale = DebugRender.recedeScale.value ? 1 - (1 - _revealScale) * t : 1.0;
         return Stack(
           fit: StackFit.passthrough,
@@ -434,14 +437,50 @@ abstract class _GrowingRoute<T> extends PageRoute<T> {
 /// 底下那页缩到多大。
 const _revealScale = 0.94;
 
-/// 按转场曲线走：展开时起步快、落点前慢下来；收回时同样一出手就快，倒放曲线。手势
-/// 进行中（预测性返回）线性跟手。
-double _paced(Animation<double> animation) {
-  final v = animation.value;
-  return switch (animation.status) {
-    AnimationStatus.reverse => Motion.pageCurve.flipped.transform(v),
-    _ => Motion.pageCurve.transform(v),
-  };
+/// 按转场曲线走：展开、收回都是一出手就快、落点前慢下来。返回手势划着的时候线性跟手。
+///
+/// 曲线对象一直留着：展开到一半按返回，它沿用原来那条往回走，裁切与缩放接得上。每帧按方向
+/// 现挑一条曲线，掉头那一帧会跳。
+class _Paced extends StatefulWidget {
+  const _Paced({required this.animation, required this.builder, this.child});
+
+  final Animation<double> animation;
+  final Widget Function(BuildContext context, double t, Widget? child) builder;
+  final Widget? child;
+
+  @override
+  State<_Paced> createState() => _PacedState();
+}
+
+class _PacedState extends State<_Paced> {
+  late CurvedAnimation _curve = _make();
+
+  CurvedAnimation _make() =>
+      CurvedAnimation(parent: widget.animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
+
+  @override
+  void didUpdateWidget(_Paced old) {
+    super.didUpdateWidget(old);
+    if (old.animation == widget.animation) return;
+    _curve.dispose();
+    _curve = _make();
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: widget.animation,
+        builder: (context, child) {
+          final gesture = Navigator.maybeOf(context)?.userGestureInProgress ?? false;
+          return widget.builder(context, gesture ? widget.animation.value : _curve.value, child);
+        },
+        child: widget.child,
+      );
 }
 
 /// 以 [center] 为圆心的圆形裁切，半径从 [from] 长到盖住整个区域的最远一角。
@@ -454,14 +493,14 @@ class _CircleReveal extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
+  Widget build(BuildContext context) => _Paced(
         animation: animation,
-        builder: (context, child) {
+        builder: (context, t, child) {
           // 停在终点时不裁：裁切层每帧都要合成，展开完了就不要它。层级不变，只换裁切
           // 方式：换成别的父级，整页会被拆掉重建。
           final done = animation.isCompleted;
           return ClipPath(
-            clipper: done ? null : _CircleClipper(center: center, from: from, t: _paced(animation)),
+            clipper: done ? null : _CircleClipper(center: center, from: from, t: t),
             clipBehavior: done ? Clip.none : Clip.antiAlias,
             child: child,
           );
@@ -505,10 +544,9 @@ class _CardExpand extends StatelessWidget {
   Widget build(BuildContext context) {
     // 页面的标题在顶栏下面，卡片的标题在卡片顶上：从同一处升上去。
     final rise = origin.top - MediaQuery.paddingOf(context).top - barHeight;
-    return AnimatedBuilder(
+    return _Paced(
         animation: animation,
-        builder: (context, child) {
-          final t = _paced(animation);
+        builder: (context, t, child) {
           // 层级不变，只换各层的值，同 [_CircleReveal]。
           final done = animation.isCompleted;
           return ClipPath(

@@ -17,7 +17,7 @@ Route<void> photoRoute(BuildContext context, WidgetBuilder builder) => PageRoute
   reverseTransitionDuration: Motion.exit,
   pageBuilder: (context, _, _) => builder(context),
   transitionsBuilder: (_, animation, _, child) => FadeTransition(
-    opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
+    opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve),
     child: child,
   ),
 );

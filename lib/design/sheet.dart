@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
+import 'motion_kit.dart';
 import 'tokens.dart';
 
 /// 底部面板。用于从一组里选、填几项、看一条详情，以及需要上下文（链接地址）的操作
@@ -15,7 +16,8 @@ import 'tokens.dart';
 /// 关闭按钮：下拉、点遮罩、返回都能关。
 ///
 /// 弹出面板属于页面与层级转场：进来取 [Motion.page] / [Motion.pageCurve]，收起比进来
-/// 快，取 [Motion.exit]。面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、
+/// 快，取 [Motion.sheetExit] / [Motion.backCurve]。开着的时候内容变高变矮，面板的上沿跟着平滑
+/// 地走，底下的主按钮不动（见 [RucSheetFrame]）。面板只能滑进来、不能改成淡入，所以减少动态效果时直接出现、
 /// 直接消失。
 
 /// 弹出底部面板。全应用的底部面板都从这里弹。
@@ -60,10 +62,11 @@ ModalBottomSheetRoute<T> rucSheetRoute<T>({
     modalBarrierColor: context.colors.scrim,
     sheetAnimationStyle: Motion.reduced(context)
         ? AnimationStyle.noAnimation
-        : const AnimationStyle(
+        : AnimationStyle(
             duration: Motion.page,
-            reverseDuration: Motion.exit,
+            reverseDuration: Motion.sheetExit,
             curve: Motion.pageCurve,
+            reverseCurve: Motion.backCurve,
           ),
     builder: (sheet) => _FloatingSheet(
       handle: enableDrag,
@@ -236,20 +239,27 @@ class RucSheetFrame extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.l, Gap.xl, Gap.m),
             child: header,
           ),
+        // 内容变高变矮时（取到了结果、展开了一段），面板的上沿滑过去，不是一下子跳高。
+        // 只包中间这一段：标题跟着上沿走，底下的按钮原地不动。
         Flexible(
-          child: body ??
-              ListView(
-                shrinkWrap: true,
-                padding: EdgeInsets.fromLTRB(
-                    Gap.m, top ? 0 : Gap.l, Gap.m, action == null ? Gap.xs : 0),
-                children: children!,
-              ),
-        ),
-        if (action != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.l),
-            child: action,
+          child: RucResize(
+            child: body ??
+                ListView(
+                  shrinkWrap: true,
+                  padding: EdgeInsets.fromLTRB(
+                      Gap.m, top ? 0 : Gap.l, Gap.m, action == null ? Gap.xs : 0),
+                  children: children!,
+                ),
           ),
+        ),
+        RucMaybe(
+          child: action == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(Gap.l, Gap.xs, Gap.l, Gap.l),
+                  child: action,
+                ),
+        ),
       ],
     );
   }
@@ -283,6 +293,7 @@ class _SheetBack extends StatelessWidget {
               child: AnimatedOpacity(
                 opacity: shown ? 1 : 0,
                 duration: Motion.of(context, shown ? Motion.enter : Motion.exit),
+                curve: Motion.enterCurve,
                 child: IconButton(
                   onPressed: onTap,
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
@@ -427,10 +438,8 @@ class RucSheetOption extends StatelessWidget {
                   const SizedBox(width: Gap.xs),
                   Icon(Icons.chevron_right_rounded, size: 20, color: c.textTertiary),
                 ],
-                if (selected && !chevron) ...[
-                  const SizedBox(width: Gap.m),
-                  Icon(Icons.check_rounded, size: 22, color: c.textPrimary),
-                ],
+                // 勾淡入、同时让出它的宽度；一打开就选着的那一项直接在。
+                if (!chevron) RucCheck(shown: selected, collapse: true),
                 if (trailing case final Widget trailing) ...[
                   const SizedBox(width: Gap.m),
                   trailing,

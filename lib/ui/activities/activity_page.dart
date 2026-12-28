@@ -409,7 +409,7 @@ class _PosterThumb extends StatelessWidget {
           reverseTransitionDuration: Motion.exit,
           pageBuilder: (_, _, _) => _PosterView(poster: poster, thumb: thumb),
           transitionsBuilder: (_, animation, _, child) => FadeTransition(
-            opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
+            opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve),
             child: child,
           ),
         )),

@@ -283,7 +283,7 @@ class _Paper extends StatelessWidget {
               reverseTransitionDuration: Motion.exit,
               pageBuilder: (_, _, _) => _PaperViewer(image: image, label: label),
               transitionsBuilder: (_, animation, _, child) => FadeTransition(
-                opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.exitCurve),
+                opacity: CurvedAnimation(parent: animation, curve: Motion.pageCurve, reverseCurve: Motion.backCurve),
                 child: child,
               ),
             )),

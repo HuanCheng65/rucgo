@@ -98,7 +98,7 @@ class _HandinPageState extends ConsumerState<HandinPage> {
       body: AnimatedSwitcher(
         duration: Motion.of(context, Motion.page),
         switchInCurve: Motion.enterCurve,
-        switchOutCurve: Motion.exitCurve,
+        switchOutCurve: Motion.backCurve,
         child: page,
       ),
     );

@@ -278,7 +278,7 @@ class _TileGalleryState extends State<TileGallery> {
                 duration: Motion.of(context, Motion.enter),
                 reverseDuration: Motion.of(context, Motion.exit),
                 switchInCurve: Motion.enterCurve,
-                switchOutCurve: Motion.exitCurve,
+                switchOutCurve: Motion.backCurve,
                 transitionBuilder: (child, animation) {
                   // 详情从右边推进来，回到首屏时首屏从左边回来。
                   final isDetail = child.key == const ValueKey('detail');

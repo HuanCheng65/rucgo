@@ -54,7 +54,7 @@ double _rowOf(List<WhatsNewFeature> row) => switch (row.first.size) {
 class _WhatsNewViewState extends State<WhatsNewView> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(vsync: this, duration: Motion.page, reverseDuration: Motion.enter)
     ..addStatusListener(_onStatus);
-  late final _t = CurvedAnimation(parent: _c, curve: Motion.pageCurve, reverseCurve: Motion.pageCurve.flipped);
+  late final _t = CurvedAnimation(parent: _c, curve: Motion.pageCurve, reverseCurve: Motion.backCurve);
 
   final _stack = GlobalKey();
   final _heroKey = GlobalKey();
